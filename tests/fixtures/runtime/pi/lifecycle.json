@@ -1,0 +1,5 @@
+{
+  "normal": ["prompt.response", "agent_start", "message_end", "message_end", "message_end", "agent_end", "agent_settled"],
+  "interrupt": ["agent_end", "agent_settled", "abort.response"],
+  "unknown": {"type":"future.event","payload":{"ignored":true}}
+}
