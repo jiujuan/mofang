@@ -1,0 +1,26 @@
+import { resolve } from 'node:path'
+import MakerZIP from '@electron-forge/maker-zip'
+
+export default {
+  packagerConfig: {
+    asar: true,
+    prune: false,
+    ignore: path => !!path && !/^\/(dist(\/|$)|package\.json$)/.test(path),
+    extraResource: ['platform-host', 'worker'].map(name => resolve('.resources', name)),
+  },
+  makers: [new MakerZIP({})],
+  hooks: {
+    prePackage: async () => {
+      const { cp, mkdir } = await import('node:fs/promises')
+      for (const name of ['platform-host', 'worker']) {
+        const target = resolve('.resources', name)
+        await mkdir(target, { recursive: true })
+        const entries = ['embedded.js', 'package.json']
+        if (name === 'platform-host') entries.push('vendor', 'migrations')
+        for (const entry of entries) {
+          await cp(resolve('..', name, 'dist', entry), resolve(target, entry), { recursive: true })
+        }
+      }
+    },
+  },
+}
