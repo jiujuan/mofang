@@ -136,6 +136,8 @@ export interface HostFiles {
 
 Zod 定义跨进程和跨端数据。`packages/contracts` 的 `/public` 入口面向客户端、React 和平台，`/internal` 面向可信进程。内部协议可组合公共 DTO，反方向依赖禁止。TypeScript 类型从同一 Schema 推导，HTTP 描述从已注册路由导出。包组织见 [04 §4](./04-Project-Structure.md)，完整设计见 [08](./08-Schema-and-Contracts-Architecture.md)。
 
+按 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，普通公共操作用静态契约关联输入、回执、错误和幂等要求。Desktop 与 HTTP 分别建立可信上下文，共用应用操作。当前 `tasks.submit` 仅验证契约和隔离路由。`DesktopBridge` 从 `PlatformClient` 显式选取 `getStatus`，运行时仍由 Preload 逐项暴露。
+
 ### 3.4 分层与职责
 
 | 层 | 在任务提交中的职责 |

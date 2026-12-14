@@ -3,6 +3,7 @@ import { idSchema, revisionSchema, textSchema, timestampSchema } from '../shared
 import { approvalSummarySchema } from './approvals.js'
 import { deliverySummarySchema } from './deliveries.js'
 import { apiErrorSchema } from './errors.js'
+import type { Operation, OperationInput, OperationOutput } from './operation.js'
 import {
   executionStateSchema, failurePhaseSchema, runtimeOutcomeSchema, taskResultSchema,
 } from './executions.js'
@@ -43,27 +44,44 @@ export const taskViewSchema = taskReceiptSchema.extend({
   review_summary: textSchema.nullable(),
 })
 
-// The bridge selects the operation. HTTP carries these identifiers in headers.
+export const submitTaskOperation = {
+  name: 'tasks.submit',
+  kind: 'command',
+  idempotency: 'required',
+  input: submitTaskSchema,
+  output: taskReceiptSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+// A mapping does not enable a route. The host registers each public endpoint explicitly.
 export const submitTaskHeadersSchema = z.object({
   'x-request-id': idSchema,
   'idempotency-key': idSchema,
 })
+export const submitTaskHttp = {
+  operation: submitTaskOperation,
+  method: 'POST',
+  path: '/api/v1/tasks',
+  headers: submitTaskHeadersSchema,
+  successStatus: 202,
+} as const
+
 export const submitTaskRequestSchema = z.strictObject({
   schema_version: z.literal(1),
-  operation: z.literal('tasks.submit'),
+  operation: z.literal(submitTaskOperation.name),
   request_id: idSchema,
   idempotency_key: idSchema,
-  input: submitTaskSchema,
+  input: submitTaskOperation.input,
 })
 const correlation = { request_id: idSchema, trace_id: idSchema }
 export const submitTaskResponseSchema = z.discriminatedUnion('ok', [
-  z.strictObject({ ...correlation, ok: z.literal(true), data: taskReceiptSchema }),
-  z.strictObject({ ...correlation, ok: z.literal(false), error: apiErrorSchema }),
+  z.strictObject({ ...correlation, ok: z.literal(true), data: submitTaskOperation.output }),
+  z.strictObject({ ...correlation, ok: z.literal(false), error: submitTaskOperation.error }),
 ])
 
-export type SubmitTaskInput = z.input<typeof submitTaskSchema>
+export type SubmitTaskInput = OperationInput<typeof submitTaskOperation>
 export type SubmitTask = z.output<typeof submitTaskSchema>
-export type TaskReceipt = z.output<typeof taskReceiptSchema>
+export type TaskReceipt = OperationOutput<typeof submitTaskOperation>
 export type TaskView = z.output<typeof taskViewSchema>
 export type SubmitTaskRequest = z.output<typeof submitTaskRequestSchema>
 export type SubmitTaskResponse = z.output<typeof submitTaskResponseSchema>

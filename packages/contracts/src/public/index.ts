@@ -2,10 +2,11 @@ export {
   platformStatusSchema, platformStatusSchema as platformStatus, healthResponseSchema,
   type PlatformStatus,
 } from './platform.js'
+export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { apiErrorSchema, type ApiError } from './errors.js'
 export {
   submitTaskSchema, taskReceiptSchema, taskViewSchema,
-  submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
+  submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
   type SubmitTaskInput, type SubmitTask, type TaskReceipt, type TaskView,
   type SubmitTaskRequest, type SubmitTaskResponse,
 } from './tasks.js'

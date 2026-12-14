@@ -70,7 +70,8 @@ packages/contracts/src/
 │   └── fields.ts              基础标识、文本、修订、时间和摘要
 ├── public/
 │   ├── platform.ts            启动状态与探活
-│   ├── tasks.ts               受理、回执、快照、请求头及信封
+│   ├── operation.ts           公共操作类型及输入输出推导
+│   ├── tasks.ts               受理、回执、快照、操作契约、HTTP 映射及信封
 │   ├── executions.ts          执行、任务结果和失败阶段
 │   ├── events.ts              会话帧和已知事件版本
 │   ├── approvals.ts           审批摘要、决定输入和结果
@@ -85,6 +86,8 @@ packages/contracts/src/
 **依赖方向。** `shared` 仅使用本层与 Zod。`public` 可以复用 `shared`。`internal` 可以复用两者。反向引用和转导出受[工程边界检查](../../tooling/boundaries/check.mjs)约束。React、Client、Preload 和 Renderer 只引用公共入口。Desktop 的内部通信权限限于 Main。
 
 **扩展方式。** 每个领域先增加一个文件。受理、查询和取消分别演进时，再将 `tasks.ts` 拆成 `tasks/submit.ts`、`tasks/view.ts` 和 `tasks/cancel.ts`，保持公共包名与导出稳定。只在多个场景语义一致时提取共享字段。身份、空间、Agent、配置等后续文件见 [04 §4](./04-Project-Structure.md)。
+
+**操作契约。** 按 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，[Operation](../../packages/contracts/src/public/operation.ts) 约束普通查询和命令。`submitTaskOperation` 引用已有 Zod Schema，`OperationInput` 和 `OperationOutput` 分别推导发送输入与成功结果。操作契约不注册路由，也不授予页面访问能力。
 
 ## 5. 公共基础 Schema
 
@@ -107,7 +110,7 @@ packages/contracts/src/
 
 | 类别 | 可用 Schema | 样本键 | 可以验证的行为 |
 |---|---|---|---|
-| 受理请求和回执 | `submitTaskSchema`、`submitTaskRequestSchema`、`taskReceiptSchema`、`submitTaskResponseSchema` | `submit`、`receipt` | 只提交固定版本、目标和有序引用。回执区分任务、会话和执行 |
+| 受理请求和回执 | `submitTaskSchema`、`submitTaskRequestSchema`、`taskReceiptSchema`、`submitTaskResponseSchema` | `submit`、`submitHttp`、`receipt` | 只提交固定版本、目标和有序引用。回执区分任务、会话和执行 |
 | 任务快照 | `taskViewSchema` | `queued`、`unconfirmed` | 初始无核查摘要。后续仍待核查时结果保持 `pending` |
 | 会话事件 | `sessionFrameSchema` | `finished` | `EV-42` 的引擎结果为 `normal`，事件没有宣告交付成功 |
 | 审批 | `approveSchema`、`rejectSchema`、`approvalDecisionSchema` | `approve`、`decision` | `Approved`、`Unused`、`NotSent` 可同时成立 |
@@ -204,7 +207,7 @@ export function readTaskInput(value: unknown): SubmitTask | null {
 
 | 边界 | 代码与职责 |
 |---|---|
-| Renderer → Preload | [入口](../../apps/desktop/src/renderer/main.tsx)向 React 注入客户端。[桥接接口](../../apps/desktop/src/bridge/public-api.ts)只提供固定的 `getStatus()` |
+| Renderer → Preload | [入口](../../apps/desktop/src/renderer/main.tsx)向 React 注入客户端。[桥接接口](../../apps/desktop/src/bridge/public-api.ts)通过 `Pick<PlatformClient, 'getStatus'>` 选取启动查询签名 |
 | Preload → Main | [Main](../../apps/desktop/src/main/index.ts)验证目标窗口、主框架和来源。禁止页面指定任意通道 |
 | Main → Host | [进程管理](../../apps/desktop/src/main/processes.ts)生成请求 ID，登记等待者和超时。[Host](../../apps/platform-host/src/embedded.ts)验证请求和端口，读取启动状态 |
 | Host → Main → Preload | Host 校验返回消息，Main 根据 ID 结束等待。[Preload](../../apps/desktop/src/preload/index.ts)再次验证公共状态，向页面返回 DTO |
@@ -234,7 +237,7 @@ export function readTaskInput(value: unknown): SubmitTask | null {
 | 受理响应 | `taskReceiptSchema`。测试路由返回固定样本，正式路由必须先提交事务 |
 | 错误响应 | `apiErrorSchema`，列出该操作真实可能返回的错误状态码 |
 
-**当前实现。** [隔离 HTTP 测试](../../tests/integration/contracts.test.mjs)通过路由插件注入提交样例，用 `inject()` 验证合法请求、缺少业务键、额外字段与非法响应。该插件只存在于测试中。默认 [OpenAPI 导出脚本](../../apps/platform-host/src/export-api.ts)从工厂获得已就绪的规范，输出 `apps/platform-host/openapi.v1.json`，无需监听端口。探活响应直接引用 `healthResponseSchema`。
+**当前实现。** [隔离 HTTP 测试](../../tests/integration/contracts.test.mjs)按 `submitTaskHttp` 注册测试路由，用 `inject()` 验证受理回执、模拟版本冲突、缺少业务键、额外字段与非法响应。`submitHttp` 是独立于运行时定义的 v1 预期值。该插件只存在于测试中。默认 [OpenAPI 导出脚本](../../apps/platform-host/src/export-api.ts)从工厂获得已就绪的规范，输出 `apps/platform-host/openapi.v1.json`，无需监听端口。探活响应直接引用 `healthResponseSchema`。
 
 **后续启用。** 将已经实现并获准发布的操作加入正式路由和测试预期。按 `operationId` 核对路径、必填头、响应码和媒体类型。规范不包含内部协议、凭证或路由测试替身。导出文件由脚本生成，避免将手工修改作为契约来源。
 
@@ -296,7 +299,7 @@ export function readTaskInput(value: unknown): SubmitTask | null {
 | 命令 | 当前验证范围 | 尚需单独验证 |
 |---|---|---|
 | `pnpm check` | ESLint、包与契约层次检查、项目引用、构建、单元、契约和集成测试 | 当前不包含桌面冒烟、打包、OpenAPI 全量兼容性比较 |
-| `pnpm test:contracts` | [公共契约测试](../../tests/contracts/public.test.mjs)与[内部协议测试](../../tests/contracts/worker.test.mjs) | 真实授权、并发事务、执行与交付证据 |
+| `pnpm test:contracts` | [公共契约测试](../../tests/contracts/public.test.mjs)、[操作映射测试](../../tests/contracts/operations.test.mjs)与[内部协议测试](../../tests/contracts/worker.test.mjs) | 真实授权、并发事务、执行与交付证据 |
 | `pnpm test:integration` | [SQLite 与启动](../../tests/integration/bootstrap.test.mjs)、[HTTP 与 IPC 结构复用](../../tests/integration/contracts.test.mjs) | 真实业务 IPC 往返和远端网络部署 |
 | `pnpm api:export` | 默认工厂导出 OpenAPI 3.1，核对启用路径 | 历史规范的自动破坏性差异检查待接入 |
 | `pnpm test:e2e:desktop` | 本地构建、临时用户目录、隐藏窗口就绪检查 | 正式安装产物、升级和回退见[开发指南](../../DEVELOPMENT.md)及[验收方案](../product/05-Test-and-Acceptance.md) |

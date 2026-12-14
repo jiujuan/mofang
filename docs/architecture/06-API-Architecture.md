@@ -39,7 +39,7 @@ flowchart TB
 
 当前 `PlatformClient.getStatus()` 通过固定启动 IPC 返回 `PlatformStatus`。`GET /health` 是 HTTP 工厂的探活路由，默认本机进程不开监听。§3 的 57 个业务操作是目标目录，§2 的信封用于后续业务操作。启动协议中的 `id`、`version` 和直接返回的状态保留独立语义。
 
-W00 以 [公共 Zod 入口](../../packages/contracts/src/public/index.ts)和[可执行样本](../../tests/fixtures/contracts/v1.json)验证受理、状态快照、事件、审批、交付清单和错误。`tasks.submit` 的同一份 `input` 分别用于 IPC 信封和隔离的 HTTP 测试路由。测试路由不进入默认工厂或交付清单。各操作的实现与验收进度见 [08 §18](./08-Schema-and-Contracts-Architecture.md)。
+W00 以 [公共 Zod 入口](../../packages/contracts/src/public/index.ts)和[可执行样本](../../tests/fixtures/contracts/v1.json)验证受理、状态快照、事件、审批、交付清单和错误。按 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，[任务操作契约](../../packages/contracts/src/public/tasks.ts)以 `submitTaskOperation` 关联操作名、输入、成功回执、公开错误和幂等要求。IPC 信封引用该契约，隔离 HTTP 测试路由通过 `submitTaskHttp` 取得完整路径、方法、请求头和成功状态。测试路由不进入默认工厂或交付清单。各操作的实现与验收进度见 [08 §18](./08-Schema-and-Contracts-Architecture.md)。
 
 ## 2. 公共契约
 

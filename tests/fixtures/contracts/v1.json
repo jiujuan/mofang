@@ -15,6 +15,15 @@
       ]
     }
   },
+  "submitHttp": {
+    "method": "POST",
+    "path": "/api/v1/tasks",
+    "headers": {
+      "x-request-id": "req-17-1",
+      "idempotency-key": "submit-17"
+    },
+    "successStatus": 202
+  },
   "receipt": {
     "task_id": "T-17",
     "session_id": "S-17",

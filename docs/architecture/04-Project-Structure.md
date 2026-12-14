@@ -125,7 +125,7 @@ apps/desktop/
 └── tsconfig.renderer.json
 ```
 
-Main、Preload、Renderer 分别构建。Renderer 的类型环境只允许 DOM 和 `DesktopBridge` 声明，不授予 Node 全局变量。Preload 使用沙箱支持的接口并打包必要依赖。`bridge/public-api.ts` 的输入输出只能引用公共 DTO，禁止通过 `invoke(channel, args)` 向页面开放任意通道。
+Main、Preload、Renderer 分别构建。Renderer 的类型环境只允许 DOM 和 `DesktopBridge` 声明，不授予 Node 全局变量。Preload 使用沙箱支持的接口并打包必要依赖。`bridge/public-api.ts` 通过 `Pick<PlatformClient, 'getStatus'>` 复用已开放签名，输入输出限于公共 DTO。能力清单见 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，禁止通过 `invoke(channel, args)` 向页面开放任意通道。
 
 主进程启动 Platform 并等待迁移结果，再启动 Worker，移交内部通道。业务请求经 `main/ipc/` 转发，上传和另存经 `main/files/` 处理。远端模式由 Main 连接受控服务，关闭本机调度入口。关窗、主动退出、异常恢复的语义见[技术架构 §2](./03-Technical-Architecture.md)。
 
@@ -137,6 +137,7 @@ apps/platform-host/src/
 ├── server.ts                        [团队服务] 独立服务入口
 ├── compose.ts                       创建模块、存储、时钟和授权上下文
 ├── config/                          校验配置，解析数据根与引用
+├── api/                             [按需] 桌面与 HTTP 共享的调用上下文、结果和错误映射
 ├── lifecycle/                       迁移、恢复对账、就绪、优雅停止
 └── transports/
     ├── desktop/                     桌面请求、订阅与文件流
@@ -174,7 +175,8 @@ packages/contracts/src/
 ├── shared/fields.ts                 标识、UTC 时间、版本等基础约束，包内复用
 ├── public/
 │   ├── platform.ts                  启动状态和 HTTP 探活
-│   ├── tasks.ts                     任务受理、回执、快照及 IPC 信封
+│   ├── operation.ts                 一次请求、一次结果的操作类型与输入输出推导
+│   ├── tasks.ts                     任务受理、回执、快照、操作契约、HTTP 映射及 IPC 信封
 │   ├── executions.ts                执行状态、引擎结果、失败阶段
 │   ├── events.ts                    会话事件和恢复帧
 │   ├── approvals.ts                 决定输入与受限结果

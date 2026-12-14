@@ -1,6 +1,4 @@
-import type { PlatformStatus } from '@mofang/contracts/public'
+import type { PlatformClient } from '@mofang/client'
 
 export const statusChannel = 'mofang:platform:status'
-export interface DesktopBridge {
-  getStatus(): Promise<PlatformStatus>
-}
+export type DesktopBridge = Pick<PlatformClient, 'getStatus'>

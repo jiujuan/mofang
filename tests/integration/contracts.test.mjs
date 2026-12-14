@@ -2,8 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
 import {
-  apiErrorSchema, submitTaskHeadersSchema, submitTaskSchema, submitTaskRequestSchema,
-  submitTaskResponseSchema, taskReceiptSchema,
+  apiErrorSchema, submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema,
 } from '../../packages/contracts/dist/public/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
@@ -14,44 +13,58 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/tasks' })).statusCode, 404)
 })
 
-test('an isolated HTTP route and IPC envelopes consume the same v1 input and receipt', async t => {
+test('an isolated HTTP route and IPC envelopes agree on v1 acceptance and errors', async t => {
   const ipc = submitTaskRequestSchema.parse(fixtures.submit)
-  const url = '/api/v1/tasks'
-  const headers = { 'x-request-id': ipc.request_id, 'idempotency-key': ipc.idempotency_key }
-  let result = fixtures.receipt
+  const { method, path, operation, headers, successStatus } = submitTaskHttp
+  let result = { status: successStatus, body: fixtures.receipt }
   const app = await createHttpApp(async routes => {
-    routes.post(url, {
+    routes.route({
+      method,
+      url: path,
       schema: {
-        operationId: ipc.operation,
-        headers: submitTaskHeadersSchema,
-        body: submitTaskSchema,
-        response: { 202: taskReceiptSchema, 400: apiErrorSchema, 500: apiErrorSchema },
+        operationId: operation.name,
+        headers,
+        body: operation.input,
+        response: {
+          [successStatus]: operation.output,
+          400: operation.error, 409: operation.error, 500: operation.error,
+        },
       },
-    }, async (request, reply) => {
-      assert.deepEqual(request.body, ipc.input)
-      assert.equal(request.headers['idempotency-key'], ipc.idempotency_key)
-      return reply.code(202).send(result)
+      async handler(request, reply) {
+        assert.deepEqual(request.body, ipc.input)
+        assert.equal(request.headers['x-request-id'], ipc.request_id)
+        assert.equal(request.headers['idempotency-key'], ipc.idempotency_key)
+        return reply.code(result.status).send(result.body)
+      },
     })
   })
   t.after(() => app.close())
-  const route = app.swagger().paths[url].post
-  assert.equal(route.operationId, 'tasks.submit')
+  const expected = fixtures.submitHttp
+  const route = app.swagger().paths[expected.path].post
+  assert.equal(route.operationId, ipc.operation)
   assert.ok(route.requestBody.content['application/json'].schema.required.includes('goal'))
   assert.ok(route.responses[202].content['application/json'].schema.required.includes('task_id'))
-  const request = { method: 'POST', url, headers, payload: ipc.input }
+  assert.ok(route.responses[409].content['application/json'].schema.required.includes('code'))
+  const request = { method: expected.method, url: expected.path, headers: expected.headers, payload: ipc.input }
+  const ids = { request_id: ipc.request_id, trace_id: 'trace-17' }
   const accepted = await app.inject(request)
-  assert.equal(accepted.statusCode, 202)
-  const response = submitTaskResponseSchema.parse({
-    request_id: ipc.request_id, trace_id: 'trace-17', ok: true, data: accepted.json(),
-  })
+  assert.equal(accepted.statusCode, expected.successStatus)
+  const response = submitTaskResponseSchema.parse({ ...ids, ok: true, data: accepted.json() })
   assert.deepEqual(response.data, fixtures.receipt)
+
+  result = { status: 409, body: fixtures.versionConflict }
+  const conflict = await app.inject(request)
+  assert.equal(conflict.statusCode, 409)
+  const failure = submitTaskResponseSchema.parse({ ...ids, ok: false, error: conflict.json() })
+  assert.deepEqual(failure.error, fixtures.versionConflict)
+
   for (const invalid of [{ headers: {} }, { payload: { ...ipc.input, private_field: 'private_value' } }]) {
     const rejected = await app.inject({ ...request, ...invalid })
     assert.equal(rejected.statusCode, 400)
     assert.equal(apiErrorSchema.parse(rejected.json()).code, 'MALFORMED_REQUEST')
     assert.doesNotMatch(rejected.payload, /private_field|private_value/)
   }
-  result = { task_id: 'private_value' }
+  result = { status: successStatus, body: { task_id: 'private_value' } }
   const malformed = await app.inject(request)
   assert.equal(malformed.statusCode, 500)
   assert.equal(apiErrorSchema.parse(malformed.json()).code, 'INTERNAL_ERROR')
