@@ -1,4 +1,5 @@
-import type { TaskReceipt, TaskView } from '@mofang/contracts/public'
+import type { RuntimeEvidence } from '@mofang/contracts/internal'
+import type { SessionFrame, TaskReceipt, TaskView } from '@mofang/contracts/public'
 
 export interface TaskRecord {
   task: {
@@ -19,15 +20,40 @@ export interface TaskRecord {
     state: string
     revision: number
     createdAt: number
+    startedAt: number | null
+    runtimeEndedAt: number | null
     runtimeOutcome: string | null
     failurePhase: string | null
     errorCode: string | null
+    deadlineAt: number | null
+    stopRequestedAt: number | null
+    stopReason: string | null
   }
-  start: { id: string; phase: string; generation: string | null }
+  start: ExecutionCommandRecord
   eventId: string
   specJson: string
   contextJson: string
   environmentJson: string
+}
+
+export interface ExecutionCommandRecord {
+  id: string
+  phase: string
+  generation: string | null
+  revision: number
+  sentAt: number | null
+}
+
+export interface ExecutionReceipt {
+  id: string
+  commandId: string
+  executionId: string
+  generation: string
+  sourceKey: string
+  evidenceJson: string
+  receivedAt: number
+  accepted?: boolean
+  confirmedStopped?: boolean
 }
 
 export interface AcceptedTask {
@@ -50,15 +76,27 @@ export interface AcceptedTask {
 
 export type TaskTransition = { eventId: string; now: number } & (
   { state: 'Preparing' } |
-  { state: 'Starting'; generation: string } |
+  { state: 'Starting'; generation: string; timeoutMs: number } |
   { state: 'Queued'; snapshot?: { id: string; digest: string; contentJson: string } } |
   { state: 'Cancelled' } |
-  { state: 'Failed'; errorCode: string }
+  { state: 'Running' } |
+  { state: 'Interrupting'; commandId: string; reason: 'user_request' | 'timeout' | 'shutdown' } |
+  { state: 'Unknown'; errorCode: string } |
+  { state: 'Interrupted' | 'TimedOut' } |
+  { state: 'Finalizing'; evidence: Omit<Extract<RuntimeEvidence, { outcome: 'normal' }>, 'candidate_text'> } |
+  { state: 'Failed'; errorCode: string; phase?: 'preparation' | 'execution' | 'delivery' }
 )
 
 export interface TasksRepo {
   add(task: AcceptedTask): void
   findOwned(ownerId: string, taskId: string): TaskRecord | undefined
+  findSession(ownerId: string, sessionId: string): TaskRecord | undefined
+  occupied(): TaskRecord | undefined
+  eventSequence(sessionId: string, eventId: string): number | undefined
+  events(task: TaskRecord, after: number, limit: number): Extract<SessionFrame, { kind: 'event' }>[]
+  interrupt(executionId: string): ExecutionCommandRecord | undefined
+  markCommand(id: string, phase: string, previous: string, sent?: { generation: string; now: number }): void
+  recordReceipt(receipt: ExecutionReceipt): boolean
   listOwned(ownerId: string, workspaceId: string, after: TaskRecord | undefined, limit: number): TaskRecord[]
   deliveries(taskId: string): TaskReceipt['delivery_items']
   nextQueued(after: TaskRecord | undefined, now: number): TaskRecord | undefined

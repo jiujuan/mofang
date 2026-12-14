@@ -184,11 +184,18 @@ async function checkTaskBridge(window: BrowserWindow, acceptNew: boolean): Promi
     const receipt = await lookup()
     const cancelReceipt = await api.lookupRequest({ operation: 'tasks.cancel', idempotency_key: 'smoke-task-cancel' })
     const replay = await submit(stored.data.agent_version_id, stored.data.selected_model.model_binding_id, 'smoke-task-replay')
+    const eventPage = await api.listSessionEvents({ session_id: stored.data.session_id })
+    const missingCursor = await api.listSessionEvents({ session_id: stored.data.session_id, after_event_id: 'expired-cursor' })
+    const inspected = await api.inspectTask({ task_id: taskId })
     const row = listed.data.items[0]
     return receipt.ok && receipt.data.resource?.task_id === taskId && cancelReceipt.ok &&
       cancelReceipt.data.resource?.task_id === taskId && replay.ok && replay.request_id === 'smoke-task-replay' &&
       replay.data.task_id === taskId && replay.data.session_id === stored.data.session_id &&
       replay.data.execution_id === stored.data.execution_id && replay.data.revision === row.revision &&
+      eventPage.ok && eventPage.data.frames.length === 2 &&
+      eventPage.data.high_watermark.event_id === stored.data.event_cursor.event_id &&
+      missingCursor.ok && missingCursor.data.frames[0]?.kind === 'gap' &&
+      inspected.ok && inspected.data.execution_state === 'Cancelled' &&
       row.task_id === taskId && row.execution_state === 'Cancelled' ? taskId : null
   })()`)
   if (typeof result !== 'string') throw new Error('Desktop task IPC smoke failed')
@@ -199,7 +206,7 @@ async function checkWorkspaceBridge(window: BrowserWindow) {
   const ok = await window.webContents.executeJavaScript(`(async () => {
     const api = window.desktop
     const capabilities = await api.getCapabilities()
-    if (!capabilities.ok || !capabilities.data.model_binding_selection || capabilities.data.event_versions.length) return false
+    if (!capabilities.ok || !capabilities.data.model_binding_selection || capabilities.data.event_versions[0] !== 1) return false
     const create = metadata => api.createWorkspace({ name: '  冒烟空间  ' }, metadata)
     const [created, replay] = await Promise.all([
       create({ request_id: 'smoke-create-1', idempotency_key: 'smoke-workspace' }),
@@ -229,7 +236,8 @@ async function checkWorkspaceBridge(window: BrowserWindow) {
     await otherWindow.loadURL(page)
     const denied = await otherWindow.webContents.executeJavaScript(`(async () => {
       const results = await Promise.all([window.desktop.listWorkspaces({}), window.desktop.listAgents({}),
-        window.desktop.getAgentRunSummary({ agent_id: 'pi' }), window.desktop.listTasks({ workspace_id: 'space' })])
+        window.desktop.getAgentRunSummary({ agent_id: 'pi' }), window.desktop.listTasks({ workspace_id: 'space' }),
+        window.desktop.inspectTask({ task_id: 'other' }), window.desktop.listSessionEvents({ session_id: 'other' })])
       return results.every(result => !result.ok && result.error.code === 'ACCESS_DENIED')
     })()`)
     if (!denied) throw new Error('Untrusted desktop window could access IPC')

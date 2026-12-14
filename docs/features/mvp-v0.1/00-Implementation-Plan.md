@@ -44,13 +44,15 @@ v0.1 用于提前验证[产品路线图](../../product/03-Product-Roadmap.md)和
 
 ## 2. 工程基线与增量
 
+下表记录 T08 开始前的基线和先导增量，实际进度见[任务索引](README.md)。
+
 | 当前可核对的入口 | 已具备 | 需要增加 |
 |---|---|---|
-| [Main](../../../apps/desktop/src/main/processes.ts)、[桥接](../../../apps/desktop/src/bridge/public-api.ts)、[Client](../../../packages/client/src/index.ts) | Main 拉起两个 Utility Process，桥接 `getStatus()` | 受限业务操作、响应关联、订阅清理、原生保存对话框 |
-| [Host](../../../apps/platform-host/src/embedded.ts)、[Core](../../../packages/platform-core/src/index.ts) | 启动和状态查询 | 业务服务、会话鉴权、调度、状态裁决、结果收集 |
-| [Worker](../../../apps/worker/src/embedded.ts)、[Runtime](../../../packages/runtime/src/runner/index.ts) | MessagePort 握手 | Pi 环境检查、进程管理、RPC 编解码、执行报告 |
-| [公共提交契约](../../../packages/contracts/src/public/tasks.ts)、[事件契约](../../../packages/contracts/src/public/events.ts) | `tasks.submit` 操作、回执、详情、`runtime.finished` 样本 | 模型绑定、业务查询、事件类型、取消与交付取流 |
-| [SQLite](../../../packages/storage/src/sqlite/index.ts)、[身份定义](../../../packages/storage/src/sqlite/schema/identity.ts) | 已启用外键和迁移，只有 `users`、`platform_state` | 本机初始化、业务表、仓储、事务和重启核对 |
+| [Main](../../../apps/desktop/src/main/processes.ts)、[桥接](../../../apps/desktop/src/bridge/public-api.ts)、[Client](../../../packages/client/src/index.ts) | 本机鉴权、Host 与 Worker 通信、空间和任务 IPC | 事件回放与订阅、成果预览和原生另存 |
+| [Host](../../../apps/platform-host/src/embedded.ts)、[Core](../../../packages/platform-core/src/index.ts) | 工作空间、Pi 目录、幂等受理和投递前取消 | 装配实际调度、状态裁决、恢复和交付 |
+| [Worker](../../../apps/worker/src/embedded.ts)、[Runtime](../../../packages/runtime/src/runner/index.ts) | Pi 隔离执行、停止及核查协议，已通过回环替身验证 | 持久采纳执行报告和核对换代证据 |
+| [公共提交契约](../../../packages/contracts/src/public/tasks.ts)、[事件契约](../../../packages/contracts/src/public/events.ts) | 固定模型绑定、任务回执和详情、事件及交付基础契约 | 接通运行中停止、事件和交付操作 |
+| [SQLite](../../../packages/storage/src/sqlite/index.ts) | 本机身份和默认工作空间、业务表、任务受理与队列事务 | 持久化执行结果和交付尝试，重启核对 |
 | [React 入口](../../../packages/react-app/src/app/app.tsx)、[桌面冒烟](../../../apps/desktop/smoke.mjs) | 启动状态页、临时用户目录冒烟 | 工作台、组件和完整交互验收 |
 
 本版沿用 [技术选型](../../architecture/07-Technology-Stack.md) 与 [ADR-0001](../../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)。不引入 oRPC、独立队列、第二套 ORM 或公共 HTTP 监听。Fastify 的测试工厂和已启用接口维持现有行为。
@@ -330,7 +332,7 @@ sequenceDiagram
 | 编号 | 验收动作 | 可核查结果 | 负责开发任务 |
 |---|---|---|---|
 | A01 | 全新启动、重启、断开 Magpie | 默认三栏、唯一默认空间、离线历史可读 | T03、T04、T10 |
-| A02 | 创建两个空间，在同空间连续创建两个任务，来回切换 | 归属、草稿、会话、事件和同名文件均隔离 | T04、T06、T10、T11 |
+| A02 | 分别在默认和自建空间发起任务。在同一空间 A 运行时提交 B 并切换查看 | B 先排队。任务归属、草稿、会话、事件和同名文件均隔离 | T04、T06、T10、T11 |
 | A03 | 展开 Agent，切换 Provider、模型及失效选项 | 只有 Pi，模型按目录过滤，快照与选择一致 | T01、T02、T05、T11 |
 | A04 | 双击、丢回执、同键改内容、排队取消 | 原意图只有一条初始执行，异义冲突，取消未投递任务零调用 | T06、T08 |
 | A05 | 注入拒绝、限流、断流、停止竞态、Host 或 Worker 重启 | 原因可辨、无静默切换、无自动重发、未知无假成功 | T05、T07、T08 |

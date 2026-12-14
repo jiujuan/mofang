@@ -1,12 +1,17 @@
 import type {} from 'electron'
 import { randomUUID } from 'node:crypto'
-import { parseWorkerResponse, type PiCatalogProbe } from '@mofang/contracts/internal'
+import { parseWorkerResponse, type PiCatalogProbe, type WorkerCommand, type WorkerResponse } from '@mofang/contracts/internal'
 import { workerUnavailable } from '@mofang/platform-core'
 
-export function probeWorker(port: Electron.MessagePortMain, generation: string): Promise<PiCatalogProbe> {
+export async function probeWorker(port: Electron.MessagePortMain, generation: string): Promise<PiCatalogProbe> {
   const command = { version: 1, kind: 'worker.command', generation, command_id: randomUUID(), command: 'probe' } as const
+  const reply = await requestWorker(port, command, 6500)
+  return reply?.ok && reply.command === 'probe' && reply.gateway ? { runtime: reply.runtime, gateway: reply.gateway } : workerUnavailable
+}
+
+export function requestWorker(port: Electron.MessagePortMain, command: WorkerCommand, timeoutMs: number): Promise<WorkerResponse | undefined> {
   return new Promise(resolve => {
-    const finish = (result = workerUnavailable) => {
+    const finish = (result?: WorkerResponse) => {
       clearTimeout(timer)
       port.off('message', receive)
       port.off('close', closed)
@@ -14,11 +19,10 @@ export function probeWorker(port: Electron.MessagePortMain, generation: string):
     }
     const receive = ({ data }: Electron.MessageEvent) => {
       const reply = parseWorkerResponse(data, command)
-      if (reply?.command !== 'probe') return
-      finish(reply.ok && reply.gateway ? { runtime: reply.runtime, gateway: reply.gateway } : undefined)
+      if (reply) finish(reply)
     }
     const closed = () => finish()
-    const timer = setTimeout(closed, 6500)
+    const timer = setTimeout(closed, timeoutMs)
     port.on('message', receive)
     port.once('close', closed)
     try {

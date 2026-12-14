@@ -59,10 +59,12 @@ export function createTaskQueue(deps: WorkspaceDependencies & { catalog: Pick<Pi
             return
           }
           let start: StartCommand
+          let timeoutMs: number
           try {
             if (!activeAuthorization(tx, row, session)) throw new PlatformError('ACCESS_DENIED')
             if (!checked.ok) throw checked.error
-            const { resolved } = checked.verify(tx)
+            const { resolved, profile } = checked.verify(tx)
+            timeoutMs = profile.execution_timeout_ms
             const parsed = workerCommandSchema.parse({
               version: 1, generation: receiver.generation, kind: 'worker.command',
               command: 'start', command_id: row.start.id, execution_id: row.execution.id, revision: row.execution.revision + 1,
@@ -86,7 +88,7 @@ export function createTaskQueue(deps: WorkspaceDependencies & { catalog: Pick<Pi
             }
             return
           }
-          tx.tasks.change(row, { state: 'Starting', generation: receiver.generation, now, eventId })
+          tx.tasks.change(row, { state: 'Starting', generation: receiver.generation, timeoutMs, now, eventId })
           return start
         })
         if (command) {

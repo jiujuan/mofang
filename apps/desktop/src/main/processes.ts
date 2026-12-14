@@ -27,7 +27,9 @@ const credentialProtection = process.platform === 'linux' ? {
 }
 
 function startConnection(profile: string) {
-  const host = utilityProcess.fork(entry('platform-host'), [join(profile, 'db')], {
+  const host = utilityProcess.fork(entry('platform-host'), [join(profile, 'db'),
+    ...(process.argv.includes('--mofang-smoke') ? ['--smoke-no-dispatch'] : []),
+  ], {
     serviceName: 'Mofang Platform',
   })
   let worker: Electron.UtilityProcess | undefined
@@ -85,7 +87,7 @@ function startConnection(profile: string) {
     if (!running) return
     try {
       host.postMessage(shutdownHost.parse({ kind: 'platform.shutdown', version: 1 }))
-      await Promise.race([exited, delay(3000, undefined, { ref: false })])
+      await Promise.race([exited, delay(10_000, undefined, { ref: false })])
     } catch {
       // Move to forced termination if the shutdown message cannot be delivered.
     }

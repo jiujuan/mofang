@@ -1,9 +1,10 @@
 import {
   cancelTaskOperation, mvpSubmitTaskSchema, submitTaskOperation, type CommandMetadata, type getTaskOperation,
   type listTasksOperation, type lookupRequestOperation, type OperationInput, type OperationOutput,
-  type SubmitTaskInput, type TaskReceipt,
+  type SubmitTaskInput, type TaskReceipt, type sessionEventsOperation, type TaskView,
 } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
+import type { ExecutionControl } from '../execution/execution-control.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { canCancelBeforeSend, taskListItem, taskReceipt, taskView } from '../tasks/task-view.js'
 import { acceptCommand } from './accept-command.js'
@@ -22,7 +23,10 @@ function ownedTask(tx: LocalTransaction, actorId: string, id: string) {
   return task
 }
 
-export function createTaskOperations(deps: WorkspaceDependencies & { catalog: Pick<PiCatalog, 'prepareActiveBinding'> }) {
+export function createTaskOperations(deps: WorkspaceDependencies & {
+  catalog: Pick<PiCatalog, 'prepareActiveBinding'>
+  execution?: Pick<ExecutionControl, 'inspect'>
+}) {
   const { transaction, clock, newId, hash, catalog } = deps
   function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
     Result & (Result extends PromiseLike<unknown> ? never : unknown),
@@ -103,10 +107,21 @@ export function createTaskOperations(deps: WorkspaceDependencies & { catalog: Pi
     })
   }
 
-  const cancelView = (row: ReturnType<typeof ownedTask>): OperationOutput<typeof cancelTaskOperation> => ({
-    task_id: row.task.id, execution_id: row.execution.id, execution_state: 'Cancelled', revision: row.task.revision,
-    diagnostic_id: row.task.diagnosticId, command_id: null, accepted: true, confirmed_stopped: true,
-  })
+  function cancelView(tx: LocalTransaction, row: ReturnType<typeof ownedTask>): OperationOutput<typeof cancelTaskOperation> {
+    const cancelled = row.execution.state === 'Cancelled'
+    return {
+      task_id: row.task.id, execution_id: row.execution.id, execution_state: row.execution.state as TaskView['execution_state'],
+      revision: row.task.revision, diagnostic_id: row.task.diagnosticId, accepted: true,
+      command_id: tx.tasks.interrupt(row.execution.id)?.id ?? null,
+      confirmed_stopped: cancelled || row.execution.state === 'Interrupted' || row.execution.state === 'TimedOut' ? true
+        : ['Finalizing', 'Succeeded', 'Failed'].includes(row.execution.state) ? false : null,
+    }
+  }
+  const getTask = (session: LocalSession, input: OperationInput<typeof getTaskOperation>) =>
+    forMember(session, (tx, actorId) => {
+      const row = ownedTask(tx, actorId, input.task_id)
+      return taskView(row, tx.tasks.deliveries(row.task.id), clock())
+    })
 
   return {
     submitTask,
@@ -122,10 +137,39 @@ export function createTaskOperations(deps: WorkspaceDependencies & { catalog: Pi
         return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null }
       })
     },
-    getTask(session: LocalSession, input: OperationInput<typeof getTaskOperation>) {
+    getTask,
+    async inspectTask(session: LocalSession, input: OperationInput<typeof getTaskOperation>) {
+      const row = forMember(session, (tx, actorId) => ownedTask(tx, actorId, input.task_id))
+      await deps.execution?.inspect(row)
+      return getTask(session, input)
+    },
+    listSessionEvents(session: LocalSession, input: OperationInput<typeof sessionEventsOperation>):
+      OperationOutput<typeof sessionEventsOperation> {
       return forMember(session, (tx, actorId) => {
-        const row = ownedTask(tx, actorId, input.task_id)
-        return taskView(row, tx.tasks.deliveries(row.task.id), clock())
+        const row = tx.tasks.findSession(actorId, input.session_id)
+        if (!row) throw new PlatformError('RESOURCE_NOT_FOUND')
+        ownedSpace(tx, actorId, row.task.workspaceId)
+        const high_watermark = { event_id: row.eventId, sequence: row.session.lastSequence }
+        const after = input.after_event_id ? tx.tasks.eventSequence(row.session.id, input.after_event_id) : 0
+        const gap = (from: number, to: number): OperationOutput<typeof sessionEventsOperation> => {
+          const snapshot = taskView(row, tx.tasks.deliveries(row.task.id), clock())
+          return { frames: [{ kind: 'gap', from_sequence: from, to_sequence: to,
+            reason: '游标无法恢复，请使用任务快照。', snapshot }], high_watermark, next_cursor: null }
+        }
+        if (after === undefined) return gap(1, high_watermark.sequence)
+        const limit = input.limit ?? 50
+        const frames = tx.tasks.events(row, after, limit)
+        let expectedSequence = after + 1
+        for (const { event } of frames) {
+          if (event.sequence > expectedSequence) return gap(expectedSequence, event.sequence - 1)
+          expectedSequence++
+        }
+        if (frames.length < limit && expectedSequence <= high_watermark.sequence) {
+          return gap(expectedSequence, high_watermark.sequence)
+        }
+        const last = frames.at(-1)?.event
+        return { frames, high_watermark, next_cursor: last && last.sequence < high_watermark.sequence
+          ? { event_id: last.event_id, sequence: last.sequence } : null }
       })
     },
     cancelTask(session: LocalSession, input: OperationInput<typeof cancelTaskOperation>, metadata: CommandMetadata) {
@@ -134,12 +178,16 @@ export function createTaskOperations(deps: WorkspaceDependencies & { catalog: Pi
         return acceptCommand(tx.requests, {
           actorId, operation: cancelTaskOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash: hash(JSON.stringify([input.task_id, input.expected_revision, input.reason ?? null])),
-        }, clock, newId, id => cancelView(ownedTask(tx, actorId, id)), now => {
+        }, clock, newId, id => cancelView(tx, ownedTask(tx, actorId, id)), now => {
           if (row.task.revision !== input.expected_revision) throw new PlatformError('REVISION_CONFLICT')
-          if (row.execution.state === 'Cancelled') return { resourceId: row.task.id, result: cancelView(row) }
-          if (!canCancelBeforeSend(row)) throw new PlatformError('CAPABILITY_REQUIRED')
-          tx.tasks.change(row, { state: 'Cancelled', now, eventId: newId() })
-          return { resourceId: row.task.id, result: cancelView(ownedTask(tx, actorId, row.task.id)) }
+          if (canCancelBeforeSend(row)) {
+            tx.tasks.change(row, { state: 'Cancelled', now, eventId: newId() })
+          } else if (deps.execution && ['Starting', 'Running'].includes(row.execution.state)) {
+            tx.tasks.change(row, { state: 'Interrupting', now, eventId: newId(), commandId: newId(), reason: 'user_request' })
+          } else if (!['Cancelled', 'Interrupting', 'Interrupted', 'TimedOut'].includes(row.execution.state)) {
+            throw new PlatformError('CAPABILITY_REQUIRED')
+          }
+          return { resourceId: row.task.id, result: cancelView(tx, ownedTask(tx, actorId, row.task.id)) }
         })
       })
     },

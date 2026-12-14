@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, gt, lt, notExists, or, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { alias } from 'drizzle-orm/sqlite-core'
-import { deliverySummarySchema } from '@mofang/contracts/public'
+import { deliverySummarySchema, sessionEventSchema } from '@mofang/contracts/public'
 import type { LocalTransaction } from '@mofang/platform-core/dependencies'
 import { deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
-import { commands, executions, sessions, snapshots } from './schema/execution.js'
+import { commands, executions, receipts, sessions, snapshots } from './schema/execution.js'
 import { tasks } from './schema/tasks.js'
 
 const spec = alias(snapshots, 'fixed_spec')
@@ -14,8 +14,23 @@ const environment = alias(snapshots, 'last_environment')
 const history = alias(snapshots, 'environment_history')
 const occupied = alias(executions, 'occupied')
 
-const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided', Failed: 'voided' }
-const taskResult = { Queued: 'pending', Preparing: 'pending', Starting: 'pending', Cancelled: 'cancelled', Failed: 'execution_failed' } as const
+const occupiedStates = sql`('Preparing','Starting','Running','WaitingApproval','Interrupting','Recovering','Unknown','NeedsAttention','Finalizing')`
+const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const
+const terminalResults = { Cancelled: 'cancelled', Interrupted: 'interrupted', TimedOut: 'timed_out' } as const
+const dispatched = ['Starting', 'Running', 'Interrupting', 'Recovering', 'NeedsAttention', 'Unknown']
+const validOrigins: Record<Parameters<LocalTransaction['tasks']['change']>[1]['state'], readonly string[]> = {
+  Queued: ['Preparing'],
+  Preparing: ['Queued'],
+  Starting: ['Preparing'],
+  Running: ['Starting', 'Recovering', 'Unknown'],
+  Cancelled: ['Queued', 'Preparing'],
+  Interrupting: ['Starting', 'Running'],
+  Unknown: ['Starting', 'Running', 'Interrupting', 'Recovering', 'NeedsAttention'],
+  Interrupted: dispatched,
+  TimedOut: dispatched,
+  Finalizing: dispatched,
+  Failed: ['Preparing', ...dispatched],
+}
 
 export function createTasksRepo(database: () => BetterSQLite3Database): LocalTransaction['tasks'] {
   function query() {
@@ -54,6 +69,41 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
     findOwned(ownerId, taskId) {
       return query().where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId))).get()
     },
+    findSession(ownerId, sessionId) {
+      return query().where(and(eq(tasks.ownerId, ownerId), eq(sessions.id, sessionId))).get()
+    },
+    occupied() {
+      return query().where(sql`${executions.state} in ${occupiedStates}`).get()
+    },
+    eventSequence(sessionId, eventId) {
+      return database().select({ sequence: events.sequence }).from(events)
+        .where(and(eq(events.sessionId, sessionId), eq(events.id, eventId))).get()?.sequence
+    },
+    events(row, after, limit) {
+      return database().select().from(events).where(and(eq(events.sessionId, row.session.id), gt(events.sequence, after)))
+        .orderBy(asc(events.sequence)).limit(limit).all().map(event => ({
+          kind: 'event', task_revision: event.taskRevision,
+          event: sessionEventSchema.parse({
+            event_id: event.id, session_id: event.sessionId, execution_id: event.executionId, task_id: row.task.id,
+            sequence: event.sequence, event_version: event.eventVersion, event_type: event.eventType, source: event.source,
+            payload: JSON.parse(event.payloadJson), occurred_at: new Date(event.occurredAt).toISOString(),
+            received_at: new Date(event.receivedAt).toISOString(),
+          }),
+        }))
+    },
+    interrupt(executionId) {
+      return database().select().from(commands).where(and(eq(commands.executionId, executionId), eq(commands.kind, 'interrupt'))).get()
+    },
+    markCommand(id, phase, previous, sent) {
+      database().update(commands).set({
+        phase, ...(sent ? { generation: sent.generation, sentAt: sent.now } : {}),
+      }).where(and(eq(commands.id, id), eq(commands.phase, previous))).run()
+    },
+    recordReceipt(receipt) {
+      return database().insert(receipts).values(receipt).onConflictDoNothing({
+        target: [receipts.generation, receipts.executionId, receipts.sourceKey],
+      }).run().changes === 1
+    },
     listOwned(ownerId, workspaceId, after, limit) {
       const boundary = after && or(lt(tasks.updatedAt, after.task.updatedAt),
         and(eq(tasks.updatedAt, after.task.updatedAt), lt(tasks.id, after.task.id)))
@@ -69,8 +119,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
       const db = database()
       const boundary = after && or(gt(executions.createdAt, after.execution.createdAt),
         and(eq(executions.createdAt, after.execution.createdAt), gt(executions.id, after.execution.id)))
-      const noOccupant = notExists(db.select({ id: occupied.id }).from(occupied).where(sql`${occupied.state} in
-        ('Preparing','Starting','Running','WaitingApproval','Interrupting','Recovering','Unknown','NeedsAttention','Finalizing')`))
+      const noOccupant = notExists(db.select({ id: occupied.id }).from(occupied).where(sql`${occupied.state} in ${occupiedStates}`))
       const notCooling = sql`coalesce(julianday(json_extract(${environment.contentJson}, '$.queue_wait.cooldown_until'))
         <= julianday(${new Date(now).toISOString()}), 1)`
       return query().where(and(eq(executions.state, 'Queued'), eq(commands.phase, 'pending'), noOccupant, boundary, notCooling))
@@ -79,33 +128,53 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
     change(current, change) {
       const { task, execution, session, start } = current
       const { state, now, eventId } = change
+      if (!validOrigins[state].includes(execution.state)) throw new Error('Invalid execution transition')
       const db = database()
       const revision = task.revision + 1
       const executionRevision = execution.revision + 1
       const sequence = session.lastSequence + 1
-      const result = taskResult[state]
-      const terminal = state === 'Cancelled' || state === 'Failed'
+      const failurePhase = state === 'Failed' ? change.phase ?? 'preparation' : null
+      const result = state === 'Failed' ? failurePhase === 'delivery' ? 'delivery_failed' : 'execution_failed'
+        : state in terminalResults ? terminalResults[state as keyof typeof terminalResults] : 'pending'
+      const outcome = state === 'Finalizing' || failurePhase === 'delivery' ? 'normal'
+        : state === 'Interrupted' || state === 'TimedOut' ? 'interrupted'
+          : failurePhase === 'execution' ? 'failed' : state === 'Unknown' ? 'unknown' : null
       const changed = db.update(executions).set({
-        state, revision: executionRevision, finishedAt: terminal ? now : null,
-        failurePhase: state === 'Failed' ? 'preparation' : null, errorCode: state === 'Failed' ? change.errorCode : null,
+        state, revision: executionRevision, finishedAt: result !== 'pending' ? now : null, runtimeOutcome: outcome,
+        failurePhase, errorCode: state === 'Failed' || state === 'Unknown' ? change.errorCode : null,
+        ...(state === 'Starting' ? { deadlineAt: now + change.timeoutMs } : {}),
+        ...(state === 'Running' ? { startedAt: execution.startedAt ?? now } : {}),
+        ...(state === 'Interrupting' ? { stopRequestedAt: now, stopReason: change.reason } : {}),
+        ...(state === 'Finalizing' || (outcome && result !== 'pending')
+          ? { runtimeEndedAt: now } : {}),
       }).where(and(eq(executions.id, execution.id), eq(executions.revision, execution.revision),
         eq(executions.state, execution.state))).run()
-      const command = db.update(commands).set({ phase: commandPhase[state], revision: executionRevision,
-        generation: state === 'Starting' ? change.generation : null,
-      }).where(and(eq(commands.id, start.id), eq(commands.phase, start.phase))).run()
+      if (state in commandPhase || failurePhase === 'preparation' && start.generation === null) {
+        const command = db.update(commands).set({
+          phase: state === 'Failed' ? 'voided' : commandPhase[state as keyof typeof commandPhase], revision: executionRevision,
+          generation: state === 'Starting' ? change.generation : null, sentAt: state === 'Starting' ? now : null,
+        }).where(and(eq(commands.id, start.id), eq(commands.phase, start.phase))).run()
+        if (command.changes !== 1) throw new Error('Stale dispatch command')
+      }
+      if (state === 'Interrupting') {
+        db.insert(commands).values({ id: change.commandId, executionId: execution.id, kind: 'interrupt',
+          dedupeKey: 'stop', revision: executionRevision, payloadJson: JSON.stringify({ reason: change.reason }), createdAt: now }).run()
+      }
       const projection = db.update(tasks).set({ revision, result, updatedAt: now })
         .where(and(eq(tasks.id, task.id), eq(tasks.revision, task.revision))).run()
       const cursor = db.update(sessions).set({ lastSequence: sequence })
         .where(and(eq(sessions.id, session.id), eq(sessions.lastSequence, session.lastSequence))).run()
-      if ([changed, command, projection, cursor].some(write => write.changes !== 1)) throw new Error('Stale task transition')
+      if ([changed, projection, cursor].some(write => write.changes !== 1)) throw new Error('Stale task transition')
       if (state === 'Queued' && change.snapshot) {
         db.insert(snapshots).values({ ...change.snapshot, executionId: execution.id, kind: 'environment',
           sequence, capturedAt: now }).run()
       }
       db.insert(events).values({
         id: eventId, sessionId: session.id, executionId: execution.id, sequence, taskRevision: revision,
-        eventType: 'execution.state_changed', source: 'platform', sourceKey: eventId,
-        payloadJson: JSON.stringify({ execution_state: state, task_result: result }), occurredAt: now, receivedAt: now,
+        eventType: state === 'Finalizing' ? 'runtime.finished' : 'execution.state_changed',
+        source: state === 'Finalizing' ? 'adapter' : 'platform', sourceKey: eventId,
+        payloadJson: JSON.stringify(state === 'Finalizing' ? { outcome: change.evidence.outcome }
+          : { execution_state: state, task_result: result }), occurredAt: now, receivedAt: now,
       }).run()
     },
   }

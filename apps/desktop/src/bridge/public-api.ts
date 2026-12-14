@@ -2,7 +2,7 @@ import type { PlatformClient } from '@mofang/client'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation,
-  cancelTaskOperation, getTaskOperation, listTasksOperation, submitTaskOperation,
+  cancelTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, sessionEventsOperation, submitTaskOperation,
   renameWorkspaceOperation, type ApiError,
 } from '@mofang/contracts/public'
 
@@ -16,6 +16,8 @@ export const desktopOperations = {
   listTasks: listTasksOperation,
   getTask: getTaskOperation,
   cancelTask: cancelTaskOperation,
+  inspectTask: inspectTaskOperation,
+  listSessionEvents: sessionEventsOperation,
   createWorkspace: createWorkspaceOperation,
   renameWorkspace: renameWorkspaceOperation,
   lookupRequest: lookupRequestOperation,
@@ -26,8 +28,9 @@ export const operationChannel = (name: string) => 'mofang:' + name
 export type DesktopResult<Data> = { request_id: string; trace_id: string } &
   ({ ok: true; data: Data } | { ok: false; error: ApiError })
 
-export type DesktopClient = Pick<PlatformClient, keyof typeof desktopOperations>
+type DesktopOperations = Pick<PlatformClient, keyof typeof desktopOperations>
+export type DesktopClient = DesktopOperations & Pick<PlatformClient, 'watchSession'>
 export type DesktopBridge = {
-  [Key in keyof DesktopClient]: (...input: Parameters<DesktopClient[Key]>) =>
-    Promise<DesktopResult<Awaited<ReturnType<DesktopClient[Key]>>>>
+  [Key in keyof DesktopOperations]: (...input: Parameters<DesktopOperations[Key]>) =>
+    Promise<DesktopResult<Awaited<ReturnType<DesktopOperations[Key]>>>>
 }

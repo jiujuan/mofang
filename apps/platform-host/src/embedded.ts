@@ -2,14 +2,16 @@ import type {} from 'electron'
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, initializePiPreset, workerUnavailable,
+import { createExecutionControl, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, createTaskQueue,
+  initializePiPreset, workerUnavailable,
   type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
 import { attachPort, hostMessage, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
 import type { HostMessage } from '@mofang/contracts/internal'
 import type { PlatformStatus } from '@mofang/contracts/public'
 import { createDesktopDispatch } from './desktop-dispatch.js'
-import { probeWorker } from './worker-probe.js'
+import { probeWorker, requestWorker } from './worker-probe.js'
+import { stageCandidate } from './stage-candidate.js'
 
 function verifyProof(challengeId: string, proof: LocalProof) {
   try {
@@ -44,18 +46,44 @@ function start() {
     ...services, probe: () => workerPort && workerGeneration && worker === 'ready'
       ? probeWorker(workerPort, workerGeneration) : Promise.resolve(workerUnavailable),
   })
-  const tasks = createTaskOperations({ ...services, catalog })
-  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks)
+  const dispatchEnabled = !process.argv.includes('--smoke-no-dispatch')
+  const execution = createExecutionControl({
+    ...services, queue: createTaskQueue({ ...services, catalog }),
+    connection() {
+      const port = workerPort
+      const generation = workerGeneration
+      if (!port || !generation || worker !== 'ready') return
+      return {
+        generation, isCurrent: () => workerPort === port && worker === 'ready',
+        send: command => port.postMessage(command), inspect: command => requestWorker(port, command, 2000),
+      }
+    },
+    stage: (id, body, digest) => stageCandidate(dataRoot, id, body, digest),
+  })
+  const tasks = createTaskOperations({ ...services, catalog, execution })
+  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true)
   const installation = identity.prepare()
   const generation = randomUUID()
   let challengeId: string | undefined = generation
+  let shutdownDeadline: number | undefined
+  const timer = setInterval(() => {
+    if (session && dispatchEnabled) {
+      void execution.tick(session).catch(() => console.error('Platform execution tick failed'))
+    }
+    if (shutdownDeadline !== undefined && (!execution.hasActiveRun || Date.now() >= shutdownDeadline)) {
+      clearInterval(timer)
+      workerPort?.close()
+      storage.close()
+      process.exit(0)
+    }
+  }, 250)
 
   const send = (message: HostMessage) => process.parentPort.postMessage(hostMessage.parse(message))
   process.parentPort.on('message', ({ data, ports }) => {
     if (ports.length === 0 && shutdownHost.safeParse(data).success) {
-      workerPort?.close()
-      storage.close()
-      process.exit(0)
+      execution.beginShutdown()
+      shutdownDeadline ??= Date.now() + 8500
+      return
     }
 
     const proof = localProofRequest.safeParse(data)
@@ -103,11 +131,15 @@ function start() {
         return
       }
       worker = 'ready'
+      port.on('message', ({ data }) => {
+        try { execution.receive(data) } catch { console.error('Platform execution evidence could not be committed') }
+      })
     })
     port.on('close', () => {
       workerPort = undefined
       workerGeneration = undefined
       worker = 'offline'
+      execution.disconnect()
     })
     port.start()
   })

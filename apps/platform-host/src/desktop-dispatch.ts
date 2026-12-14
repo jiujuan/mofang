@@ -2,6 +2,7 @@ import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, getTaskOperation, cancelTaskOperation,
+  inspectTaskOperation, sessionEventsOperation,
   operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
 import { desktopReply, desktopRequest, type DesktopReply, type DesktopRequest } from '@mofang/contracts/internal'
@@ -27,10 +28,12 @@ export function createDesktopDispatch(
   platform: WorkspacePlatform, authorize: (session: LocalSession) => unknown, newId: () => string,
   catalog?: Pick<PiCatalog, 'listAgents' | 'getAgentRunSummary'>,
   tasks?: TaskOperations,
+  executionEnabled = false,
 ) {
   const registrations = [
     register(getStatusOperation, () => platform.getStatus()),
-    register(getCapabilitiesOperation, () => ({ schema_version: 1 as const, model_binding_selection: Boolean(tasks), event_versions: [] })),
+    register(getCapabilitiesOperation, () => ({ schema_version: 1 as const, model_binding_selection: Boolean(tasks),
+      event_versions: executionEnabled ? [1] : [] })),
     register(listWorkspacesOperation, platform.listWorkspaces),
     register(createWorkspaceOperation, platform.createWorkspace),
     register(renameWorkspaceOperation, platform.renameWorkspace),
@@ -42,6 +45,8 @@ export function createDesktopDispatch(
     ...(tasks ? [
       register(submitTaskOperation, tasks.submitTask), register(listTasksOperation, tasks.listTasks),
       register(getTaskOperation, tasks.getTask), register(cancelTaskOperation, tasks.cancelTask),
+      ...(executionEnabled ? [register(inspectTaskOperation, tasks.inspectTask),
+        register(sessionEventsOperation, tasks.listSessionEvents)] : []),
     ] : []),
   ]
   const operations = new Map(registrations.map(operation => [operation.name, operation.run]))

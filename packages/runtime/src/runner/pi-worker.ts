@@ -84,8 +84,8 @@ export function createPiWorker(generation: string, send: (report: WorkerReport) 
         run.control = undefined
         exitUnconfirmed = !ownedExit
         run.diagnostics = diagnostics
-        const state: WorkerRunState = evidence.outcome === 'unknown'
-          ? unconfirmed(evidence.reason, run.observedAt) : { state: 'finished', evidence }
+        const state: WorkerRunState = !ownedExit ? unconfirmed('identity_unconfirmed', run.observedAt)
+          : evidence.outcome === 'unknown' ? unconfirmed(evidence.reason, run.observedAt) : { state: 'finished', evidence }
         publish(run, evidence.outcome === 'interrupted' && run.interrupt ? run.interrupt : command, state)
       }).catch(() => {
         // A closed transport may reject publication after resources have already been released.

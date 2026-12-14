@@ -8,12 +8,19 @@ export const canCancelBeforeSend = (row: TaskRecord) => (row.execution.state ===
 export function taskReceipt(row: TaskRecord, delivery_items: TaskReceipt['delivery_items']): TaskReceipt {
   const { task, session, execution } = row
   const execution_state = execution.state as TaskReceipt['execution_state']
+  const actions = canCancelBeforeSend(row) || execution_state === 'Starting' || execution_state === 'Running' ? ['cancel']
+    : execution_state === 'Unknown' || execution_state === 'NeedsAttention' ? ['inspect'] : []
+  const connection: Partial<Record<TaskReceipt['execution_state'], TaskReceipt['connection_state']>> = {
+    Starting: 'connecting', Running: 'connected', Interrupting: 'suspect', Recovering: 'suspect',
+    Unknown: 'disconnected', NeedsAttention: 'disconnected', Finalizing: 'closed', Cancelled: 'closed',
+    Failed: 'closed', Interrupted: 'closed', TimedOut: 'closed', Succeeded: 'closed',
+  }
   return {
     task_id: task.id, agent_version_id: task.agentVersionId, session_id: session.id, execution_id: execution.id,
     revision: task.revision, execution_state,
     task_result: task.result as TaskReceipt['task_result'],
-    connection_state: execution_state === 'Starting' ? 'connecting' : 'not_started',
-    approval_summary: [], delivery_items, allowed_actions: canCancelBeforeSend(row) ? ['cancel'] : [],
+    connection_state: connection[execution_state] ?? 'not_started',
+    approval_summary: [], delivery_items, allowed_actions: actions,
     diagnostic_id: task.diagnosticId, event_cursor: { sequence: session.lastSequence, event_id: row.eventId },
   }
 }
@@ -39,8 +46,9 @@ export function taskView(row: TaskRecord, deliveries: TaskReceipt['delivery_item
     run_summary: 'Pi RPC',
     runtime_outcome: execution.runtimeOutcome as TaskView['runtime_outcome'],
     failure_phase: execution.failurePhase as TaskView['failure_phase'],
-    last_trusted_at: null,
-    review_summary: execution.failurePhase === 'preparation'
-      ? '投递前复核未通过。' : null,
+    last_trusted_at: execution.startedAt === null ? null : new Date(execution.runtimeEndedAt ?? execution.startedAt).toISOString(),
+    review_summary: execution.state === 'Unknown' ? '执行状态待核查，当前名额仍被占用。'
+      : execution.state === 'Finalizing' && execution.stopRequestedAt !== null ? '执行已自然结束，本次停止未生效。'
+        : execution.errorCode,
   }
 }

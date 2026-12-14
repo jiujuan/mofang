@@ -1,6 +1,6 @@
 # Mofang Desktop MVP v0.1 开发入口
 
-> 2026-12-14 · T01–T07 已实施并验证 · T06 提交 `d76697a` · Windows Desktop 优先
+> 2026-12-15 · T01–T08 已实施并验证 · Windows Desktop 优先
 
 从 [00 实现方案](00-Implementation-Plan.md) 开始。下列 T01–T12 对应 Pi 单轮交付先导。产品 V1.0 的双引擎、附件、原任务续聊和同空间并发纳入 [首版承接计划](00-Implementation-Plan.md#13-承接产品-v10-首版)。用户在左栏创建工作空间，在中栏选 Pi、Provider 和模型并输入问题，在右栏核对状态和保存 `result.md`。每次发送创建独立 Task。首期通过本机 Magpie 访问 Agnes 2.5 Flash 和 Agnes 3.0 Flash。
 
@@ -17,7 +17,7 @@
 | V01-T05 | [提供 Pi 预置版本、Provider 目录与访问限制](tasks/05-pi-catalog-and-model-access.md) | T01、T04 | 已通过离线、Windows Desktop 和本机只读验收 |
 | V01-T06 | [原子受理任务、列表查询与单并发排队](tasks/06-task-acceptance-and-queue.md) | T05 | 已通过集成、契约和 Windows Desktop 验收 |
 | V01-T07 | [实现隔离的 Pi RPC Worker](tasks/07-pi-rpc-worker.md) | T01、T02 | 已通过离线、真实 Pi 回环和 Windows 冒烟验收 |
-| V01-T08 | [串联执行事件、停止、超时与重启恢复](tasks/08-execution-events-and-recovery.md) | T06、T07 | 待实施 |
+| V01-T08 | [串联执行事件、停止、超时与重启恢复](tasks/08-execution-events-and-recovery.md) | T06、T07 | 已通过执行恢复集成测试和 Windows IPC 冒烟 |
 | V01-T09 | [生成、核验、预览和另存 result.md](tasks/09-result-delivery.md) | T08 | 待实施 |
 | V01-T10 | [实现 Desktop 三栏与空间导航](tasks/10-desktop-workbench.md) | T04 | 待实施 |
 | V01-T11 | [接入中栏提问、任务跟踪与右栏交付](tasks/11-task-composer-and-results.md) | T09、T10 | 待实施 |
@@ -34,11 +34,15 @@ flowchart LR
 
 ## 建议执行顺序
 
+首个闭环按 T08 → T09 → T11 → T12 推进。T10 在 T04 的工作空间 IPC 基础上开展，完成后与 T11 集成。
+
 T05 本机只读验收确认 Desktop 可读取唯一的 Pi 预置和三个策略内候选，当前推理授权均未验证。T01 曾确认 `agnes-cn` 可服务两个 Agnes 模型，`agnes/agnes-3.0-flash` 曾返回 401，跨 Provider 成功留待 T12。参见 [T05 实施记录](tasks/05-pi-catalog-and-model-access.md#9-实现记录)及 [Pi 与 Magpie 证据](evidence/pi-magpie.md)。
 
 T06 已接通 Desktop 任务受理、回执、查询和排队取消。事务回滚、单槽领取和发送竞争使用临时 SQLite 与可控接收器验收。Windows 冒烟验证了 Host 重连和应用重启后的回执恢复。真实 Worker 投递由 T08 接线。参见 [T06 实施记录](tasks/06-task-acceptance-and-queue.md#9-实现记录)。
 
 T07 的隔离 Worker 已用 Pi 1.10.0 和回环替身验证成功、限流失败和中断，三种场景各发送一次精确路由请求。T08 可使用 Worker 的状态与结束证据完成持久化调度和恢复。参见 [T07 实施记录](tasks/07-pi-rpc-worker.md#9-实现记录)。
+
+T08 已把执行命令、Worker 证据、停止意图和任务时间线接入 Host。可信完成进入 `Finalizing`，按执行标识和摘要暂存候选，由 T09 接续登记并交付。参见 [T08 实施记录](tasks/08-execution-events-and-recovery.md#9-实现记录)。
 
 1. **先消除接入风险**。T01 与 T02 可同时启动。T01 先交付离线探测、路由清单和实测方法。缺少推理权限时标注受限，T05、T07 仍可使用固定样本开发，T12 保留真实验收缺口。
 2. **跑通第一条可见业务流程**。T03 → T04 → T10，实现新建空间、切换和重启保留。同期可按 T07 验证 Worker 最小执行。
