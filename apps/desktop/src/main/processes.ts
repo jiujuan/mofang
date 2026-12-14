@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { app, MessageChannelMain, safeStorage, utilityProcess } from 'electron'
@@ -30,6 +31,7 @@ function startConnection(profile: string) {
     serviceName: 'Mofang Platform',
   })
   let worker: Electron.UtilityProcess | undefined
+  let workerExited: Promise<boolean> | undefined
   let running = true
   let rpc: ReturnType<typeof createHostRpc> | undefined
   let closing: Promise<void> | undefined
@@ -39,7 +41,6 @@ function startConnection(profile: string) {
   function disconnect() {
     connection.abort()
     rpc?.disconnect()
-    worker?.kill()
   }
   host.once('error', disconnect)
   host.once('exit', () => {
@@ -68,7 +69,10 @@ function startConnection(profile: string) {
     signal.throwIfAborted()
     rpc = createHostRpc(challenge.id, request => host.postMessage(request))
     host.on('message', rpc.receive)
-    worker = utilityProcess.fork(entry('worker'), [], { serviceName: 'Mofang Worker' })
+    const runtime = join(profile, 'runtime')
+    mkdirSync(runtime, { recursive: true, mode: 0o700 })
+    worker = utilityProcess.fork(entry('worker'), [runtime], { serviceName: 'Mofang Worker' })
+    workerExited = new Promise(resolve => worker?.once('exit', code => resolve(code === 0)))
     worker.on('error', () => console.error('Mofang Worker unavailable'))
     const { port1, port2 } = new MessageChannelMain()
     const init = attachPort.parse({ kind: 'attach', generation: randomUUID(), version: 1 })
@@ -78,7 +82,6 @@ function startConnection(profile: string) {
   }
 
   async function stopHost() {
-    disconnect()
     if (!running) return
     try {
       host.postMessage(shutdownHost.parse({ kind: 'platform.shutdown', version: 1 }))
@@ -92,6 +95,19 @@ function startConnection(profile: string) {
     if (running) throw new Error('Platform did not shut down')
   }
 
+  async function stopConnection() {
+    disconnect()
+    let workerStopped: boolean
+    try {
+      await stopHost()
+    } finally {
+      // Closing the Host port lets the Worker close Pi and remove its private directory.
+      workerStopped = workerExited ? await Promise.race([workerExited, delay(6500, false, { ref: false })]) : true
+      if (!workerStopped) worker?.kill()
+    }
+    if (!workerStopped) throw new Error('Worker did not confirm shutdown')
+  }
+
   const ready = authenticate().catch((error: unknown) => {
     if (!connection.signal.aborted) {
       console.error(error instanceof LocalCredentialError ? error.message : 'Local authentication could not complete')
@@ -100,7 +116,7 @@ function startConnection(profile: string) {
     throw error
   })
   return {
-    ready, close: () => closing ??= stopHost(), disconnected: () => connection.signal.aborted,
+    ready, close: () => closing ??= stopConnection(), disconnected: () => connection.signal.aborted,
     terminate: () => {
       host.kill()
       return exited

@@ -1,17 +1,27 @@
 import { execFile } from 'node:child_process'
+import { realpath } from 'node:fs/promises'
 import { request as requestHttp } from 'node:http'
 import { request as requestHttps } from 'node:https'
 import process from 'node:process'
+import { join } from 'node:path'
 import { URL } from 'node:url'
 import { promisify } from 'node:util'
-import { loopbackOrigin, probeError, readBounded, routes } from './pi-probe-rpc.mjs'
+import { absoluteSearchDirectories, loopbackOrigin, probeError, readBounded, routes, trustedPath } from './pi-probe-rpc.mjs'
 
 const cli = process.platform === 'win32' ? 'magpie.com' : 'magpie'
 const { AbortSignal } = globalThis
 const runFile = promisify(execFile)
-export const magpieCommand = async (args, signal) => (await runFile(cli, args, {
-  windowsHide: true, timeout: 5000, maxBuffer: 2 * 1024 * 1024, signal,
-})).stdout
+export async function magpieCommand(args, signal) {
+  const cwd = await realpath(process.cwd())
+  for (const directory of absoluteSearchDirectories()) {
+    signal?.throwIfAborted()
+    const entry = await trustedPath(join(directory, cli), cwd).catch(() => null)
+    if (entry) return (await runFile(entry, args, {
+      windowsHide: true, timeout: 5000, maxBuffer: 2 * 1024 * 1024, signal,
+    })).stdout
+  }
+  throw probeError('ENOENT')
+}
 
 export async function getJson(origin, path, signal) {
   const budget = AbortSignal.timeout(3000)

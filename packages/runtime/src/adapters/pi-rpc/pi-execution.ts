@@ -1,0 +1,199 @@
+import { Buffer } from 'node:buffer'
+import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contracts/internal'
+import { locatePiGateway } from './magpie-probe.js'
+import { findPi, launchPi, piProvider, routes, supportedPiVersion } from './pi-probe-rpc.mjs'
+import { abortable, connectPiRpc } from './rpc-client.js'
+
+type Plan = Extract<WorkerCommand, { command: 'start' }>['plan']
+type UnknownEvidence = Extract<RuntimeEvidence, { outcome: 'unknown' }>
+type Diagnostics = NonNullable<WorkerReport['diagnostics']>
+type Phase = 'starting' | 'running'
+const maxAnswerBytes = 1024 * 1024
+
+const unknown = (reason: UnknownEvidence['reason']): UnknownEvidence => ({ outcome: 'unknown', evidence: 'unconfirmed', reason })
+const notStarted = (code: Extract<RuntimeEvidence, { evidence: 'not_started' }>['code']): RuntimeEvidence =>
+  ({ outcome: 'failed', evidence: 'not_started', code })
+const settledFailure = (code: Extract<RuntimeEvidence, { evidence: 'settled_with_failure' }>['code']): RuntimeEvidence =>
+  ({ outcome: 'failed', evidence: 'settled_with_failure', code })
+const object = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+
+export function createPiExecution(plan: Plan, onPhase: (state: Phase) => void, {
+  find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent,
+  setupMs = 15_000, executionMs = 120_000, stopMs = 5_000, exitGraceMs = 1500,
+}: {
+  find?: typeof findPi
+  locateGateway?: typeof locatePiGateway
+  launch?: typeof launchPi
+  parent?: string
+  setupMs?: number
+  executionMs?: number
+  stopMs?: number
+  exitGraceMs?: number
+} = {}) {
+  const cancel = new AbortController()
+  let rpc: ReturnType<typeof connectPiRpc> | undefined
+  let cleanup: (() => Promise<void>) | undefined
+  let promptSent = false
+  let nativeStarted = false
+  let nativeEnded = false
+  let disposition: 'started' | 'queued' | undefined
+  let settled: boolean | undefined
+  let toolUsed = false
+  let assistant: { reason: unknown; text: string } | undefined
+  let interrupt: { id: string; accepted: Promise<boolean> } | undefined
+  let finalizing = false
+  let reportedRunning = false
+  let settle!: () => void
+  const settlement = new Promise<void>(resolve => { settle = resolve })
+
+  function reportRunning() {
+    if (!reportedRunning && !interrupt && (disposition === 'started' || (disposition === 'queued' && nativeStarted))) {
+      reportedRunning = true
+      onPhase('running')
+    }
+  }
+
+  function observe(event: { type: string } & Record<string, unknown>) {
+    if (!promptSent || settled !== undefined) return
+    switch (event.type) {
+      case 'agent_start':
+        nativeStarted = true
+        reportRunning()
+        break
+      case 'message_end': {
+        const message = object(event.message)
+        toolUsed ||= message?.role === 'toolResult'
+        if (message?.role === 'assistant') {
+          const parts = Array.isArray(message.content) ? message.content.map(object) : []
+          toolUsed ||= message.stopReason === 'toolUse' || parts.some(part => part?.type === 'toolCall')
+          assistant = {
+            reason: message.stopReason,
+            text: parts.map(part => part?.type === 'text' && typeof part.text === 'string' ? part.text : '').join(''),
+          }
+        }
+        break
+      }
+      case 'tool_execution_start':
+      case 'tool_execution_update':
+      case 'tool_execution_end':
+        toolUsed = true
+        break
+      case 'agent_end':
+        nativeEnded = true
+        break
+      case 'agent_settled':
+        settled = event.aborted as boolean
+        settle()
+        break
+      case 'auto_retry_start':
+      case 'auto_retry_end':
+        throw new Error('unexpected_pi_retry')
+    }
+  }
+
+  async function run(): Promise<RuntimeEvidence> {
+    if (!routes.includes(plan.route)) return notStarted('routing_unavailable')
+    const setup = AbortSignal.any([cancel.signal, AbortSignal.timeout(setupMs)])
+    const [pi, gateway] = await abortable(Promise.all([find(), locateGateway(plan.route, setup)]), setup)
+    if (!pi || pi.version !== supportedPiVersion) return notStarted('runtime_unavailable')
+    if (!gateway) return notStarted('routing_unavailable')
+    // launch owns its cleanup on a failed or cancelled setup.
+    const launched = await launch(pi, {
+      origin: gateway.origin, route: plan.route, signal: setup, stderr: 'pipe', parent,
+      switchTo: undefined, localKey: 'mofang-local', maxTokens: 4096, headers: { 'x-magpie-account': gateway.accountPin },
+    })
+    cleanup = launched.cleanup
+    rpc = connectPiRpc(launched.child, observe)
+    await rpc.request('set_auto_retry', { enabled: false }, setup)
+    const state = object(await rpc.request('get_state', {}, setup))
+    const model = object(state?.model)
+    if (model?.provider !== piProvider || model.id !== plan.route) return notStarted('model_mismatch')
+    if (state?.autoCompactionEnabled !== false || state.isStreaming === true) return notStarted('rpc_setup_failed')
+    setup.throwIfAborted()
+    const budget = AbortSignal.timeout(executionMs)
+    const signal = AbortSignal.any([cancel.signal, budget])
+    onPhase('starting')
+    setup.throwIfAborted()
+    const message = plan.instructions ? plan.goal + '\n\n' + plan.instructions : plan.goal
+    promptSent = true
+    const ack = object(await rpc.request('prompt', { message }, signal))
+    if (ack?.disposition === 'handled' && !nativeStarted && settled === undefined) return notStarted('prompt_handled')
+    if (ack?.disposition !== 'started' && ack?.disposition !== 'queued') return unknown('protocol_error')
+    disposition = ack.disposition
+    reportRunning()
+    await abortable(Promise.race([settlement, rpc.failed]), signal)
+    const issue = rpc.issue()
+    if (issue === 'protocol_error') return unknown(issue)
+    if (settled === undefined) return unknown(issue ?? 'missing_settled')
+    if (disposition === 'queued' && !nativeStarted) return unknown('missing_settled')
+    if (settled) {
+      if (nativeEnded && assistant?.reason === 'aborted' && interrupt && await interrupt.accepted) {
+        return { outcome: 'interrupted', evidence: 'settled_aborted', interrupt_command_id: interrupt.id }
+      }
+      return unknown('missing_settled')
+    }
+    if (!nativeEnded) return unknown('missing_settled')
+    if (toolUsed) return settledFailure('invalid_answer')
+    if (assistant?.reason === 'error') return settledFailure('request_failed')
+    if (assistant?.reason === 'length') return settledFailure('stream_incomplete')
+    if (assistant?.reason !== 'stop' || !assistant.text.trim() || Buffer.byteLength(assistant.text) > maxAnswerBytes) {
+      return settledFailure('invalid_answer')
+    }
+    return { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: assistant.text }
+  }
+
+  const done = Promise.resolve().then(async () => {
+    let evidence: RuntimeEvidence
+    const diagnostics: Diagnostics = []
+    try {
+      evidence = await run()
+    } catch (error) {
+      if (object(error)?.code === 'pi_cleanup_failed') diagnostics.push('cleanup_failed')
+      const reason = cancel.signal.aborted || (error instanceof Error && error.name === 'TimeoutError')
+        ? 'timeout' : rpc?.issue() ?? 'protocol_error'
+      evidence = promptSent ? unknown(reason) : notStarted('rpc_setup_failed')
+    }
+    finalizing = true
+    if (!promptSent && interrupt) {
+      evidence = { outcome: 'interrupted', evidence: 'stopped_before_prompt', interrupt_command_id: interrupt.id }
+    }
+    // Only an observed exit before our teardown can explain an unsolicited process failure.
+    const exit = rpc?.exit()
+    if (evidence.outcome === 'unknown' && evidence.reason === 'connection_lost' && exit && (exit.code !== null || exit.signal)) {
+      evidence = { outcome: 'failed', evidence: 'owned_process_exited', exit_code: exit.code, signal: exit.signal }
+    }
+    let ownedExit = !rpc
+    try {
+      if (rpc) ownedExit = await rpc.close(exitGraceMs)
+      if (!ownedExit) throw new Error('pi_exit_unconfirmed')
+      await cleanup?.()
+    } catch {
+      diagnostics.push('cleanup_failed')
+    }
+    const stderr = rpc?.stderrDiagnostic()
+    if (stderr) diagnostics.push(stderr)
+    return { evidence, diagnostics, ownedExit }
+  })
+
+  return {
+    done,
+    interrupt(commandId: string) {
+      if (interrupt || finalizing) return
+      if (!promptSent || !rpc) {
+        interrupt = { id: commandId, accepted: Promise.resolve(true) }
+        cancel.abort()
+      } else {
+        const stopBudget = AbortSignal.timeout(stopMs)
+        const request = rpc.request('abort', {}, stopBudget)
+        interrupt = { id: commandId, accepted: request.then(() => true, () => false) }
+        void abortable(settlement, stopBudget).catch(() => cancel.abort())
+      }
+      return interrupt.accepted
+    },
+    close() {
+      if (!finalizing) cancel.abort()
+      return done
+    },
+  }
+}

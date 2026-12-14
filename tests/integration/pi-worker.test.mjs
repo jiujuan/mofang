@@ -1,0 +1,288 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, URL } from 'node:url'
+import { test } from 'node:test'
+import { createPiWorker } from '../../packages/runtime/dist/runner/index.js'
+import { createRpcDecoder } from '../../packages/runtime/dist/adapters/pi-rpc/rpc-client.js'
+import { findPi, launchPi, routes } from '../../tooling/probes/pi-rpc.mjs'
+import { parseWorkerReport, parseWorkerResponse } from '../../packages/contracts/dist/internal/index.js'
+import { mockGateway } from '../fixtures/runtime/pi/gateway.mjs'
+
+const peer = fileURLToPath(new URL('../fixtures/runtime/pi/worker-peer.mjs', import.meta.url))
+const route = routes[0]
+const { AbortSignal } = globalThis
+const terminal = report => report.run.state === 'finished' || report.run.state === 'unknown'
+
+async function fixture(t, scenario, options = {}) {
+  const parent = await mkdtemp(join(await realpath(tmpdir()), 'mofang-worker-test-'))
+  const scenarioPath = join(parent, 'peer.txt')
+  await writeFile(scenarioPath, scenario)
+  const generation = randomUUID()
+  const reports = []
+  const listeners = new Set()
+  const worker = createPiWorker(generation, report => {
+    reports.push(report)
+    for (const listener of listeners) listener(report)
+  }, { execution: {
+    parent, find: async () => ({ entry: peer, version: '1.10.0' }),
+    locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }), ...options,
+  } })
+  t.after(async () => {
+    await worker.close()
+    await rm(parent, { recursive: true, force: true })
+  })
+  const command = (details = {}) => ({
+    kind: 'worker.command', version: 1, generation, command_id: randomUUID(), ...details,
+  })
+  const start = (plan = {}) => command({
+    command: 'start', execution_id: randomUUID(), revision: 3,
+    plan: { runtime: 'pi', runtime_profile_id: 'profile', model_binding_id: 'binding', route,
+      goal: '示例正文 --not-an-argument', ...plan },
+  })
+  const followup = (item, kind, details = {}) => command({
+    command: kind, execution_id: item.execution_id, revision: kind === 'interrupt' ? 4 : item.revision,
+    ...(kind === 'interrupt' ? { reason: 'user_request' } : {}), ...details,
+  })
+  async function waitReport(item, predicate = terminal) {
+    const matches = report => report.execution_id === item.execution_id && predicate(report)
+    const prior = reports.find(matches)
+    if (prior) return prior
+    const signal = AbortSignal.timeout(8000)
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        listeners.delete(listener)
+        reject(new Error('Expected Worker report did not arrive'))
+      }
+      function listener(report) {
+        if (!matches(report)) return
+        signal.removeEventListener('abort', abort)
+        listeners.delete(listener)
+        resolve(report)
+      }
+      listeners.add(listener)
+      signal.addEventListener('abort', abort, { once: true })
+    })
+  }
+  const observed = async () => (await readFile(join(parent, 'observed.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  async function clean() {
+    assert.equal((await readdir(parent)).some(file => file.startsWith('mofang-pi-')), false)
+  }
+  return { command, start, followup, worker, reports, waitReport, observed, clean, parent }
+}
+
+test('start deduplicates once per execution, resolves early events and uses a fresh private Pi process', async t => {
+  const f = await fixture(t, 'normal')
+  const a = f.start({ instructions: '补充说明' })
+  const first = await f.worker.handle(a)
+  assert.equal(parseWorkerResponse(first, a)?.ok, true)
+  assert.deepEqual(await f.worker.handle(a), first)
+  assert.equal((await f.worker.handle({ ...a, plan: { ...a.plan, goal: 'different' } })).code, 'invalid_state')
+  assert.equal((await f.worker.handle({ ...a, command_id: randomUUID() })).code, 'invalid_state')
+  assert.equal((await f.worker.handle(f.start())).code, 'invalid_state')
+  const final = await f.waitReport(a)
+  assert.ok(parseWorkerReport(final, a))
+  assert.deepEqual(final.run, { state: 'finished', evidence: {
+    outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '收到 😀',
+  } })
+  assert.deepEqual(final.diagnostics, ['stderr_truncated'])
+  assert.doesNotMatch(JSON.stringify(f.reports), /opaque private|not a result|示例正文/)
+  assert.deepEqual(f.reports.map(report => report.run.state), ['preparing', 'starting', 'running', 'finished'])
+  assert.equal(new Set(f.reports.map(report => report.source_key)).size, f.reports.length)
+  assert.deepEqual((await f.worker.handle(f.followup(a, 'inspect'))).run, final.run)
+  await f.clean()
+
+  const b = f.start({ route: routes[1], goal: '不同正文' })
+  assert.equal((await f.worker.handle(b)).ok, true)
+  await f.waitReport(b)
+  assert.deepEqual(await f.worker.handle(a), first)
+  const observed = await f.observed()
+  const launches = observed.filter(value => value.cwd)
+  assert.equal(launches.length, 2)
+  assert.notEqual(launches[0].cwd, launches[1].cwd)
+  assert.notEqual(launches[0].pid, launches[1].pid)
+  for (const [index, run] of launches.entries()) {
+    assert.equal(run.agentDir, join(run.cwd, 'agent'))
+    assert.ok(['--no-session', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files']
+      .every(flag => run.args.includes(flag)))
+    assert.doesNotMatch(run.args.join(' '), /示例正文|不同正文|补充说明/)
+    const allowedKeys = /^(systemroot|windir|systemdrive|path|home|homedrive|homepath|logonserver|userdomain|username|userprofile|appdata|localappdata|xdg_config_home|xdg_data_home|xdg_cache_home|pwd|temp|tmp|tmpdir|no_color)$/i
+    assert.deepEqual(run.env.filter(key => !allowedKeys.test(key)), [])
+    assert.equal(run.privateEnvironment, true)
+    assert.deepEqual(run.settings.retry, { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 100000 } })
+    assert.equal(run.settings.compaction.enabled, false)
+    const providers = Object.entries(run.models.providers)
+    assert.equal(providers.length, 1)
+    assert.equal(providers[0][0], 'mofang-magpie')
+    assert.deepEqual(providers[0][1].models.map(model => model.id), [routes[index]])
+    assert.deepEqual(providers[0][1].headers, { 'x-magpie-account': 'agnes-cn/fixture' })
+  }
+  assert.deepEqual(observed.filter(item => item.type === 'prompt').map(item => item.message),
+    ['示例正文 --not-an-argument\n\n补充说明', '不同正文'])
+  assert.ok(observed.filter(item => item.type === 'set_auto_retry').every(item => !item.enabled))
+  await f.clean()
+})
+
+test('Pi identity and settings failures stop before prompt, and unverified routes never spawn', async t => {
+  for (const [scenario, code] of [['wrong_model', 'model_mismatch'], ['compaction', 'rpc_setup_failed'],
+    ['mismatched_response', 'rpc_setup_failed'], ['handled', 'prompt_handled']]) {
+    await t.test(scenario, async t => {
+      const f = await fixture(t, scenario)
+      const start = f.start()
+      await f.worker.handle(start)
+      assert.deepEqual((await f.waitReport(start)).run.evidence, { outcome: 'failed', evidence: 'not_started', code })
+      assert.equal((await f.observed()).filter(item => item.type === 'prompt').length, scenario === 'handled' ? 1 : 0)
+      await f.clean()
+    })
+  }
+  const f = await fixture(t, 'normal', { locateGateway: async () => undefined })
+  const start = f.start()
+  await f.worker.handle(start)
+  assert.equal((await f.waitReport(start)).run.evidence.code, 'routing_unavailable')
+  await assert.rejects(f.observed(), { code: 'ENOENT' })
+  assert.equal(await f.worker.handle(f.start({ route: 'auto/flash' })), undefined)
+  await f.clean()
+})
+
+test('settlement distinguishes completion, incomplete output, unexpected tools, exit and timeout', async t => {
+  const evidence = {
+    queued: { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '收到 😀' },
+    queued_only: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'missing_settled' },
+    empty: { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' },
+    tool: { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' },
+    truncated: { outcome: 'failed', evidence: 'settled_with_failure', code: 'stream_incomplete' },
+    error: { outcome: 'failed', evidence: 'settled_with_failure', code: 'request_failed' },
+    end_only: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'timeout' },
+    exit: { outcome: 'failed', evidence: 'owned_process_exited', exit_code: 3, signal: null },
+  }
+  for (const [scenario, expected] of Object.entries(evidence)) {
+    await t.test(scenario, async t => {
+      const f = await fixture(t, scenario, { executionMs: 250 })
+      const cmd = f.start()
+      await f.worker.handle(cmd)
+      assert.deepEqual((await f.waitReport(cmd)).run.evidence, expected)
+      if (scenario === 'queued_only') assert.equal(f.reports.some(report => report.run.state === 'running'), false)
+      await f.clean()
+    })
+  }
+})
+
+test('interrupt uses only the owned run and correlates abort settlement even before the abort response', async t => {
+  const f = await fixture(t, 'stop')
+  const start = f.start()
+  await f.worker.handle(start)
+  await f.waitReport(start, report => report.run.state === 'running')
+  const stop = f.followup(start, 'interrupt')
+  assert.equal(await f.worker.handle({ ...stop, generation: randomUUID() }), undefined)
+  assert.equal((await f.worker.handle({ ...stop, revision: 2, command_id: randomUUID() })).code, 'stale_revision')
+  assert.equal((await f.worker.handle({ ...stop, execution_id: 'wrong', command_id: randomUUID() })).code, 'execution_mismatch')
+  const [first, repeat] = await Promise.all([f.worker.handle(stop), f.worker.handle(stop)])
+  assert.deepEqual(repeat, first)
+  assert.equal(parseWorkerResponse(first, stop)?.ok, true)
+  const final = await f.waitReport(start)
+  assert.ok(parseWorkerReport(final, stop))
+  assert.deepEqual(final.run.evidence, { outcome: 'interrupted', evidence: 'settled_aborted', interrupt_command_id: stop.command_id })
+  assert.deepEqual((await f.observed()).filter(item => item.type === 'abort'), [{ type: 'abort' }])
+  const inspect = f.followup(start, 'inspect', { revision: 4, previous_generation: randomUUID() })
+  assert.equal((await f.worker.handle(inspect)).run.evidence.reason, 'identity_unconfirmed')
+  await f.clean()
+})
+
+test('stop before prompt, stop timeout, close and cleanup failures retain distinct evidence', async t => {
+  await t.test('before prompt', async t => {
+    const f = await fixture(t, 'normal', { locateGateway: (_route, signal) => new Promise(resolve => {
+      if (signal.aborted) resolve(undefined)
+      else signal.addEventListener('abort', () => resolve(undefined), { once: true })
+    }) })
+    const start = f.start()
+    await f.worker.handle(start)
+    const stop = f.followup(start, 'interrupt')
+    assert.equal((await f.worker.handle(stop)).ok, true)
+    assert.equal((await f.waitReport(start)).run.evidence.evidence, 'stopped_before_prompt')
+    await assert.rejects(f.observed(), { code: 'ENOENT' })
+  })
+  await t.test('abort response timeout', async t => {
+    const f = await fixture(t, 'hold', { stopMs: 100 })
+    const start = f.start()
+    await f.worker.handle(start)
+    await f.waitReport(start, report => report.run.state === 'running')
+    assert.equal((await f.worker.handle(f.followup(start, 'interrupt'))).ok, false)
+    assert.equal((await f.waitReport(start)).run.evidence.reason, 'timeout')
+    assert.equal((await f.observed()).filter(item => item.type === 'abort').length, 1)
+    await f.clean()
+  })
+  await t.test('close active process', async t => {
+    const f = await fixture(t, 'hold')
+    const start = f.start()
+    await f.worker.handle(start)
+    await f.waitReport(start, report => report.run.state === 'running')
+    const stop = f.command({ command: 'close' })
+    assert.equal((await f.worker.handle(stop)).disposition, 'closed')
+    assert.equal((await f.waitReport(start)).run.state, 'unknown')
+    assert.equal((await f.worker.handle(f.start())).code, 'invalid_state')
+    await f.clean()
+  })
+  await t.test('cleanup failure diagnostic', async t => {
+    const f = await fixture(t, 'normal', { launch: async (...args) => {
+      const launched = await launchPi(...args)
+      return { ...launched, cleanup: async () => {
+        await launched.cleanup()
+        throw new Error('opaque filesystem error')
+      } }
+    } })
+    const start = f.start()
+    await f.worker.handle(start)
+    const result = await f.waitReport(start)
+    assert.deepEqual(result.diagnostics, ['cleanup_failed', 'stderr_truncated'])
+    assert.doesNotMatch(JSON.stringify(result), /opaque filesystem error/)
+  })
+})
+
+const pi = await findPi()
+test('installed Pi completes, fails on limit or stops through loopback with one exact request per execution',
+  { skip: pi?.version !== '1.10.0' && 'Pi 1.10.0 required for the real Worker fixture' }, async t => {
+    for (const [scenario, outcome] of [['normal', 'normal'], ['limited', 'failed'], ['hold', 'interrupted']]) {
+      await t.test(scenario, async t => {
+        const gateway = await mockGateway(scenario)
+        t.after(gateway.close)
+        const nativeEvents = []
+        const f = await fixture(t, scenario, {
+          find: async () => pi, locateGateway: async () => ({ origin: gateway.origin, accountPin: 'agnes-cn/fixture' }),
+          launch: async (...args) => {
+            const launched = await launchPi(...args)
+            const decoder = createRpcDecoder(record => {
+              if (record.type === 'response' && ['prompt', 'abort'].includes(record.command)) {
+                nativeEvents.push(record.command + '.response')
+              } else if (['agent_start', 'message_end', 'agent_end', 'agent_settled'].includes(record.type) ||
+                  record.type.startsWith('auto_retry_')) nativeEvents.push(record.type)
+            })
+            launched.child.stdout.on('data', chunk => decoder.push(chunk))
+            return launched
+          },
+        })
+        const start = f.start({ route: routes[1], goal: 'Reply with exactly MOFANG_OK.' })
+        const first = await f.worker.handle(start)
+        assert.equal(first.ok, true)
+        assert.deepEqual(await f.worker.handle(start), first)
+        await f.waitReport(start, report => report.run.state === 'running')
+        if (scenario === 'hold') {
+          await gateway.onRequest
+          assert.equal((await f.worker.handle(f.followup(start, 'interrupt'))).ok, true)
+        }
+        const result = await f.waitReport(start)
+        assert.equal(result.run.evidence.outcome, outcome)
+        if (scenario === 'normal') assert.equal(result.run.evidence.candidate_text, 'MOFANG_OK')
+        if (scenario === 'limited') assert.deepEqual(result.run.evidence,
+          { evidence: 'settled_with_failure', outcome: 'failed', code: 'request_failed' })
+        assert.deepEqual(gateway.requests, [{ model: routes[1], stream: true, hasTools: false }])
+        assert.deepEqual(gateway.accountPins, ['agnes-cn/fixture'])
+        assert.deepEqual(nativeEvents.filter(event => event !== 'message_end'), [
+          'prompt.response', 'agent_start', 'agent_end', 'agent_settled', ...(scenario === 'hold' ? ['abort.response'] : []),
+        ])
+        assert.equal(nativeEvents.filter(event => event === 'message_end').length, 3)
+        await f.clean()
+      })
+    }
+  })

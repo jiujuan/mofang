@@ -4,6 +4,7 @@ import { listen, readBounded } from '../../../../tooling/probes/pi-rpc.mjs'
 
 export async function mockGateway(scenario) {
   const requests = []
+  const accountPins = []
   let started
   const onRequest = new Promise(resolve => { started = resolve })
   const server = createServer(async (request, response) => {
@@ -13,6 +14,7 @@ export async function mockGateway(scenario) {
     }
     const input = JSON.parse(await readBounded(request))
     requests.push({ model: input.model, stream: input.stream, hasTools: !!input.tools?.length })
+    accountPins.push(request.headers['x-magpie-account'] ?? null)
     const status = { auth: 401, denied: 403, limited: 429, quota: 429, failed: 503 }[scenario]
     if (status) {
       response.writeHead(status, { 'content-type': 'application/json', 'retry-after': '90' })
@@ -37,7 +39,7 @@ export async function mockGateway(scenario) {
   })
   const origin = await listen(server)
   return {
-    origin, requests, onRequest,
+    origin, requests, accountPins, onRequest,
     close: () => {
       server.close()
       server.closeAllConnections()

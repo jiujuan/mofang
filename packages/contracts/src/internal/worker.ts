@@ -84,7 +84,15 @@ export const runtimeEvidenceSchema = z.discriminatedUnion('evidence', [
     exit_code: z.int().nullable(), signal: stableIdSchema.nullable(),
   }),
   z.strictObject({
+    outcome: z.literal('failed'), evidence: z.literal('not_started'),
+    code: z.enum(['runtime_unavailable', 'routing_unavailable', 'model_mismatch', 'rpc_setup_failed', 'prompt_handled']),
+  }),
+  z.strictObject({
     outcome: z.literal('interrupted'), evidence: z.literal('settled_aborted'),
+    interrupt_command_id: z.uuid(),
+  }),
+  z.strictObject({
+    outcome: z.literal('interrupted'), evidence: z.literal('stopped_before_prompt'),
     interrupt_command_id: z.uuid(),
   }),
   unconfirmedEvidenceSchema,
@@ -99,6 +107,8 @@ export const workerRunStateSchema = z.discriminatedUnion('state', [
   }),
 ])
 
+const workerDiagnostics = z.array(z.enum(['stderr_output', 'stderr_truncated', 'cleanup_failed'])).max(2).optional()
+
 export const workerResponseSchema = z.union([
   failureWithoutRun,
   failureWithRun,
@@ -112,6 +122,7 @@ export const workerResponseSchema = z.union([
   }),
   z.strictObject({
     ...responseFields, ...execution, ok: z.literal(true), command: z.literal('inspect'), run: workerRunStateSchema,
+    diagnostics: workerDiagnostics,
   }),
   z.strictObject({ ...responseFields, ok: z.literal(true), command: z.literal('close'), disposition: z.literal('closed') }),
 ])
@@ -123,12 +134,14 @@ export const workerReportSchema = z.strictObject({
   source_key: stableIdSchema,
   occurred_at: timestampSchema,
   run: workerRunStateSchema,
+  diagnostics: workerDiagnostics,
 })
 
 export type WorkerCommand = z.output<typeof workerCommandSchema>
 export type WorkerResponse = z.output<typeof workerResponseSchema>
 export type WorkerReport = z.output<typeof workerReportSchema>
 export type RuntimeEvidence = z.output<typeof runtimeEvidenceSchema>
+export type WorkerRunState = z.output<typeof workerRunStateSchema>
 
 export function parseWorkerCommand(value: unknown, generation: string): WorkerCommand | null {
   const parsed = workerCommandSchema.safeParse(value)

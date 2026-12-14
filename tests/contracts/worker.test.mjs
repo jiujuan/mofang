@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { hostMessage, localProofRequest, workerHello } from '../../packages/contracts/dist/internal/index.js'
+import { hostMessage, localProofRequest, workerHello, workerReportSchema } from '../../packages/contracts/dist/internal/index.js'
 import { getStatusOperation, operationResponseSchema } from '../../packages/contracts/dist/public/index.js'
 import { createWorkerHello } from '../../packages/runtime/dist/runner/index.js'
 
@@ -23,6 +23,23 @@ test('status responses exclude native handles and paths', () => {
   assert.ok(schema.safeParse(response).success)
   response.data.path = 'private'
   assert.equal(schema.safeParse(response).success, false)
+})
+
+test('Worker reports distinguish preparation failures and early stops and accept only known diagnostics', () => {
+  const failure = { outcome: 'failed', evidence: 'not_started', code: 'model_mismatch' }
+  const stopped = { outcome: 'interrupted', evidence: 'stopped_before_prompt', interrupt_command_id: randomUUID() }
+  const report = {
+    kind: 'worker.report', version: 1, generation: randomUUID(), command_id: randomUUID(), execution_id: randomUUID(),
+    revision: 1, source_key: 'report-1', occurred_at: '2026-12-14T00:00:00Z', diagnostics: ['cleanup_failed'],
+  }
+  const parse = evidence => workerReportSchema.safeParse({ ...report, run: { state: 'finished', evidence } })
+  assert.equal(parse(failure).success, true)
+  assert.equal(parse(stopped).success, true)
+  assert.equal(parse({ ...failure, stderr: 'private' }).success, false)
+  assert.equal(parse({ ...stopped, interrupt_command_id: undefined }).success, false)
+  assert.equal(workerReportSchema.safeParse({
+    ...report, run: { state: 'finished', evidence: failure }, diagnostics: ['raw stderr'],
+  }).success, false)
 })
 
 test('the versioned Main–Host handshake accepts verification material only', () => {

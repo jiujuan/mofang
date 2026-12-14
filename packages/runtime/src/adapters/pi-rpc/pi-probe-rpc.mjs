@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -9,7 +9,8 @@ import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { URL } from 'node:url'
 
-const provider = 'mofang-magpie'
+export const piProvider = 'mofang-magpie'
+export const supportedPiVersion = '1.10.0'
 const probeKey = 'mofang-loopback-probe'
 const maxBytes = 2 * 1024 * 1024
 const isolationFlags = [
@@ -34,29 +35,46 @@ export function loopbackOrigin(value) {
   return url.origin
 }
 
+function contains(parent, path) {
+  const rel = relative(parent, path)
+  return !isAbsolute(rel) && rel.split(process.platform === 'win32' ? '\\' : '/')[0] !== '..'
+}
+
+export async function trustedPath(path, cwd, directory = false) {
+  const canonical = await realpath(path)
+  const info = await stat(canonical)
+  if (contains(cwd, canonical) || (directory ? !info.isDirectory() : !info.isFile())) return null
+  if (process.getuid && ((info.uid !== 0 && info.uid !== process.getuid()) || (info.mode & 0o022))) return null
+  return canonical
+}
+
+export function absoluteSearchDirectories() {
+  return (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)
+}
+
 export async function findPi() {
   const packageName = '@earendil-works/pi-coding-agent'
-  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-    if (!isAbsolute(dir)) continue
-    try {
-      const candidates = [join(dir, 'node_modules', packageName),
-        join(dir, '..', 'lib', 'node_modules', packageName)]
-      if (process.platform !== 'win32') {
-        const cli = await realpath(join(dir, 'pi')).catch(() => null)
-        if (cli) candidates.unshift(dirname(dirname(dirname(cli))))
-      }
-      for (const path of candidates) {
-        const root = await realpath(path).catch(() => null)
+  const cwd = await realpath(process.cwd())
+  for (const dir of absoluteSearchDirectories()) {
+    const candidates = [join(dir, 'node_modules', packageName), join(dir, '..', 'lib', 'node_modules', packageName)]
+    if (process.platform !== 'win32') {
+      const cli = await realpath(join(dir, 'pi')).catch(() => null)
+      if (cli) candidates.unshift(dirname(dirname(dirname(cli))))
+    }
+    for (const path of candidates) {
+      try {
+        const root = await trustedPath(path, cwd, true)
         if (!root) continue
-        const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+        const manifestPath = await trustedPath(join(root, 'package.json'), cwd)
+        if (!manifestPath || !contains(root, manifestPath)) continue
+        const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
         if (manifest.name !== packageName || typeof manifest.bin?.pi !== 'string' ||
             !/^\d+\.\d+\.\d+$/.test(manifest.version)) continue
-        const entry = await realpath(resolve(root, manifest.bin.pi))
-        const rel = relative(root, entry)
-        if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return { entry, version: manifest.version }
+        const entry = await trustedPath(resolve(root, manifest.bin.pi), cwd)
+        if (entry && contains(root, entry)) return { entry, version: manifest.version }
+      } catch {
+        continue
       }
-    } catch {
-      continue
     }
   }
   return null
@@ -64,9 +82,14 @@ export async function findPi() {
 
 function safeEnvironment(root) {
   const system = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    /^(systemroot|windir)$/i.test(key)))
+    /^(systemroot|windir|systemdrive)$/i.test(key)))
+  // libuv fills certain missing Windows keys from the parent environment.
+  const windows = process.platform === 'win32' ? {
+    HOMEDRIVE: '', HOMEPATH: root, LOGONSERVER: '', USERDOMAIN: '', USERNAME: '',
+  } : {}
   return {
-    ...system, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), HOME: root, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root,
+    ...system, ...windows, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+    PATH: root, HOME: root, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root,
     XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root,
     PWD: root, TEMP: root, TMP: root, TMPDIR: root, NO_COLOR: '1',
   }
@@ -88,17 +111,52 @@ export function rpcRecord(line) {
   return value
 }
 
+export async function launchPi(pi, {
+  origin, route, switchTo, localKey = probeKey, signal, stderr = 'ignore', parent = tmpdir(), maxTokens = 128, headers,
+}) {
+  if (!routes.includes(route) || (switchTo && !routes.includes(switchTo))) throw probeError('invalid_route')
+  if (pi.version !== supportedPiVersion || !isAbsolute(pi.entry)) throw probeError('unsupported_pi_version')
+  const baseUrl = loopbackOrigin(origin) + '/v1'
+  const root = await mkdtemp(join(await realpath(parent), 'mofang-pi-'))
+  const cleanup = () => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  try {
+    signal?.throwIfAborted()
+    const agentDir = join(root, 'agent')
+    await mkdir(agentDir, { mode: 0o700 })
+    // Wait for both writes before cleaning up on a partial failure.
+    const files = await Promise.allSettled([
+      writeFile(join(agentDir, 'settings.json'), JSON.stringify({
+        retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 100_000 } },
+        compaction: { enabled: false },
+      }), { mode: 0o600 }),
+      writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { [piProvider]: {
+        baseUrl, api: 'openai-completions', apiKey: localKey, ...(headers ? { headers } : {}),
+        models: [...new Set([route, switchTo].filter(Boolean))]
+          .map(id => ({ id, name: id, input: ['text'], maxTokens, contextWindow: 32000 })),
+      } } }), { mode: 0o600 }),
+    ])
+    if (files.some(file => file.status === 'rejected')) throw probeError('pi_configuration_failed')
+    signal?.throwIfAborted()
+    const child = spawn(process.execPath, [pi.entry, ...isolationFlags, '--agent-dir', agentDir,
+      '--provider', piProvider, '--model', route], {
+      cwd: root, env: safeEnvironment(root), shell: false, windowsHide: true,
+      stdio: ['pipe', 'pipe', stderr],
+    })
+    return { child, cleanup }
+  } catch (error) {
+    try { await cleanup() } catch { throw probeError('pi_cleanup_failed') }
+    throw error
+  }
+}
+
 const knownEvents = new Set([
   'agent_start', 'turn_start', 'message_start', 'message_update', 'message_end',
   'turn_end', 'agent_end', 'agent_settled', 'auto_retry_start', 'auto_retry_end',
 ])
 
 export async function runPi(pi, { origin, route, switchTo, localKey = probeKey, onRequest, terminate = false, signal }) {
-  if (!routes.includes(route) || (switchTo && !routes.includes(switchTo))) throw probeError('invalid_route')
-  if (pi.version !== '1.10.0') throw probeError('unsupported_pi_version')
-  const baseUrl = loopbackOrigin(origin) + '/v1'
-  const root = await mkdtemp(join(tmpdir(), 'mofang-pi-'))
   let child
+  let cleanup
   let closed
   let watchdog
   const events = []
@@ -106,27 +164,9 @@ export async function runPi(pi, { origin, route, switchTo, localKey = probeKey, 
   const result = { events, unknownEvents: 0, autoRetryEvents: 0 }
   const stop = () => child?.kill()
   try {
-    signal?.throwIfAborted()
-    signal?.addEventListener('abort', stop, { once: true })
-    const agentDir = join(root, 'agent')
-    await mkdir(agentDir)
-    await Promise.all([
-      writeFile(join(agentDir, 'settings.json'), JSON.stringify({
-        retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 100_000 } },
-        compaction: { enabled: false },
-      })),
-      writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { [provider]: {
-        baseUrl, api: 'openai-completions', apiKey: localKey,
-        models: [...new Set([route, switchTo].filter(Boolean))]
-          .map(id => ({ id, name: id, input: ['text'], maxTokens: 128, contextWindow: 32000 })),
-      } } })),
-    ])
-    signal?.throwIfAborted()
-    child = spawn(process.execPath, [pi.entry, ...isolationFlags, '--agent-dir', agentDir,
-      '--provider', provider, '--model', route], {
-      cwd: root, env: safeEnvironment(root), shell: false, windowsHide: true,
-      stdio: ['pipe', 'pipe', 'ignore'],
-    })
+    const launched = await launchPi(pi, { origin, route, switchTo, localKey, signal, headers: undefined })
+    child = launched.child
+    cleanup = launched.cleanup
     let sequence = 0
     let failure
     let resolveSettled
@@ -144,6 +184,8 @@ export async function runPi(pi, { origin, route, switchTo, localKey = probeKey, 
     }))
     child.on('error', () => fail('pi_spawn_failed'))
     child.stdin.on('error', () => fail('pi_stdin_failed'))
+    signal?.addEventListener('abort', stop, { once: true })
+    if (signal?.aborted) stop()
     watchdog = setTimeout(() => { fail('pi_setup_timeout'); stop() }, 15_000)
     let partial = ''
     let bytes = 0
@@ -201,11 +243,11 @@ export async function runPi(pi, { origin, route, switchTo, localKey = probeKey, 
         child.stdin.write(JSON.stringify({ ...data, type, id }) + '\n')
       })
     }
-    const matches = (model, expected) => model?.provider === provider && model.id === expected
+    const matches = (model, expected) => model?.provider === piProvider && model.id === expected
     let state = await command('get_state')
     if (!matches(state?.model, route)) throw probeError('rpc_model_mismatch')
     if (switchTo) {
-      if (!matches(await command('set_model', { provider, modelId: switchTo }), switchTo)) {
+      if (!matches(await command('set_model', { provider: piProvider, modelId: switchTo }), switchTo)) {
         throw probeError('rpc_model_mismatch')
       }
     }
@@ -251,7 +293,7 @@ export async function runPi(pi, { origin, route, switchTo, localKey = probeKey, 
         await closed
       }
     }
-    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    await cleanup?.()
   }
 }
 
