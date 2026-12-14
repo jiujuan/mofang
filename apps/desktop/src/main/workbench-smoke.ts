@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { commandMetadataSchema, operationFailure, type Operation } from '@mofang/contracts/public'
+import type { BrowserWindow } from 'electron'
+import type { startServices } from './processes.js'
+
+type HostInvoke = ReturnType<typeof startServices>['invoke']
+
+export function workbenchSmokeFixture(hostInvoke: HostInvoke) {
+  let statuses = 0
+  let lists = 0
+  let loseCreateReply = true
+  let pauseNextList: Promise<void> | undefined
+  return {
+    pauseListUntil(released: Promise<void>) { pauseNextList = released },
+    async invoke(operation: Operation, input: unknown, metadata: unknown, signal: AbortSignal) {
+      const trace = randomUUID()
+      if (operation.name === 'platform.getStatus') {
+        statuses++
+        if (statuses <= 2) return {
+          ok: true as const, request_id: trace, trace_id: trace,
+          data: { initialized: false, database: statuses === 1 ? 'unavailable' : 'ready', worker: 'starting' },
+        }
+      }
+      if (operation.name === 'workspaces.list') {
+        lists++
+        if (lists === 1) return operationFailure(trace, trace, 'PLATFORM_UNAVAILABLE', 'transport')
+        const pause = pauseNextList
+        pauseNextList = undefined
+        const result = await hostInvoke(operation, input, metadata, signal)
+        await pause
+        return result
+      }
+      const result = await hostInvoke(operation, input, metadata, signal)
+      if (operation.name === 'workspaces.create' && result.ok && loseCreateReply) {
+        loseCreateReply = false
+        const request = commandMetadataSchema.parse(metadata)
+        return operationFailure(request.request_id, trace, 'PLATFORM_TIMEOUT', 'transport', true)
+      }
+      return result
+    },
+  }
+}
+
+function renderer(window: BrowserWindow) {
+  const { webContents } = window
+  async function evaluate<T>(expression: string): Promise<T> {
+    const reply: { value: T } | { error: string } = await webContents.executeJavaScript(`(async () => {
+      try { return { value: await (${expression}) } }
+      catch (error) { return { error: String(error) } }
+    })()`)
+    if ('error' in reply) throw new Error(`Workbench renderer: ${reply.error} [${expression}]`)
+    return reply.value
+  }
+  async function waitFor(expression: string, label: string) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await evaluate(`Boolean(${expression})`)) return
+      await delay(40)
+    }
+    throw new Error(`Desktop workbench smoke timed out waiting for ${label}`)
+  }
+  const element = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`
+  const button = (label: string) => `[aria-label="${label}"]`
+  const click = async (selector: string) => {
+    await evaluate(`(() => { const target = ${element(selector)}; target.focus(); target.click() })()`)
+  }
+  const clickText = async (label: string) => {
+    await evaluate(`(() => {
+      const target = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === ${JSON.stringify(label)})
+      target.focus()
+      target.click()
+    })()`)
+  }
+  const text = (value: string) => `document.body.innerText.includes(${JSON.stringify(value)})`
+  const field = 'dialog[open] input'
+  const active = (selector: string) => `document.activeElement === ${element(selector)}`
+  const type = async (selector: string, value: string) => {
+    await evaluate(`(() => { const field = ${element(selector)}; field.focus(); field.select() })()`)
+    await webContents.debugger.sendCommand('Input.insertText', { text: value })
+  }
+  const key = async (key: 'Escape' | 'Enter' | 'Tab', code: number) => {
+    await webContents.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: key === 'Enter' ? 'keyDown' : 'rawKeyDown',
+      key, code: key, windowsVirtualKeyCode: code, ...(key === 'Enter' ? { text: '\r' } : {}),
+    })
+    await webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code })
+  }
+  const current = () => evaluate<string>("document.querySelector('[data-current-workspace]').dataset.currentWorkspace")
+  const defaultId = () => evaluate<string>("(async () => (await window.desktop.listWorkspaces({})).data.items.find(item => item.is_default).workspace_id)()")
+  const ready = 'document.querySelector("[data-ready=true]")'
+  return { evaluate, waitFor, button, click, clickText, text, field, active, type, key, current, defaultId, ready }
+}
+
+async function capture(window: BrowserWindow, name: string) {
+  const directory = process.env.MOFANG_WORKBENCH_EVIDENCE_DIR
+  if (!directory) return
+  await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+  const image = await window.webContents.capturePage(undefined, { stayHidden: true })
+  assert.ok(!image.isEmpty(), `Missing ${name} workbench screenshot`)
+  await writeFile(join(directory, `workbench-${name}.png`), image.toPNG())
+}
+
+async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof renderer>) {
+  const { evaluate, waitFor, button, click, active, key } = ui
+  const context = '[aria-label="打开任务详情"]'
+  const dimensions = await evaluate<{ width: number, height: number, sidebar: number, context: number, canvas: number }>(`({
+    width: innerWidth, height: innerHeight,
+    sidebar: document.querySelector('aside.workbench-sidebar')?.clientWidth,
+    context: document.querySelector('aside.workbench-context')?.clientWidth,
+    canvas: document.querySelector('.workbench-main').clientWidth
+  })`)
+  assert.equal(Math.abs(dimensions.width - 1152) <= 4 && Math.abs(dimensions.height - 760) <= 4, true, JSON.stringify(dimensions))
+  assert.deepEqual([dimensions.sidebar, dimensions.context, dimensions.canvas], [195, 291, dimensions.width - 552])
+  const pinned = `(() => {
+    const composer = document.querySelector('.workbench-composer').getBoundingClientRect()
+    const history = document.querySelector('.workbench-history').getBoundingClientRect()
+    return composer.top === history.bottom && composer.bottom <= innerHeight
+      && document.documentElement.scrollWidth === innerWidth
+  })()`
+  assert.equal(await evaluate(pinned), true)
+  await capture(window, 'default')
+  await click(button('关闭任务详情'))
+  await waitFor(active(context), 'focus after collapsing detail panel')
+  await click(context)
+  await waitFor(active(button('关闭任务详情')), 'focus in reopened detail panel')
+
+  window.setContentSize(956, 620)
+  await waitFor("innerWidth >= 952 && innerWidth <= 960 && document.querySelector('[aria-label=打开任务详情]')", 'compact window')
+  await click(context)
+  await waitFor("document.querySelector('dialog.workbench-context[open]')", 'detail drawer')
+  await waitFor(active(button('关闭任务详情')), 'drawer close focus')
+  await capture(window, 'compact')
+  await key('Escape', 27)
+  await waitFor(active(context), 'detail drawer focus restoration')
+
+  window.setSize(760, 540)
+  const spaces = button('打开工作空间')
+  await waitFor("innerWidth <= 768 && document.querySelector('[aria-label=打开工作空间]')", 'minimum Electron window')
+  await click(spaces)
+  await waitFor("document.querySelector('dialog.workbench-sidebar[open]')", 'workspace drawer')
+  await key('Tab', 9)
+  await waitFor("document.activeElement.matches('[data-workspace-id]')", 'Tab through the workspace drawer')
+  await capture(window, 'minimum')
+  await key('Escape', 27)
+  await waitFor(active(spaces), 'workspace drawer focus restoration')
+  assert.equal(await evaluate(pinned), true)
+  console.log('Mofang workbench default, compact and minimum Electron layouts checked')
+}
+
+export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<typeof workbenchSmokeFixture>) {
+  const ui = renderer(window)
+  const { evaluate, waitFor, button, click, clickText, text, field, active, type, key, current, defaultId, ready } = ui
+  const create = button('新建工作空间')
+
+  await waitFor(text('本地数据库不可用'), 'database diagnostic')
+  assert.equal(await evaluate(`!!${ready} || !!document.querySelector(${JSON.stringify(create)})`), false)
+  await clickText('重试')
+  await waitFor(text('正在初始化本机平台'), 'initialization status')
+  await waitFor(text('工作空间加载失败'), 'workspace list diagnostic')
+  assert.equal(await evaluate(text('这个空间还没有任务')), false)
+  await clickText('重试')
+  await waitFor(ready, 'workspace recovery')
+  const initialId = await defaultId()
+  assert.equal(await current(), initialId)
+  await waitFor(text('未检测到 Pi，未检测到 Magpie 网关'), 'offline Pi and Magpie status')
+
+  await click(create)
+  await waitFor(active(field), 'create name focus')
+  await type(field, '   ')
+  await key('Enter', 13)
+  assert.equal(await evaluate("document.querySelector('dialog button[type=submit]').disabled"), true)
+  await key('Escape', 27)
+  await waitFor(active(create), 'create focus restoration')
+
+  await click(create)
+  await type(field, '资料整理与项目交付核对'.repeat(5) + '验收用样例')
+  await evaluate(`(() => { const form = document.querySelector('dialog form'); form.requestSubmit(); form.requestSubmit() })()`)
+  await waitFor(text('保存结果待确认'), 'lost reply recovery')
+  assert.equal(await evaluate("document.querySelector('dialog input').value.length"), 60)
+  await clickText('核对并重试')
+  await waitFor(`${ready} && !document.querySelector('dialog[open]') && document.querySelectorAll('[data-workspace-id]').length === 2`, 'recovered create receipt')
+  const firstId = await current()
+  const first = `[data-workspace-id="${firstId}"]`
+  assert.notEqual(firstId, initialId)
+  await type('#task-draft', '第一个空间的草稿')
+
+  await click(create)
+  await type(field, '第二个空间')
+  let releaseList = () => {}
+  fixture.pauseListUntil(new Promise<void>(resolve => { releaseList = resolve }))
+  await key('Enter', 13)
+  await waitFor("document.querySelector('dialog[open]') === null && document.querySelectorAll('[data-workspace-id]').length === 3", 'second workspace')
+  const secondId = await current()
+  const second = `[data-workspace-id="${secondId}"]`
+  await waitFor("document.querySelector('ul[aria-busy=true]')", 'pending workspace list')
+  await click(first)
+  await click(second)
+  await click(first)
+  assert.equal(await current(), firstId)
+  releaseList()
+  await waitFor("document.querySelector('ul[aria-busy=false]')", 'late workspace list')
+  assert.equal(await current(), firstId)
+  assert.equal(await evaluate("document.querySelector('#task-draft').value"), '第一个空间的草稿')
+
+  await click(`${second} + button`)
+  await waitFor(active(field), 'rename name focus')
+  await type(field, '重启后保留的名称')
+  assert.equal(await evaluate(`(async () => (await window.desktop.renameWorkspace(
+    { workspace_id: ${JSON.stringify(secondId)}, name: '另一次改名', expected_revision: 1 },
+    { request_id: 'workbench-concurrent-rename', idempotency_key: 'workbench-concurrent-rename' }
+  )).ok)()`), true)
+  await key('Enter', 13)
+  await waitFor(text('工作空间名称已更新'), 'revision conflict')
+  await clickText('刷新空间')
+  await waitFor(text('当前名称 另一次改名'), 'latest revision')
+  assert.equal(await evaluate("document.querySelector('dialog input').value"), '重启后保留的名称')
+  await clickText('保存')
+  await waitFor(`!document.querySelector('dialog[open]') && document.querySelector('${second}').textContent.trim() === '重启后保留的名称'`, 'saved rename')
+  assert.equal(await current(), firstId)
+  await click(second)
+  assert.equal(await evaluate("document.querySelector('#task-draft').value"), '')
+  await checkLayouts(window, ui)
+  console.log('Mofang workbench workspace recovery, drafts, revision conflict and keyboard checked')
+}
+
+export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: string) {
+  const { evaluate, waitFor, text, current, defaultId, ready } = renderer(window)
+  await waitFor(ready, 'restarted workbench')
+  assert.equal(await current(), selectedId)
+  assert.equal(await evaluate("document.querySelector('[data-current-workspace]').textContent"), '重启后保留的名称')
+  await evaluate("localStorage.setItem('mofang:last-workspace', 'inaccessible-workspace')")
+  const { webContents } = window
+  const reloaded = new Promise<void>(resolve => webContents.once('did-finish-load', () => resolve()))
+  webContents.reload()
+  await reloaded
+  await waitFor(ready, 'workbench after stale workspace selection')
+  assert.equal(await current(), await defaultId())
+  assert.equal(await evaluate("localStorage.getItem('mofang:last-workspace')"), await current())
+  await waitFor(text('已保存 1 个任务'), 'stored task count without Pi')
+  console.log('Mofang workbench workspace ID restored after restart and stale selection fell back to Default')
+}

@@ -3,10 +3,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import electron from 'electron'
 import { stageCandidate } from '../platform-host/src/stage-candidate.ts'
@@ -14,21 +14,49 @@ import { createExecutionControl, createPiCatalog, createTaskOperations, createTa
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 
 const profile = await mkdtemp(join(tmpdir(), 'mofang-smoke-'))
+const workbenchProfile = await mkdtemp(join(tmpdir(), 'mofang-workbench-smoke-'))
 const executable = process.argv[2]
 const args = executable ? [] : ['.']
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
 const Database = requireStorage('better-sqlite3')
 
-async function launch(expectedCode, ...extraArgs) {
-  const child = spawn(executable ?? electron, [...args, '--mofang-smoke', `--mofang-smoke-profile=${profile}`, ...extraArgs], {
-    stdio: 'inherit', timeout: 30000,
+async function launchProfile(root, env, expectedCode, ...extraArgs) {
+  const child = spawn(executable ?? electron, [...args, '--mofang-smoke', `--mofang-smoke-profile=${root}`, ...extraArgs], {
+    stdio: 'inherit', timeout: 30000, env,
   })
   const [code] = await once(child, 'exit')
   assert.equal(code, expectedCode, 'Desktop smoke exited with an unexpected code')
 }
 
-async function stageSmokeResult() {
-  const directory = join(profile, 'db')
+const launch = (...extraArgs) => launchProfile(profile, process.env, ...extraArgs)
+
+async function checkWorkbench() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'path'))
+  // Give the Worker a real, empty search path so neither Pi nor Magpie is discovered.
+  env.PATH = workbenchProfile
+  if (env.MOFANG_WORKBENCH_EVIDENCE_DIR) {
+    env.MOFANG_WORKBENCH_EVIDENCE_DIR = resolve(env.MOFANG_WORKBENCH_EVIDENCE_DIR)
+    await mkdir(env.MOFANG_WORKBENCH_EVIDENCE_DIR, { recursive: true })
+  }
+  await launchProfile(workbenchProfile, env, 0, '--mofang-smoke-workbench')
+  const db = new Database(join(workbenchProfile, 'db', 'mofang.sqlite'), { readonly: true, fileMustExist: true })
+  let lastWorkspace
+  try {
+    const workspaces = db.prepare('SELECT id, name, is_default, revision FROM workspaces').all()
+    assert.equal(workspaces.length, 3)
+    assert.equal(workspaces.filter(workspace => workspace.is_default).length, 1)
+    lastWorkspace = workspaces.find(workspace => workspace.name === '重启后保留的名称')
+    assert.equal(lastWorkspace?.revision, 3)
+    assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'workspaces.create'").get().total, 2)
+  } finally {
+    db.close()
+  }
+  await stageSmokeResult(workbenchProfile)
+  await launchProfile(workbenchProfile, env, 0, `--mofang-smoke-workbench-reopen=${lastWorkspace.id}`)
+}
+
+async function stageSmokeResult(root = profile) {
+  const directory = join(root, 'db')
   const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
   const storage = openStorage(join(directory, 'mofang.sqlite'), migrations)
   try {
@@ -132,6 +160,8 @@ try {
   const artifact = await stageSmokeResult()
   await launch(0, `--mofang-smoke-artifact=${artifact.task_id}`)
   assert.equal(await readFile(join(profile, 'artifacts', artifact.execution_id, 'result.md'), 'utf8'), artifact.candidate)
+  await checkWorkbench()
 } finally {
-  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  await Promise.all([profile, workbenchProfile].map(directory =>
+    rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })))
 }

@@ -1,61 +1,91 @@
-import { useState } from 'react'
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { Box, CheckCircle2, Cpu, Database, Layers, RefreshCw } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
-import { Button } from '../ui/button.js'
+import { WorkbenchLayout } from '../layouts/workbench-layout.js'
+import { ExecutionContext, TaskCanvas, TaskDraft } from '../features/workbench/task-canvas.js'
+import { useWorkspaces } from '../features/workspaces/use-workspaces.js'
+import { WorkspaceEditor } from '../features/workspaces/workspace-editor.js'
+import type { WorkspaceEdit } from '../features/workspaces/workspace-editor.js'
+import { WorkspaceSidebar } from '../features/workspaces/workspace-sidebar.js'
+import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
 
-interface AppProps { client: Pick<PlatformClient, 'getStatus'> }
+interface AppProps { client: PlatformClient }
 
 export function App({ client }: AppProps) {
   const [queries] = useState(() => new QueryClient())
   return (
     <QueryClientProvider client={queries}>
-      <Startup client={client} />
+      <Workbench client={client} />
     </QueryClientProvider>
   )
 }
 
-function Startup({ client }: AppProps) {
-  const status = useQuery({
-    queryKey: ['platform', 'status'],
-    queryFn: () => client.getStatus(),
-    refetchInterval: query => query.state.data?.worker === 'starting' ? 500 : false,
-    retry: 1,
-  })
-  const { data } = status
-  const ready = !status.isError && data?.database === 'ready' && data.worker === 'ready'
-  const entries = [
-    { label: '平台服务', icon: Layers, online: !!data && !status.isError },
-    { label: '本地数据库', icon: Database, online: data?.database === 'ready' && !status.isError },
-    { label: '执行进程', icon: Cpu, online: data?.worker === 'ready' && !status.isError },
-  ]
+function Workbench({ client }: AppProps) {
+  const status = useWorkbenchStatus(client)
+  const spaces = useWorkspaces(client, status.localReady)
+  const [editor, setEditor] = useState<WorkspaceEdit | null>(null)
+  const [workspaceDrawer, setWorkspaceDrawer] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const input = useRef<HTMLTextAreaElement>(null)
+  const workspace = status.localReady && !spaces.query.isError ? spaces.selected : undefined
+  const workspaceId = workspace?.workspace_id
+  const ready = status.localReady && spaces.query.isSuccess
+  const retry = () => void (status.localReady ? spaces.query.refetch() : status.connection.refetch())
+
+  function focusDraft() {
+    setWorkspaceDrawer(false)
+    requestAnimationFrame(() => input.current?.focus())
+  }
+
   return (
-    <main className="grid min-h-screen place-items-center px-8">
-      <section className="w-full max-w-lg" aria-live="polite">
-        <div className="mb-9 flex items-center gap-2 font-semibold">
-          <Box className="text-primary" aria-hidden /> Mofang
-        </div>
-        <h1 className="text-2xl font-semibold" data-ready={ready}>
-          {ready ? '本地环境已就绪' : status.isPending ? '正在连接本地服务' : '检查本地服务'}
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {ready ? '桌面端已连接平台和执行进程。' : '请稍候，或重新检查各项服务的连接状态。'}
-        </p>
-        <ul className="my-6 divide-y divide-border border-y border-border">
-          {entries.map(({ label, icon: Icon, online }) => (
-            <li className="flex items-center gap-3 py-4 text-sm" key={label}>
-              <Icon size={18} className="text-muted-foreground" aria-hidden /> {label}
-              <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
-                {online && <CheckCircle2 size={16} className="text-emerald-600" aria-hidden />}
-                {online ? '已连接' : status.isPending ? '正在连接' : '未连接'}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <Button onClick={() => void status.refetch()} disabled={status.isFetching}>
-          <RefreshCw size={15} className={status.isFetching ? 'animate-spin' : ''} aria-hidden />重新检查
-        </Button>
-      </section>
-    </main>
+    <>
+      <WorkbenchLayout
+        ready={ready}
+        workspace={workspace}
+        workspaceDrawer={workspaceDrawer}
+        onWorkspaceDrawer={setWorkspaceDrawer}
+        onCreateWorkspace={ready ? () => setEditor({ kind: 'create' }) : undefined}
+        sidebar={
+          <WorkspaceSidebar
+            workspaces={ready ? spaces.query.data ?? [] : undefined}
+            refreshing={spaces.query.isFetching}
+            selected={workspace}
+            onSelect={id => {
+              spaces.select(id)
+              setWorkspaceDrawer(false)
+            }}
+            onRename={item => setEditor({ kind: 'rename', workspace: item })}
+            onNewTask={focusDraft}
+          />
+        }
+        status={<WorkbenchStatus status={status} workspaces={spaces.query} onRetry={retry} />}
+        composer={
+          <TaskDraft
+            inputRef={input}
+            enabled={!!workspace}
+            value={workspaceId ? drafts[workspaceId] ?? '' : ''}
+            onChange={value => {
+              if (workspaceId) setDrafts(previous => ({ ...previous, [workspaceId]: value }))
+            }}
+          />
+        }
+        context={<ExecutionContext workspace={workspace} />}
+      >
+        {ready && <TaskCanvas workspace={workspace} onCreate={() => setEditor({ kind: 'create' })} onNewTask={() => input.current?.focus()} />}
+      </WorkbenchLayout>
+      {editor && (
+        <WorkspaceEditor
+          edit={editor}
+          client={client}
+          refresh={spaces.refresh}
+          onClose={() => setEditor(null)}
+          onSaved={async (saved, created) => {
+            await spaces.accept(saved, created)
+            setEditor(null)
+            if (created) setWorkspaceDrawer(false)
+          }}
+        />
+      )}
+    </>
   )
 }

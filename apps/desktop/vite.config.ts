@@ -20,6 +20,7 @@ export default defineConfig({
     alias: { '@': here('../../packages/react-app/src/') },
     dedupe: ['react', 'react-dom'],
   },
+  optimizeDeps: { include: ['@mofang/contracts > zod/v4'] },
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
   build: { outDir: here('./dist/renderer/'), emptyOutDir: true },
 })

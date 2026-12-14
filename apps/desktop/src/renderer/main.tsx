@@ -8,6 +8,10 @@ declare global {
   interface Window { desktop: DesktopBridge }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode><App client={createDesktopClient(window.desktop)} /></StrictMode>,
+const root = document.getElementById('root')
+if (!root) throw new Error('Missing workbench mount point')
+const client = createDesktopClient(window.desktop)
+
+createRoot(root).render(
+  <StrictMode><App client={client} /></StrictMode>,
 )

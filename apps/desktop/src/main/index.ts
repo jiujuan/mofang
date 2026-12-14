@@ -9,6 +9,7 @@ import { desktopFileOperations, desktopOperations, operationChannel } from '../b
 import { createArtifactAccess } from './artifact-access.js'
 import { startServices } from './processes.js'
 import { isTrustedFrame } from './trusted-frame.js'
+import { checkWorkbench, checkWorkbenchRestart, workbenchSmokeFixture } from './workbench-smoke.js'
 
 const smoke = process.argv.includes('--mofang-smoke')
 const development = !app.isPackaged && process.argv.includes('--mofang-dev')
@@ -38,12 +39,16 @@ async function launch(profile: string) {
 }
 
 async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof startServices>, profile: string) {
+  const workbenchSmoke = smoke && process.argv.includes('--mofang-smoke-workbench')
+  const workbenchRestart = smoke && process.argv.find(arg => arg.startsWith('--mofang-smoke-workbench-reopen='))?.split('=')[1]
+  const fixture = workbenchSmoke ? workbenchSmokeFixture(invoke) : undefined
   const window = new BrowserWindow({
     title: 'Mofang', width: 1152, height: 760, minWidth: 760, minHeight: 540,
-    show: !smoke, autoHideMenuBar: true,
+    show: !smoke, autoHideMenuBar: true, useContentSize: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+      backgroundThrottling: !workbenchSmoke,
     },
   })
   const contents = window.webContents
@@ -56,7 +61,7 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
   const channels = Object.values(desktopOperations).map(operation => {
     const channel = operationChannel(operation.name)
     ipcMain.handle(channel, (event, input: unknown, metadata: unknown) => {
-      if (isTrustedFrame(event, contents, page)) return invoke(operation, input, metadata, windowLifetime.signal)
+      if (isTrustedFrame(event, contents, page)) return (fixture?.invoke ?? invoke)(operation, input, metadata, windowLifetime.signal)
       const trace = randomUUID()
       const request = commandMetadataSchema.safeParse(metadata)
       return operationFailure(request.success ? request.data.request_id : trace, trace, 'ACCESS_DENIED', 'transport')
@@ -93,6 +98,21 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
     app.removeListener('second-instance', focus)
   })
   await window.loadURL(page)
+  if (fixture || workbenchRestart) {
+    try {
+      if (fixture) {
+        contents.debugger.attach()
+        await checkWorkbench(window, fixture)
+      } else if (workbenchRestart) await checkWorkbenchRestart(window, workbenchRestart)
+    } catch (error) {
+      console.error(error)
+      throw error
+    } finally {
+      if (contents.debugger.isAttached()) contents.debugger.detach()
+    }
+    app.quit()
+    return
+  }
   if (smoke) {
     const artifactTask = process.argv.find(arg => arg.startsWith('--mofang-smoke-artifact='))?.split('=')[1]
     for (let attempt = 0; attempt < 100; attempt++) {
