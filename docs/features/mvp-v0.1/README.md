@@ -2,7 +2,7 @@
 
 > 2026-12-14 · T01–T06 已实施并验证 · T05 提交 `3908250` · Windows Desktop 优先
 
-从 [00 实现方案](00-Implementation-Plan.md) 开始。用户在左栏创建工作空间，在中栏选 Pi、Provider 和模型并输入问题，在右栏核对状态和保存 `result.md`。每次发送创建独立 Task。首期通过本机 Magpie 访问 Agnes 2.5 Flash 和 Agnes 3.0 Flash。
+从 [00 实现方案](00-Implementation-Plan.md) 开始。下列 T01–T12 对应 Pi 单轮交付先导。产品 V1.0 的双引擎、附件、原任务续聊和同空间并发纳入 [首版承接计划](00-Implementation-Plan.md#13-承接产品-v10-首版)。用户在左栏创建工作空间，在中栏选 Pi、Provider 和模型并输入问题，在右栏核对状态和保存 `result.md`。每次发送创建独立 Task。首期通过本机 Magpie 访问 Agnes 2.5 Flash 和 Agnes 3.0 Flash。
 
 ## 开发任务
 
@@ -49,4 +49,4 @@ T06 已接通 Desktop 任务受理、回执、查询和排队取消。事务回�
 - 采用现有 TypeScript strict、pnpm、Turborepo 和 Zod 契约。共享 UI 只调用 `PlatformClient`。Host 裁决权限和状态，Worker 持有 Pi 进程。事务内不等待网络、进程、文件或人工操作。
 - 自动测试使用临时库、隔离目录和可控替身。真实调用须显式开启并确认所选路由的授权和额度。默认启动、发现、CI 与冒烟不发送推理请求。
 - 证据分为离线测试、真实 RPC 无推理、真实推理、打包应用实测。记录版本、时间、操作、脱敏状态及结果，对未验证、失败、受限分别说明。不要提交私钥、凭证、机器绝对路径、用户正文、原始日志或真实数据库。
-- 本目录仅规划 v0.1。原 [PRD](../../product/01-Product-Requirements.md)、[路线图](../../product/03-Product-Roadmap.md) 与[研发计划](../../product/04-Implementation-Plan.md)继续定义完整 V1.0。
+- 本目录记录 v0.1 先导及首版承接顺序。[PRD](../../product/01-Product-Requirements.md)、[路线图](../../product/03-Product-Roadmap.md) 与[研发计划](../../product/04-Implementation-Plan.md)继续定义完整 V1.0。

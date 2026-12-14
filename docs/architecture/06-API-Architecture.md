@@ -1,6 +1,6 @@
 # Multi-Agent Platform API 架构设计
 
-> 2026-12-14 · 设计稿 R1 · Desktop MVP 优先 · 公共契约 v1、Worker 协议 v1
+> 2026-12-15 · 设计稿 R2 · Desktop MVP 优先 · 公共契约 v1、Worker 协议 v1
 >
 > [PRD](../product/01-Product-Requirements.md) · [产品模块与 16 个页面](../product/07-Product-Modules-and-Features.md) · [业务流程](../product/06-Business-Flows-and-Concepts.md) · [平台架构 §11](./02-Platform-Architecture.md) · [技术架构](./03-Technical-Architecture.md) · [核心包目录](./05-Platform-Core-Structure.md) · [数据库表与字段](../data/01-Database-Schema.md)
 
@@ -33,7 +33,7 @@ flowchart TB
 | `packages/platform-core/src/application/` | `createPlatform` 返回按领域组织的 API。应用层检查资源权限、业务前置条件及事务，使用 `@mofang/platform-core/dependencies` 声明的接口 |
 | `packages/contracts/src/internal/`、`apps/worker` | 只传命令、租约、授权请求、运行证据和文件流。原生协议、凭证、实际路径和数据库访问能力均不向页面开放 |
 
-本机应用不要求启动 HTTP 监听。下文 HTTP 映射用于团队服务及后续 Web 的兼容设计。桌面本机直接使用等价业务结果。远端断连后保留原实例标识与请求键，禁止自动切往本机再次提交。完整产品约束沿用 PRD R1，显式 Agent 使用授权、独立审批以及试点部署范围仍依产品决策确认。
+本机应用不要求启动 HTTP 监听。下文 HTTP 映射用于团队服务及后续 Web 的兼容设计。桌面本机直接使用等价业务结果。远端断连后保留原实例标识与请求键，禁止自动切往本机再次提交。完整产品约束沿用 PRD R2，显式 Agent 使用授权、独立审批以及试点部署范围仍依产品决策确认。
 
 ### 1.1 已实现范围和联调基线
 
@@ -146,17 +146,19 @@ W00 以 [公共 Zod 入口](../../packages/contracts/src/public/index.ts)和[可
 | 页面 | 操作名 | HTTP | 主要输入与前置条件 | 成功结果 |
 |---|---|---|---|---|
 | P04 | `inputs.upload` | `POST /workspaces/{id}/inputs` | 受控多文件流，所属空间、数量、大小、类型及重名检查 | 201 `input_refs[]`，含名称、摘要、类型、字节数和期限 |
-| P04 | `tasks.submit` | `POST /tasks` | §2.1 的 `input`，另可带 `instructions` | 202 `TaskReceipt`，已受理 |
+| P04 | `tasks.submit` | `POST /tasks` | 必填空间、Agent、预期版本与非空首条消息或目标。`input_refs` 可为空 | 202 `TaskReceipt`，含任务、会话、首轮和执行编号 |
+| P05 | `tasks.continue` | `POST /tasks/{id}/turns` | `expected_turn_id, message, input_refs, artifact_refs`，使用幂等键 | 202 `TaskReceipt`，沿用任务和会话编号，返回新轮和新执行编号 |
 | P03 | `tasks.list` | `GET /tasks` | `workspace_id?, status?, agent_id?, owner_id?, from?, to?` | 200 同一权限内的 `TaskSummary[]` 分页 |
 | P05 | `tasks.get` | `GET /tasks/{id}` | 任务读取权 | 200 `TaskView`，含最新可信状态与事件高水位 |
-| P05 | `tasks.cancel` | `POST /tasks/{id}/cancel` | 任务停止权，`reason?` | 200 已取消或已结束，202 保留原停止意图等待证据 |
+| P05 | `tasks.cancel` | `POST /tasks/{id}/cancel` | 任务停止权，`expected_execution_id, reason?` | 200 原执行已取消或已结束，202 保留绑定原执行的停止意图等待证据 |
+| P06 | `sessions.messages` | `GET /sessions/{id}/messages` | `cursor?, limit?`，当前会话读取权 | 200 按轮次与消息顺序分页，含稳定消息 ID、所属轮、角色和授权可见内容 |
 | P06 | `sessions.events` | `GET /sessions/{id}/events` | `after_event_id?, limit?` | 200 事件页、下个游标、缺口及高水位 |
 | P06 | `sessions.watch` | `GET /sessions/{id}/events/stream` | 当前授权，续传带 `Last-Event-ID` | 200 授权事件流，客户端退出时释放 IPC 订阅句柄（`sessions.unwatch`）或断开连接 |
 | P07 | `approvals.list` | `GET /approvals` | 只查分配给本人，`status?` | 200 受限待办或历史摘要 |
 | P07 | `approvals.get` | `GET /approvals/{id}` | 校验指定人或独立的记录查看权 | 200 单次操作、剩余时限、依据、决定与效果 |
 | P07 | `approvals.approve` | `POST /approvals/{id}/approve` | 指定人，修订号、参数摘要 | 200 决定及消费状态 |
 | P07 | `approvals.reject` | `POST /approvals/{id}/reject` | 指定人，修订号、摘要、`reason` | 200 拒绝记录，阻止本次动作 |
-| P08 | `deliveries.list` | `GET /tasks/{id}/deliveries` | 任务读取权 | 200 每项规则、结果、尝试、文件来源、可用动作 |
+| P08 | `deliveries.list` | `GET /tasks/{id}/deliveries` | 任务读取权，`execution_id?` | 200 按轮返回清单、结果、尝试、文件来源及可用动作，支持限定执行 |
 | P08 | `deliveries.retry` | `POST /executions/{id}/retry-delivery` | `item_id, failed_attempt_id`，必须是可恢复的同一源文件 | 202 新建或返回正在进行的交付尝试 |
 | P08 | `artifacts.issueTicket` | `POST /artifacts/{id}/download-tickets` | 文件读取权、文件在保留期且可用 | 201 短效凭据与到期时间，仅交可信传输层 |
 | P08 | `artifacts.download` | `GET /artifacts/{id}/download` | 当前会话及文件凭据，取流时重新鉴权 | 200 文件字节流、名称、类型、大小和校验值 |
@@ -222,7 +224,7 @@ sequenceDiagram
 
 ```json
 {
-  "task_id":"T-17", "session_id":"S-17", "execution_id":"E-17",
+  "task_id":"T-17", "session_id":"S-17", "turn_id":"U-1", "execution_id":"E-17",
   "agent_version_id":"table-v3", "revision":1, "execution_state":"Queued",
   "task_result":"pending", "connection_state":"not_started", "approval_summary":[],
   "delivery_items":[{"key":"summary","required":true,"status":"pending"}],
@@ -231,9 +233,11 @@ sequenceDiagram
 }
 ```
 
+续聊在查重后校验 `expected_turn_id` 和上一轮是否结案，正文引用限于本任务会话及获准输入、成果。新轮沿用任务 Agent 版本并保存实际上下文。幂等摘要包含任务、预期轮次、消息及有序引用。原键重放返回该请求受理的轮次和执行，即使当前轮已经推进。旧视图提交返回冲突，上一轮仍有未结案执行时返回不可续聊原因。两个同时提交的新意图只受理一个。
+
 ### 4.2 `TaskView` 与状态判定
 
-`tasks.get` 在同一读快照中返回回执字段及 `workspace_id, goal, run_summary, runtime_outcome, failure_phase, last_trusted_at, updated_at, review_summary, event_cursor`。未发生的事实为空。入口角色决定可见字段。P03 复用 P05 的结果、阶段、修订号和时间，客户端按任务修订号拒绝过期快照。
+`tasks.get` 在同一读快照中返回当前轮的回执字段及 `workspace_id, goal, run_summary, runtime_outcome, failure_phase, last_trusted_at, updated_at, review_summary, event_cursor`。`task_result` 表示当前轮对外结果，已有交付另由任务的文件列表提供，并支持按 `execution_id` 查询各轮清单。未发生的事实为空。入口角色决定可见字段。P03 复用 P05 的结果、阶段、修订号和时间，客户端按任务修订号拒绝过期快照。
 
 | 可信状态 | `task_result` 与页面 | 操作约束 |
 |---|---|---|
@@ -244,11 +248,14 @@ sequenceDiagram
 | `Cancelled / Interrupted / TimedOut` | `cancelled / interrupted / timed_out` | 只展示已确认结果和诊断，半成品不能交付 |
 | `Finalizing` | `pending`，整理交付物 | 不再允许向原引擎发中断 |
 | `Failed` | `execution_failed` 或 `delivery_failed`，按 `failure_phase` 区分 | 仅可恢复的传输错误显示 `retry_delivery` |
-| `Succeeded` 或原执行交付失败后独立重传成功 | `delivered`，已交付 | 按当前可用性和权限决定能否下载，保留历史失败 |
+| `Succeeded`，确认最终回复是澄清 | `awaiting_input`，待用户补充 | 保留问题和已有文件，可发送新轮 |
+| `Succeeded` 且必交清单通过，或原执行交付失败后独立重传成功 | `delivered`，已交付 | 按当前可用性和权限决定能否下载，保留历史失败 |
 
-连接状态、任务结果和引擎事实分开。`connection_state` 表示运行实例连接，客户端的 IPC 或 SSE 连通性由客户端单独记录。`allowed_actions` 随身份与时效计算，不能替代再次鉴权。若迟到证据挑战已提交终态，追加核查标记并冻结相关操作，禁止简单以新消息覆盖历史。
+连接状态、当前轮结果、已有交付和引擎事实分开。旧事件及重传只更新原轮与历史摘要。`connection_state` 表示运行实例连接，客户端的 IPC 或 SSE 连通性由客户端单独记录。`allowed_actions` 随身份与时效计算，不能替代再次鉴权。若迟到证据挑战已提交终态，追加核查标记并冻结相关操作，禁止简单以新消息覆盖历史。
 
 ### 4.3 `tasks.cancel` 的裁决
+
+取消或停止在查重后校验 `expected_execution_id`。目标已经换轮时返回冲突。同键重放保留原执行的处理结果。兼容旧调用时，仅允许缺少执行编号的请求作用于从未续聊的单轮任务，多轮任务须指定执行。
 
 - `start` 仍在 `pending / claimed` 时，原子作废、撤销未消费批准并阻止再领取。确认不会启动后可返回 `Cancelled`。
 - `sending / accepted / uncertain` 表示可能已经发送。保留停止意图，能定位原执行时登记唯一中断命令。发送结果未知先核查，禁止向新实例补发启动命令。下面是已经请求停止的示例。
@@ -307,7 +314,7 @@ P06 先读取授权历史。首次打开可回放至快照的高水位，再从�
 
 ### 6.2 文件列表、重传和下载
 
-`deliveries.list` 以受理时清单为起点，即使没有任何文件也返回完整必交与可选项。`summary.csv` 上传中断示例如下。
+`deliveries.list` 返回任务已进入交付的各轮，按轮次及清单项组织。指定 `execution_id` 时返回该执行的交付清单，即使尚无文件。澄清轮结果通过任务详情和消息查询提供。`summary.csv` 上传中断示例如下。
 
 ```json
 {
@@ -326,7 +333,7 @@ P06 先读取授权历史。首次打开可回放至快照的高水位，再从�
 ```
 
 - 复核所属执行、冻结源身份、摘要、权限与可恢复错误。缺件、格式无效、泄密风险、原执行未确认结束、源已清理均不得重传。同一源已有传输则返回现有尝试，不得增加模型调用。
-- 落存复读后，`AR-17` 关联成功尝试 `DA-2` 及来源事件 `EV-43`。文件返回 `artifact_id, name, media_type, size_bytes, sha256, availability, expires_at, source_event_id, agent_version_id`。全部必交项合格可下载后，Task 变为 `delivered`，保留初次交付失败的 Execution。基础校验无法判定表格业务内容是否正确。
+- 落存复读后，`AR-17` 关联成功尝试 `DA-2` 及来源事件 `EV-43`。文件返回 `artifact_id, name, media_type, size_bytes, sha256, availability, expires_at, turn_id, execution_id, source_event_id, agent_version_id, context_snapshot_id`。平台由最终回复生成文件时同时返回 `source_message_id`，普通字段及来源均按当前读取权裁剪。全部必交项可下载后，原轮交付变为 `delivered`，保留初次交付失败的 Execution。基础校验无法判定表格业务内容是否正确。
 - 建议由可信传输层申请短效凭据，远端使用专用请求头 `X-Download-Ticket`，避免进入 URL、历史和日志。本机由 Main 持有等效句柄。申请、实际取流均验证会话、授权版本、文件身份及期限。凭据单次领取，下载中断需重新鉴权取流。撤权后禁止旧凭据继续新取流，在途断流粒度按安全评审决定。
 - `HostFiles.saveArtifact` 在桌面另存并验证成功后返回 `saved`，用户取消为 `cancelled`，浏览器交给下载管理器为 `started`。另存失败不改变已交付事实。超过保留期显示已过期，无需重传已删除源文件。
 

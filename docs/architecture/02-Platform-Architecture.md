@@ -1,10 +1,10 @@
 # Multi-Agent Platform 统一架构设计
 
-> 2026-12-14 · 详细设计评审稿 R1 · §1–13 适用 V1.0 提案，§14 描述后续演进，§15 追踪评审与验证
+> 2026-12-15 · 详细设计评审稿 R2 · §1–13 适用 V1.0 提案，§14 描述后续演进，§15 追踪评审与验证
 >
 > [架构评审与历史原稿](./01-Architecture-Review.md) · [PRD](../product/01-Product-Requirements.md) · [产品技术架构](../product/02-Technical-Architecture.md) · [业务流程与核心概念](../product/06-Business-Flows-and-Concepts.md) · [产品模块与功能](../product/07-Product-Modules-and-Features.md)
 
-**平台对用户交付的是可核验的任务结果。** 成员选择已发布的 Agent，上传资料并提交目标。平台先持久化独立任务，再按名额调度引擎。引擎正常结束后，平台逐项核对受理时约定的文件，全部必交项合格且授权用户可下载时才显示“已交付”。
+**平台对用户交付的是可核验的任务结果。** 成员在默认或自建空间选择已发布的 Agent，提交文件任务或发起会话。后续消息追加到原任务，平台持久化各轮并按名额调度执行。交付轮正常结束后，平台逐项核对约定文件，全部必交项合格且授权用户可下载时才显示“已交付”。
 
 本文合并路线图与核心实现方案、Agent Platform、Harness Governance 和 Runtime Adapter 四份原稿。四稿的共同接口、状态和表结构在这里各定义一次。业务规则以 PRD 为准，版本归属见[产品路线图](../product/03-Product-Roadmap.md)，工作分解见[研发实施计划](../product/04-Implementation-Plan.md)，实测证据按[测试验收方案](../product/05-Test-and-Acceptance.md)管理。下文的表名、消息和接口是建议契约，尚未代表已上线实现或已验证的引擎能力。
 
@@ -19,7 +19,7 @@
 
 ## 1. 范围与部署边界
 
-采用 PRD §8 的试点假设。单组织、单实例面向小团队，个人空间默认私有。API 和独立 Worker 运行在同一受控环境，可分别重启。系统支持多个独立任务并发。每个任务选择一个固定 Agent 版本、一个运行配置和一次初始执行。新任务无需 Mission，也不继承其他任务的对话、工作目录或授权。
+采用 PRD §8 的试点假设。单组织、单实例面向小团队，个人空间默认私有。API 和独立 Worker 运行在同一受控环境，可分别重启。系统支持多个独立任务并发。每个任务固定一个 Agent 版本及运行配置，在一个持久会话中按顺序受理多轮。新任务无需 Mission，也不继承其他任务的对话、工作目录或授权。
 
 ```mermaid
 flowchart TB
@@ -92,20 +92,22 @@ erDiagram
     AGENT ||--o{ AGENT_VERSION : publishes
     AGENT_VERSION ||--o{ TASK : selected_by
     TASK ||--|| SESSION : opens
-    TASK ||--|{ EXECUTION : attempts
-    SESSION ||--o{ RUNTIME_BINDING : remembers
+    SESSION ||--|{ TURN : orders
+    TURN ||--|{ MESSAGE : contains
+    TURN ||--|| EXECUTION : runs
+    EXECUTION ||--o{ RUNTIME_BINDING : remembers
     SESSION ||--o{ EVENT : orders
     EXECUTION ||--o{ COMMAND : receives
     EXECUTION ||--o{ APPROVAL_REQUEST : requests
     EXECUTION ||--o{ EVENT : produces
-    TASK ||--|{ DELIVERY_ITEM : requires
+    EXECUTION ||--o{ DELIVERY_ITEM : checks
     DELIVERY_ITEM ||--o{ DELIVERY_ATTEMPT : records
     EXECUTION ||--o{ ARTIFACT : produces
     DELIVERY_ITEM ||--o{ ARTIFACT : accepts
     EVENT ||--o{ ARTIFACT : identifies
 ```
 
-图中 Task 到 Execution 的一对多关系为后续尝试留出空间。V1.0 只允许 `attempt_no = 1`，每个任务独享平台会话。业务 ID 由平台分配，不能把原生线程号、文件名或进程号用作业务主键。
+V1.0 每个任务拥有一个独立的平台会话。取舍见[多轮任务设计决策](../ADR/ADR-0002-Multi-Turn-Tasks.md)。首次提交及后续显式发送都在同一会话追加轮次，每轮保留独立执行且 `attempt_no = 1`。同一轮重跑另行规划。业务 ID 由平台分配，不能把原生线程号、文件名或进程号用作业务主键。
 
 ### 3.1 记录归属与唯一性
 
@@ -117,13 +119,14 @@ erDiagram
 | Workspace · `workspaces`、`input_refs` | owner、空间、对象引用、展示名、类型、大小、摘要、过期时间 | 每位用户至多一个默认空间。输入引用只能在获准空间使用 |
 | Agent · `agents`、`drafts`、`agent_versions` | 状态、当前版本指针、草稿修订、配置摘要、发布人 | `(agent_id, version_no)` 唯一。发布版不可覆盖，停用只改变可选性 |
 | Task · `requests`、`tasks` | 请求摘要、所有者、空间、目标、固定版本、输入集合、交付快照、结果、可空 `mission_id` | `(actor_id, operation, idempotency_key)` 唯一。重复受理返回同一组 ID |
-| Agent · `sessions`、`runtime_session_bindings` | 会话绑定任务、所有者、版本和 Profile。绑定记录含实例、适配器版本、原生 ID、生效与结束时间 | `sessions.task_id` 唯一。原生 ID 已知后才插入绑定，首版每个会话至多一条有效绑定。原生 ID 仅在引擎、实例和代际内解析 |
-| Harness · `executions`、`snapshots` | task、session、attempt_no、配置与快照引用、状态、失败阶段、期限、停止原因 | `(task_id, attempt_no)` 唯一。任务、会话及执行的所有者、空间和版本一致 |
+| Task · `sessions`、`turns`、`messages` | 持久会话、按序轮次、用户消息、最终回复和各轮对外结果 | `sessions.task_id` 与 `(session_id, turn_no)` 唯一。一轮只有一个受理请求和稳定消息标识 |
+| Harness · `executions`、`snapshots` | task、session、turn、attempt_no、执行证据及上下文快照 | `(turn_id, attempt_no)` 唯一。同一任务任何时刻只有一轮处于未结案的执行状态 |
+| Runtime · `runtime_session_bindings` | 按执行记录实例、适配器版本、原生 ID、生效与结束时间 | 首版每个执行至多一个有效绑定。原生 ID 在引擎、实例和代际内解析 |
 | Scheduler · `commands`、`leases`、`slot_holds` | execution、命令种类、阶段、领取者、代际、过期时间、占用范围 | 命令编号唯一，每个执行至多一个有效持有者。系统、空间、引擎名额一次取得、一次释放 |
 | Runtime · `instances`、`receipts` | 引擎、兼容组合、实例代际、原生请求与接收证据 | 实例 ID 可在领取后生成。回执引用原命令，原始证据不能直接覆盖平台状态 |
 | Harness · `approval_requests`、`operations` | 发起人、指定人、摘要、目标版本、决策、有效性、消费、效果 | 每个请求只有一个生效决定。`operation_id` 唯一，重复通知不重复执行 |
 | Event · `events` | session、execution、事件版本、序号、来源键、摘要 | `event_id` 和 `(session_id, sequence)` 分别唯一，来源去重见 §9 |
-| Delivery · `delivery_items`、`delivery_attempts`、`artifacts` | 清单项、执行、尝试、源文件标识、摘要、来源事件、对象与校验结果 | `(task_id, item_key)` 唯一。正式记录按执行、清单项、源文件身份与摘要去重 |
+| Delivery · `delivery_items`、`delivery_attempts`、`artifacts` | 清单项、执行、尝试、源文件标识、摘要、来源事件、对象与校验结果 | `(execution_id, item_key)` 唯一。正式记录按执行、清单项、源文件身份与摘要去重 |
 | Operations · `reviews`、`audit_log` | 对象、操作者、原因、证据引用、结论、时间、诊断编号 | 核查与更正追加记录。诊断编号可定位关联对象，不能作为访问凭据 |
 
 所有跨表引用由服务检查归属，能用复合外键表达的关系同时在库内约束。建议索引覆盖 `owner_id + workspace_id + created_at`、`status + accepted_at`、`lease_expires_at`、`assignee_id + status + expires_at` 和 `execution_id + item_key`。授权过滤先于分页、总数统计和聚合。
@@ -220,15 +223,17 @@ sequenceDiagram
     A-->>U: 读取已提交的结果并提供授权下载
 ```
 
+**续聊受理。** 授权、幂等重放和上一轮检查在同一事务内完成。续聊沿用 Task、Session 和固定 Agent 版本，按会话顺序追加轮次和消息，保存本轮实际使用的授权消息、附件和历史成果。已经结案的澄清、交付、停止或失败均可由用户主动发起下一轮。旧轮重传和核查只更新原轮及历史。
+
 ### 5.2 受理事务
 
 - **先处理输入。** 上传服务先校验类型、数量、单个及合计大小，规范化后重名要求改名。返回绑定主体、空间、不可变对象版本、摘要和有效期的引用。任务提交仅接受引用，禁止宿主路径。过期、越权、空目标和上下文超限均返回可定位的错误。未引用的临时上传按期限清理。
 - **去重优先于解析最新版本。** 认证并检查当前访问权后，以用户、操作、幂等键定位请求。摘要包含空间、预期版本、目标、说明和有序输入引用等语义字段。同键同内容且仍有读取权时返回原任务，即使已发布 v4 或原附件过期。同键不同内容报冲突。并发插入冲突方等待原事务结果再读取，禁止另建任务。
-- **首次受理。** 在提交点校验当前授权、活动版本、附件归属和输入摘要，按 §3 记录三类快照，逐项生成待核验清单。一次提交请求、Task、Session、Execution、清单、初始事件、任务视图与 `start` 命令。命令此时不要求 `runtime_instance_id`。回滚时没有可领取的工作，提交后响应丢失可用原键找回。
+- **首次受理。** 在提交点校验当前授权、活动版本、附件归属和输入摘要，按 §3 记录快照并固定任务交付要求。同一事务写请求、Task、Session、首轮及消息、Execution、初始事件、任务视图与 `start` 命令。命令此时不要求 `runtime_instance_id`。回滚时没有可领取的工作，提交后响应丢失可用原键找回。
 
 ### 5.3 领取、投递与归还
 
-按受理时间和任务 ID 稳定选取可运行项。某空间已满则跳过，其他空间可继续。一个系统名额、一个空间名额、一个引擎名额共同约束一次执行，审批等待也占用运行资源。建议同库事务按固定顺序锁定名额行，再核对执行版本、命令阶段和取消标记。任一名额不足全部回滚，保持排队。领取成功写 `lease_id`、`worker_id`、递增 `epoch`、到期时间和占用记录。
+按本轮受理时间和执行 ID 稳定选取可运行项。默认空间和自建空间均使用相同名额规则，就绪环境各能同时执行至少两个独立任务。某空间已满则跳过，其他空间可继续。一个系统名额、一个空间名额、一个引擎名额共同约束一次执行，审批等待也占用运行资源。建议同库事务按固定顺序锁定名额行，再核对执行版本、命令阶段和取消标记。任一名额不足全部回滚，保持排队。领取成功写 `lease_id`、`worker_id`、递增 `epoch`、到期时间和占用记录。
 
 | 命令阶段 | 允许动作 | 取消或故障处理 |
 |---|---|---|
@@ -247,7 +252,7 @@ Worker 按租约续期。旧代际不能领取新动作或覆盖当前状态，�
 
 ### 6.1 谁决定用户看到的状态
 
-Adapter 保存原生完成、失败或中断的事实。Harness 维护 `Execution.state`。Delivery 维护清单项和交付尝试。Task 投影结合三者给出结果、说明和允许的动作。实例连接、事件流连接分别显示。列表与详情共用同一投影修订号。
+Adapter 保存原生完成、失败或中断的事实。Harness 维护 `Execution.state`。Delivery 维护清单项和交付尝试。Task 投影展示当前轮结果、允许的动作及历轮已交付文件。迟到事件只更新所属轮和相关历史投影。实例连接、事件流连接分别显示。列表与详情共用同一投影修订号。
 
 ```mermaid
 stateDiagram-v2
@@ -265,11 +270,13 @@ stateDiagram-v2
     Running --> Interrupting: 停止或超时
     WaitingApproval --> Interrupting: 取消或必需操作被拒
     Running --> Failed: 确认执行失败
-    Running --> Finalizing: 正常结束且效果已核对
+    Running --> Succeeded: 已确认澄清回复及正常结束
+    Running --> Finalizing: 正常结束且进入文件交付
     Interrupting --> Interrupted: 用户停止已证实
     Interrupting --> TimedOut: 超时停止已证实
     Interrupting --> Failed: 必需操作被阻断且执行已终止
-    Interrupting --> Finalizing: 先确认自然完成
+    Interrupting --> Succeeded: 先确认自然结束且回复为澄清
+    Interrupting --> Finalizing: 先确认自然完成并进入交付
     Starting --> Recovering: 接收未知
     Running --> Recovering: 失联
     WaitingApproval --> Recovering: 原生请求状态未知
@@ -290,14 +297,15 @@ stateDiagram-v2
 | `Interrupting` | 正在停止。重复提交返回原命令进度，保留最初原因及后续请求 |
 | `Cancelled / Interrupted / TimedOut` | 已取消、已停止、已超时。保留历史，半成品不转正式交付 |
 | `Recovering / Unknown / NeedsAttention` | 状态待确认。展示最近可信时间、原因、诊断编号与核查进度，禁止重放 |
-| `Failed` 且阶段为准备或执行 | 执行失败。确认已结束后可另建任务，需重新核对输入 |
+| `Failed` 且阶段为准备或执行 | 执行失败。确认结案后可在原会话发起新轮，重新核对本轮输入 |
 | `Finalizing` | 整理交付物，不再向原引擎发停止指令 |
 | `Failed` 且阶段为交付 | 交付失败。只在 §10 的可恢复传输故障下提供重传 |
-| `Succeeded` 或后续独立交付核验通过 | 已交付。历史失败尝试保留，文件过期后单独更新可用性 |
+| `Succeeded` 且回复为澄清 | 待用户补充。保留已有交付，当前会话可继续 |
+| `Succeeded` 且本轮必交项核验通过，或后续独立交付核验通过 | 已交付。历史失败尝试保留，文件过期后单独更新可用性 |
 
 ### 6.2 停止、超时与证据冲突
 
-对外只接受 Task 取消意图，内部解析当前 Execution 和实例代际。排队取消与运行中断共用一个用户入口。执行期限采用固定配置并记录实际起算时间。建议从取得运行名额开始计时，包含准备和审批等待，排队时长单独计量。具体起算点与宽限期按 PRD D-03 确认。
+对外以 Task 提交意图并绑定预期 Execution，内部校验目标执行属于该任务及对应实例代际。旧意图只能查回原执行处理结果。排队取消与运行中断共用一个用户入口。执行期限采用固定配置并记录实际起算时间。建议从取得运行名额开始计时，包含准备和审批等待，排队时长单独计量。具体起算点与宽限期按 PRD D-03 确认。
 
 1. 未取得发送权时原子作废 `start`，撤销未消费授权。确认不会开跑后记 `Cancelled`。已取得发送权时写唯一中断命令，原因可为用户、超时、策略阻断或环境关闭。
 2. 中断回执 `accepted` 只说明请求被接纳。到期未证实停止时进入核查。原生不支持时仅可在确认实例归属、影响范围及隔离条件后终止专属进程，禁止连带停止其他任务。
@@ -443,18 +451,18 @@ workspaces/{workspace_id}/executions/{execution_id}/
 
 ### 10.2 从候选到正式产物
 
-1. **先有清单。** 受理时为每个 `item_key` 建行。即使输出目录为空，也能明确指出缺哪一项。收到 `runtime.finished` 后先裁决执行结果和未决操作，只有自然完成且允许交付时才进入 `Finalizing`。
+1. **先有清单。** 首次受理固定交付要求。收到 `runtime.finished` 后裁决执行结果和未决操作。正常结束且进入 `Finalizing` 后按本轮生成清单项，目录为空也要报告缺项。澄清轮记录持久回复并转待用户补充。
 2. **收集与定位。** 冻结本次输出，只扫描 `output/` 或可信工具结果。排除输入、临时区、其他执行及旧文件。记录来源事件、源文件身份、大小、格式与摘要。若引擎未发文件事件，收集器创建 `artifact.discovered` 事件并引用实际扫描证据。
 3. **匹配与校验。** 逐项核对存在性、数量、可读性、大小和约定格式。歧义、超量和格式不符均保留原因。命中敏感信息风险时隔离并禁止公开。可选项失败单独呈现，不得以可选文件抵扣缺失必交项。
 4. **存储与登记。** 写不可覆盖的受控对象，在存储端复读并核验大小、类型和校验值。确认授权下载链路可用后，事务登记 Artifact、关联来源、更新交付项与事件。对象写入后数据库提交失败时，按本次尝试与摘要找回并核对原对象，未关联对象保持私有，经过核查再回收。
-5. **汇总。** 全部必交项合格且可取回时更新任务。来源链可沿 `Artifact → DeliveryItem → Task` 及 `Artifact → SourceEvent → Execution → AgentVersion` 双向核对。文件名仅供展示。
+5. **汇总。** 全部必交项合格且可取回时更新任务。来源链可沿 `Artifact → Execution → Turn → Session → Task` 追溯，并核对来源事件、输入快照、Agent 版本及平台生成文件关联的最终消息。文件名仅供展示。
 
 | 现场 | 用户结果 | 后续动作 |
 |---|---|---|
 | 缺必交项、源文件无效或泄密风险 | 交付失败，显示允许披露的具体原因 | 没有可用源文件时不开放重传。原执行确认结束后可另建任务 |
 | 仅传输失败，源文件已封存且摘要一致 | 有限自动重传，耗尽后交付失败 | 为同一清单项新增交付尝试，核对权限和源文件后手动重传 |
 | 同一重传请求重复到达或已有进行中的尝试 | 返回原尝试的进度或结果 | 按幂等键和活动尝试唯一约束去重，不调用模型，不重复登记 |
-| 第一次交付失败，后续重传成功 | Task 已交付，原 Execution 仍保留交付阶段的失败记录 | 继续展示重传来源、历史原因与新交付时间 |
+| 本轮交付失败，后续重传成功 | 原轮交付结果更新为已交付，原 Execution 保留交付阶段失败记录 | 继续展示重传来源、历史原因与新交付时间 |
 | 引擎结果未知但目录存在文件 | 状态待确认 | 保留现场，禁止以存在文件为成功依据 |
 | 正式文件到期或存储异常 | 历史交付事实保留，分别提示已过期或暂不可用 | 拒绝无效下载，异常缺失告警并核查备份 |
 
@@ -481,12 +489,13 @@ workspaces/{workspace_id}/executions/{execution_id}/
 | P05 | `POST /tasks/{id}/cancel` | 返回取消结果或原停止命令与进度。已结束时返回真实结果 |
 | P06 | `GET /sessions/{id}/events`、`GET /sessions/{id}/events/stream` | 历史分页与 SSE 使用同一顺序，校验读取权和游标归属 |
 | P07 | `GET /approvals/{id}`、`POST /approvals/{id}/approve`、`POST /approvals/{id}/reject` | 指定人、摘要、修订号、有效期、决策与操作效果。决定接口不接受改参 |
+| P05、P06 | `POST /tasks/{id}/turns`、`GET /sessions/{id}/messages` | 原任务续聊与持久消息分页，返回轮次归属 |
 | P08 | `GET /tasks/{id}/deliveries`、`GET /artifacts/{id}/download` | 清单项、来源、可用性和失败原因。平台在授权后取流，不暴露内部对象地址 |
 | P08 | `POST /executions/{id}/retry-delivery` | 指定失败交付项及原尝试，返回新的或已存在的交付尝试 ID |
 | P15 | `GET /policies/limits`、`PATCH /policies/limits` | 生效范围、限制、保留类别、版本及变更记录 |
 | P16 | `GET /diagnostics/{id}`、`GET /audit-events`、`POST /executions/{id}/reviews` | 受限证据和审计字段。核查需提交预期版本、结论、依据和证据引用 |
 
-首版没有直接创建任意原生 Session、向已结束任务追加消息、强制标记成功或同任务重跑的用户入口。内部 `inspect` 只查询运行事实。
+同一任务在本轮结案后可通过 `POST /tasks/{id}/turns` 追加用户消息并发起新轮。原生会话由适配器维护。内部 `inspect` 只查询运行事实。
 
 ### 11.2 受理与详情样例
 
@@ -571,7 +580,7 @@ P16 以诊断编号关联 API 请求、Task、Execution、Session、命令、租
 
 | 阶段 | 接入位置与范围 | 必须保留的约束 |
 |---|---|---|
-| V1.0 拟议必交 | 单 Agent 文件任务、双引擎、固定并发、独立会话、基础上下文、诊断、审批与交付 | 新任务一次执行。确认未结束、未核清副作用时不能自动重放 |
+| V1.0 拟议必交 | 单 Agent 文件任务和多轮会话、双引擎、同空间实际并发、诊断、审批与可核验交付 | 续聊沿用任务和会话，每条受理消息对应一轮。上一轮未结案时保留草稿，未知执行保持隔离 |
 | V1.0 增强候选 | 同任务重跑 WB-007 与 EX-011，关闭会话 EX-009，MCP 基础连接 TS-007，来源浏览 CT-002，实例诊断 RT-008，文件版本链 AR-005 等 | 按路线图逐项立项。重跑须创建新执行和目录，文件重传始终独立 |
 | V1.1 · M12 | Mission、计划版本、DAG、授权交接、结果汇总、业务验收 AR-007、审批分派与恢复 AP-005 | 新增编排层，继续通过受理、治理与交付服务执行。只读共享显式授权 |
 | V1.2 · M13 | 项目授权、策略回放、知识来源、版本评估、费用归属、审计与额度 | CT-006 并入 GOV-004。Pi SDK 接入 RT-004 为条件性储备。跨会话记忆的晋升、检索和删除需另行立项 |

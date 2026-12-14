@@ -1,6 +1,6 @@
 # Platform Core 目录架构设计
 
-> 2026-12-14 · 详细设计提案 R1 · 适用 `packages/platform-core` · TypeScript · Desktop MVP 与后续 Web 服务端共用
+> 2026-12-15 · 详细设计提案 R2 · 适用 `packages/platform-core` · TypeScript · Desktop MVP 与后续 Web 服务端共用
 >
 > [平台架构](./02-Platform-Architecture.md) · [技术架构](./03-Technical-Architecture.md) · [工作区目录](./04-Project-Structure.md) · [产品需求](../product/01-Product-Requirements.md) · [业务流程与概念](../product/06-Business-Flows-and-Concepts.md) · [产品模块与页面](../product/07-Product-Modules-and-Features.md)
 
@@ -274,7 +274,8 @@ const receipt = await platform.tasks.submit(actor, input, idempotencyKey)
 | 应用入口 | 参与领域与关键动作 | 验证条件 |
 |---|---|---|
 | `application/publish-agent.ts` | `identity` 核对发布权，`catalog` 解析可用配置，`agents` 固定版本，`delivery` 校验清单 | 草稿允许缺项，发布时必须通过校验。并发发布不得覆盖新版本 |
-| `application/submit-task.ts` | 核对主体、去重键、空间、附件、预期版本和策略。通过一个事务写入 Task、Session、Execution、快照、清单、首事件及启动意图 | 同键同内容返回原记录，部分写入失败时无可领取命令 |
+| `application/submit-task.ts` | 同一事务写入 Task、Session、首轮、消息、Execution、快照、首事件及启动意图 | 同键同内容返回原记录，部分写入失败时无可领取命令 |
+| 原任务续聊应用服务 | 按权限、预期上一轮和是否结案校验，原子追加消息、轮次、执行快照和命令 | 重复意图查回原轮。当前轮绑定停止、隔离和调度。按原执行更新历史交付 |
 | `application/claim-execution.ts` | `execution` 联合检查系统、空间、引擎名额以及取消标记，取得租约与代际 | 两个 Worker 竞争最后名额时只允许一次领取 |
 | `application/cancel-task.ts` | `execution/cancellation-policy.ts` 判断作废或中断，`governance` 使未消费授权失效，`tasks` 更新用户视图 | 已受理中断仍需等待实际停止证据，结果未知时进入核查 |
 | `application/decide-approval.ts`、`application/consume-approval.ts` | 分别记录决定和消费。`identity` 核对真实主体，`governance` 在执行前复核当前授权、参数、目标和期限 | 高风险操作禁止自批，批准后撤权阻止消费，重复回调不产生第二次效果 |

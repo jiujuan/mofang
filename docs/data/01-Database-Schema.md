@@ -1,6 +1,6 @@
 # Multi-Agent Platform 数据库表结构与字段设计
 
-> 2026-12-14 · 设计稿 R1 · Desktop MVP · SQLite 参考 DDL
+> 2026-12-15 · 设计稿 R2 · 产品 V1.0 · SQLite 参考 DDL
 >
 > [API 架构与操作目录](../architecture/06-API-Architecture.md) · [平台数据归属与状态](../architecture/02-Platform-Architecture.md) · [技术架构](../architecture/03-Technical-Architecture.md) · [核心包与 Repo](../architecture/05-Platform-Core-Structure.md) · [产品需求](../product/01-Product-Requirements.md) · [业务流程](../product/06-Business-Flows-and-Concepts.md)
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | §2 | identity、workspaces | `users`、`platform_state`、`auth_sessions`、`user_roles`、`grants`、`workspaces`、`input_refs` 负责初始化、登录、权限与输入 |
 | §3 | catalog、agents | `catalog_entries`、`catalog_versions`、`runtime_probes`、`agents`、`drafts`、`agent_versions`、`agent_bindings` 负责受控能力与不可变版本 |
-| §4 | tasks、agents、execution | `requests`、`tasks`、`task_inputs`、`sessions`、`executions`、`snapshots` 记录受理及固定配置 |
+| §4 | tasks、agents、execution | `requests`、`tasks`、`turn_inputs`、`sessions`、`turns`、`messages`、`executions`、`snapshots` 记录受理及固定配置 |
 | §5 | execution、runtime | `commands`、`leases`、`slot_holds`、`instances`、`runtime_session_bindings`、`receipts` 维护投递与证据 |
 | §6 | governance、events | `operations`、`approval_requests`、`events`、`outbox` 维护授权、外部效果、事件和可靠通知 |
 | §7 | delivery | `delivery_items`、`delivery_attempts`、`artifacts`、`download_tickets` 记录清单、重传和授权取流 |
@@ -24,19 +24,21 @@ erDiagram
     USERS ||--o{ WORKSPACES : owns
     WORKSPACES ||--o{ TASKS : contains
     WORKSPACES ||--o{ INPUT_REFS : scopes
-    TASKS ||--o{ TASK_INPUTS : fixes
-    INPUT_REFS ||--o{ TASK_INPUTS : referenced
+    TURNS ||--o{ TURN_INPUTS : fixes
+    INPUT_REFS ||--o{ TURN_INPUTS : referenced
     AGENTS ||--o{ AGENT_VERSIONS : publishes
     AGENT_VERSIONS ||--o{ TASKS : selected
     AGENT_VERSIONS ||--o{ AGENT_BINDINGS : binds
     CATALOG_VERSIONS ||--o{ AGENT_BINDINGS : supplies
     TASKS ||--|| SESSIONS : opens
-    SESSIONS ||--|| EXECUTIONS : runs
+    SESSIONS ||--|{ TURNS : orders
+    TURNS ||--|{ MESSAGES : contains
+    TURNS ||--|| EXECUTIONS : runs
     EXECUTIONS ||--o{ COMMANDS : issues
     EXECUTIONS ||--o{ OPERATIONS : requests
     OPERATIONS ||--o{ APPROVAL_REQUESTS : requires
     SESSIONS ||--o{ EVENTS : orders
-    TASKS ||--|{ DELIVERY_ITEMS : requires
+    EXECUTIONS ||--o{ DELIVERY_ITEMS : checks
     DELIVERY_ITEMS ||--o{ DELIVERY_ATTEMPTS : tracks
     DELIVERY_ITEMS ||--o{ ARTIFACTS : accepts
     EVENTS ||--o{ ARTIFACTS : identifies
@@ -48,7 +50,7 @@ erDiagram
 - `TEXT` 标识由平台生成，接口视为不透明字符串。时间字段统一为 UTC 毫秒整数，传输时转换为带 `Z` 的时间字符串。大小以字节计，摘要为小写 SHA-256 十六进制。布尔值存 `0/1`。`revision` 从 1 开始，条件更新须匹配原修订并加一，影响零行时重新读取。
 - `*_json` 仅保存固定结构、快照或受限摘要。数据库检查 JSON 语法，`packages/contracts` 和应用服务检查字段、版本及大小。常用筛选、归属、幂等和关联字段单列。文件字节、原始密钥、登录口令及可直接使用的令牌不入库。内部对象引用只对存储实现可见。
 - Platform 统一写库。所有连接启用外键，应用启动时检查。文件传输、模型请求和人工审批等待均在写事务外。下列 `STRICT`、局部唯一索引和 JSON 函数按实际随包驱动试装。DDL 供设计验证，工程迁移由 `packages/storage` 分版本维护。
-- 数据库约束与应用约束分工明确。跨表资源授权、至少一个必交项、当前策略、完整快照集合、三类名额联合领取和终态证据由同一业务事务或受控流程检查。MVP 每任务一个平台会话、一次执行，暂不建 Mission、DAG、组织计费或跨任务记忆表。
+- 数据库约束与应用约束分工明确。跨表资源授权、至少一个必交项、当前策略、完整快照集合、三类名额联合领取和终态证据由同一业务事务或受控流程检查。V1.0 每任务一个平台会话，按顺序追加多轮，每轮一次执行。
 
 ## 2. 身份、工作空间与输入
 
@@ -225,7 +227,7 @@ BEGIN SELECT RAISE(ABORT,'immutable catalog version'); END;
 
 ## 4. 任务受理、会话与执行快照
 
-MVP 用唯一键限制一个任务的初始执行。用户需要重跑时，在原执行确认结束后另建任务。`tasks.result` 是任务业务结果，`executions.state` 是尝试状态，`runtime_outcome` 记录引擎事实。投影变更同时提升任务修订号。
+首次受理创建任务、会话和首轮。续聊在原会话追加轮次。每轮一个执行，同一任务最多有一个未结案执行。`turns.result` 保存该轮业务结果，`tasks.result` 投影最新轮，`executions.state` 和 `runtime_outcome` 分别保存执行状态和引擎事实。更新投影时增加任务修订号，旧轮交付与文件可用性独立保留。
 
 ```sql
 CREATE TABLE requests (
@@ -249,7 +251,7 @@ CREATE TABLE tasks (
   goal TEXT NOT NULL CHECK(length(trim(goal))>0), -- 用户目标
   instructions TEXT,                           -- 补充说明
   result TEXT NOT NULL DEFAULT 'pending' CHECK(result IN
-    ('pending','cancelled','interrupted','timed_out','execution_failed','delivery_failed','delivered')), -- 对外结果
+    ('pending','awaiting_input','cancelled','interrupted','timed_out','execution_failed','delivery_failed','delivered')), -- 当前轮结果投影
   diagnostic_id TEXT NOT NULL UNIQUE,          -- 跨进程诊断关联号
   revision INTEGER NOT NULL DEFAULT 1,         -- 列表与详情使用同一投影版本
   accepted_at INTEGER NOT NULL,                -- 排队及统计起点
@@ -262,18 +264,20 @@ CREATE TABLE tasks (
 CREATE INDEX tasks_recent ON tasks(owner_id,workspace_id,updated_at DESC,id DESC);
 CREATE INDEX tasks_filter ON tasks(owner_id,result,accepted_at DESC,id DESC);
 CREATE INDEX tasks_by_agent ON tasks(agent_version_id,accepted_at DESC);
-CREATE TABLE task_inputs (
-  task_id TEXT NOT NULL,                       -- 所属任务
+CREATE TABLE turn_inputs (
+  turn_id TEXT NOT NULL,                       -- 所属轮次
+  task_id TEXT NOT NULL,                       -- 同一任务归属校验
   workspace_id TEXT NOT NULL,                  -- 防跨空间绑定
   input_id TEXT NOT NULL,                      -- 固定对象引用
   position INTEGER NOT NULL CHECK(position>=0), -- 用户提交顺序
   name_key TEXT NOT NULL,                      -- 规范化名称，重名要求改名
   sha256 TEXT NOT NULL,                        -- 受理时摘要，开跑时复核
-  PRIMARY KEY(task_id,input_id), UNIQUE(task_id,position), UNIQUE(task_id,name_key),
+  PRIMARY KEY(turn_id,input_id), UNIQUE(turn_id,position), UNIQUE(turn_id,name_key),
+  FOREIGN KEY(turn_id,task_id) REFERENCES turns(id,task_id),
   FOREIGN KEY(task_id,workspace_id) REFERENCES tasks(id,workspace_id),
   FOREIGN KEY(input_id,workspace_id) REFERENCES input_refs(id,workspace_id)
 ) STRICT;
-CREATE INDEX input_usage ON task_inputs(input_id);
+CREATE INDEX input_usage ON turn_inputs(input_id);
 CREATE TABLE sessions (
   id TEXT PRIMARY KEY,                         -- 平台会话 S-17
   task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id), -- 所有者、版本及 Profile 经任务关联
@@ -282,10 +286,31 @@ CREATE TABLE sessions (
   created_at INTEGER NOT NULL,                 -- 创建时间
   UNIQUE(id,task_id)
 ) STRICT;
+CREATE TABLE turns (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  turn_no INTEGER NOT NULL CHECK(turn_no>=1),
+  request_id TEXT NOT NULL UNIQUE REFERENCES requests(id),
+  result TEXT NOT NULL DEFAULT 'pending' CHECK(result IN
+    ('pending','awaiting_input','cancelled','interrupted','timed_out','execution_failed','delivery_failed','delivered')),
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY(session_id,task_id) REFERENCES sessions(id,task_id),
+  UNIQUE(session_id,turn_no), UNIQUE(id,task_id), UNIQUE(id,session_id,task_id)
+) STRICT;
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY,
+  turn_id TEXT NOT NULL REFERENCES turns(id),
+  role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(turn_id,role)
+) STRICT;
 CREATE TABLE executions (
-  id TEXT PRIMARY KEY,                         -- 执行尝试 E-17
-  task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id), -- 首版只允许一条
-  session_id TEXT NOT NULL,                    -- 必须属于同任务
+  id TEXT PRIMARY KEY,                         -- 执行 E-17
+  task_id TEXT NOT NULL REFERENCES tasks(id),  -- 多轮共享任务
+  session_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,                       -- 本轮执行归属
   attempt_no INTEGER NOT NULL DEFAULT 1 CHECK(attempt_no=1), -- 尝试序号
   state TEXT NOT NULL CHECK(state IN ('Queued','Preparing','Starting','Running','WaitingApproval',
     'Interrupting','Recovering','Unknown','NeedsAttention','Finalizing','Cancelled','Interrupted',
@@ -301,12 +326,15 @@ CREATE TABLE executions (
   started_at INTEGER,                          -- 可信接收时间
   runtime_ended_at INTEGER,                    -- 原生运行终止时间
   finished_at INTEGER,                         -- 尝试结案时间，可能晚于引擎终止
-  FOREIGN KEY(session_id,task_id) REFERENCES sessions(id,task_id),
-  UNIQUE(id,session_id), UNIQUE(id,task_id),
+  FOREIGN KEY(turn_id,session_id,task_id) REFERENCES turns(id,session_id,task_id),
+  UNIQUE(turn_id,attempt_no), UNIQUE(id,session_id), UNIQUE(id,task_id),
   CHECK(state<>'Failed' OR failure_phase IS NOT NULL),
   CHECK(state<>'Cancelled' OR started_at IS NULL)
 ) STRICT;
 CREATE INDEX execution_queue ON executions(state,created_at,id);
+CREATE UNIQUE INDEX one_unsettled_execution_per_task ON executions(task_id)
+  WHERE state IN ('Queued','Preparing','Starting','Running','WaitingApproval',
+    'Interrupting','Recovering','Unknown','NeedsAttention','Finalizing');
 CREATE TABLE snapshots (
   id TEXT PRIMARY KEY,                         -- 历史快照引用
   execution_id TEXT NOT NULL REFERENCES executions(id), -- 对应执行
@@ -321,7 +349,7 @@ CREATE TABLE snapshots (
 CREATE UNIQUE INDEX one_fixed_snapshot ON snapshots(execution_id,kind) WHERE kind IN ('spec','context');
 ```
 
-`spec` 包含 AgentVersion、Profile、模型、工具与 Skill 版本、限制、清单版本。`context` 保存指令与输入引用、顺序、摘要及裁剪记录。`policy` 每次记录主体、规则版本、授权范围、结果和依据。`environment` 在领取后追加实例、探测、租约和实际隔离信息。历史授权不可代替当前授权。
+`spec` 包含 AgentVersion、Profile、模型、工具与 Skill 版本、限制、清单版本。`context` 保存本轮实际使用的指令、历史消息标识、附件及历史产物引用、顺序、版本、摘要和授权依据。可续聊的上一轮取会话中最大 `turn_no`，读视图用同一快照加载并按需投影当前轮。`policy` 每次记录主体、规则版本、授权范围、结果和依据。`environment` 在领取后追加实例、探测、租约和实际隔离信息。历史授权不可代替当前授权。
 
 ## 5. 命令、名额与运行证据
 
@@ -362,13 +390,13 @@ CREATE TABLE instances (
 ) STRICT;
 CREATE TABLE runtime_session_bindings (
   id TEXT PRIMARY KEY,                         -- 绑定历史编号
-  session_id TEXT NOT NULL REFERENCES sessions(id), -- 平台会话
+  execution_id TEXT NOT NULL REFERENCES executions(id), -- 经执行关联平台会话和轮次
   instance_id TEXT NOT NULL REFERENCES instances(id), -- 通过实例取得引擎、代际和适配器版本
   native_session_id TEXT NOT NULL,             -- Codex Thread 或 Pi 原生会话
   bound_at INTEGER NOT NULL,                   -- 生效时间
   ended_at INTEGER                             -- 失效时间，空表示当前绑定
 ) STRICT;
-CREATE UNIQUE INDEX current_binding ON runtime_session_bindings(session_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX current_binding ON runtime_session_bindings(execution_id) WHERE ended_at IS NULL;
 CREATE UNIQUE INDEX native_binding ON runtime_session_bindings(instance_id,native_session_id) WHERE ended_at IS NULL;
 CREATE TABLE commands (
   id TEXT PRIMARY KEY,                         -- 持久化命令编号
@@ -492,12 +520,12 @@ CREATE INDEX notifications_due ON outbox(next_attempt_at) WHERE published_at IS 
 
 ## 7. 交付、来源与下载
 
-`delivery_items` 在受理时创建，按清单项记录零到多份实际文件。`delivery_attempts` 每行记录一个候选文件的一次传输。重传沿用原尝试的来源事件、文件身份和摘要，应用事务另行核对前次失败原因及尝试序号。最终对象与尝试、清单项、来源事件必须属于同一次执行。缺件只更新清单项，不伪造文件或来源事件。
+任务首发时固定交付要求，执行确定进入交付后按本轮复制清单项和规则。`delivery_items` 记录本轮逐项质量与传输结果。澄清轮保留最终消息和 `awaiting_input` 结果。`delivery_attempts` 每行记录一个候选文件的一次传输。重传沿用原尝试的来源事件、文件身份和摘要，应用事务另行核对前次失败原因及尝试序号。最终对象与尝试、清单项、来源事件必须属于同一次执行。缺件只更新清单项，不伪造文件或来源事件。
 
 ```sql
 CREATE TABLE delivery_items (
   id TEXT PRIMARY KEY,                         -- 清单项编号
-  task_id TEXT NOT NULL REFERENCES tasks(id),  -- 所属任务
+  execution_id TEXT NOT NULL REFERENCES executions(id), -- 交付所属执行
   item_key TEXT NOT NULL,                      -- 发布清单内稳定键，如 summary
   required INTEGER NOT NULL CHECK(required IN (0,1)), -- 是否必交
   min_count INTEGER NOT NULL CHECK(min_count>=0), -- 合格文件数下限
@@ -508,7 +536,7 @@ CREATE TABLE delivery_items (
   reason_code TEXT,                            -- 缺件、格式、安全或传输原因
   revision INTEGER NOT NULL DEFAULT 1,         -- 多份文件并发汇总版本
   CHECK(max_count>=min_count AND max_count>=1), CHECK(required=0 OR min_count>=1),
-  UNIQUE(task_id,item_key), UNIQUE(id,task_id)
+  UNIQUE(execution_id,item_key), UNIQUE(id,execution_id)
 ) STRICT;
 CREATE TABLE delivery_attempts (
   id TEXT PRIMARY KEY,                         -- 传输尝试编号
@@ -528,7 +556,7 @@ CREATE TABLE delivery_attempts (
   source_purged_at INTEGER,                    -- 源文件清理确认
   created_at INTEGER NOT NULL,                 -- 尝试登记时间
   finished_at INTEGER,                         -- 决定时间
-  FOREIGN KEY(item_id,task_id) REFERENCES delivery_items(id,task_id),
+  FOREIGN KEY(item_id,execution_id) REFERENCES delivery_items(id,execution_id),
   FOREIGN KEY(execution_id,task_id) REFERENCES executions(id,task_id),
   FOREIGN KEY(source_event_id,execution_id) REFERENCES events(id,execution_id),
   UNIQUE(execution_id,source_file_id,attempt_no),
@@ -637,11 +665,12 @@ CREATE INDEX audit_actor ON audit_log(actor_id,created_at DESC);
 
 | API 操作或内部事件 | 同一短写事务内的动作 | 提交后与竞争处理 |
 |---|---|---|
-| `tasks.submit` | 按受理键查重，校验归属、版本、授权和摘要。写请求、任务、输入关联、会话、初始执行、快照、清单、首事件、启动命令和通知 | 竞争方重读已提交回执，同键改内容报冲突。失败回滚后 Worker 无工作可领 |
+| `tasks.submit` | 按受理键查重，校验归属、版本、授权和摘要。写请求、任务、会话、首轮、用户消息、输入关联、执行、快照、首事件、启动命令和通知 | 竞争方重读已提交回执，同键改内容报冲突。失败回滚后 Worker 无工作可领 |
+| `tasks.continue` | 校验原任务和会话权、幂等键、上一轮及结案状态。追加消息、轮次、输入快照、执行和启动意图 | 同键查回原轮。不同键竞争仅受理一个意图。不存在由受理失败生成的 `start` 命令 |
 | `worker.claim` | 按受理时间选可运行项，重查命令阶段、执行修订、取消与当前限额。插入一条租约及三条名额占用，再更新执行、命令和投影 | 冲突整体回滚，检查其他可运行任务。租约过期仅触发核查 |
-| `worker.prepareSend` 与 `tasks.cancel` | 比较同一执行修订与命令阶段，先提交者取得发送权或作废启动命令。取消使待决和未消费批准失效 | 进入 `sending` 后按可能已发送处理。核实进程及关联调用结束后一次归还租约和三类名额 |
+| `worker.prepareSend` 与 `tasks.cancel` | 验证预期执行属于当前轮，比较执行修订与命令阶段，先提交者取得发送权或作废启动命令。取消使待决和未消费批准失效 | 进入 `sending` 后按可能已发送处理。核实进程及关联调用结束后一次归还租约和三类名额 |
 | `approvals.approve` 与 `worker.consume` | 人的决定和实际消费分两次提交。消费核对授权、有效期、参数、资源、策略与取消标记，按操作编号条件领取 | 提交领取后只调用一次。发送未确认时保留现场核实效果 |
-| `worker.report` | 验证来源并去重，递增 `sessions.last_sequence`，插入事件，更新执行、任务修订和通知 | SSE 与 IPC 仅发布已提交事件。任务查询用同一读快照取高水位 |
+| `worker.report` | 验证来源并去重，递增 `sessions.last_sequence`，插入事件，更新所属执行、所属轮、任务修订和通知。仅当前轮事件能改变当前轮结果投影 | SSE 与 IPC 仅发布已提交事件。任务查询用同一读快照取高水位 |
 | `deliveries.retry` | 验证同一源文件身份、摘要与失败分类，先登记新尝试。如已在传则返回现有编号 | 文件 I/O 完成后另开短事务，登记正式对象、尝试、清单结果和事件。中途崩溃按尝试编号核对孤立对象 |
 
 SQLite 建议由 Platform 统一排队写入，竞争路径使用 `BEGIN IMMEDIATE` 和带预期版本的条件更新。任何预期写入影响零行都应回滚并重读。外部调用不在数据库事务内等待。
@@ -651,26 +680,27 @@ SQLite 建议由 Platform 统一排队写入，竞争路径使用 `BEGIN IMMEDIA
 以下参数化查询在授权通过后用于 P05、P08。`:task_id` 传 `T-17`，`:actor_id` 传任务所有者。`LEFT JOIN` 保留尚未生成任何文件的必交项。获得运维核查权时使用独立裁剪查询。
 
 ```sql
-SELECT t.id AS task_id,t.result AS task_result,t.agent_version_id,
+SELECT t.id AS task_id,u.id AS turn_id,u.turn_no,u.result AS turn_result,t.agent_version_id,
        x.id AS execution_id,x.state AS execution_state,x.runtime_outcome,x.failure_phase,
        i.item_key,i.required,i.status AS item_status,a.id AS artifact_id,
        a.name,a.sha256,a.availability,e.id AS source_event_id,e.sequence
 FROM tasks t
 JOIN executions x ON x.task_id=t.id
-JOIN delivery_items i ON i.task_id=t.id
+JOIN turns u ON u.id=x.turn_id
+JOIN delivery_items i ON i.execution_id=x.id
 LEFT JOIN artifacts a ON a.item_id=i.id AND a.execution_id=x.id
 LEFT JOIN delivery_attempts d ON d.id=a.attempt_id
 LEFT JOIN events e ON e.id=d.source_event_id AND e.execution_id=x.id
 WHERE t.id=:task_id AND t.owner_id=:actor_id
-ORDER BY i.item_key,a.id;
+ORDER BY u.turn_no DESC,i.item_key,a.id;
 ```
 
-`T-17` 的首次传输 `DA-1` 失败时，`summary` 仍出现在列表，`artifact_id` 为空。重传 `DA-2` 核验成功后，正式文件 `AR-17` 指向 `DA-2`，后者沿用发现事件 `EV-43`。Task 更新为 `delivered`，Execution 保留 `Failed` 和 `failure_phase='delivery'`，引擎记录为 `normal`。保留期到达后，改变文件可用性并保留原交付事实。
+`T-17` 的首次传输 `DA-1` 失败时，`summary` 仍出现在列表，`artifact_id` 为空。重传 `DA-2` 核验成功后，正式文件 `AR-17` 指向 `DA-2`，后者沿用发现事件 `EV-43`。原轮交付结果更新为 `delivered`。只有该轮仍为当前轮时同步 `tasks.result`，Execution 保留 `Failed` 和 `failure_phase='delivery'`，引擎记录为 `normal`。保留期到达后，改变文件可用性并保留原交付事实。
 
 ### 9.2 会话回放
 
 ```sql
-SELECT e.id AS event_id,e.session_id,x.task_id,e.execution_id,e.sequence,
+SELECT e.id AS event_id,e.session_id,x.task_id,x.turn_id,e.execution_id,e.sequence,
        e.task_revision,e.event_version,e.event_type,e.source,
        e.occurred_at,e.received_at,e.payload_json
 FROM events e JOIN executions x ON x.id=e.execution_id
@@ -681,6 +711,8 @@ ORDER BY e.sequence LIMIT :page_size;
 客户端提交事件 ID，服务验证其会话归属后再换算为序号。上面的查询只在读取权有效时执行，结果仍需按字段权限裁剪。超出窗口返回缺口及可信快照。清理时保留正式文件引用的来源事件和必要去重键，可单独过期受限内容。
 
 ## 10. 迁移、恢复与验证
+
+为历史单轮记录回填首轮和用户消息，沿用任务、会话、执行、事件及文件标识。仅在有可信已存正文时回填最终回复。按原交付尝试归属迁移清单。平台恢复在途执行事实与名额占用后，再开放续聊和调度。验证旧单轮记录能继续对话，且旧文件校验值和来源保持一致。
 
 1. 建议按身份与空间、目录与发布、受理与执行、治理与事件、交付和运维分批维护迁移。应用版本、迁移序号及 SQL 摘要进入迁移清单。原生驱动配置、建表与升级验证在平台启动阶段完成。已发布迁移通过新版本修正。
 2. 备份记录数据库一致性恢复点、对象清单和摘要。恢复时暂停调度和授权消费，核对当前授权并使旧登录、下载凭据和旧 Worker 代际失效。确认外部效果和文件可读性后逐步开放安全范围。核查中、收集中和待重传的数据禁止提前回收。

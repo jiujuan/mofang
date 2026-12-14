@@ -1,6 +1,6 @@
 # Schema 与数据契约架构设计
 
-> Mofang · 2026-12-14 · R1 · Desktop MVP 优先，团队服务和 Web 复用公共契约
+> Mofang · 2026-12-15 · R2 · Desktop MVP 优先，团队服务和 Web 复用公共契约
 >
 > [技术架构](./03-Technical-Architecture.md) · [程序目录](./04-Project-Structure.md) · [平台核心](./05-Platform-Core-Structure.md) · [API 架构](./06-API-Architecture.md) · [技术栈](./07-Technology-Stack.md) · [数据库设计](../data/01-Database-Schema.md)
 
@@ -246,7 +246,9 @@ Host 退出或窗口销毁时，Main 释放等待者。Host 退出后的下一�
 
 ## 14. SSE 与 WebSocket 事件契约
 
-### 14.1 单会话时间线
+### 14.1 同一任务的多轮时间线
+
+V1.0 续聊契约设计见 [API 操作目录](./06-API-Architecture.md)。首发与续聊回执用 `turn_id` 区分同一任务和会话的多轮，消息和执行事件携带轮次归属。新增最终消息、待用户补充、按执行停止及按轮查询交付的契约样本。现有单轮样本继续作为兼容基线，旧客户端无法解析新枚举或版本时按当前兼容策略刷新或提示升级。
 
 [事件契约](../../packages/contracts/src/public/events.ts)已定义五种帧。W00 只识别 `runtime.finished` 的 v1 事件内容。下面的消费行为用于指导 W06 接入客户端，当前没有运行中的业务流服务。
 
