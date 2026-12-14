@@ -3,6 +3,8 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
+    "allowJs": true,
+    "types": ["node"],
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
   "include": [

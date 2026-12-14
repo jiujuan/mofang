@@ -59,7 +59,9 @@ async function fixture(t) {
 
 function connect(dispatch, session, onReply = (rpc, reply) => rpc.receive(reply), timeout) {
   const generation = randomUUID()
-  const rpc = createHostRpc(generation, request => onReply(rpc, dispatch(request, session, generation), request), timeout)
+  const rpc = createHostRpc(generation, request => {
+    void dispatch(request, session, generation).then(reply => onReply(rpc, reply, request))
+  }, timeout)
   return { rpc, call: (operation, input, metadata) => rpc.invoke(operation, input, metadata, signal()) }
 }
 
@@ -152,10 +154,10 @@ test('the Host rejects forged ownership, unregistered operations and receipts ou
   assert.equal((await call(lookupRequestOperation, { operation: 'tasks.submit', idempotency_key: 'task' })).error.code, 'CAPABILITY_REQUIRED')
   const generation = randomUUID()
   const envelope = { kind: 'desktop.request', version: 1, id: randomUUID(), generation, request_id: 'attempt' }
-  const unknown = host.dispatch({ ...envelope, operation: 'workspaces.delete', input: {} }, host.session, generation)
+  const unknown = await host.dispatch({ ...envelope, operation: 'workspaces.delete', input: {} }, host.session, generation)
   assert.equal(unknown.response.error.code, 'CAPABILITY_REQUIRED')
-  const forged = host.dispatch({ ...envelope, operation: 'workspaces.create', idempotency_key: 'forged',
-    input: { name: 'forged body', owner_id: 'other' } }, host.session, generation).response
+  const forged = (await host.dispatch({ ...envelope, operation: 'workspaces.create', idempotency_key: 'forged',
+    input: { name: 'forged body', owner_id: 'other' } }, host.session, generation)).response
   assert.equal(forged.error.code, 'MALFORMED_REQUEST')
   assert.doesNotMatch(JSON.stringify(forged), /forged body|other body|owner_id/)
   const rename = await call(renameWorkspaceOperation, { workspace_id: 'other-space', name: 'Unauthorized', expected_revision: 1 }, command('foreign'))
@@ -182,9 +184,13 @@ test('a request record insertion failure rolls back the workspace and exposes a 
 test('reply correlation drops stale responses and frees pending entries on invalid output, timeout, and window destruction', async t => {
   const host = await fixture(t)
   let reply
-  const transport = connect(host.dispatch, host.session, (_rpc, response) => { reply = response }, 50)
+  let delivered
+  const transport = connect(host.dispatch, host.session, (_rpc, response) => { reply = response; delivered() }, 150)
   const { rpc, call } = transport
+  const received = () => new Promise(resolve => { delivered = resolve })
+  let ready = received()
   const response = call(listWorkspacesOperation, {})
+  await ready
   assert.equal(rpc.pendingCount, 1)
   rpc.receive({ ...reply, generation: randomUUID() })
   rpc.receive({ ...reply, id: randomUUID() })
@@ -195,7 +201,9 @@ test('reply correlation drops stale responses and frees pending entries on inval
   assert.equal((await response).ok, true)
   assert.equal(rpc.pendingCount, 0)
 
+  ready = received()
   const invalid = call(listWorkspacesOperation, {})
+  await ready
   rpc.receive({ ...reply, response: { ...reply.response, data: { items: ['invalid'], path: 'private.sqlite' } } })
   const invalidResponse = await invalid
   assert.equal(invalidResponse.error.code, 'INTERNAL_ERROR')

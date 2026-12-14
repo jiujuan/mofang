@@ -32,6 +32,27 @@ export const workerCommandSchema = z.discriminatedUnion('command', [
 ])
 
 const responseFields = { ...correlation, kind: z.literal('worker.response') }
+export const runtimeProbeSchema = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('ready'), version: z.string().regex(/^\d+\.\d+\.\d+$/) }),
+  z.strictObject({ status: z.literal(['missing', 'incompatible', 'unavailable']) }),
+])
+export const gatewayProbeSchema = z.discriminatedUnion('status', [
+  z.strictObject({
+    status: z.literal('ready'),
+    routes: z.array(z.strictObject({
+      route: gatewayRouteSchema, routing: z.enum(['exact', 'unsafe', 'unverified']),
+    })).max(512),
+  }),
+  z.strictObject({
+    status: z.literal(['missing', 'unavailable', 'incompatible']),
+    reason: z.enum(['command_missing', 'status_unavailable', 'unsafe_address', 'identity_mismatch',
+      'catalog_unavailable', 'unsupported_version', 'worker_unavailable']),
+  }),
+])
+export type PiCatalogProbe = {
+  runtime: z.output<typeof runtimeProbeSchema>
+  gateway: z.output<typeof gatewayProbeSchema>
+}
 const responseFailure = {
   ok: z.literal(false),
   code: z.enum(['not_available', 'invalid_state', 'stale_revision', 'execution_mismatch', 'runtime_error']),
@@ -83,10 +104,7 @@ export const workerResponseSchema = z.union([
   failureWithRun,
   z.strictObject({
     ...responseFields, ok: z.literal(true), command: z.literal('probe'),
-    runtime: z.discriminatedUnion('status', [
-      z.strictObject({ status: z.literal('ready'), version: z.string().regex(/^\d+\.\d+\.\d+$/) }),
-      z.strictObject({ status: z.literal(['missing', 'incompatible', 'unavailable']) }),
-    ]),
+    runtime: runtimeProbeSchema, gateway: gatewayProbeSchema.optional(),
   }),
   z.strictObject({
     ...responseFields, ...execution, ok: z.literal(true),

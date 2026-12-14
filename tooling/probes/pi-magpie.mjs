@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process'
 import console from 'node:console'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -7,75 +6,12 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { URL, pathToFileURL } from 'node:url'
-import { promisify } from 'node:util'
-import { findPi, listen, loopbackOrigin, probeError, readBounded, routes, runPi } from './pi-rpc.mjs'
+import { findPi, listen, probeError, readBounded, routes, runPi } from './pi-rpc.mjs'
 
-const cli = process.platform === 'win32' ? 'magpie.com' : 'magpie'
+import { discoverMagpie, getJson } from '../../packages/runtime/src/adapters/pi-rpc/magpie-discovery.mjs'
+
+export { discoverMagpie, getJson }
 const { AbortController, AbortSignal, fetch } = globalThis
-const runFile = promisify(execFile)
-const command = async (args, signal) => (await runFile(cli, args, {
-  windowsHide: true, timeout: 5000, maxBuffer: 2 * 1024 * 1024, signal,
-})).stdout
-
-export async function getJson(origin, path, signal) {
-  const budget = AbortSignal.timeout(3000)
-  const response = await fetch(loopbackOrigin(origin) + path, {
-    redirect: 'error', signal: signal ? AbortSignal.any([budget, signal]) : budget,
-  })
-  if (!response.ok) {
-    await response.body?.cancel()
-    throw probeError('http_' + response.status)
-  }
-  try {
-    return JSON.parse(await readBounded(Readable.fromWeb(response.body)))
-  } catch {
-    throw probeError('invalid_gateway_json')
-  }
-}
-
-export async function discoverMagpie({ run = command, get = getJson, signal } = {}) {
-  let version
-  try {
-    version = (await run(['--version'], signal)).trim().match(/^magpie (\d+\.\d+\.\d+)$/)?.[1]
-  } catch (error) {
-    return { status: error.code === 'ENOENT' ? 'not_installed' : 'cli_unavailable' }
-  }
-  if (!version) return { status: 'invalid_cli_version' }
-  const [cliModels, statusOutput] = await Promise.allSettled([
-    run(['models', 'pi'], signal), run(['status', '--json'], signal),
-  ])
-  const cliRoutes = cliModels.status === 'fulfilled' ? new Set(cliModels.value.split(/\s+/)) : null
-  const info = { version, cliRoutes: cliRoutes ? routes.filter(route => cliRoutes.has(route)) : null }
-  // Some Magpie versions exit nonzero when no gateway answers, but still return a JSON status.
-  let status
-  try {
-    status = JSON.parse(statusOutput.status === 'fulfilled' ? statusOutput.value : statusOutput.reason?.stdout)
-  } catch {
-    return { ...info, status: 'invalid_status_json' }
-  }
-  if (status?.running === false) return { ...info, status: 'not_running' }
-  if (status?.running !== true || typeof status.url !== 'string') return { ...info, status: 'invalid_status' }
-  let origin
-  try {
-    origin = loopbackOrigin(status.url)
-  } catch {
-    return { ...info, status: 'unsafe_gateway_address' }
-  }
-  try {
-    const hello = await get(origin, '/api/hello', signal)
-    if (hello?.name !== 'magpie' || hello.version !== version || status.version !== version) {
-      return { ...info, status: 'unexpected_gateway_identity' }
-    }
-    const models = await get(origin, '/v1/models', signal)
-    if (!Array.isArray(models?.data) || !models.data.every(model => typeof model?.id === 'string')) {
-      return { ...info, status: 'invalid_catalog' }
-    }
-    const catalog = new Set(models.data.map(model => model.id))
-    return { ...info, origin, status: 'ready', routes: routes.filter(route => catalog.has(route)) }
-  } catch (error) {
-    return { ...info, status: error.code ?? 'gateway_unavailable' }
-  }
-}
 
 export function accessStatus(status, errorCode) {
   if (status === 402 ||

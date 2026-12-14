@@ -4,9 +4,10 @@ export {
 } from './bootstrap.js'
 export { issueArtifactTicketOperation } from './artifact-ticket.js'
 export { desktopRequest, desktopReply, type DesktopRequest, type DesktopReply } from './desktop.js'
-export { modelSelectionPolicySchema, type ModelSelectionPolicy } from './model-policy.js'
+export { modelSelectionPolicySchema, piProfileSchema, piDeliverySpecSchema, type ModelSelectionPolicy } from './model-policy.js'
+export { gatewayRouteSchema } from '../shared/fields.js'
 export {
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
   runtimeEvidenceSchema, workerCommandSchema, workerReportSchema, workerResponseSchema, workerRunStateSchema,
-  type RuntimeEvidence, type WorkerCommand, type WorkerReport, type WorkerResponse,
+  type PiCatalogProbe, type RuntimeEvidence, type WorkerCommand, type WorkerReport, type WorkerResponse,
 } from './worker.js'

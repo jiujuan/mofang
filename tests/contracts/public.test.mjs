@@ -18,13 +18,25 @@ const samples = [
   [contracts.deliveryAttemptSchema, fixtures.retry],
   [contracts.apiErrorSchema, fixtures.versionConflict],
   [contracts.apiErrorSchema, fixtures.accessDenied],
+  [contracts.agentRunSummarySchema, fixtures.piRunSummary],
 ]
 
-test('v1 readers preserve each known field of all six fixture families', () => {
+test('v1 readers preserve each known field of the fixture families', () => {
   for (const [schema, sample] of samples) assert.deepEqual(schema.parse(sample), sample)
   assert.equal(contracts.platformStatusSchema, contracts.platformStatus)
   assert.equal('workerHello' in contracts, false)
   assert.equal('hostMessage' in contracts, false)
+})
+
+test('Pi run summary keeps old readers compatible and rejects route overrides', () => {
+  const { providers, environment, ...old } = fixtures.piRunSummary
+  assert.ok(providers.length && environment.gateway)
+  assert.deepEqual(contracts.agentRunSummarySchema.parse(old), old)
+  const [candidate] = old.model_candidates
+  for (const route of ['auto/agnes-2.5-flash', 'agnes/agnes-2.5-flash']) {
+    const forged = { ...candidate, selection: { ...candidate.selection, route } }
+    assert.equal(contracts.agentRunSummarySchema.safeParse({ ...old, model_candidates: [forged] }).success, false)
+  }
 })
 
 test('submit rejects identity overrides, invalid inputs, other operations and incompatible versions', () => {

@@ -1,4 +1,36 @@
 {
+  "piRunSummary": {
+    "agent_id": "pi",
+    "agent_version_id": "pi-v1",
+    "label": "Pi",
+    "runtime": "pi",
+    "model_candidates": [
+      {
+        "model_binding_id": "binding-25",
+        "selection": {
+          "provider": "agnes-cn",
+          "provider_label": "agnes-cn",
+          "model": "agnes-2.5-flash",
+          "model_label": "Agnes 2.5 Flash",
+          "route": "agnes-cn/agnes-2.5-flash"
+        },
+        "access": { "state": "available", "verification": "catalog_only" }
+      }
+    ],
+    "providers": [
+      { "provider": "agnes-cn", "label": "agnes-cn", "model_binding_ids": ["binding-25"] }
+    ],
+    "environment": { "runtime": "ready", "gateway": "ready" },
+    "default_model_binding_id": null,
+    "capabilities": {
+      "supports_interrupt": true,
+      "approval_mode": "none",
+      "allowed_tools": [],
+      "network": "gateway_only",
+      "execution_timeout_ms": 120000
+    },
+    "required_deliveries": [{ "key": "result", "name": "result.md" }]
+  },
   "submit": {
     "schema_version": 1,
     "request_id": "req-17-1",

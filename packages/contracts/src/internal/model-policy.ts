@@ -18,3 +18,18 @@ export const modelSelectionPolicySchema = z.strictObject({
 })
 
 export type ModelSelectionPolicy = z.output<typeof modelSelectionPolicySchema>
+
+export const piProfileSchema = z.strictObject({
+  schema_version: z.literal(1),
+  runtime: z.literal('pi'),
+  gateway: z.literal('magpie'),
+  supports_interrupt: z.literal(true),
+  approval_mode: z.literal('none'),
+  allowed_tools: z.tuple([]),
+  network: z.literal('gateway_only'),
+  execution_timeout_ms: z.int().positive(),
+})
+
+export const piDeliverySpecSchema = z.tuple([
+  z.strictObject({ key: z.literal('result'), name: z.literal('result.md'), required: z.literal(true) }),
+])

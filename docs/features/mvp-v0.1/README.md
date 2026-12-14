@@ -1,6 +1,6 @@
 # Mofang Desktop MVP v0.1 开发入口
 
-> 2026-12-14 · T01、T02 已交付，T03、T04 已实现并验证 · 基线 `4907238` · Windows Desktop 优先
+> 2026-12-14 · T01–T05 已实施并验证 · 基线 `4907238` · Windows Desktop 优先
 
 从 [00 实现方案](00-Implementation-Plan.md) 开始。用户在左栏创建工作空间，在中栏选 Pi、Provider 和模型并输入问题，在右栏核对状态和保存 `result.md`。每次发送创建独立 Task。首期通过本机 Magpie 访问 Agnes 2.5 Flash 和 Agnes 3.0 Flash。
 
@@ -14,7 +14,7 @@
 | V01-T02 | [扩展公共操作、事件与 Worker 契约](tasks/02-public-and-worker-contracts.md) | 无 | 契约已完成 |
 | V01-T03 | [建立本机身份、SQLite 迁移与事务边界](tasks/03-local-identity-and-storage.md) | T02 | 已实现并通过 Windows 冒烟测试 |
 | V01-T04 | [接通 Desktop IPC 与工作空间管理](tasks/04-workspaces-and-desktop-ipc.md) | T03 | 已实现并通过 Windows 冒烟测试 |
-| V01-T05 | [提供 Pi 预置版本、Provider 目录与访问限制](tasks/05-pi-catalog-and-model-access.md) | T01、T04 | 待实施 |
+| V01-T05 | [提供 Pi 预置版本、Provider 目录与访问限制](tasks/05-pi-catalog-and-model-access.md) | T01、T04 | 已通过离线、Windows Desktop 和本机只读验收 |
 | V01-T06 | [原子受理任务、列表查询与单并发排队](tasks/06-task-acceptance-and-queue.md) | T05 | 待实施 |
 | V01-T07 | [实现隔离的 Pi RPC Worker](tasks/07-pi-rpc-worker.md) | T01、T02 | 待实施 |
 | V01-T08 | [串联执行事件、停止、超时与重启恢复](tasks/08-execution-events-and-recovery.md) | T06、T07 | 待实施 |
@@ -34,7 +34,7 @@ flowchart LR
 
 ## 建议执行顺序
 
-本轮实机验证确认 `agnes-cn` 可服务两个 Agnes 模型。`agnes/agnes-3.0-flash` 返回 401，跨 Provider 成功留待 T12。T10 可接入已验证的工作空间客户端，T05、T07 可复用探测证据与替身。参见 [Pi 与 Magpie 证据](evidence/pi-magpie.md)。
+T05 本机只读验收确认 Desktop 可读取唯一的 Pi 预置和三个策略内候选，当前推理授权均未验证。T01 曾确认 `agnes-cn` 可服务两个 Agnes 模型，`agnes/agnes-3.0-flash` 曾返回 401，跨 Provider 成功留待 T12。T06 可调用活动发布版绑定复核，T07 可复用探测证据与替身，T10 可接入已验证的工作空间客户端。参见 [T05 实施记录](tasks/05-pi-catalog-and-model-access.md#9-实现记录)及 [Pi 与 Magpie 证据](evidence/pi-magpie.md)。
 
 1. **先消除接入风险**。T01 与 T02 可同时启动。T01 先交付离线探测、路由清单和实测方法。缺少推理权限时标注受限，T05、T07 仍可使用固定样本开发，T12 保留真实验收缺口。
 2. **跑通第一条可见业务流程**。T03 → T04 → T10，实现新建空间、切换和重启保留。同期可按 T07 验证 Worker 最小执行。

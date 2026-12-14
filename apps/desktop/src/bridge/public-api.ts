@@ -1,6 +1,7 @@
 import type { PlatformClient } from '@mofang/client'
 import {
-  createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation, listWorkspacesOperation, lookupRequestOperation,
+  agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
+  listWorkspacesOperation, lookupRequestOperation,
   renameWorkspaceOperation, type ApiError,
 } from '@mofang/contracts/public'
 
@@ -8,6 +9,8 @@ export const desktopOperations = {
   getStatus: getStatusOperation,
   getCapabilities: getCapabilitiesOperation,
   listWorkspaces: listWorkspacesOperation,
+  listAgents: listAgentsOperation,
+  getAgentRunSummary: agentRunSummaryOperation,
   createWorkspace: createWorkspaceOperation,
   renameWorkspace: renameWorkspaceOperation,
   lookupRequest: lookupRequestOperation,

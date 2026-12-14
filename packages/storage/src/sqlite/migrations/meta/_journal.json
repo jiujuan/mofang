@@ -15,6 +15,13 @@
       "when": 1797236179660,
       "tag": "0001_local_identity_and_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797256166427,
+      "tag": "0002_model_restrictions",
+      "breakpoints": true
     }
   ]
 }

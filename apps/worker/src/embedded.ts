@@ -1,6 +1,6 @@
 import type {} from 'electron'
-import { attachPort } from '@mofang/contracts/internal'
-import { createWorkerHello } from '@mofang/runtime/runner'
+import { attachPort, parseWorkerCommand, workerResponseSchema } from '@mofang/contracts/internal'
+import { createWorkerHello, probePiCatalog } from '@mofang/runtime/runner'
 
 process.parentPort.once('message', ({ data, ports }) => {
   const init = attachPort.safeParse(data)
@@ -11,6 +11,13 @@ process.parentPort.once('message', ({ data, ports }) => {
     process.exit(1)
   }
   const { generation } = init.data
+  port.on('message', ({ data }: Electron.MessageEvent) => {
+    const command = parseWorkerCommand(data, generation)
+    if (command?.command !== 'probe') return
+    void probePiCatalog().then(probe => port.postMessage(workerResponseSchema.parse({
+      ...command, kind: 'worker.response', ok: true, ...probe,
+    })))
+  })
   port.on('close', () => process.exit(0))
   port.start()
   port.postMessage(createWorkerHello(generation))

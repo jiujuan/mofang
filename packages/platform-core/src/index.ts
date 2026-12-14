@@ -3,6 +3,9 @@ import { createWorkspaceOperations, type WorkspaceDependencies } from './applica
 import type { PlatformDependencies } from './dependencies.js'
 export { createLocalIdentity, type LocalProof, type LocalSession } from './identity/local-identity.js'
 export { PlatformError } from './application/platform-error.js'
+export { initializePiPreset } from './agents/pi-preset.js'
+export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type ResolvedPiBinding } from './application/pi-catalog.js'
+export type { ModelFailureEvidence } from './catalog/model-access.js'
 
 export interface Platform {
   getStatus(): ReturnType<typeof getStatus>

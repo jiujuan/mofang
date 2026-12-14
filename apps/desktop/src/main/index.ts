@@ -76,6 +76,7 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
       if (await contents.executeJavaScript(`(async () => document.querySelector('[data-ready="true"]') !== null
         && (await window.desktop.getStatus()).data?.initialized === true)()`)) {
         await checkWorkspaceBridge(window)
+        await checkCatalogBridge(window)
         await terminateHostForSmoke()
         await checkHostReconnect(window)
         console.log('Mofang desktop ready')
@@ -86,6 +87,32 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
     }
     throw new Error('Desktop services were not ready within 15 seconds')
   }
+}
+
+async function checkCatalogBridge(window: BrowserWindow) {
+  const evidence = await window.webContents.executeJavaScript(`(async () => {
+    const api = window.desktop
+    const listed = await api.listAgents({})
+    if (!listed.ok || listed.data.items.length !== 1 || listed.data.items[0].label !== 'Pi') return null
+    const input = { agent_id: listed.data.items[0].agent_id, refresh: true }
+    const [first, second, forged] = await Promise.all([
+      api.getAgentRunSummary(input), api.getAgentRunSummary(input), api.getAgentRunSummary({ ...input, route: 'auto/flash' }),
+    ])
+    if (!first.ok || !second.ok || forged.ok || forged.error.code !== 'MALFORMED_REQUEST' ||
+        JSON.stringify(first.data) !== JSON.stringify(second.data)) return null
+    const summary = first.data
+    if (summary.agent_version_id !== listed.data.items[0].agent_version_id || summary.runtime !== 'pi' ||
+        summary.required_deliveries[0]?.name !== 'result.md' || summary.capabilities.allowed_tools.length !== 0 ||
+        !summary.environment || !summary.providers) return null
+    const allowed = ['agnes-cn/agnes-2.5-flash', 'agnes-cn/agnes-3.0-flash', 'agnes/agnes-3.0-flash']
+    if (summary.model_candidates.some(entry => !allowed.includes(entry.selection.route))) return null
+    return JSON.stringify({
+      environment: summary.environment,
+      models: summary.model_candidates.map(entry => ({ route: entry.selection.route, access: entry.access })),
+    })
+  })()`)
+  if (typeof evidence !== 'string') throw new Error('Desktop Pi catalog IPC smoke failed')
+  console.log('Mofang Pi catalog ' + evidence)
 }
 
 async function checkHostReconnect(window: BrowserWindow) {
@@ -131,8 +158,9 @@ async function checkWorkspaceBridge(window: BrowserWindow) {
   try {
     await otherWindow.loadURL(page)
     const denied = await otherWindow.webContents.executeJavaScript(`(async () => {
-      const result = await window.desktop.listWorkspaces({})
-      return !result.ok && result.error.code === 'ACCESS_DENIED'
+      const results = await Promise.all([window.desktop.listWorkspaces({}), window.desktop.listAgents({}),
+        window.desktop.getAgentRunSummary({ agent_id: 'pi' })])
+      return results.every(result => !result.ok && result.error.code === 'ACCESS_DENIED')
     })()`)
     if (!denied) throw new Error('Untrusted desktop window could access IPC')
   } finally {

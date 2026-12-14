@@ -74,3 +74,20 @@ export const agentBindings = sqliteTable('agent_bindings', {
   foreignKey({ columns: [t.catalogVersionId, t.kind], foreignColumns: [catalogVersions.id, catalogVersions.kind] }),
   uniqueIndex('single_binding').on(t.agentVersionId, t.kind).where(sql`${t.kind} in ('profile', 'model')`),
 ])
+
+export const modelRestrictions = sqliteTable('model_restrictions', {
+  scope: text('scope', { enum: ['route', 'shared_quota', 'gateway'] }).notNull(),
+  target: text('target').notNull(),
+  reason: text('reason', { enum: [
+    'authentication_failed', 'permission_denied', 'model_unavailable', 'quota_exhausted', 'rate_limited',
+  ] }).notNull(),
+  until: integer('until_ms'),
+}, t => [
+  primaryKey({ columns: [t.scope, t.target, t.reason] }),
+  check('model_restriction_scope', sql`${t.scope} in ('route', 'shared_quota', 'gateway')`),
+  check('model_restriction_group', sql`${t.scope} <> 'shared_quota' or json_valid(${t.target})`),
+  check('model_restriction_reason', sql`${t.reason} in
+    ('authentication_failed', 'permission_denied', 'model_unavailable', 'quota_exhausted', 'rate_limited')`),
+  check('model_restriction_until', sql`(${t.until} is null or ${t.until} between 1 and 8640000000000000)
+    and (${t.reason} <> 'rate_limited' or ${t.until} is not null)`),
+])

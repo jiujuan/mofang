@@ -36,7 +36,12 @@ function inspectDatabase() {
     assert.equal(workspaces[1].name, '重启核对')
     assert.equal(workspaces[1].revision, 2)
     assert.equal(db.prepare('SELECT count(*) AS total FROM requests').get().total, 2)
-    return { users, workspaces }
+    const agents = db.prepare('SELECT id, current_version_id FROM agents').all()
+    assert.equal(agents.length, 1)
+    assert.equal(agents[0].id, 'pi')
+    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_versions').get().total, 1)
+    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_bindings').get().total, 2)
+    return { users, workspaces, agents }
   } finally {
     db.close()
   }

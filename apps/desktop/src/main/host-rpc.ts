@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { desktopReply, desktopRequest, type DesktopReply, type DesktopRequest } from '@mofang/contracts/internal'
 import {
-  commandMetadataSchema, operationFailure, operationResponseSchema, type Operation, type OperationErrorCode,
+  agentRunSummaryOperation, commandMetadataSchema, operationFailure, operationResponseSchema, type Operation, type OperationErrorCode,
 } from '@mofang/contracts/public'
 
 export function createHostRpc(generation: string, send: (request: DesktopRequest) => void, timeoutMs = 5000) {
@@ -33,7 +33,8 @@ export function createHostRpc(generation: string, send: (request: DesktopRequest
           resolve(result)
         }
         const abort = () => finish(failure('PLATFORM_UNAVAILABLE', true))
-        const timer = setTimeout(() => finish(failure('PLATFORM_TIMEOUT', true)), timeoutMs)
+        const budget = operation.name === agentRunSummaryOperation.name ? Math.max(timeoutMs, 7500) : timeoutMs
+        const timer = setTimeout(() => finish(failure('PLATFORM_TIMEOUT', true)), budget)
         signal.addEventListener('abort', abort, { once: true })
         pending.set(id, {
           operation: operation.name, requestId,

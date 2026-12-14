@@ -2,12 +2,14 @@ import type {} from 'electron'
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { createLocalIdentity, createPlatform, type LocalProof, type LocalSession } from '@mofang/platform-core'
+import { createLocalIdentity, createPiCatalog, createPlatform, initializePiPreset, workerUnavailable,
+  type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
 import { attachPort, hostMessage, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
 import type { HostMessage } from '@mofang/contracts/internal'
 import type { PlatformStatus } from '@mofang/contracts/public'
 import { createDesktopDispatch } from './desktop-dispatch.js'
+import { probeWorker } from './worker-probe.js'
 
 function verifyProof(challengeId: string, proof: LocalProof) {
   try {
@@ -31,12 +33,18 @@ function start() {
   })
   let worker: PlatformStatus['worker'] = 'starting'
   let workerPort: Electron.MessagePortMain | undefined
+  let workerGeneration: string | undefined
   let session: LocalSession | null = null
-  const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => worker }, {
+  const services = {
     transaction: storage.transaction, clock: Date.now, newId: randomUUID,
-    hash: content => createHash('sha256').update(content).digest('hex'),
+    hash: (content: string) => createHash('sha256').update(content).digest('hex'),
+  }
+  const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => worker }, services)
+  const catalog = createPiCatalog({
+    ...services, probe: () => workerPort && workerGeneration && worker === 'ready'
+      ? probeWorker(workerPort, workerGeneration) : Promise.resolve(workerUnavailable),
   })
-  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID)
+  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog)
   const installation = identity.prepare()
   const generation = randomUUID()
   let challengeId: string | undefined = generation
@@ -55,7 +63,12 @@ function start() {
       challengeId = undefined
       if (id && id === proof.data.id && installation) {
         try {
-          session = identity.authenticate(id, proof.data.proof)
+          const authenticated = identity.authenticate(id, proof.data.proof)
+          if (authenticated) {
+            // The built-in publication is owned by the provisioned local administrator.
+            if (identity.authorize(authenticated, 'Admin')) initializePiPreset(services, authenticated)
+            session = authenticated
+          }
         } catch {
           console.error('Local identity transaction failed')
         }
@@ -67,7 +80,7 @@ function start() {
     if (ports.length === 0) {
       const reply = dispatch(data, session, generation)
       if (reply) {
-        process.parentPort.postMessage(reply)
+        void reply.then(response => process.parentPort.postMessage(response))
         return
       }
     }
@@ -80,6 +93,7 @@ function start() {
       return
     }
     workerPort = port
+    workerGeneration = init.data.generation
     port.once('message', event => {
       const hello = workerHello.safeParse(event.data)
       if (!hello.success || hello.data.generation !== init.data.generation) {
@@ -91,6 +105,7 @@ function start() {
     })
     port.on('close', () => {
       workerPort = undefined
+      workerGeneration = undefined
       worker = 'offline'
     })
     port.start()

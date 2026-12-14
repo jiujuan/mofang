@@ -21,6 +21,7 @@ export const modelAccessSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('unavailable'), ...restrictionFields, reason: z.enum([
     'gateway_unavailable', 'model_unavailable', 'runtime_incompatible', 'not_verified',
     'authentication_failed', 'permission_denied', 'quota_exhausted', 'request_failed',
+    'routing_unsafe', 'routing_unverified',
   ]) }),
   z.object({ state: z.literal('cooldown'), ...restrictionFields,
     reason: z.literal('rate_limited'), cooldown_until: timestampSchema }),
@@ -50,6 +51,15 @@ export const agentRunSummarySchema = agentSummarySchema.extend({
     execution_timeout_ms: z.int().positive(),
   }),
   required_deliveries: z.array(z.object({ key: idSchema, name: textSchema })),
+  providers: z.array(z.object({
+    provider: stableIdSchema, label: textSchema, model_binding_ids: z.array(modelBindingIdSchema),
+  })).optional(),
+  environment: z.object({
+    runtime: z.enum(['ready', 'missing', 'incompatible', 'unavailable']),
+    gateway: z.enum(['ready', 'missing', 'incompatible', 'unavailable']),
+    gateway_reason: z.enum(['command_missing', 'status_unavailable', 'unsafe_address', 'identity_mismatch',
+      'catalog_unavailable', 'unsupported_version', 'worker_unavailable']).optional(),
+  }).optional(),
 }).refine(summary => {
   const bindings = new Set(summary.model_candidates.map(candidate => candidate.model_binding_id))
   return bindings.size === summary.model_candidates.length &&
