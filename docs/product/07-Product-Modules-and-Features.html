@@ -1,0 +1,882 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>产品模块架构与功能设计 · Multi-Agent Platform</title><style>
+*{box-sizing:border-box}html{scroll-padding-top:22px}body{margin:0;color:#1c3449;background:#fff;font:16px/1.86 'Microsoft YaHei',sans-serif}a{color:#126290;text-decoration:none}a:hover{text-decoration:underline}.wrap{display:grid;grid-template-columns:265px minmax(0,1fr);max-width:1360px;margin:auto}aside{padding:42px 19px 25px;position:sticky;top:0;max-height:100vh;overflow:auto;background:#f2f6f9;border-right:1px solid #dae4ec;height:100vh}aside strong{font-size:23px;display:block;padding:5px 9px 20px}aside small{color:#006d65;letter-spacing:2px;font-weight:bold;padding-left:10px}nav a{display:flex;align-items:baseline;gap:9px;padding:9px;font-size:14px;line-height:1.65;color:#304b61;border-radius:6px}nav span{font:13px monospace;color:#518092}nav a.active,nav a:hover{background:#dceaf3;color:#0b4568;text-decoration:none}main{padding:42px 5.5% 100px;min-width:0}h1,h2,h3{line-height:1.45;color:#122c43}h1{font-size:clamp(26px,3vw,35px);margin:0 0 18px}h2{font-size:25px;margin:48px 0 14px;padding-top:26px;border-top:1px solid #d3dfe7}h3{margin:30px 0 8px;font-size:20px}blockquote{margin:0 0 24px;padding:2px 16px;border-left:3px solid #17857a;background:#f0f8f7;font-size:14px;color:#365b61}blockquote p{margin:6px 0}code{font:0.93em Consolas,monospace;color:#175c6b;background:#eaf4f5;padding:1px 4px;border-radius:4px}figure{margin:22px 0 28px;border:1px solid #cedce6;border-radius:10px;overflow:hidden}figcaption{display:flex;align-items:center;justify-content:space-between;padding:10px 18px;background:#f2f7fa;font-weight:bold;font-size:14px;color:#284b63}button{color:#075f61;border:1px solid #a5c8ca;border-radius:6px;background:white;padding:6px 12px;cursor:pointer;white-space:nowrap}.chart{overflow:auto;padding:15px 4px}.chart svg{display:block;margin:auto;height:auto;width:100%}figure.zoom .chart svg{max-width:none!important;width:1250px}figure.zoom .chart{max-height:82vh}.tab{overflow:auto;margin:15px 0 22px}table{border-collapse:collapse;width:100%;min-width:650px;font-size:14px;line-height:1.7}th,td{padding:10px 12px;border:1px solid #dce5eb;vertical-align:top;text-align:left}thead{color:#123e55;background:#e8f1f6}tbody tr:nth-child(even){background:#f8fafb}td:first-child{min-width:115px;color:#193f58;font-weight:600}ol,ul{padding-left:24px}li{margin:6px 0}
+@media(max-width:900px){.wrap{display:block}aside{position:static;height:auto;max-height:none;padding:18px}aside strong{font-size:19px;padding-bottom:6px}nav{display:flex;overflow:auto}nav a{white-space:nowrap}main{padding:24px 4.5%}h2{font-size:22px}}
+@media print{aside,button{display:none}.wrap{display:block}main{padding:0}figure,tr{break-inside:avoid}figure .chart svg{max-height:225mm;width:100%!important}.chart,.tab,figure.zoom .chart{overflow:visible;max-height:none}table{min-width:0}body{font-size:12px}td,th{font-size:11px}h2,h3{break-after:avoid}}
+
+.layout{background:#f1f6fa;border-left:4px solid #27867d;padding:20px;overflow:auto;line-height:1.8}.layout code{background:transparent;color:#173854}.jump{margin:19px 4px;padding:10px 12px;display:block;background:#09665e;color:white;border-radius:6px;font-size:14px;text-align:center}.controls{display:flex;gap:8px;flex-wrap:wrap}.controls input,.controls select{padding:9px;border-radius:5px;background:white;border:1px solid #aac4ca;min-width:0;max-width:100%;font:14px 'Microsoft YaHei',sans-serif}.controls input{flex:1;min-width:min(245px,100%)}#filters{background:#eaf5f4;border:1px solid #d2e6e3;border-radius:8px;padding:15px;position:sticky;top:0;z-index:3}#summary{font-size:14px;color:#24575a;padding-top:6px}summary{cursor:pointer;color:#005e60}details div{margin-top:7px;color:#405360;font-size:.96em}tr[data-mod] td:first-child{min-width:68px}tr[data-mod] td:nth-child(3){white-space:nowrap}tr[data-mod] td:nth-child(4){min-width:135px}tr[data-mod] td:nth-child(6){width:24%}h3[id],td[id]{scroll-margin-top:35px}td:target,h3:target{background:#fff2c9}.tab[hidden],tr[hidden],h3[hidden]{display:none}@media(max-width:900px){.jump{margin:6px 9px;width:185px}#filters{position:static}}@media print{#filters,.jump{display:none}details>div{display:block}}
+</style></head><body><div class="wrap"><aside><small>产品文档　/　07</small><strong>产品模块与功能</strong><nav><a href="#s1"><span>01</span>产品架构总览</a><a href="#s2"><span>02</span>页面与导航设计</a><a href="#s3"><span>03</span>工作台的六个模块</a><a href="#s4"><span>04</span>Agent 中心、能力与运行环境</a><a href="#s5"><span>05</span>系统设置与角色边界</a><a href="#s6"><span>06</span>跨模块协作与页面状态</a><a href="#s7"><span>07</span>版本演进与待确认设计</a><a href="#s8"><span>08</span>功能归属与验收索引</a></nav><a class="jump" href="#s8">检索 121 个需求编号</a></aside><main><h1>Multi-Agent Platform 产品模块架构与功能设计</h1>
+<blockquote>
+<p>2026-12-14 · 评审稿 R1 · V1.0 功能设计及后续演进</p>
+<p><a href="./07-Product-Modules-and-Features.md">Markdown 源文件</a> · <a href="./01-Product-Requirements.md">01 产品需求</a> · <a href="./02-Technical-Architecture.md">02 技术架构</a> · <a href="./03-Product-Roadmap.md">03 产品路线图</a> · <a href="./04-Implementation-Plan.md">04 研发实施</a> · <a href="./05-Test-and-Acceptance.md">05 测试验收</a> · <a href="./06-Business-Flows-and-Concepts.md">06 业务流程</a></p>
+</blockquote>
+<p><strong>首版围绕任务详情组织用户操作。</strong> 成员从工作台提交文件任务，回到同一个详情页查看进度、处理确认、请求停止、下载成果或核查失败原因。创建者在 Agent 中心发布可复用的执行角色，管理员在能力与运行环境、系统设置中提供运行条件和授权。</p>
+<p>本稿沿用 PRD 第 8 节的试点假设。M 编号表示产品模块，P 编号表示页面或嵌入式视图。模块边界、页面合并方式和交互布局是本稿的设计建议。原需求编号、交付版本和验收依据保持可追溯，详见第 8 节。</p>
+<h2 id="s1">1. 产品架构总览</h2>
+<p>首版采用 <strong>4 个一级入口、11 个产品模块、16 个页面或视图</strong>。每个需求有一个主责模块。一个页面可以组合多个模块，例如任务详情同时使用执行控制、时间线、授权和交付能力。</p>
+<figure><figcaption>图 01　产品入口与主责模块<button type="button" aria-pressed="false">放大查看</button></figcaption><div class="chart"><svg aria-label="产品入口与主责模块" aria-roledescription="flowchart-v2" role="graphics-document document" viewBox="-10 -10 694.28125 616" style="max-width: 694.28125px;" class="flowchart" xmlns="http://www.w3.org/2000/svg" width="100%" id="diagram1"><style>#diagram1{font-family:Microsoft YaHei,sans-serif;font-size:16px;fill:#173652;}#diagram1 .error-icon{fill:#ffefcf;}#diagram1 .error-text{fill:#001030;stroke:#001030;}#diagram1 .edge-thickness-normal{stroke-width:1px;}#diagram1 .edge-thickness-thick{stroke-width:3.5px;}#diagram1 .edge-pattern-solid{stroke-dasharray:0;}#diagram1 .edge-thickness-invisible{stroke-width:0;fill:none;}#diagram1 .edge-pattern-dashed{stroke-dasharray:3;}#diagram1 .edge-pattern-dotted{stroke-dasharray:2;}#diagram1 .marker{fill:#526f86;stroke:#526f86;}#diagram1 .marker.cross{stroke:#526f86;}#diagram1 svg{font-family:Microsoft YaHei,sans-serif;font-size:16px;}#diagram1 p{margin:0;}#diagram1 .label{font-family:Microsoft YaHei,sans-serif;color:#173652;}#diagram1 .cluster-label text{fill:#001030;}#diagram1 .cluster-label span{color:#001030;}#diagram1 .cluster-label span p{background-color:transparent;}#diagram1 .label text,#diagram1 span{fill:#173652;color:#173652;}#diagram1 .node rect,#diagram1 .node circle,#diagram1 .node ellipse,#diagram1 .node polygon,#diagram1 .node path{fill:#edf5ff;stroke:#6485a3;stroke-width:1px;}#diagram1 .rough-node .label text,#diagram1 .node .label text,#diagram1 .image-shape .label,#diagram1 .icon-shape .label{text-anchor:middle;}#diagram1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#diagram1 .rough-node .label,#diagram1 .node .label,#diagram1 .image-shape .label,#diagram1 .icon-shape .label{text-align:center;}#diagram1 .node.clickable{cursor:pointer;}#diagram1 .root .anchor path{fill:#526f86!important;stroke-width:0;stroke:#526f86;}#diagram1 .arrowheadPath{fill:#0b0b0b;}#diagram1 .edgePath .path{stroke:#526f86;stroke-width:2.0px;}#diagram1 .flowchart-link{stroke:#526f86;fill:none;}#diagram1 .edgeLabel{background-color:#ffffff;text-align:center;}#diagram1 .edgeLabel p{background-color:#ffffff;}#diagram1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#diagram1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#diagram1 .cluster rect{fill:#ffefcf;stroke:hsl(40, 60%, 80.5882352941%);stroke-width:1px;}#diagram1 .cluster text{fill:#001030;}#diagram1 .cluster span{color:#001030;}#diagram1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:Microsoft YaHei,sans-serif;font-size:12px;background:#ffefcf;border:1px solid hsl(40, 60%, 80.5882352941%);border-radius:2px;pointer-events:none;z-index:100;}#diagram1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#173652;}#diagram1 rect.text{fill:none;stroke-width:0;}#diagram1 .icon-shape,#diagram1 .image-shape{background-color:#ffffff;text-align:center;}#diagram1 .icon-shape p,#diagram1 .image-shape p{background-color:#ffffff;padding:2px;}#diagram1 .icon-shape rect,#diagram1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#diagram1 :root{--mermaid-font-family:Microsoft YaHei,sans-serif;}#diagram1 .entry rect{fill:#153d54!important;color:#fff!important;stroke:#153d54!important;}#diagram1 .entry polygon{fill:#153d54!important;color:#fff!important;stroke:#153d54!important;}#diagram1 .entry ellipse{fill:#153d54!important;color:#fff!important;stroke:#153d54!important;}#diagram1 .entry circle{fill:#153d54!important;color:#fff!important;stroke:#153d54!important;}#diagram1 .entry path{fill:#153d54!important;color:#fff!important;stroke:#153d54!important;}#diagram1 .entry tspan{fill:#fff!important;}#diagram1 .task rect{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram1 .task polygon{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram1 .task ellipse{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram1 .task circle{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram1 .task path{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram1 .task tspan{fill:#104738!important;}</style><g><marker orient="auto" markerHeight="8" markerWidth="8" markerUnits="userSpaceOnUse" refY="5" refX="5" viewBox="0 0 10 10" class="marker flowchart-v2" id="diagram1_flowchart-v2-pointEnd"><path style="stroke-width: 1; stroke-dasharray: 1, 0;" class="arrowMarkerPath" d="M 0 0 L 10 5 L 0 10 z"></path></marker><marker orient="auto" markerHeight="8" markerWidth="8" markerUnits="userSpaceOnUse" refY="5" refX="4.5" viewBox="0 0 10 10" class="marker flowchart-v2" id="diagram1_flowchart-v2-pointStart"><path style="stroke-width: 1; stroke-dasharray: 1, 0;" class="arrowMarkerPath" d="M 0 5 L 10 10 L 10 0 z"></path></marker><marker orient="auto" markerHeight="11" markerWidth="11" markerUnits="userSpaceOnUse" refY="5" refX="11" viewBox="0 0 10 10" class="marker flowchart-v2" id="diagram1_flowchart-v2-circleEnd"><circle style="stroke-width: 1; stroke-dasharray: 1, 0;" class="arrowMarkerPath" r="5" cy="5" cx="5"></circle></marker><marker orient="auto" markerHeight="11" markerWidth="11" markerUnits="userSpaceOnUse" refY="5" refX="-1" viewBox="0 0 10 10" class="marker flowchart-v2" id="diagram1_flowchart-v2-circleStart"><circle style="stroke-width: 1; stroke-dasharray: 1, 0;" class="arrowMarkerPath" r="5" cy="5" cx="5"></circle></marker><marker orient="auto" markerHeight="11" markerWidth="11" markerUnits="userSpaceOnUse" refY="5.2" refX="12" viewBox="0 0 11 11" class="marker cross flowchart-v2" id="diagram1_flowchart-v2-crossEnd"><path style="stroke-width: 2; stroke-dasharray: 1, 0;" class="arrowMarkerPath" d="M 1,1 l 9,9 M 10,1 l -9,9"></path></marker><marker orient="auto" markerHeight="11" markerWidth="11" markerUnits="userSpaceOnUse" refY="5.2" refX="-1" viewBox="0 0 11 11" class="marker cross flowchart-v2" id="diagram1_flowchart-v2-crossStart"><path style="stroke-width: 2; stroke-dasharray: 1, 0;" class="arrowMarkerPath" d="M 1,1 l 9,9 M 10,1 l -9,9"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_A_A1_0" d="M118.632,84L129.693,75.333C140.754,66.667,162.877,49.333,176.105,40.667C189.333,32,193.667,32,195.833,32L198,32"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_A_A2_1" d="M136,108L144.167,108C152.333,108,168.667,108,181.667,108C194.667,108,204.333,108,209.167,108L214,108"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_A_T_2" d="M118.632,132L129.693,140.667C140.754,149.333,162.877,166.667,179.367,175.333C195.857,184,206.714,184,212.142,184L217.57,184"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_T_A3_3" d="M345.48,160L362.923,145C380.367,130,415.254,100,437.53,85C459.807,70,469.474,70,474.307,70L479.141,70"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_T_A4_4" d="M401.299,160L409.439,157.667C417.579,155.333,433.86,150.667,445.5,148.333C457.141,146,464.141,146,467.641,146L471.141,146"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_T_A5_5" d="M401.299,208L409.439,210.333C417.579,212.667,433.86,217.333,444.167,219.667C454.474,222,458.807,222,460.974,222L463.141,222"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_T_A6_6" d="M345.48,208L362.923,223C380.367,238,415.254,268,438.864,283C462.474,298,474.807,298,480.974,298L487.141,298"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_B_B1_7" d="M153.563,260L158.802,260C164.042,260,174.521,260,185.667,260C196.813,260,208.625,260,214.531,260L220.438,260"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_C_C1_8" d="M149.263,350L155.219,347.667C161.175,345.333,173.088,340.667,183.877,338.333C194.667,336,204.333,336,209.167,336L214,336"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_C_C2_9" d="M149.263,398L155.219,400.333C161.175,402.667,173.088,407.333,183.195,409.667C193.302,412,201.604,412,205.755,412L209.906,412"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_D_D1_10" d="M144,504.062L150.833,501.385C157.667,498.708,171.333,493.354,183,490.677C194.667,488,204.333,488,209.167,488L214,488"></path><path marker-end="url(#diagram1_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart0_L_D_D2_11" d="M144,547.938L150.833,550.615C157.667,553.292,171.333,558.646,183,561.323C194.667,564,204.333,564,209.167,564L214,564"></path></g><g class="edgeLabels"><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g></g><g class="nodes"><g transform="translate(88, 108)" id="flowchart-A-0" class="node default entry"><rect height="48" width="96" y="-24" x="-48" style="fill:#153d54 !important;stroke:#153d54 !important" class="basic label-container"></rect><g transform="translate(-24, -12)" style="color:#fff !important" class="label"><rect></rect><foreignObject height="24" width="48"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#fff !important"><p>工作台</p></span></div></foreignObject></g></g><g transform="translate(317.5703125, 32)" id="flowchart-A1-1" class="node default"><rect height="48" width="231.140625" y="-24" x="-115.5703125" style="" class="basic label-container"></rect><g transform="translate(-91.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="183.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M01 工作空间与任务列表</p></span></div></foreignObject></g></g><g transform="translate(317.5703125, 108)" id="flowchart-A2-3" class="node default"><rect height="48" width="199.140625" y="-24" x="-99.5703125" style="" class="basic label-container"></rect><g transform="translate(-75.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="151.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M02 任务创建与输入</p></span></div></foreignObject></g></g><g transform="translate(317.5703125, 184)" id="flowchart-T-5" class="node default task"><rect height="48" width="192" y="-24" x="-96" style="fill:#dff5ed !important;stroke:#239477 !important" class="basic label-container"></rect><g transform="translate(-72, -12)" style="color:#104738 !important" class="label"><rect></rect><foreignObject height="24" width="144"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(16, 71, 56) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#104738 !important"><p>任务详情与待我确认</p></span></div></foreignObject></g></g><g transform="translate(566.7109375, 70)" id="flowchart-A3-7" class="node default task"><rect height="48" width="167.140625" y="-24" x="-83.5703125" style="fill:#dff5ed !important;stroke:#239477 !important" class="basic label-container"></rect><g transform="translate(-59.5703125, -12)" style="color:#104738 !important" class="label"><rect></rect><foreignObject height="24" width="119.140625"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(16, 71, 56) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#104738 !important"><p>M03 执行与控制</p></span></div></foreignObject></g></g><g transform="translate(566.7109375, 146)" id="flowchart-A4-9" class="node default task"><rect height="48" width="183.140625" y="-24" x="-91.5703125" style="fill:#dff5ed !important;stroke:#239477 !important" class="basic label-container"></rect><g transform="translate(-67.5703125, -12)" style="color:#104738 !important" class="label"><rect></rect><foreignObject height="24" width="135.140625"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(16, 71, 56) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#104738 !important"><p>M04 事件与时间线</p></span></div></foreignObject></g></g><g transform="translate(566.7109375, 222)" id="flowchart-A5-11" class="node default task"><rect height="48" width="199.140625" y="-24" x="-99.5703125" style="fill:#dff5ed !important;stroke:#239477 !important" class="basic label-container"></rect><g transform="translate(-75.5703125, -12)" style="color:#104738 !important" class="label"><rect></rect><foreignObject height="24" width="151.140625"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(16, 71, 56) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#104738 !important"><p>M05 操作授权与审批</p></span></div></foreignObject></g></g><g transform="translate(566.7109375, 298)" id="flowchart-A6-13" class="node default task"><rect height="48" width="151.140625" y="-24" x="-75.5703125" style="fill:#dff5ed !important;stroke:#239477 !important" class="basic label-container"></rect><g transform="translate(-51.5703125, -12)" style="color:#104738 !important" class="label"><rect></rect><foreignObject height="24" width="103.140625"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(16, 71, 56) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#104738 !important"><p>M06 文件交付</p></span></div></foreignObject></g></g><g transform="translate(88, 260)" id="flowchart-B-14" class="node default entry"><rect height="48" width="131.125" y="-24" x="-65.5625" style="fill:#153d54 !important;stroke:#153d54 !important" class="basic label-container"></rect><g transform="translate(-41.5625, -12)" style="color:#fff !important" class="label"><rect></rect><foreignObject height="24" width="83.125"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#fff !important"><p>Agent 中心</p></span></div></foreignObject></g></g><g transform="translate(317.5703125, 260)" id="flowchart-B1-15" class="node default"><rect height="48" width="186.265625" y="-24" x="-93.1328125" style="" class="basic label-container"></rect><g transform="translate(-69.1328125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="138.265625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M07 Agent 与版本</p></span></div></foreignObject></g></g><g transform="translate(88, 374)" id="flowchart-C-16" class="node default entry"><rect height="48" width="160" y="-24" x="-80" style="fill:#153d54 !important;stroke:#153d54 !important" class="basic label-container"></rect><g transform="translate(-56, -12)" style="color:#fff !important" class="label"><rect></rect><foreignObject height="24" width="112"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#fff !important"><p>能力与运行环境</p></span></div></foreignObject></g></g><g transform="translate(317.5703125, 336)" id="flowchart-C1-17" class="node default"><rect height="48" width="199.140625" y="-24" x="-99.5703125" style="" class="basic label-container"></rect><g transform="translate(-75.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="151.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M08 引擎与模型配置</p></span></div></foreignObject></g></g><g transform="translate(317.5703125, 412)" id="flowchart-C2-19" class="node default"><rect height="48" width="207.328125" y="-24" x="-103.6640625" style="" class="basic label-container"></rect><g transform="translate(-79.6640625, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="159.328125"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M09 工具与 Skill 目录</p></span></div></foreignObject></g></g><g transform="translate(88, 526)" id="flowchart-D-20" class="node default entry"><rect height="48" width="112" y="-24" x="-56" style="fill:#153d54 !important;stroke:#153d54 !important" class="basic label-container"></rect><g transform="translate(-32, -12)" style="color:#fff !important" class="label"><rect></rect><foreignObject height="24" width="64"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#fff !important"><p>系统设置</p></span></div></foreignObject></g></g><g transform="translate(317.5703125, 488)" id="flowchart-D1-21" class="node default"><rect height="48" width="199.140625" y="-24" x="-99.5703125" style="" class="basic label-container"></rect><g transform="translate(-75.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="151.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M10 身份与资源访问</p></span></div></foreignObject></g></g><g transform="translate(317.5703125, 564)" id="flowchart-D2-23" class="node default"><rect height="48" width="199.140625" y="-24" x="-99.5703125" style="" class="basic label-container"></rect><g transform="translate(-75.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="151.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M11 诊断与数据管理</p></span></div></foreignObject></g></g></g></g></g></svg></div></figure>
+<p>图中连线表示主要入口。M10 的鉴权适用于所有页面和资源请求。M05 的决策发生在工具执行前。M11 处理跨模块的核查与数据清理。图中的 11 个模块可以按<a href="./02-Technical-Architecture.md">技术架构第 1 节</a>在模块化单体和独立 Worker 中协作。</p>
+<h3>用户从哪里开始</h3>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>用户目的</th>
+<th>首个入口</th>
+<th>到达目标的操作路径</th>
+<th>完成标志</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>首次布置环境</td>
+<td>初始化入口</td>
+<td>开通管理员 → 配置模型引用和引擎 → 检查能力 → 登记工具和 Skill → 开通成员</td>
+<td>Builder 可选择有效配置，成员可登录</td>
+</tr>
+<tr>
+<td>发布表格助手</td>
+<td>Agent 中心</td>
+<td>新建草稿 → 选择运行配置 → 定义一份必交 CSV → 校验发布</td>
+<td>获授权成员可选择固定版本</td>
+</tr>
+<tr>
+<td>合并两份文件</td>
+<td>工作台</td>
+<td>进入空间 → 新建任务 → 选择助手 → 上传输入 → 核对清单 → 提交</td>
+<td>受理后进入唯一的任务详情，最终可下载文件</td>
+</tr>
+<tr>
+<td>处理指定审批</td>
+<td>工作台的待我确认</td>
+<td>打开受限摘要 → 查看影响和截止时间 → 批准或拒绝</td>
+<td>请求状态更新，实际执行效果另行记录</td>
+</tr>
+<tr>
+<td>核查失联</td>
+<td>任务详情、系统设置</td>
+<td>成员取得诊断编号 → 授权运维核对接收与终止证据 → 提交核查结果</td>
+<td>成员看到可信结论，或看到仍待核实的原因</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="s2">2. 页面与导航设计</h2>
+<p>表中 P01 为登录及初始化入口。P07、P08 可以从任务详情进入，审批人也可以从待办直接进入 P07。P10 和 P11 可以共用编辑器布局，按草稿或已发布版本切换可用操作。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>页面</th>
+<th>入口与形态</th>
+<th>主要内容和动作</th>
+<th>缺项、失败或受限时的表现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td id="P01">P01 登录与初始化</td>
+<td>公共入口</td>
+<td>首管理员初始化、成员登录、进入有权使用的入口</td>
+<td>未开通或已停用时提示联系管理员，禁止显示私有内容</td>
+</tr>
+<tr>
+<td id="P02">P02 工作台首页</td>
+<td>工作台</td>
+<td>默认空间、最近任务、执行异常、待我确认、新建任务</td>
+<td>首次登录只建立一个默认空间。暂无可用 Agent 时说明由谁配置</td>
+</tr>
+<tr>
+<td id="P03">P03 空间与任务列表</td>
+<td>工作台内</td>
+<td>建立、切换或改名，按状态、Agent、时间及所有者筛选，打开详情</td>
+<td>空空间引导创建首项任务，区分无记录和筛选无结果</td>
+</tr>
+<tr>
+<td id="P04">P04 新建任务</td>
+<td>空间内，或从 Agent 详情带入选择</td>
+<td>选 Agent、填写目标与说明、上传多份文件、核对运行和交付摘要、提交</td>
+<td>字段旁说明缺项或超限。版本变化时保留可编辑输入并要求重新核对</td>
+</tr>
+<tr>
+<td id="P05">P05 任务详情</td>
+<td>工作台内主页面</td>
+<td>显示当前结果、下一步动作、运行摘要、诊断编号，按需展开 P06 至 P08</td>
+<td>刷新后按可信状态恢复，连接异常与执行结果分开显示</td>
+</tr>
+<tr>
+<td id="P06">P06 时间线</td>
+<td>P05 内嵌视图</td>
+<td>阅读消息、工具、确认、状态、文件及错误事件</td>
+<td>断线后续传，无法补齐时标注缺口，撤权后停止展示受限内容</td>
+</tr>
+<tr>
+<td id="P07">P07 确认请求</td>
+<td>P02 待办或 P05 受限视图</td>
+<td>操作摘要、参数摘要、风险、影响范围、截止时间、本人可用决定</td>
+<td>自批受限、过期、取消或已处理时关闭决定入口，保留原因</td>
+</tr>
+<tr>
+<td id="P08">P08 文件与来源</td>
+<td>P05 内嵌明细</td>
+<td>清单、文件状态、大小与校验值、来源、重试交付、下载</td>
+<td>区分缺失、无效、传输失败、无权读取和文件过期</td>
+</tr>
+<tr>
+<td id="P09">P09 Agent 列表</td>
+<td>Agent 中心</td>
+<td>按职责、能力、引擎或状态筛选，查看版本，选择使用或维护</td>
+<td>成员只可选有权使用的活动版本，维护者可看到授权范围内的草稿</td>
+</tr>
+<tr>
+<td id="P10">P10 Agent 编辑器</td>
+<td>Agent 中心</td>
+<td>维护职责、指令、模型、能力、工具、Skill、执行限制和交付清单</td>
+<td>可保存未完成草稿，发布校验定位到对应字段</td>
+</tr>
+<tr>
+<td id="P11">P11 版本与发布</td>
+<td>Agent 中心</td>
+<td>发布前检查、查看固定版本、创建新草稿、停用和归档</td>
+<td>不允许覆盖发布版，说明普通停用对在途任务的影响</td>
+</tr>
+<tr>
+<td id="P12">P12 运行配置与健康</td>
+<td>能力与运行环境</td>
+<td>维护 Runtime Profile、模型引用、探测结果、支持状态、启停与关闭</td>
+<td>标出不兼容、配置失效或能力差异，显示脱敏诊断和影响范围</td>
+</tr>
+<tr>
+<td id="P13">P13 工具与 Skill</td>
+<td>能力与运行环境</td>
+<td>登记受控工具及预置包，查看用途、参数、版本、状态和绑定限制</td>
+<td>已停用项不可新增绑定，目录不显示密钥值</td>
+</tr>
+<tr>
+<td id="P14">P14 成员与角色</td>
+<td>系统设置</td>
+<td>开通、分配角色、停用和撤权，查看变更记录</td>
+<td>受限操作记录操作者与原因，角色组合仍检查本人身份</td>
+</tr>
+<tr>
+<td id="P15">P15 运行限制与保留</td>
+<td>系统设置</td>
+<td>查看或配置时限、并发、存储及保留规则，区分本次快照和现行规则</td>
+<td>标明生效范围和容量风险。未定参数按 PRD 的决策项管理</td>
+</tr>
+<tr>
+<td id="P16">P16 诊断与审计</td>
+<td>系统设置</td>
+<td>按诊断编号查脱敏证据、记录人工核查、查看授权与配置变更</td>
+<td>证据不足时保留待确认状态，禁止直接改成已交付</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>建议的导航行为</strong>　从 P03 进详情再返回时保留空间和筛选条件。从 P09 选择“使用”进入 P04 时带入版本，仍需选择有权使用的空间。从待办进入 P07 只载入审批摘要，只有另具读取权限的用户才可以打开完整任务。直达链接与菜单入口执行相同的权限检查。</p>
+<h2 id="s3">3. 工作台的六个模块</h2>
+<h3 id="M01">M01 工作空间与任务列表</h3>
+<p>成员在 P02 找最近的工作，在 P03 管理同一空间中的多个独立任务。首页按当前用户可读的任务生成最近、运行中和异常摘要。待确认项按分配给当前人的请求计算，同一任务可出现多个确认请求。</p>
+<ul>
+<li>新用户建立默认私有空间，刷新或重复登录不新增默认空间。改名保留空间标识和既有任务归属。</li>
+<li>列表行建议呈现任务目标摘要、Agent 与版本、运行状态、交付进度、最近更新时间和当前可用操作。点击行进入 P05。</li>
+<li>M01 展示 M03 的执行结果和 M06 的交付状态。汇总与列表使用相同资源范围，单个任务失败不改变其他任务状态。首版保留创建、查看、改名，归档列入增强候选。</li>
+</ul>
+<h3 id="M02">M02 任务创建与输入</h3>
+<p>P04 将用户填写的目标与已发布版本的执行条件组合在同一表单中。建议先选 Agent，再提供输入，最后核对限制与交付项。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>表单区</th>
+<th>用户提供或确认</th>
+<th>约束与错误恢复</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>工作空间与 Agent</td>
+<td>选择当前空间和一个获准的活动版本</td>
+<td>展示实际引擎及能力。版本失效时重新选择，成员不能覆盖 Profile</td>
+</tr>
+<tr>
+<td>任务输入</td>
+<td>非空目标、可选说明、受控附件</td>
+<td>校验权限、有效期、类型、重名、数量、单个和合计大小，指出需处理的文件</td>
+</tr>
+<tr>
+<td>执行限制</td>
+<td>核对可访问文件、网络范围、可用工具、时限和审批条件</td>
+<td>只读显示生效条件。硬性能力不足时阻止开跑，软性降级需说明后果</td>
+</tr>
+<tr>
+<td>交付清单</td>
+<td>查看必交与可选文件的名称或规则、数量、格式和大小</td>
+<td>从版本定义带入。提交时固定，后续发布不追改</td>
+</tr>
+<tr>
+<td>提交结果</td>
+<td>一次操作对应一个请求标识</td>
+<td>同键同内容查回原任务，内容改变复用原键时显示冲突。成功后按返回编号进入 P05</td>
+</tr>
+</tbody>
+</table></div>
+<p>受理失败时保留可编辑内容。受理成功后任务已存在，环境在排队期间变化引发的失败应在 P05 展示，并保留执行记录。参见<a href="./06-Business-Flows-and-Concepts.html#s4">创建与受理流程</a>。</p>
+<h3 id="M03">M03 执行与控制</h3>
+<p>M03 负责给出“是否已投递、是否已结束、现在允许什么操作”的结论。受理时建立独立平台会话与执行尝试，固定版本、上下文、交付要求和限制。分配名额需同时满足系统、空间和引擎上限，每次尝试使用独立临时目录。运行实例的连接状态单独传给 P05。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>当前事实</th>
+<th>页面提供的操作</th>
+<th>处理结果与下一步</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>已排队或准备中</td>
+<td>取消</td>
+<td>确认未投递才显示已取消。若投递已发生，转入停止请求</td>
+</tr>
+<tr>
+<td>引擎已接收输入</td>
+<td>请求停止</td>
+<td>记录请求并显示正在停止。重复操作返回现有进度</td>
+</tr>
+<tr>
+<td>等待操作确认</td>
+<td>发起人可请求停止，合资格人员可决定</td>
+<td>停止或取消使尚未消费的批准失效，已发生的外部效果需核查</td>
+</tr>
+<tr>
+<td>自然结束先得到确认</td>
+<td>查看实际结果</td>
+<td>提示停止未生效。正常结束进入交付，执行报错保留错误原因</td>
+</tr>
+<tr>
+<td>中断已确认</td>
+<td>查看历史</td>
+<td>按用户请求或超时原因显示已停止或已超时，半成品不进入正式清单</td>
+</tr>
+<tr>
+<td>接收结果不明、失联或停止超出宽限期</td>
+<td>查看核查进度、复制诊断编号</td>
+<td>保留隔离和名额，交 M11 核对。禁止自动重投和直接重跑</td>
+</tr>
+<tr>
+<td>结束已确认且需要重新生成</td>
+<td>另建任务</td>
+<td>首版重新确认输入后创建新任务和执行，原记录保留</td>
+</tr>
+</tbody>
+</table></div>
+<p>系统分别记录运行和交付结果。即使引擎正常退出，M03 仍等待 M06 提供逐项交付证据。若交付重传最终成功，任务结果更新，同时保留原传输失败记录。</p>
+<h3 id="M04">M04 事件与时间线</h3>
+<p>P06 按平台会话顺序展示已保存事件。每项包含时间、类型、可见摘要及所属执行。工具记录显示授权结果、参数摘要、耗时和实际效果，凭证与受限参数在展示前已过滤。</p>
+<ul>
+<li>浏览器重连时先核对会话读取权，再从上次游标补齐。重复事件按编号去重，旧快照不能覆盖可信终态。</li>
+<li>事件超出保留窗口或引擎侧有缺口时，显示缺口和最近可信状态。无法识别的事件保留安全诊断摘要。成员可从 P05 复制诊断编号。</li>
+<li>历史读取、实时订阅和下载分别执行鉴权。浏览器断开时后台继续运行。执行端失联由 M03 决定是否转人工核查。</li>
+</ul>
+<h3 id="M05">M05 操作授权与审批</h3>
+<p>M05 在操作执行前检查工具绑定、执行身份、文件范围、当前策略和运行环境。P07 仅在需要人员决定时出现。每个确认请求绑定本次执行、工具、具体资源、参数摘要、决策人和截止时间。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>决策</th>
+<th>谁能操作</th>
+<th>页面结果与系统动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>策略允许</td>
+<td>受限执行端</td>
+<td>限本次明确动作，写入决定和实际效果</td>
+</tr>
+<tr>
+<td>低风险本人确认</td>
+<td>策略明确允许的发起人</td>
+<td>在任务详情中处理，重复点击不得产生第二次效果</td>
+</tr>
+<tr>
+<td>独立复核</td>
+<td>分配给该请求且与发起人不同的审批人</td>
+<td>展示受限摘要和影响。没有合资格人员时拒绝</td>
+</tr>
+<tr>
+<td>拒绝、过期、取消或权限收紧</td>
+<td>原请求不再可用</td>
+<td>记录原因并阻止操作。若属于必需操作，交 M03 核实任务终止情况</td>
+</tr>
+<tr>
+<td>参数、资源或授权依据改变</td>
+<td>按新条件重新判断</td>
+<td>执行前复核失败使旧决定失效。外部效果未知时先核查</td>
+</tr>
+</tbody>
+</table></div>
+<p>Codex 的决定需关联原生请求，Pi 的受控工具按平台入口检查。无法可靠约束的敏感操作禁用或隔离。Worker 重启后保留决定记录，未经核实不自动续跑。详见<a href="./06-Business-Flows-and-Concepts.html#s7">审批流程</a>。</p>
+<h3 id="M06">M06 文件交付</h3>
+<p>M06 管理交付要求和逐项结果。Builder 在 P10 定义，成员在 P04 核对，任务受理后由 P08 展示固定清单及本次文件。每个交付项保留必选性、匹配条件、期望数量、实际文件、基本检查、失败原因与来源。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>情况</th>
+<th>P08 的展示与动作</th>
+<th>对任务的影响</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>全部必交项可读、校验通过且可下载</td>
+<td>显示文件大小、类型、校验值、下载和来源</td>
+<td>允许标记已交付。可选缺项另行提示</td>
+</tr>
+<tr>
+<td>必交缺失、数量错误、不可读或命中安全限制</td>
+<td>逐项说明失败原因，不公开风险文件</td>
+<td>交付失败。无有效源文件时不提供重传</td>
+</tr>
+<tr>
+<td>上传中断，原文件与摘要仍可核对</td>
+<td>有限重传，耗尽后允许符合条件的“重试交付”</td>
+<td>沿用原执行，只增加交付处理记录，不再调用模型</td>
+</tr>
+<tr>
+<td>运行结束未知或已中断</td>
+<td>只保留允许的诊断信息</td>
+<td>不将现有文件推断为已验收成果</td>
+</tr>
+<tr>
+<td>凭据过期或权限撤销</td>
+<td>仍有权且文件有效时重新申请短期凭据，撤权时拒绝取流</td>
+<td>不改变历史交付事实</td>
+</tr>
+<tr>
+<td>正式文件超过保留期</td>
+<td>标明文件已过期，按策略展示允许的元数据</td>
+<td>下载入口失效，历史任务保留当时结果</td>
+</tr>
+</tbody>
+</table></div>
+<p>同名文件按产物编号、执行和校验值区分。点击来源可追到事件、任务、执行和 Agent 版本。交付通过证明满足基础文件条件，表格内容和研究结论的业务质量由试点成员另行核对。</p>
+<h2 id="s4">4. Agent 中心、能力与运行环境</h2>
+<h3 id="M07">M07 Agent 与版本</h3>
+<p>Builder 从 P09 创建或打开草稿，在 P10 编辑，在 P11 校验并发布。成员在 P09 查看职责、输入要求、有效能力和实际引擎。维护者另可查看授权范围内的草稿、发布和停用记录。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>编辑区</th>
+<th>可编辑内容</th>
+<th>发布前要检查的条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>基本信息</td>
+<td>名称、职责、指令</td>
+<td>必填内容完整，创建者具备发布权限</td>
+</tr>
+<tr>
+<td>执行配置</td>
+<td>一个 Runtime Profile、模型引用、硬性和可降级能力</td>
+<td>M08 返回有效且兼容的环境，硬性能力满足要求</td>
+</tr>
+<tr>
+<td>可用能力</td>
+<td>从 M09 选择已登记工具和固定版本 Skill</td>
+<td>引用可用，创建者具备绑定权限。发布时固定版本或摘要</td>
+</tr>
+<tr>
+<td>输入与限制</td>
+<td>授权文件要求、工具范围和任务时限</td>
+<td>不得扩大平台允许范围，运行前再按实际发起人复核</td>
+</tr>
+<tr>
+<td>交付要求</td>
+<td>通过 M06 定义文件匹配、数量、格式、大小和必选性</td>
+<td>文件任务至少有一项必交，提交与交付共用同一清单</td>
+</tr>
+</tbody>
+</table></div>
+<p>编辑已发布配置时生成新草稿。发布成功后活动版本供新任务使用，旧任务保留快照。普通停用阻止新任务使用，紧急撤权还须通知 M03 和 M05 阻止后续受限动作。具体变化见<a href="./06-Business-Flows-and-Concepts.html#s3">发布与版本流程</a>。</p>
+<h3 id="M08">M08 引擎与模型配置</h3>
+<p>P12 将管理员可维护的配置、Builder 可选择的引用、成员可读的能力摘要分开。按运行配置显示引擎类型、版本和兼容情况、模型引用、健康、上次探测结果与失效原因。运行中关闭环境时核实受影响的执行、停止证据和资源占用，避免同时中断其他任务。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>探测结果</th>
+<th>发布与开跑判断</th>
+<th>提交页提示</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>原生支持</td>
+<td>满足对应能力条件</td>
+<td>展示可用能力</td>
+</tr>
+<tr>
+<td>平台模拟</td>
+<td>经契约和安全验证且在许可清单中，才可等价满足硬性要求</td>
+<td>标明模拟支持和限制</td>
+</tr>
+<tr>
+<td>降级</td>
+<td>硬性要求未满足时阻止启动。软性要求按明确授权决定</td>
+<td>说明缺少什么及影响</td>
+</tr>
+<tr>
+<td>不支持、未知或版本不兼容</td>
+<td>必需能力缺失或版本不兼容时阻止启动</td>
+<td>提示更换可用 Agent 或联系管理员</td>
+</tr>
+</tbody>
+</table></div>
+<p>Codex App Server 与 Pi RPC 通过一致的任务界面使用。两者的原生审批、停止和恢复能力按经过测试的组合标注。模型服务的网络授权不自动开放通用网页浏览。</p>
+<h3 id="M09">M09 工具与 Skill 目录</h3>
+<p>P13 面向管理者和获授权的创建者。工具条目展示用途、参数约束、版本与状态。Skill 条目展示预置包、版本、摘要与状态。管理者登记和停用，Builder 在 P10 引用。停用项不能新增绑定。普通成员在 P04 仅看到本次任务可用范围。</p>
+<p>工具实际执行前由 M05 复核身份、参数和权限，随后在 M04 留下调用结果。Skill 运行时由 M03 检查版本或摘要。首版只管理受控的预置内容，连接外部 MCP 服务的配置属于后续候选。</p>
+<h2 id="s5">5. 系统设置与角色边界</h2>
+<h3 id="M10">M10 身份与资源访问</h3>
+<p>首位管理员通过 P01 受控初始化，后续成员由 Admin 在 P14 开通。每次访问按实际人员、角色、资源范围、动作和当前策略判断。下表假设用户仅拥有所列角色。角色组合可增加已授权能力，高风险自批限制始终按本人身份判断。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>Member</th>
+<th>Builder</th>
+<th>Approver</th>
+<th>Admin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>建立空间、发起或停止任务</td>
+<td>本人资源</td>
+<td>需另授成员权限</td>
+<td>需另授成员权限</td>
+<td>需另授成员权限</td>
+</tr>
+<tr>
+<td>查看详情、订阅事件或下载</td>
+<td>按本人资源与当前授权</td>
+<td>不因维护 Agent 获权</td>
+<td>仅审批必要摘要</td>
+<td>默认仅有脱敏诊断</td>
+</tr>
+<tr>
+<td>创建、编辑与发布 Agent</td>
+<td>查看可用版本</td>
+<td>授权范围，发布另查权限</td>
+<td>无默认权限</td>
+<td>需相应维护与发布权</td>
+</tr>
+<tr>
+<td>高风险操作复核</td>
+<td>不能自批</td>
+<td>需独立指派与权限</td>
+<td>指定请求且本人非发起人</td>
+<td>管理权限不替代审批指派</td>
+</tr>
+<tr>
+<td>运行配置和目录</td>
+<td>只读本次摘要</td>
+<td>选择获准引用</td>
+<td>仅确认所需信息</td>
+<td>维护、探测与受控停用</td>
+</tr>
+<tr>
+<td>身份、配置审计与故障核查</td>
+<td>本人任务的核查进度</td>
+<td>本人获授权的配置记录</td>
+<td>所分配请求的处理历史</td>
+<td>可管理身份，核查与审计按实际授权</td>
+</tr>
+</tbody>
+</table></div>
+<p>执行撤权时，M10 阻止新读取与提交，M04 关闭受限订阅，M06 拒绝后续取流，M03 和 M05 重新判断在途动作。记录发起人、对象、发生时间及原因。已下载到外部的文件无法由平台收回。</p>
+<h3 id="M11">M11 诊断与数据管理</h3>
+<p>P15 管理运行时限、调用与资源限制、审批期限、传输重试和数据保留配置。具体阈值沿用 Q-007、D-03 的待定口径。P16 聚合同一诊断编号下的脱敏证据，初始版本只提供基础核查与审计能力。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>对象</th>
+<th>需要呈现的证据</th>
+<th>能做的决定与限制</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未确认的执行</td>
+<td>最近可信时间、命令接收、进程和会话、工具结果</td>
+<td>记录核查人、时间及依据，交 M03 更新。证据不足时仍待确认</td>
+</tr>
+<tr>
+<td>授权与配置</td>
+<td>变更人、对象、时间、理由、策略版本和结果</td>
+<td>追查历史决策，不复用旧批准或改写历史事实</td>
+</tr>
+<tr>
+<td>输入与临时目录</td>
+<td>有效期、收集进度、待重传与待核查标记</td>
+<td>清理前检查保护条件。空间不足时提示限制并保护现有数据</td>
+</tr>
+<tr>
+<td>正式文件</td>
+<td>存储引用、校验值、到期状态、可读性</td>
+<td>清理后保留允许的元数据，M06 关闭过期下载</td>
+</tr>
+<tr>
+<td>原始事件片段与日志</td>
+<td>必要、脱敏、限长的诊断信息</td>
+<td>按授权与期限读取，避免通过诊断视图暴露业务正文</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="s6">6. 跨模块协作与页面状态</h2>
+<h3>一次提交由谁负责</h3>
+<p>下图表示用户动作由哪些模块承接。底层事务、进程和接口见<a href="./02-Technical-Architecture.md">技术架构第 2 至 4 节</a>。</p>
+<figure><figcaption>图 02　一次文件任务的模块协作<button type="button" aria-pressed="false">放大查看</button></figcaption><div class="chart"><svg aria-label="一次文件任务的模块协作" aria-roledescription="flowchart-v2" role="graphics-document document" viewBox="-30 -10 1074.56640625 544" style="max-width: 1074.56640625px;" class="flowchart" xmlns="http://www.w3.org/2000/svg" width="100%" id="diagram2"><style>#diagram2{font-family:Microsoft YaHei,sans-serif;font-size:16px;fill:#173652;}#diagram2 .error-icon{fill:#ffefcf;}#diagram2 .error-text{fill:#001030;stroke:#001030;}#diagram2 .edge-thickness-normal{stroke-width:1px;}#diagram2 .edge-thickness-thick{stroke-width:3.5px;}#diagram2 .edge-pattern-solid{stroke-dasharray:0;}#diagram2 .edge-thickness-invisible{stroke-width:0;fill:none;}#diagram2 .edge-pattern-dashed{stroke-dasharray:3;}#diagram2 .edge-pattern-dotted{stroke-dasharray:2;}#diagram2 .marker{fill:#526f86;stroke:#526f86;}#diagram2 .marker.cross{stroke:#526f86;}#diagram2 svg{font-family:Microsoft YaHei,sans-serif;font-size:16px;}#diagram2 p{margin:0;}#diagram2 .label{font-family:Microsoft YaHei,sans-serif;color:#173652;}#diagram2 .cluster-label text{fill:#001030;}#diagram2 .cluster-label span{color:#001030;}#diagram2 .cluster-label span p{background-color:transparent;}#diagram2 .label text,#diagram2 span{fill:#173652;color:#173652;}#diagram2 .node rect,#diagram2 .node circle,#diagram2 .node ellipse,#diagram2 .node polygon,#diagram2 .node path{fill:#edf5ff;stroke:#6485a3;stroke-width:1px;}#diagram2 .rough-node .label text,#diagram2 .node .label text,#diagram2 .image-shape .label,#diagram2 .icon-shape .label{text-anchor:middle;}#diagram2 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#diagram2 .rough-node .label,#diagram2 .node .label,#diagram2 .image-shape .label,#diagram2 .icon-shape .label{text-align:center;}#diagram2 .node.clickable{cursor:pointer;}#diagram2 .root .anchor path{fill:#526f86!important;stroke-width:0;stroke:#526f86;}#diagram2 .arrowheadPath{fill:#0b0b0b;}#diagram2 .edgePath .path{stroke:#526f86;stroke-width:2.0px;}#diagram2 .flowchart-link{stroke:#526f86;fill:none;}#diagram2 .edgeLabel{background-color:#ffffff;text-align:center;}#diagram2 .edgeLabel p{background-color:#ffffff;}#diagram2 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#diagram2 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#diagram2 .cluster rect{fill:#ffefcf;stroke:hsl(40, 60%, 80.5882352941%);stroke-width:1px;}#diagram2 .cluster text{fill:#001030;}#diagram2 .cluster span{color:#001030;}#diagram2 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:Microsoft YaHei,sans-serif;font-size:12px;background:#ffefcf;border:1px solid hsl(40, 60%, 80.5882352941%);border-radius:2px;pointer-events:none;z-index:100;}#diagram2 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#173652;}#diagram2 rect.text{fill:none;stroke-width:0;}#diagram2 .icon-shape,#diagram2 .image-shape{background-color:#ffffff;text-align:center;}#diagram2 .icon-shape p,#diagram2 .image-shape p{background-color:#ffffff;padding:2px;}#diagram2 .icon-shape rect,#diagram2 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#diagram2 :root{--mermaid-font-family:Microsoft YaHei,sans-serif;}#diagram2 .focus rect{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram2 .focus polygon{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram2 .focus ellipse{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram2 .focus circle{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram2 .focus path{fill:#dff5ed!important;color:#104738!important;stroke:#239477!important;}#diagram2 .focus tspan{fill:#104738!important;}</style><g><marker orient="auto" markerHeight="8" markerWidth="8" markerUnits="userSpaceOnUse" refY="5" refX="5" viewBox="0 0 10 10" class="marker flowchart-v2" id="diagram2_flowchart-v2-pointEnd"><path style="stroke-width: 1; stroke-dasharray: 1, 0;" class="arrowMarkerPath" d="M 0 0 L 10 5 L 0 10 z"></path></marker><marker orient="auto" markerHeight="8" markerWidth="8" markerUnits="userSpaceOnUse" refY="5" refX="4.5" viewBox="0 0 10 10" class="marker flowchart-v2" id="diagram2_flowchart-v2-pointStart"><path style="stroke-width: 1; stroke-dasharray: 1, 0;" class="arrowMarkerPath" d="M 0 5 L 10 10 L 10 0 z"></path></marker><marker orient="auto" markerHeight="11" markerWidth="11" markerUnits="userSpaceOnUse" refY="5" refX="11" viewBox="0 0 10 10" class="marker flowchart-v2" id="diagram2_flowchart-v2-circleEnd"><circle style="stroke-width: 1; stroke-dasharray: 1, 0;" class="arrowMarkerPath" r="5" cy="5" cx="5"></circle></marker><marker orient="auto" markerHeight="11" markerWidth="11" markerUnits="userSpaceOnUse" refY="5" refX="-1" viewBox="0 0 10 10" class="marker flowchart-v2" id="diagram2_flowchart-v2-circleStart"><circle style="stroke-width: 1; stroke-dasharray: 1, 0;" class="arrowMarkerPath" r="5" cy="5" cx="5"></circle></marker><marker orient="auto" markerHeight="11" markerWidth="11" markerUnits="userSpaceOnUse" refY="5.2" refX="12" viewBox="0 0 11 11" class="marker cross flowchart-v2" id="diagram2_flowchart-v2-crossEnd"><path style="stroke-width: 2; stroke-dasharray: 1, 0;" class="arrowMarkerPath" d="M 1,1 l 9,9 M 10,1 l -9,9"></path></marker><marker orient="auto" markerHeight="11" markerWidth="11" markerUnits="userSpaceOnUse" refY="5.2" refX="-1" viewBox="0 0 11 11" class="marker cross flowchart-v2" id="diagram2_flowchart-v2-crossStart"><path style="stroke-width: 2; stroke-dasharray: 1, 0;" class="arrowMarkerPath" d="M 1,1 l 9,9 M 10,1 l -9,9"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_A_B_0" d="M314.598,138L316.558,140.833C318.517,143.667,322.436,149.333,329.955,154.722C337.474,160.11,348.593,165.22,354.153,167.775L359.712,170.33"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_R_A_1" d="M199.566,56L199.566,58.833C199.566,61.667,199.566,67.333,205.753,72.744C211.94,78.154,224.314,83.308,230.501,85.885L236.688,88.462"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_S_A_2" d="M396.434,56L396.434,58.833C396.434,61.667,396.434,67.333,390.247,72.744C384.06,78.154,371.686,83.308,365.499,85.885L359.312,88.462"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_B_C_3" d="M415.57,220L415.57,222.833C415.57,225.667,415.57,231.333,415.57,236.333C415.57,241.333,415.57,245.667,415.57,247.833L415.57,250"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_X_B_4" d="M533.141,138L533.141,140.833C533.141,143.667,533.141,149.333,525.645,154.78C518.15,160.228,503.159,165.455,495.664,168.069L488.169,170.683"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_X_F_5" d="M417.57,122.692L345.975,128.077C274.38,133.461,131.19,144.231,59.595,156.449C-12,168.667,-12,182.333,-12,196C-12,209.667,-12,223.333,-12,237C-12,250.667,-12,264.333,-12,280.083C-12,295.833,-12,313.667,-0.92,327.242C10.16,340.817,32.319,350.133,43.399,354.791L54.479,359.45"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_C_F_6" d="M308,294.117L266.417,300.348C224.833,306.578,141.667,319.039,104.814,329.729C67.961,340.419,77.421,349.337,82.151,353.797L86.882,358.256"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_F_C_7" d="M140.708,361L145.923,356.083C151.139,351.167,161.569,341.333,188.8,331.581C216.031,321.829,260.062,312.157,282.078,307.322L304.093,302.486"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_C_D_8" d="M523.141,293.453L567.283,299.794C611.426,306.135,699.711,318.818,743.854,329.409C787.996,340,787.996,348.5,787.996,352.75L787.996,357"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_C_E_9" d="M403.586,302L401.131,306.917C398.676,311.833,393.766,321.667,391.311,330.833C388.855,340,388.855,348.5,388.855,352.75L388.855,357"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_C_H_10" d="M461.135,302L470.469,306.917C479.803,311.833,498.472,321.667,516.383,331.185C534.293,340.703,551.446,349.906,560.022,354.507L568.599,359.109"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_H_C_11" d="M623.264,361L624.577,356.083C625.889,351.167,628.515,341.333,610.664,331.661C592.813,321.988,554.485,312.476,535.321,307.72L516.157,302.963"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_E_I_12" d="M454.142,409L467.517,413.917C480.892,418.833,507.641,428.667,564.398,440.473C621.155,452.279,707.918,466.057,751.3,472.946L794.682,479.836"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_D_I_13" d="M787.996,409L787.996,413.917C787.996,418.833,787.996,428.667,795.089,438.14C802.182,447.613,816.368,456.725,823.461,461.282L830.554,465.838"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_C_I_14" d="M523.141,288.677L595.045,295.814C666.949,302.952,810.758,317.226,882.662,333.28C954.566,349.333,954.566,367.167,954.566,385C954.566,402.833,954.566,420.667,947.473,434.14C940.38,447.613,926.194,456.725,919.101,461.282L912.008,465.838"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_C_J_15" d="M348.153,302L334.341,306.917C320.53,311.833,292.908,321.667,279.096,335.5C265.285,349.333,265.285,367.167,265.285,385C265.285,402.833,265.285,420.667,266.89,433.876C268.494,447.084,271.703,455.669,273.308,459.961L274.913,464.253"></path><path marker-end="url(#diagram2_flowchart-v2-pointEnd)" style="" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" id="chart1_L_E_J_16" d="M352.039,409L344.497,413.917C336.954,418.833,321.87,428.667,312.6,437.881C303.331,447.096,299.876,455.692,298.149,459.99L296.422,464.288"></path></g><g class="edgeLabels"><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g><rect style="stroke: none" class="background"></rect></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g transform="translate(58.5, 331.5)" class="edgeLabel"><g transform="translate(-50.5, -12.5)" class="label"><g><rect height="25" width="101" y="-3" x="-2" style="" class="background"></rect><text style="" y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"><tspan font-weight="normal" class="text-inner-tspan" font-style="normal">请求受限动作</tspan></tspan></text></g></g></g><g transform="translate(172, 331.5)" class="edgeLabel"><g transform="translate(-43, -12.5)" class="label"><g><rect height="25" width="86" y="-3" x="-3" style="" class="background"></rect><text style="" y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"><tspan font-weight="normal" class="text-inner-tspan" font-style="normal">允许或阻止</tspan></tspan></text></g></g></g><g transform="translate(787.99609375, 331.5)" class="edgeLabel"><g transform="translate(-34.5, -12.5)" class="label"><g><rect height="25" width="69" y="-3" x="-3" style="" class="background"></rect><text style="" y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"><tspan font-weight="normal" class="text-inner-tspan" font-style="normal">执行事实</tspan></tspan></text></g></g></g><g transform="translate(388.85546875, 331.5)" class="edgeLabel"><g transform="translate(-51, -12.5)" class="label"><g><rect height="25" width="102" y="-3" x="-3" style="" class="background"></rect><text style="" y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"><tspan font-weight="normal" class="text-inner-tspan" font-style="normal">确认正常结束</tspan></tspan></text></g></g></g><g transform="translate(517.140625, 331.5)" class="edgeLabel"><g transform="translate(-43, -12.5)" class="label"><g><rect height="25" width="86" y="-3" x="-3" style="" class="background"></rect><text style="" y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"><tspan font-weight="normal" class="text-inner-tspan" font-style="normal">结果不确定</tspan></tspan></text></g></g></g><g transform="translate(631.140625, 331.5)" class="edgeLabel"><g transform="translate(-51, -12.5)" class="label"><g><rect height="25" width="102" y="-3" x="-3" style="" class="background"></rect><text style="" y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"><tspan font-weight="normal" class="text-inner-tspan" font-style="normal">提交核查依据</tspan></tspan></text></g></g></g><g transform="translate(534.390625, 438.5)" class="edgeLabel"><g transform="translate(-51, -12.5)" class="label"><g><rect height="25" width="102" y="-3" x="-3" style="" class="background"></rect><text style="" y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"><tspan font-weight="normal" class="text-inner-tspan" font-style="normal">逐项交付结果</tspan></tspan></text></g></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g transform="translate(954.56640625, 385)" class="edgeLabel"><g transform="translate(-75, -12.5)" class="label"><g><rect height="25" width="150" y="-3" x="-3" style="" class="background"></rect><text style="" y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"><tspan font-weight="normal" class="text-inner-tspan" font-style="normal">执行状态与可用动作</tspan></tspan></text></g></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g><g class="edgeLabel"><g transform="translate(0, 0)" class="label"><text y="-10.1"><tspan dy="1.1em" y="-0.1em" x="0" class="text-outer-tspan"></tspan></text></g></g></g><g class="nodes"><g transform="translate(298, 114)" id="flowchart-A-24" class="node default"><rect height="48" width="183.140625" y="-24" x="-91.5703125" style="" class="basic label-container"></rect><g transform="translate(-67.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="135.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M07 发布固定版本</p></span></div></foreignObject></g></g><g transform="translate(415.5703125, 196)" id="flowchart-B-25" class="node default"><rect height="48" width="199.140625" y="-24" x="-99.5703125" style="" class="basic label-container"></rect><g transform="translate(-75.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="151.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M02 收集目标与附件</p></span></div></foreignObject></g></g><g transform="translate(199.56640625, 32)" id="flowchart-R-26" class="node default"><rect height="48" width="167.140625" y="-24" x="-83.5703125" style="" class="basic label-container"></rect><g transform="translate(-59.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="119.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M08 环境与模型</p></span></div></foreignObject></g></g><g transform="translate(396.43359375, 32)" id="flowchart-S-28" class="node default"><rect height="48" width="170.59375" y="-24" x="-85.296875" style="" class="basic label-container"></rect><g transform="translate(-61.296875, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="122.59375"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M09 工具与 Skill</p></span></div></foreignObject></g></g><g transform="translate(415.5703125, 278)" id="flowchart-C-31" class="node default focus"><rect height="48" width="215.140625" y="-24" x="-107.5703125" style="fill:#dff5ed !important;stroke:#239477 !important" class="basic label-container"></rect><g transform="translate(-83.5703125, -12)" style="color:#104738 !important" class="label"><rect></rect><foreignObject height="24" width="167.140625"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(16, 71, 56) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#104738 !important"><p>M03 受理、排队与执行</p></span></div></foreignObject></g></g><g transform="translate(533.140625, 114)" id="flowchart-X-32" class="node default"><rect height="48" width="231.140625" y="-24" x="-115.5703125" style="" class="basic label-container"></rect><g transform="translate(-91.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="183.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M10 当前身份与资源授权</p></span></div></foreignObject></g></g><g transform="translate(115.25, 385)" id="flowchart-F-35" class="node default"><rect height="48" width="199.140625" y="-24" x="-99.5703125" style="" class="basic label-container"></rect><g transform="translate(-75.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="151.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M05 工具授权与复核</p></span></div></foreignObject></g></g><g transform="translate(787.99609375, 385)" id="flowchart-D-41" class="node default"><rect height="48" width="135.140625" y="-24" x="-67.5703125" style="" class="basic label-container"></rect><g transform="translate(-43.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="87.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M04 时间线</p></span></div></foreignObject></g></g><g transform="translate(388.85546875, 385)" id="flowchart-E-43" class="node default"><rect height="48" width="199.140625" y="-24" x="-99.5703125" style="" class="basic label-container"></rect><g transform="translate(-75.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="151.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M06 收集和核验文件</p></span></div></foreignObject></g></g><g transform="translate(616.85546875, 385)" id="flowchart-H-45" class="node default"><rect height="48" width="151.140625" y="-24" x="-75.5703125" style="" class="basic label-container"></rect><g transform="translate(-51.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="103.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M11 证据核查</p></span></div></foreignObject></g></g><g transform="translate(871.28125, 492)" id="flowchart-I-49" class="node default focus"><rect height="48" width="145.296875" y="-24" x="-72.6484375" style="fill:#dff5ed !important;stroke:#239477 !important" class="basic label-container"></rect><g transform="translate(-48.6484375, -12)" style="color:#104738 !important" class="label"><rect></rect><foreignObject height="24" width="97.296875"><div xmlns="http://www.w3.org/1999/xhtml" style="color: rgb(16, 71, 56) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel" style="color:#104738 !important"><p>P05 任务详情</p></span></div></foreignObject></g></g><g transform="translate(285.28515625, 492)" id="flowchart-J-55" class="node default"><rect height="48" width="167.140625" y="-24" x="-83.5703125" style="" class="basic label-container"></rect><g transform="translate(-59.5703125, -12)" style="" class="label"><rect></rect><foreignObject height="24" width="119.140625"><div style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>M01 工作台汇总</p></span></div></foreignObject></g></g></g></g></g></svg></div></figure>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>关键对象</th>
+<th>哪个模块维护</th>
+<th>谁使用该结果</th>
+<th>跨模块一致性要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>工作空间与任务归属</td>
+<td>M01 管理空间，M03 持有受理后的任务记录</td>
+<td>M02、M04、M06</td>
+<td>任务绑定一个空间，列表与详情使用相同读取授权</td>
+</tr>
+<tr>
+<td>版本和交付要求</td>
+<td>M07 保存固定版本，M06 定义交付项规则</td>
+<td>M02 展示，M03 受理时固定，M06 校验</td>
+<td>发布后另开草稿，既有任务使用原清单</td>
+</tr>
+<tr>
+<td>执行、会话及原生关联</td>
+<td>M03 管理执行与平台会话，M08 维护适配器映射</td>
+<td>M04、M11</td>
+<td>同一编号串联执行证据，连接异常与执行失败分开记录</td>
+</tr>
+<tr>
+<td>操作请求与决定</td>
+<td>M05 保存请求、有效期、决定和实际效果</td>
+<td>M03、M04、M11</td>
+<td>审批与执行分开留痕，重复提交不能增加实际效果</td>
+</tr>
+<tr>
+<td>文件与来源</td>
+<td>M06 维护产物、校验及传输结果</td>
+<td>M03、M01、M11</td>
+<td>明确执行已结束后才验交付，重传成功保留早先失败事实</td>
+</tr>
+<tr>
+<td>人工核查</td>
+<td>M11 记录证据，M03 根据证据更新执行</td>
+<td>M04、M01</td>
+<td>缺少证据时禁止直接判成功，旧消息不覆盖新终态</td>
+</tr>
+</tbody>
+</table></div>
+<h3>建议的任务详情布局</h3>
+<pre><code class="language-text">月报 / 表格合并任务                           诊断编号 · 复制
+任务结果  交付失败                             [重试交付]
+执行结果  已正常结束        交付进度  必交文件 0 / 1
+原因      存储传输中断，原文件仍可用于重传
+
+交付清单   summary.csv   必交   传输失败   查看详情
+执行过程   输入已接收 → 文件已生成 → 正常结束 → 上传中断
+运行摘要   表格整理助手 v3 · Pi · 本次输入 2 份 · 授权范围
+</code></pre>
+<p>主操作由当前结果、用户身份和可执行条件共同决定。表中示例为同一成员查看同一任务时的变化，完整状态对照见<a href="./06-Business-Flows-and-Concepts.html#s10">业务流程第 10 节</a>。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>发生的事</th>
+<th>优先展示</th>
+<th>提供的操作</th>
+<th>避免误导的处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>浏览器掉线</td>
+<td>最近一次可信进度、连接提示</td>
+<td>重连并补齐时间线</td>
+<td>后台任务仍可运行</td>
+</tr>
+<tr>
+<td>引擎是否接收未知</td>
+<td>状态待确认、最近可信时间</td>
+<td>复制诊断编号、查看核查进度</td>
+<td>隐藏直接重跑和重传入口</td>
+</tr>
+<tr>
+<td>审批人刚刚批准</td>
+<td>已批准、等待执行前复核</td>
+<td>查看确认记录</td>
+<td>在获知工具结果前不显示操作成功</td>
+</tr>
+<tr>
+<td>Agent 回复已完成但少了必交文件</td>
+<td>交付失败、缺项名称</td>
+<td>查看明细，核实结束后另建任务</td>
+<td>没有源文件时不显示重传</td>
+</tr>
+<tr>
+<td>只缺可选文件</td>
+<td>已交付及缺项提示</td>
+<td>下载现有文件</td>
+<td>明确基础校验与业务质量的区别</td>
+</tr>
+<tr>
+<td>传输失败后重传成功</td>
+<td>已交付及最新可下载文件</td>
+<td>下载、查来源</td>
+<td>原时间线保留失败及恢复记录</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="s7">7. 版本演进与待确认设计</h2>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>主责模块与用户入口</th>
+<th>设计范围与启用条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>V1.0 首版</td>
+<td>M01–M11，P01–P16</td>
+<td>两个真实引擎分别完成文件任务、可靠停止、权限隔离、异常核查和交付。首版没有独立会话、产物和审批管理中心</td>
+</tr>
+<tr>
+<td>V1.0 后续增强</td>
+<td>复用工作台、Agent 中心和环境配置</td>
+<td>按试点问题逐项引入搜索、归档、同任务重试、补充指令、版本及预览、事件筛选等。任务重试界面与多次执行记录一起交付</td>
+</tr>
+<tr>
+<td>V1.1 协作</td>
+<td>新增 M12 目标与协作，扩展 M01、M05、M06</td>
+<td>从 Mission 进入计划确认、依赖、交接、汇总和验收。单项 Task 继续复用执行和交付能力。独立审批中心在此阶段增强</td>
+</tr>
+<tr>
+<td>V1.2 治理</td>
+<td>新增 M13 组织与治理，扩展 M07–M09</td>
+<td>建立项目权限、策略、上下文、质量、成本、审计和配额能力。Pi SDK 按实际需求评估</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="M12">M12 目标与协作设计提案</h3>
+<ul>
+<li><strong>目标与计划</strong>　保存目标、交付条件、责任人和计划版本。展示输入、依赖、风险与预算检查。需要人工决定时，确认绑定计划版本。</li>
+<li><strong>协作进度</strong>　按依赖关系查看运行、阻塞和可处理任务。下钻沿用 P05。独立任务可并行，必需依赖未满足时阻止汇总。交接仅传递获授权引用。</li>
+<li><strong>异常与取消</strong>　在预算、时间和次数范围内重试或重规划。扩大范围时重新确认。取消后阻止新投递并逐一核实已启动任务。</li>
+<li><strong>最终成果</strong>　汇总输入来源和缺项，按交付条件检查最终文件，需要时取得人工决定。参见<a href="./06-Business-Flows-and-Concepts.html#s11">协作流程图</a>。</li>
+</ul>
+<h3 id="M13">M13 组织与治理设计提案</h3>
+<p>组织和项目视图负责成员、资源归属及委托。策略与上下文视图维护版本、生效范围、来源和撤权。质量与成本视图在可比数据集上评估版本，分开展示实测、估算与缺失用量。审计与发布视图追踪变更和回退，配额控制接入已有调度和执行前检查。CT-006 并入 GOV-004，保留旧编号便于查询。</p>
+<h3>评审时重点确认</h3>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>关联决策</th>
+<th>本稿采用的方案</th>
+<th>若改变需要复核的模块</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Q-001、Q-002</td>
+<td>小团队共用实例，个人空间默认私有</td>
+<td>M01、M02、M10 的资源范围与导航</td>
+</tr>
+<tr>
+<td>D-01、D-02</td>
+<td>发布时固定引擎，首版仅文件交付</td>
+<td>M02、M06、M07、M08 的提交与交付条件</td>
+</tr>
+<tr>
+<td>Q-003 至 Q-006</td>
+<td>同一受控环境、独立执行目录、受限联网、模型引用</td>
+<td>M03、M05、M08、M09 的能力提示与隔离</td>
+</tr>
+<tr>
+<td>Q-008</td>
+<td>高风险操作由非发起人独立复核，无合资格人时拒绝</td>
+<td>M05、M10 的待办与授权条件</td>
+</tr>
+<tr>
+<td>Q-007、D-03</td>
+<td>保留、并发、时限和性能阈值待试点确认</td>
+<td>M02、M03、M06、M11 的提示和控制</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="s8">8. 功能归属与验收索引</h2>
+<p>每个编号只指定一个主责产品模块。下表将首版必交项与<a href="./04-Implementation-Plan.md">研发工作包</a>、<a href="./05-Test-and-Acceptance.md">验收方案</a>中的显式用例关联。页面列标示主要用户接触点，后台能力列出用户看到其结果的位置。用例关联表示计划验证范围，实际执行结果另见测试记录。</p>
+<section id="filters"><div class="controls"><input id="query" type="search" placeholder="搜索功能、编号、工作包或用例" aria-label="搜索功能"><select id="mod" aria-label="模块"><option value="">所有模块</option><option value="M01">M01 · 工作空间与任务列表</option><option value="M02">M02 · 任务创建与输入</option><option value="M03">M03 · 执行与控制</option><option value="M04">M04 · 事件与时间线</option><option value="M05">M05 · 操作授权与审批</option><option value="M06">M06 · 文件交付</option><option value="M07">M07 · Agent与版本</option><option value="M08">M08 · 引擎与模型配置</option><option value="M09">M09 · 工具与Skill目录</option><option value="M10">M10 · 身份与资源访问</option><option value="M11">M11 · 诊断与数据管理</option><option value="M12">M12 · 目标与协作</option><option value="M13">M13 · 组织与治理</option></select><select id="stage" aria-label="阶段"><option value="">全部阶段</option><option>V1.0</option><option>增强候选</option><option>V1.1</option><option>V1.2</option></select><button id="clear">重置</button></div><div id="summary" aria-live="polite"></div></section><h3>V1.0 必交提案 · 76 项</h3>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>模块</th>
+<th>视图</th>
+<th>需求编号</th>
+<th>功能</th>
+<th>工作包</th>
+<th>关联用例</th>
+</tr>
+</thead>
+<tbody>
+<tr data-mod="M01" data-stage="V1.0"><td><a href="#M01">M01</a></td><td><a href="#P02">P02</a></td><td>WB-001</td><td><details><summary>首页</summary><div>首次用户有默认空间，回访可见最近任务、异常及待确认项。没有 Agent 时显示求助入口</div></details></td><td>W03</td><td>T01</td></tr>
+<tr data-mod="M01" data-stage="V1.0"><td><a href="#M01">M01</a></td><td><a href="#P03">P03</a></td><td>WB-005</td><td><details><summary>任务列表</summary><div>在授权范围按状态、Agent、时间、所有者筛选，列表和详情状态一致</div></details></td><td>W03</td><td>MVP-18</td></tr>
+<tr data-mod="M01" data-stage="V1.0"><td><a href="#M01">M01</a></td><td><a href="#P03">P03</a></td><td>WS-001</td><td><details><summary>建立空间</summary><div>可建立唯一标识的私有空间，刷新不会重复创建默认空间</div></details></td><td>W03</td><td>MVP-15、T01</td></tr>
+<tr data-mod="M01" data-stage="V1.0"><td><a href="#M01">M01</a></td><td><a href="#P03">P03</a></td><td>WS-002</td><td><details><summary>管理空间</summary><div>所有者可查看与改名。首版暂不提供归档或删除入口</div></details></td><td>W03</td><td>MVP-15</td></tr>
+<tr data-mod="M01" data-stage="V1.0"><td><a href="#M01">M01</a></td><td><a href="#P03">P03</a></td><td>WS-003</td><td><details><summary>多任务</summary><div>同空间多个任务分别保留自己的目标、Agent、事件和结果</div></details></td><td>W03</td><td>MVP-15、MVP-16</td></tr>
+<tr data-mod="M01" data-stage="V1.0"><td><a href="#M01">M01</a></td><td><a href="#P03">P03</a></td><td>WS-006</td><td><details><summary>空间汇总</summary><div>按任务显示最近状态、进度与交付物，单项失败不影响其他任务</div></details></td><td>W03</td><td>MVP-18、T03</td></tr>
+<tr data-mod="M02" data-stage="V1.0"><td><a href="#M02">M02</a></td><td><a href="#P04">P04</a></td><td>WB-002</td><td><details><summary>选 Agent</summary><div>按职责、能力和引擎筛选，仅可选本人获授权的活动版本</div></details></td><td>W03</td><td>MVP-04、MVP-12</td></tr>
+<tr data-mod="M02" data-stage="V1.0"><td><a href="#M02">M02</a></td><td><a href="#P04">P04</a></td><td>WB-003</td><td><details><summary>任务输入</summary><div>提交非空目标、说明及受控附件引用，校验失败可局部修改</div></details></td><td>W03</td><td>MVP-03、C03</td></tr>
+<tr data-mod="M02" data-stage="V1.0"><td><a href="#M02">M02</a></td><td><a href="#P04">P04</a></td><td>WB-004</td><td><details><summary>运行摘要</summary><div>提交前可见引擎、授权文件、网络、工具、时限、审批要求和必交清单</div></details></td><td>W03</td><td>MVP-12、C03</td></tr>
+<tr data-mod="M02" data-stage="V1.0"><td><a href="#M02">M02</a></td><td><a href="#P04">P04</a></td><td>IN-001</td><td><details><summary>上传输入</summary><div>支持多文件，按配置限制类型、数量、单个及合计大小。重名提示改名，过期或无权引用不可提交</div></details></td><td>W03</td><td>C03</td></tr>
+<tr data-mod="M02" data-stage="V1.0"><td><a href="#M02">M02</a></td><td><a href="#P04">P04</a></td><td>EX-006</td><td><details><summary>输入提交</summary><div>同一操作重复提交返回原记录，改变内容复用同一请求标识时明确拒绝</div></details></td><td>W04</td><td>T05、C10</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>WS-004</td><td><details><summary>隔离</summary><div>每次执行独立目录，无法读写其他任务的临时文件，不接收任意宿主路径</div></details></td><td>W04</td><td>MVP-17、T03</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>WS-007</td><td><details><summary>固定并发</summary><div>空间、系统和引擎同时受限。超限排队，释放后仅启动一次，排队中可以取消</div></details></td><td>W04</td><td>MVP-19、T04</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>TS-006</td><td><details><summary>固定 Skill</summary><div>运行所用版本或内容摘要与发布记录一致，不自动切换新包</div></details></td><td>W04</td><td>MVP-11、C02</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>EX-001</td><td><details><summary>平台会话</summary><div>新任务建立关联所有者、版本和运行配置的独立会话</div></details></td><td>W04</td><td>MVP-03</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>EX-003</td><td><details><summary>执行尝试</summary><div>成功受理后返回唯一任务和初始执行编号，可查询准备、投递及结束事实</div></details></td><td>W04</td><td>MVP-03、T05</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>EX-004</td><td><details><summary>固定执行规格</summary><div>受理时固定版本、模型、环境、工作范围、策略和限制，保留历史配置</div></details></td><td>W04</td><td>MVP-11、T11</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>EX-005</td><td><details><summary>任务状态</summary><div>刷新后按已记录事实呈现第 4 节状态，连接断开不等于任务结束</div></details></td><td>W06</td><td>MVP-09、MVP-18</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>EX-008</td><td><details><summary>停止</summary><div>重复请求不产生冲突命令，仅在收到可信证据后显示已停止</div></details></td><td>W07</td><td>MVP-07、MVP-16、T06</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>EX-010</td><td><details><summary>详情</summary><div>展示时间线、错误、引擎摘要、产物及诊断编号，按身份限制字段</div></details></td><td>W06</td><td>MVP-14、C05</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>EX-012</td><td><details><summary>排队取消</summary><div>取消先于投递时禁止开跑，已投递时改为请求停止</div></details></td><td>W07</td><td>MVP-19、T04、C06</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>EX-014</td><td><details><summary>执行超时</summary><div>按固定时限发起停止，未证实终止时进入待确认并限制再次调度</div></details></td><td>W07</td><td>T06、C06</td></tr>
+<tr data-mod="M03" data-stage="V1.0"><td><a href="#M03">M03</a></td><td><a href="#P05">P05</a></td><td>CT-001</td><td><details><summary>上下文快照</summary><div>记录指令版本、输入文件版本或摘要、授权来源和本次快照引用</div></details></td><td>W04</td><td>C03</td></tr>
+<tr data-mod="M04" data-stage="V1.0"><td><a href="#M04">M04</a></td><td><a href="#P06">P06</a></td><td>TS-004</td><td><details><summary>调用记录</summary><div>任务时间线可见工具、参数摘要、决策、耗时和结果或错误</div></details></td><td>W08</td><td>MVP-05、C07</td></tr>
+<tr data-mod="M04" data-stage="V1.0"><td><a href="#M04">M04</a></td><td><a href="#P06">P06</a></td><td>EV-001</td><td><details><summary>统一事件</summary><div>两种引擎用相同字段呈现消息、工具、审批、文件、状态及错误</div></details></td><td>W06</td><td>MVP-05、C05</td></tr>
+<tr data-mod="M04" data-stage="V1.0"><td><a href="#M04">M04</a></td><td><a href="#P06">P06</a></td><td>EV-003</td><td><details><summary>历史记录</summary><div>事件有唯一编号、关联和序号，服务重启后授权用户仍可查询</div></details></td><td>W06</td><td>MVP-06、T10、C05、C10</td></tr>
+<tr data-mod="M04" data-stage="V1.0"><td><a href="#M04">M04</a></td><td><a href="#P06">P06</a></td><td>EV-004</td><td><details><summary>实时推送</summary><div>仅推送已持久化的事件，关闭浏览器不影响后台任务</div></details></td><td>W06</td><td>MVP-05、C05</td></tr>
+<tr data-mod="M04" data-stage="V1.0"><td><a href="#M04">M04</a></td><td><a href="#P06">P06</a></td><td>EV-005</td><td><details><summary>断线续传</summary><div>补齐保留期内可用事件，遇不可恢复缺口展示范围及最近可信状态</div></details></td><td>W06</td><td>MVP-06、T08、T10</td></tr>
+<tr data-mod="M04" data-stage="V1.0"><td><a href="#M04">M04</a></td><td><a href="#P06">P06</a></td><td>EV-006</td><td><details><summary>时间线</summary><div>同会话顺序稳定，无重复显示，最终消息完整</div></details></td><td>W06</td><td>MVP-05、T10</td></tr>
+<tr data-mod="M04" data-stage="V1.0"><td><a href="#M04">M04</a></td><td><a href="#P06">P06</a></td><td>EV-009</td><td><details><summary>版本兼容</summary><div>事件带版本，遇不可识别事件保留可诊断提示，不据此推断成功</div></details></td><td>W06</td><td>C05</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>TS-002</td><td><details><summary>工具绑定执行</summary><div>未绑定工具即使被请求也无法执行</div></details></td><td>W08</td><td>MVP-10</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>TS-003</td><td><details><summary>工具策略</summary><div>受控操作执行前得出允许、拒绝或请求确认的决定，策略异常时阻止敏感动作</div></details></td><td>W08</td><td>MVP-10、C07</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>CT-005</td><td><details><summary>策略快照</summary><div>可还原历史决策依据，权限收紧时复核当前允许范围</div></details></td><td>W08</td><td>T11</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>AP-001</td><td><details><summary>策略决策</summary><div>工具和文件操作按授权范围允许、拒绝或请求确认，未配置的高风险操作默认拒绝</div></details></td><td>W08</td><td>MVP-10、C07</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>AP-002</td><td><details><summary>Codex 审批</summary><div>针对原请求返回支持的决定，用户可查看处理结果</div></details></td><td>W08</td><td>C07</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>AP-003</td><td><details><summary>Pi 工具控制</summary><div>托管工具执行前受控，无法拦截的敏感能力禁用或隔离，明确标注能力差异</div></details></td><td>W08</td><td>T12、C07</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>AP-004</td><td><details><summary>单次确认</summary><div>只允许指定人处理绑定具体操作的请求，禁止高风险自批和重复执行</div></details></td><td>W08</td><td>T07、C07</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>AP-006</td><td><details><summary>过期与取消</summary><div>展示截止时间，过期或任务取消后原请求失效，阻止迟到批准</div></details></td><td>W08</td><td>T07、C07</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>AP-007</td><td><details><summary>复核</summary><div>操作执行前重新检查权限、参数和资源，变化时原授权失效</div></details></td><td>W08</td><td>T07、C07</td></tr>
+<tr data-mod="M05" data-stage="V1.0"><td><a href="#M05">M05</a></td><td><a href="#P07">P07</a></td><td>AP-008</td><td><details><summary>授权范围</summary><div>会话级原生决定不得扩展为跨任务或永久授权，历史决定可查</div></details></td><td>W08</td><td>T07、C07、C10</td></tr>
+<tr data-mod="M06" data-stage="V1.0"><td><a href="#M06">M06</a></td><td><a href="#P08">P08</a></td><td>DL-001</td><td><details><summary>交付清单</summary><div>发布时声明，提交前展示，受理后固定，逐项列出必交与可选结果</div></details></td><td>W09</td><td>MVP-08、T09</td></tr>
+<tr data-mod="M06" data-stage="V1.0"><td><a href="#M06">M06</a></td><td><a href="#P08">P08</a></td><td>AR-001</td><td><details><summary>发现</summary><div>仅收录当前执行受控输出或可信工具结果，排除其他目录、输入和旧任务文件</div></details></td><td>W09</td><td>MVP-08、MVP-17、C08</td></tr>
+<tr data-mod="M06" data-stage="V1.0"><td><a href="#M06">M06</a></td><td><a href="#P08">P08</a></td><td>AR-002</td><td><details><summary>登记</summary><div>每份成果有独立标识与来源，同名文件不覆盖其他执行成果</div></details></td><td>W09</td><td>MVP-08、MVP-20</td></tr>
+<tr data-mod="M06" data-stage="V1.0"><td><a href="#M06">M06</a></td><td><a href="#P08">P08</a></td><td>AR-003</td><td><details><summary>存储</summary><div>记录大小、类型与校验值，存储后验证可读和一致性</div></details></td><td>W09</td><td>MVP-08、T09、C08</td></tr>
+<tr data-mod="M06" data-stage="V1.0"><td><a href="#M06">M06</a></td><td><a href="#P08">P08</a></td><td>AR-004</td><td><details><summary>下载</summary><div>获取下载凭据和实际下载时均鉴权，凭据短期有效，拒绝未授权或过期请求</div></details></td><td>W09</td><td>MVP-08、T08、C08、C09</td></tr>
+<tr data-mod="M06" data-stage="V1.0"><td><a href="#M06">M06</a></td><td><a href="#P08">P08</a></td><td>AR-006</td><td><details><summary>基础校验</summary><div>检查存在、数量、可读、大小及约定格式，失败给出具体原因</div></details></td><td>W09</td><td>MVP-08、T02、T09、C08</td></tr>
+<tr data-mod="M06" data-stage="V1.0"><td><a href="#M06">M06</a></td><td><a href="#P08">P08</a></td><td>AR-009</td><td><details><summary>来源链</summary><div>从文件追踪 Task、Execution、AgentVersion 和来源事件</div></details></td><td>W09</td><td>MVP-14、MVP-20、T03、C10</td></tr>
+<tr data-mod="M06" data-stage="V1.0"><td><a href="#M06">M06</a></td><td><a href="#P08">P08</a></td><td>DL-002</td><td><details><summary>重试交付</summary><div>仅重传已确认的同一份文件，重复请求不重复登记或触发模型执行</div></details></td><td>W09</td><td>T09、C08</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P09">P09</a></td><td>AG-001</td><td><details><summary>列表</summary><div>展示职责、引擎、当前发布版本和状态，支持区分草稿、活动、停用、归档</div></details></td><td>W02</td><td>C01</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P10">P10</a></td><td>AG-002</td><td><details><summary>创建</summary><div>允许保存草稿并明确标记缺失的名称、职责、指令和必需引用</div></details></td><td>W02</td><td>MVP-01、C01</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P10">P10</a></td><td>AG-003</td><td><details><summary>编辑</summary><div>编辑已发布配置产生新草稿，不能原地覆盖发布版</div></details></td><td>W02</td><td>MVP-11、C01</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P10">P10</a></td><td>AG-004</td><td><details><summary>引擎绑定</summary><div>发布必须绑定一个可用 Profile，提交时覆盖绑定被拒绝</div></details></td><td>W02</td><td>MVP-01、MVP-12</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P10">P10</a></td><td>AG-005</td><td><details><summary>模型绑定</summary><div>只选择受控模型引用，引用无效时阻止发布并指出需修正项</div></details></td><td>W02</td><td>MVP-01、T01</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P10">P10</a></td><td>AG-006</td><td><details><summary>能力声明</summary><div>可检索受控能力标识，区分硬性要求和允许降级的能力</div></details></td><td>W02</td><td>MVP-02、C01</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P10">P10</a></td><td>AG-007</td><td><details><summary>选择工具</summary><div>创建者只能选择有权绑定的工具，界面说明实际调用仍需授权</div></details></td><td>W02</td><td>MVP-02、C02</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P10">P10</a></td><td>AG-008</td><td><details><summary>选择 Skill</summary><div>可选择登记的固定版本并在发布摘要中核对</div></details></td><td>W02</td><td>MVP-02、C02</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P11">P11</a></td><td>AG-010</td><td><details><summary>发布</summary><div>校验权限、引用、能力及交付要求，生成不可变版本并记录发布人</div></details></td><td>W02</td><td>MVP-01、MVP-11、C01</td></tr>
+<tr data-mod="M07" data-stage="V1.0"><td><a href="#M07">M07</a></td><td><a href="#P11">P11</a></td><td>AG-011</td><td><details><summary>停用与归档</summary><div>停止新任务使用并保留历史。普通停用不变更已受理版本，紧急撤权按 IAM-003 处理</div></details></td><td>W02</td><td>T11、C01</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>RT-001</td><td><details><summary>环境配置</summary><div>管理员可配置、验证、启停引擎配置和模型引用，用户可获得脱敏失效原因</div></details></td><td>W02</td><td>MVP-01、T01、C04</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>RT-002</td><td><details><summary>Codex 接入</summary><div>经 App Server 完成真实输入、事件、停止和文件交付</div></details></td><td>W05</td><td>MVP-03、T02、C04</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>RT-003</td><td><details><summary>Pi 接入</summary><div>经 Pi RPC 完成同一组操作，协议消息与诊断分离</div></details></td><td>W05</td><td>MVP-02、MVP-04、T02、C04</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>RT-005</td><td><details><summary>能力检查</summary><div>标记原生、模拟、降级、不支持或未知。硬性能力未知或未达标时禁止开跑</div></details></td><td>W05</td><td>MVP-12、T12、C04</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>RT-006</td><td><details><summary>健康</summary><div>可区分可用、降级、断连、不可用，连接状态不覆盖任务结果</div></details></td><td>W05</td><td>MVP-09、C04</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>RT-007</td><td><details><summary>兼容</summary><div>记录并验证引擎、适配器与协议版本，不兼容时拒绝生产执行</div></details></td><td>W05</td><td>T12、C04</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>RT-009</td><td><details><summary>关闭</summary><div>受控关闭有宽限期，核实受影响执行及资源释放情况，不误伤其他任务</div></details></td><td>W07</td><td>MVP-07、C06</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>TS-009</td><td><details><summary>密钥隔离</summary><div>凭证仅以安全引用配置，输入上下文、模型可见结果、诊断与成果不泄露平台密钥</div></details></td><td>W08</td><td>MVP-13、T13</td></tr>
+<tr data-mod="M08" data-stage="V1.0"><td><a href="#M08">M08</a></td><td><a href="#P12">P12</a></td><td>EX-002</td><td><details><summary>原生映射</summary><div>可从执行追踪引擎会话，原生标识变化不改变平台任务编号</div></details></td><td>W05</td><td>MVP-04、C04</td></tr>
+<tr data-mod="M09" data-stage="V1.0"><td><a href="#M09">M09</a></td><td><a href="#P13">P13</a></td><td>TS-001</td><td><details><summary>工具目录</summary><div>登记工具、状态、版本、用途及参数约束，调用前拒绝无效参数</div></details></td><td>W02</td><td>C02</td></tr>
+<tr data-mod="M09" data-stage="V1.0"><td><a href="#M09">M09</a></td><td><a href="#P13">P13</a></td><td>TS-005</td><td><details><summary>Skill 目录</summary><div>管理受控预置包的登记、检索、版本和停用，停用版本禁止新绑定</div></details></td><td>W02</td><td>C02</td></tr>
+<tr data-mod="M10" data-stage="V1.0"><td><a href="#M10">M10</a></td><td><a href="#P01">P01</a></td><td>IAM-001</td><td><details><summary>开通与登录</summary><div>首位管理员可初始化并开通成员，未登录请求访问私有资源被拒绝</div></details></td><td>W01</td><td>T01</td></tr>
+<tr data-mod="M10" data-stage="V1.0"><td><a href="#M10">M10</a></td><td><a href="#P14">P14</a></td><td>IAM-002</td><td><details><summary>资源授权</summary><div>列表、详情、订阅、文件和审批都按角色与资源范围鉴权，管理员仅见获准字段</div></details></td><td>W01</td><td>T08</td></tr>
+<tr data-mod="M10" data-stage="V1.0"><td><a href="#M10">M10</a></td><td><a href="#P14">P14</a></td><td>IAM-003</td><td><details><summary>撤权与审计</summary><div>停用后不能继续读取或触发受限操作，保留操作者、对象、原因和时间</div></details></td><td>W01</td><td>T08、T11</td></tr>
+<tr data-mod="M11" data-stage="V1.0"><td><a href="#M11">M11</a></td><td><a href="#P15">P15</a></td><td>DATA-001</td><td><details><summary>保留与清理</summary><div>按数据类别应用保留规则，未完成收集或状态未确认时保护执行现场，过期后提示不可下载</div></details></td><td>W10</td><td>C09、C10</td></tr>
+<tr data-mod="M11" data-stage="V1.0"><td><a href="#M11">M11</a></td><td><a href="#P16">P16</a></td><td>EX-013</td><td><details><summary>人工核查</summary><div>未知状态可追踪核查人、证据、处理结论和时间，不允许无依据标记成功</div></details></td><td>W07</td><td>MVP-09、T06、C06、C09</td></tr>
+<tr data-mod="M11" data-stage="V1.0"><td><a href="#M11">M11</a></td><td><a href="#P16">P16</a></td><td>CT-004</td><td><details><summary>敏感信息过滤</summary><div>在上下文、事件、日志或审批摘要中剔除不应传递的凭证及敏感字段</div></details></td><td>W08</td><td>MVP-13、T13</td></tr>
+<tr data-mod="M11" data-stage="V1.0"><td><a href="#M11">M11</a></td><td><a href="#P16">P16</a></td><td>EV-002</td><td><details><summary>诊断原文</summary><div>仅保留必要的脱敏、限长片段及版本，普通用户不能读取受限原文</div></details></td><td>W06</td><td>MVP-13、T13、C05</td></tr>
+</tbody>
+</table></div>
+<h3>后续范围 · 45 个原编号</h3>
+<p>增强候选 15 个，V1.1 规划 17 个，V1.2 保留 13 个编号。CT-006 为合并引用，不能重复计入开发量。此处只指定建议承接模块。立项时再确定页面、工作包和验收项。空间归档已有预留用例 T14。</p>
+<div class="tab"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>模块</th>
+<th>需求编号</th>
+<th>版内优先级</th>
+<th>功能与边界</th>
+</tr>
+</thead>
+<tbody>
+<tr data-mod="M01" data-stage="增强候选"><td>增强候选</td><td><a href="#M01">M01</a></td><td>WB-006</td><td>P1</td><td>任务搜索。多任务筛选难以定位历史工作时，按标题、Agent 和编号搜索且不泄露未授权条目</td></tr>
+<tr data-mod="M03" data-stage="增强候选"><td>增强候选</td><td><a href="#M03">M03</a></td><td>WB-007</td><td>P1</td><td>失败任务重试。与 EX-011 配套，显示可重试原因及可能的外部效果，未知状态不开放</td></tr>
+<tr data-mod="M01" data-stage="增强候选"><td>增强候选</td><td><a href="#M01">M01</a></td><td>WS-009</td><td>P1</td><td>空间归档。归档后禁止新建、历史可查。提案允许已运行任务完成、取消排队项，立项时确认并执行 T14</td></tr>
+<tr data-mod="M07" data-stage="增强候选"><td>增强候选</td><td><a href="#M07">M07</a></td><td>AG-009</td><td>P1</td><td>隔离试运行。创建者确有试跑需求时提供测试空间和独立记录，不污染业务任务和产物</td></tr>
+<tr data-mod="M08" data-stage="增强候选"><td>增强候选</td><td><a href="#M08">M08</a></td><td>RT-008</td><td>P1</td><td>运行诊断。在基础脱敏诊断编号之上提供按实例检索的启动、协议和错误摘要</td></tr>
+<tr data-mod="M03" data-stage="增强候选"><td>增强候选</td><td><a href="#M03">M03</a></td><td>EX-007</td><td>P1</td><td>补充指令。经能力验证才开放追加。无法追加时明确提示，不静默触发新执行</td></tr>
+<tr data-mod="M03" data-stage="增强候选"><td>增强候选</td><td><a href="#M03">M03</a></td><td>EX-009</td><td>P1</td><td>会话关闭。显式关闭后禁止新消息，保留历史事件和文件</td></tr>
+<tr data-mod="M03" data-stage="增强候选"><td>增强候选</td><td><a href="#M03">M03</a></td><td>EX-011</td><td>P1</td><td>多次执行。同一 Task 每次重跑创建新 Execution 和目录，保留失败历史并限制同时有效的尝试</td></tr>
+<tr data-mod="M09" data-stage="增强候选"><td>增强候选</td><td><a href="#M09">M09</a></td><td>TS-007</td><td>P1</td><td>MCP 基础连接。首个必要外部工具接入时启用。受控保存凭证、检查连接，仅放行预先核准的工具</td></tr>
+<tr data-mod="M03" data-stage="增强候选"><td>增强候选</td><td><a href="#M03">M03</a></td><td>CT-002</td><td>P1</td><td>来源浏览。在基础快照上增加来源、版本、摘要及授权范围的可视化查询</td></tr>
+<tr data-mod="M03" data-stage="增强候选"><td>增强候选</td><td><a href="#M03">M03</a></td><td>CT-003</td><td>P1</td><td>上下文预算。依据超限样本定义裁剪优先级，受保护约束不丢失，展示裁剪记录</td></tr>
+<tr data-mod="M04" data-stage="增强候选"><td>增强候选</td><td><a href="#M04">M04</a></td><td>EV-007</td><td>P1</td><td>事件筛选。按类型、时间、任务和 Agent 检索，结果受资源授权约束</td></tr>
+<tr data-mod="M04" data-stage="增强候选"><td>增强候选</td><td><a href="#M04">M04</a></td><td>EV-008</td><td>P1</td><td>高频合并。吞吐基线表明需要优化时合并增量，最终文本、关键事件和顺序不变</td></tr>
+<tr data-mod="M06" data-stage="增强候选"><td>增强候选</td><td><a href="#M06">M06</a></td><td>AR-005</td><td>P1</td><td>逻辑产物版本。在基础不可覆盖文件上引入版本链，可查历史来源并下载指定版本</td></tr>
+<tr data-mod="M06" data-stage="增强候选"><td>增强候选</td><td><a href="#M06">M06</a></td><td>AR-008</td><td>P1</td><td>在线预览。先提供受限文本、Markdown、JSON 预览，隔离不可信内容，下载仍需独立授权</td></tr>
+<tr data-mod="M01" data-stage="V1.1"><td>V1.1</td><td><a href="#M01">M01</a></td><td>WS-005</td><td>P0</td><td>显式共享只读文件或带版本的产物引用，复核接收者权限。共享写另立范围</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>WS-008</td><td>P0</td><td>建立依赖、验证无环，下游只在条件成立时启动</td></tr>
+<tr data-mod="M06" data-stage="V1.1"><td>V1.1</td><td><a href="#M06">M06</a></td><td>AR-007</td><td>P0</td><td>最终交付按计划校验规定章节、字段或证据，区分格式有效与内容验收</td></tr>
+<tr data-mod="M05" data-stage="V1.1"><td>V1.1</td><td><a href="#M05">M05</a></td><td>AP-005</td><td>P0</td><td>审批中心持久化待办、分派和决策。跨进程恢复时核对原请求、状态和权限</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-001</td><td>P0</td><td>Mission 记录目标、约束、所有者、交付清单和状态</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-002</td><td>P0</td><td>Planner 输出含输入、输出、依赖及验收条件的结构化计划</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-003</td><td>P0</td><td>拦截重复标识、缺失依赖、环、越权、超规模或预算计划</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-004</td><td>P0</td><td>需人工确认时绑定计划版本，编辑后重新校验。自动放行记录策略依据</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-005</td><td>P0</td><td>Router 只在已授权、满足硬能力且健康的 Agent 中选择并记录依据</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-006</td><td>P0</td><td>Dispatcher 仅投递已满足条件的任务，重复投递不重复启动</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-007</td><td>P0</td><td>无依赖任务可并行，遵守系统、用户和资源范围内的静态限额</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-008</td><td>P0</td><td>必需依赖失败阻塞下游并说明原因，可选依赖按计划处理</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-009</td><td>P0</td><td>Supervisor 对重试、改派、重规划设置次数、时间和费用边界，超限转人工</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-010</td><td>P0</td><td>交接附所需输入、摘要和授权产物，接收方无权访问时拒绝或重新授权</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-011</td><td>P0</td><td>汇总产物保留输入版本、来源和缺项说明</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-012</td><td>P0</td><td>必需任务和最终交付条件全部满足，必要时取得人工决定，再结束 Mission</td></tr>
+<tr data-mod="M12" data-stage="V1.1"><td>V1.1</td><td><a href="#M12">M12</a></td><td>MA-013</td><td>P0</td><td>取消阻止新投递，传播到运行任务。无法确认停止时保留核查与隔离</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>GOV-001</td><td>P0</td><td>组织、部门、团队和成员关系可维护，资源归属可查询</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>GOV-002</td><td>P0</td><td>按项目管理成员、资源与撤权，跨项目越权访问被拒绝</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>GOV-003</td><td>P0</td><td>角色与属性策略有版本、测试、决策记录和回退路径，委托限制可核查</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>GOV-004</td><td>P0</td><td>多层上下文来源、优先级、授权、有效期和版本可追踪，覆盖知识源</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>CT-006</td><td>合并</td><td>作为 GOV-004 的旧编号保留，验证上下文变更对既有任务的影响，避免重复估算</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>GOV-005</td><td>P0</td><td>同一数据集、评分规则和配置可重复比较 Agent 版本，输出差异原因</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>GOV-006</td><td>P0</td><td>按项目、用户、Agent、引擎和模型归集用量，区分实测、估算、缺失和零</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>GOV-007</td><td>P0</td><td>追查配置、授权、执行、发布与审批链，受控导出且能识别篡改</td></tr>
+<tr data-mod="M07" data-stage="V1.2"><td>V1.2</td><td><a href="#M07">M07</a></td><td>GOV-008</td><td>P0</td><td>Agent 与 Skill 的发布审核、灰度和兼容验证均可追踪</td></tr>
+<tr data-mod="M13" data-stage="V1.2"><td>V1.2</td><td><a href="#M13">M13</a></td><td>GOV-009</td><td>P0</td><td>管理预算、并发、超时和工具额度，超额按明确策略拒绝或排队</td></tr>
+<tr data-mod="M07" data-stage="V1.2"><td>V1.2</td><td><a href="#M07">M07</a></td><td>AG-012</td><td>P0</td><td>选择历史版本恢复后续发布指向，保留历史版本、既有执行和操作依据</td></tr>
+<tr data-mod="M09" data-stage="V1.2"><td>V1.2</td><td><a href="#M09">M09</a></td><td>TS-008</td><td>P1</td><td>对 MCP 工具发现、参数变更与发布建立审核，未通过工具不进入生产</td></tr>
+<tr data-mod="M08" data-stage="V1.2"><td>V1.2</td><td><a href="#M08">M08</a></td><td>RT-004</td><td>P2</td><td>有明确同进程能力需求时再评估 Pi SDK，独立 Worker 隔离并通过同套契约</td></tr>
+</tbody>
+</table></div>
+<p><strong>维护约定</strong>　调整入口或页面时更新第 2 节和本索引。调整需求行为、交付版本或验收条件时，同步核对 01、03、04、05 和 06 的相应条目。模块与视图编号用于产品讨论，不替代已有需求编号。</p>
+</main></div><script>
+for(const b of document.querySelectorAll('figure button'))b.onclick=()=>{const on=b.closest('figure').classList.toggle('zoom');b.textContent=on?'适应宽度':'放大查看';b.setAttribute('aria-pressed',String(on))};
+const sections=[...document.querySelectorAll('h2')],items=document.querySelectorAll('nav a');function mark(){let current=0;sections.forEach((s,i)=>{if(s.getBoundingClientRect().top<130)current=i});items.forEach((a,i)=>a.classList.toggle('active',i===current))}mark();window.addEventListener('scroll',mark,{passive:true});
+const q=document.getElementById('query'),mod=document.getElementById('mod'),stage=document.getElementById('stage'),rows=[...document.querySelectorAll('tr[data-mod]')];
+const tabs=[...new Set(rows.map(r=>r.closest('.tab')))];const tableTitles=[...document.querySelectorAll('#filters ~ h3')];
+function update(){let n=0;const tokens=q.value.trim().toLowerCase().split(/\s+/);for(const r of rows){const s=(r.innerText+' '+r.textContent+' '+r.dataset.stage+' '+mod.querySelector('option[value="'+r.dataset.mod+'"]').textContent).toLowerCase();r.hidden=!!((mod.value&&mod.value!==r.dataset.mod)||(stage.value&&stage.value!==r.dataset.stage)||!tokens.every(t=>s.includes(t)));if(!r.hidden)n++;}tabs.forEach((tab,i)=>{tab.hidden=!tab.querySelector('tr[data-mod]:not([hidden])');tableTitles[i].hidden=tab.hidden;});document.getElementById('summary').textContent=n?`匹配 ${n} / 121 个编号。点击模块或视图编号跳转，展开首版功能名可查看验收行为。`:'没有匹配的编号。请更换关键词或重置筛选。'}
+for(const x of [q,mod,stage])x.addEventListener('input',update);document.getElementById('clear').onclick=()=>{q.value=mod.value=stage.value='';update()};update();
+</script></body></html>
