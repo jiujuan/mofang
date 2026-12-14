@@ -1,0 +1,17 @@
+{
+  "name": "@mofang/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b && node ../../tooling/build/embedded.mjs"
+  },
+  "dependencies": {
+    "@mofang/runtime": "workspace:*",
+    "@mofang/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "electron": "45.7.0"
+  }
+}

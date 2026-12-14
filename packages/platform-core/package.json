@@ -1,0 +1,22 @@
+{
+  "name": "@mofang/platform-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./dependencies": {
+      "types": "./dist/dependencies.d.ts",
+      "import": "./dist/dependencies.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@mofang/contracts": "workspace:*"
+  }
+}

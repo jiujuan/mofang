@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+
+# better-sqlite3 13 ships Node-API binaries. The implicit node-gyp fallback needs MSVC.
+ignoredBuiltDependencies:
+  - better-sqlite3

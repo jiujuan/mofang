@@ -1,0 +1,35 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [
+    "tsconfig.base.json",
+    "tooling/build/**"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "dev": {
+      "persistent": true,
+      "cache": false
+    },
+    "api:export": {
+      "dependsOn": [
+        "build"
+      ],
+      "outputs": [
+        "openapi.v1.json"
+      ]
+    },
+    "package": {
+      "cache": false
+    },
+    "make": {
+      "cache": false
+    }
+  }
+}

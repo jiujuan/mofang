@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "tsBuildInfoFile": "dist/.preload.tsbuildinfo",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src/preload",
+    "src/bridge"
+  ],
+  "references": [
+    {
+      "path": "../../packages/contracts"
+    }
+  ]
+}
