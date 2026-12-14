@@ -20,6 +20,9 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     cancelTask: (input, metadata) => unwrap(bridge.cancelTask(input, metadata)),
     inspectTask: input => unwrap(bridge.inspectTask(input)),
     listSessionEvents: input => unwrap(bridge.listSessionEvents(input)),
+    listDeliveries: input => unwrap(bridge.listDeliveries(input)),
+    previewArtifact: input => unwrap(bridge.previewArtifact(input)),
+    saveArtifactAs: input => unwrap(bridge.saveArtifactAs(input)),
     watchSession(input, onFrame) {
       let closed = false
       let timer: ReturnType<typeof setTimeout> | undefined

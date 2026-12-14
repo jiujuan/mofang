@@ -5,6 +5,7 @@ import type { RequestsRepo } from './requests/requests-repo.js'
 import type { AgentsRepo } from './agents/agents-repo.js'
 import type { ModelRestrictionsRepo } from './catalog/model-access.js'
 import type { TasksRepo } from './tasks/task-repo.js'
+import type { DeliveriesRepo } from './delivery/deliveries-repo.js'
 
 export type { LocalAccount } from './identity/identity-repo.js'
 
@@ -20,6 +21,7 @@ export interface LocalTransaction {
   readonly agents: AgentsRepo
   readonly modelRestrictions: ModelRestrictionsRepo
   readonly tasks: TasksRepo
+  readonly deliveries: DeliveriesRepo
 }
 
 export type RunTransaction = <Result>(

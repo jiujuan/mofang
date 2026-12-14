@@ -141,6 +141,12 @@ test('public file access accepts only opaque references and omits ticket, paths,
   }), { name: 'result.md', size_bytes: 3, text: 'abc' })
   assert.deepEqual(api.artifactSaveResultSchema.parse({ status: 'cancelled', ...privateFields }), { status: 'cancelled' })
   assert.equal(internal.issueArtifactTicketOperation.input, api.artifactReferenceSchema)
+  const request = { artifact_id: 'file-1', window_id: mvp.start.generation, action: 'preview' }
+  assert.equal(internal.desktopIssueArtifactTicket.input.safeParse(request).success, true)
+  assert.equal(internal.desktopIssueArtifactTicket.input.safeParse({ ...request, path: '/host/file.md' }).success, false)
+  assert.equal(internal.desktopConsumeArtifactTicket.input.safeParse({ ...request, ticket: mvp.start.command_id }).success, true)
+  assert.equal(internal.desktopConsumeArtifactTicket.input.safeParse({ ...request, ticket: 'file-1' }).success, false)
+  assert.equal(api.artifactReferenceSchema.safeParse(request).success, false)
 })
 
 test('Worker commands and responses reject wrong protocol, generation, command, execution and revision', () => {

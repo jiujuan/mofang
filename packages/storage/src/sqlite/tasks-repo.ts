@@ -16,7 +16,7 @@ const occupied = alias(executions, 'occupied')
 
 const occupiedStates = sql`('Preparing','Starting','Running','WaitingApproval','Interrupting','Recovering','Unknown','NeedsAttention','Finalizing')`
 const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const
-const terminalResults = { Cancelled: 'cancelled', Interrupted: 'interrupted', TimedOut: 'timed_out' } as const
+const terminalResults = { Cancelled: 'cancelled', Interrupted: 'interrupted', TimedOut: 'timed_out', Succeeded: 'delivered' } as const
 const dispatched = ['Starting', 'Running', 'Interrupting', 'Recovering', 'NeedsAttention', 'Unknown']
 const validOrigins: Record<Parameters<LocalTransaction['tasks']['change']>[1]['state'], readonly string[]> = {
   Queued: ['Preparing'],
@@ -29,7 +29,8 @@ const validOrigins: Record<Parameters<LocalTransaction['tasks']['change']>[1]['s
   Interrupted: dispatched,
   TimedOut: dispatched,
   Finalizing: dispatched,
-  Failed: ['Preparing', ...dispatched],
+  Succeeded: ['Finalizing'],
+  Failed: ['Preparing', 'Finalizing', ...dispatched],
 }
 
 export function createTasksRepo(database: () => BetterSQLite3Database): LocalTransaction['tasks'] {
@@ -136,7 +137,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
       const failurePhase = state === 'Failed' ? change.phase ?? 'preparation' : null
       const result = state === 'Failed' ? failurePhase === 'delivery' ? 'delivery_failed' : 'execution_failed'
         : state in terminalResults ? terminalResults[state as keyof typeof terminalResults] : 'pending'
-      const outcome = state === 'Finalizing' || failurePhase === 'delivery' ? 'normal'
+      const outcome = state === 'Finalizing' || state === 'Succeeded' || failurePhase === 'delivery' ? 'normal'
         : state === 'Interrupted' || state === 'TimedOut' ? 'interrupted'
           : failurePhase === 'execution' ? 'failed' : state === 'Unknown' ? 'unknown' : null
       const changed = db.update(executions).set({
@@ -146,7 +147,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
         ...(state === 'Running' ? { startedAt: execution.startedAt ?? now } : {}),
         ...(state === 'Interrupting' ? { stopRequestedAt: now, stopReason: change.reason } : {}),
         ...(state === 'Finalizing' || (outcome && result !== 'pending')
-          ? { runtimeEndedAt: now } : {}),
+          ? { runtimeEndedAt: execution.runtimeEndedAt ?? now } : {}),
       }).where(and(eq(executions.id, execution.id), eq(executions.revision, execution.revision),
         eq(executions.state, execution.state))).run()
       if (state in commandPhase || failurePhase === 'preparation' && start.generation === null) {
@@ -171,10 +172,11 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
       }
       db.insert(events).values({
         id: eventId, sessionId: session.id, executionId: execution.id, sequence, taskRevision: revision,
-        eventType: state === 'Finalizing' ? 'runtime.finished' : 'execution.state_changed',
-        source: state === 'Finalizing' ? 'adapter' : 'platform', sourceKey: eventId,
+        eventType: state === 'Finalizing' ? 'runtime.finished' : state === 'Succeeded' ? 'delivery.updated' : 'execution.state_changed',
+        source: state === 'Finalizing' ? 'adapter' : state === 'Succeeded' ? 'collector' : 'platform', sourceKey: eventId,
         payloadJson: JSON.stringify(state === 'Finalizing' ? { outcome: change.evidence.outcome }
-          : { execution_state: state, task_result: result }), occurredAt: now, receivedAt: now,
+          : state === 'Succeeded' ? { item: change.item, artifact_ids: [change.artifactId] }
+            : { execution_state: state, task_result: result }), occurredAt: now, receivedAt: now,
       }).run()
     },
   }

@@ -9,6 +9,8 @@ export type { ModelFailureEvidence } from './catalog/model-access.js'
 export { createTaskOperations, type TaskOperations } from './application/submit-task.js'
 export { createTaskQueue } from './execution/task-queue.js'
 export { createExecutionControl } from './execution/execution-control.js'
+export { createResultDelivery, ResultFileError, type ResultDelivery } from './delivery/result-delivery.js'
+export type { ResultSource, RegisteredResult } from './delivery/deliveries-repo.js'
 
 export interface Platform {
   getStatus(): ReturnType<typeof getStatus>

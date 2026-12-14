@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { URL } from 'node:url'
+import { fileURLToPath, URL } from 'node:url'
 import electron from 'electron'
+import { stageCandidate } from '../platform-host/src/stage-candidate.ts'
+import { createExecutionControl, createPiCatalog, createTaskOperations, createTaskQueue } from '../../packages/platform-core/dist/index.js'
+import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 
 const profile = await mkdtemp(join(tmpdir(), 'mofang-smoke-'))
 const executable = process.argv[2]
@@ -21,6 +25,50 @@ async function launch(expectedCode, ...extraArgs) {
   })
   const [code] = await once(child, 'exit')
   assert.equal(code, expectedCode, 'Desktop smoke exited with an unexpected code')
+}
+
+async function stageSmokeResult() {
+  const directory = join(profile, 'db')
+  const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
+  const storage = openStorage(join(directory, 'mofang.sqlite'), migrations)
+  try {
+    const session = storage.identity.account()
+    assert.ok(session)
+    const workspace = storage.workspaces.findDefault(session.actorId)
+    const route = 'agnes-cn/agnes-2.5-flash'
+    const hash = content => createHash('sha256').update(content).digest('hex')
+    const deps = { transaction: storage.transaction, clock: Date.now, newId: randomUUID, hash }
+    const catalog = createPiCatalog({ ...deps, probe: async () => ({
+      runtime: { status: 'ready', version: '1.10.0' },
+      gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
+    }) })
+    const tasks = createTaskOperations({ ...deps, catalog })
+    const summary = await catalog.getAgentRunSummary(session, { agent_id: 'pi' })
+    const task = await tasks.submitTask(session, {
+      workspace_id: workspace.id, agent_id: summary.agent_id, expected_agent_version_id: summary.agent_version_id,
+      model_binding_id: summary.model_candidates[0].model_binding_id, goal: '合成交付冒烟', input_refs: [],
+    }, { request_id: randomUUID(), idempotency_key: randomUUID() })
+    const candidate = '# Mofang 成果 🧪'
+    const peer = {
+      generation: randomUUID(), isCurrent: () => true, inspect: async () => undefined,
+      send(command) {
+        assert.equal(command.command, 'start')
+        assert.equal(command.execution_id, task.execution_id)
+        control.receive({ kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,
+          execution_id: command.execution_id, revision: command.revision, source_key: 'artifact-smoke-complete',
+          occurred_at: new Date().toISOString(), run: { state: 'finished', evidence: {
+            outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: candidate,
+          } },
+        })
+      },
+    }
+    const control = createExecutionControl({ ...deps, queue: createTaskQueue({ ...deps, catalog }),
+      connection: () => peer, stage: (id, text, digest) => stageCandidate(directory, id, text, digest) })
+    await control.tick(session)
+    return { ...task, candidate }
+  } finally {
+    storage.close()
+  }
 }
 
 function inspectDatabase() {
@@ -79,6 +127,11 @@ try {
   await rm(credentialPath)
   await launch(1)
   assert.deepEqual(inspectDatabase(), initial, 'Failed authentication changed the database')
+
+  await writeFile(credentialPath, ciphertext)
+  const artifact = await stageSmokeResult()
+  await launch(0, `--mofang-smoke-artifact=${artifact.task_id}`)
+  assert.equal(await readFile(join(profile, 'artifacts', artifact.execution_id, 'result.md'), 'utf8'), artifact.candidate)
 } finally {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }

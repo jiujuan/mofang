@@ -2,7 +2,7 @@ import type {} from 'electron'
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { createExecutionControl, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, createTaskQueue,
+import { createExecutionControl, createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
   initializePiPreset, workerUnavailable,
   type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
@@ -12,6 +12,8 @@ import type { PlatformStatus } from '@mofang/contracts/public'
 import { createDesktopDispatch } from './desktop-dispatch.js'
 import { probeWorker, requestWorker } from './worker-probe.js'
 import { stageCandidate } from './stage-candidate.js'
+import { createResultFiles } from './result-files.js'
+import { createArtifactTickets } from './artifact-tickets.js'
 
 function verifyProof(challengeId: string, proof: LocalProof) {
   try {
@@ -61,14 +63,17 @@ function start() {
     stage: (id, body, digest) => stageCandidate(dataRoot, id, body, digest),
   })
   const tasks = createTaskOperations({ ...services, catalog, execution })
-  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true)
+  const delivery = createResultDelivery({ ...services, files: createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')) })
+  const tickets = createArtifactTickets(delivery, Date.now, randomUUID)
+  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true, { delivery, tickets })
   const installation = identity.prepare()
   const generation = randomUUID()
   let challengeId: string | undefined = generation
   let shutdownDeadline: number | undefined
   const timer = setInterval(() => {
-    if (session && dispatchEnabled) {
-      void execution.tick(session).catch(() => console.error('Platform execution tick failed'))
+    if (session) {
+      try { delivery.finishPending() } catch { console.error('Platform could not commit the file delivery') }
+      if (dispatchEnabled) void execution.tick(session).catch(() => console.error('Platform execution tick failed'))
     }
     if (shutdownDeadline !== undefined && (!execution.hasActiveRun || Date.now() >= shutdownDeadline)) {
       clearInterval(timer)

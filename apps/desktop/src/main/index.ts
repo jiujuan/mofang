@@ -5,7 +5,8 @@ import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { commandMetadataSchema, operationFailure } from '@mofang/contracts/public'
-import { desktopOperations, operationChannel } from '../bridge/public-api.js'
+import { desktopFileOperations, desktopOperations, operationChannel } from '../bridge/public-api.js'
+import { createArtifactAccess } from './artifact-access.js'
 import { startServices } from './processes.js'
 import { isTrustedFrame } from './trusted-frame.js'
 
@@ -29,14 +30,14 @@ async function launch(profile: string) {
   })
   try {
     await ready
-    if (!stopping) await openWindow(services)
+    if (!stopping) await openWindow(services, profile)
   } catch {
     await stop()
     throw new Error('Mofang desktop startup failed')
   }
 }
 
-async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof startServices>) {
+async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof startServices>, profile: string) {
   const window = new BrowserWindow({
     title: 'Mofang', width: 1152, height: 760, minWidth: 760, minHeight: 540,
     show: !smoke, autoHideMenuBar: true,
@@ -50,6 +51,8 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
   contents.on('will-navigate', event => event.preventDefault())
   contents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   const windowLifetime = new AbortController()
+  let documentId = randomUUID()
+  contents.on('did-start-navigation', () => { documentId = randomUUID() })
   const channels = Object.values(desktopOperations).map(operation => {
     const channel = operationChannel(operation.name)
     ipcMain.handle(channel, (event, input: unknown, metadata: unknown) => {
@@ -60,6 +63,25 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
     })
     return channel
   })
+  const artifactAccess = createArtifactAccess({
+    invoke, profile, async chooseDestination() {
+      const selection = await dialog.showSaveDialog(window, {
+        defaultPath: 'result.md', filters: [{ name: 'Markdown', extensions: ['md'] }],
+      })
+      return selection.canceled ? undefined : selection.filePath
+    },
+  })
+  for (const key of ['previewArtifact', 'saveArtifactAs'] as const) {
+    const channel = operationChannel(desktopFileOperations[key].name)
+    channels.push(channel)
+    ipcMain.handle(channel, (event, input: unknown) => {
+      const windowId = documentId
+      return artifactAccess(key, input, {
+        windowId, signal: windowLifetime.signal,
+        isCurrent: () => documentId === windowId && isTrustedFrame(event, contents, page),
+      })
+    })
+  }
   const focus = () => {
     if (window.isMinimized()) window.restore()
     window.focus()
@@ -72,9 +94,30 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
   })
   await window.loadURL(page)
   if (smoke) {
+    const artifactTask = process.argv.find(arg => arg.startsWith('--mofang-smoke-artifact='))?.split('=')[1]
     for (let attempt = 0; attempt < 100; attempt++) {
       if (await contents.executeJavaScript(`(async () => document.querySelector('[data-ready="true"]') !== null
         && (await window.desktop.getStatus()).data?.initialized === true)()`)) {
+        if (artifactTask) {
+          const ready = await contents.executeJavaScript(`(async () => {
+            const listed = await window.desktop.listDeliveries({ task_id: ${JSON.stringify(artifactTask)} })
+            const artifact = listed.data?.items[0]?.artifacts[0]
+            if (!artifact) return false
+            const preview = await window.desktop.previewArtifact({ artifact_id: artifact.artifact_id })
+            const rejected = await window.desktop.previewArtifact({ artifact_id: artifact.artifact_id, path: 'forged' })
+            return listed.data.task_result === 'delivered' && preview.ok && preview.data.name === 'result.md' &&
+              preview.data.size_bytes === artifact.size_bytes && preview.data.text === '# Mofang 成果 🧪' &&
+              !rejected.ok && rejected.error.code === 'MALFORMED_REQUEST' &&
+              !Object.hasOwn(preview.data, 'ticket') && !Object.hasOwn(preview.data, 'path')
+          })()`)
+          if (ready) {
+            console.log('Mofang artifact provenance and preview IPC checked')
+            app.quit()
+            return
+          }
+          await delay(150)
+          continue
+        }
         await checkWorkspaceBridge(window)
         await checkCatalogBridge(window)
         const task = await checkTaskBridge(window, !process.argv.includes('--mofang-smoke-reopen'))
@@ -187,6 +230,8 @@ async function checkTaskBridge(window: BrowserWindow, acceptNew: boolean): Promi
     const eventPage = await api.listSessionEvents({ session_id: stored.data.session_id })
     const missingCursor = await api.listSessionEvents({ session_id: stored.data.session_id, after_event_id: 'expired-cursor' })
     const inspected = await api.inspectTask({ task_id: taskId })
+    const deliveries = await api.listDeliveries({ task_id: taskId })
+    const unavailable = await api.previewArtifact({ artifact_id: 'missing-artifact' })
     const row = listed.data.items[0]
     return receipt.ok && receipt.data.resource?.task_id === taskId && cancelReceipt.ok &&
       cancelReceipt.data.resource?.task_id === taskId && replay.ok && replay.request_id === 'smoke-task-replay' &&
@@ -196,6 +241,8 @@ async function checkTaskBridge(window: BrowserWindow, acceptNew: boolean): Promi
       eventPage.data.high_watermark.event_id === stored.data.event_cursor.event_id &&
       missingCursor.ok && missingCursor.data.frames[0]?.kind === 'gap' &&
       inspected.ok && inspected.data.execution_state === 'Cancelled' &&
+      deliveries.ok && deliveries.data.execution_id === stored.data.execution_id &&
+      deliveries.data.items[0]?.artifacts.length === 0 && !unavailable.ok && unavailable.error.code === 'RESOURCE_NOT_FOUND' &&
       row.task_id === taskId && row.execution_state === 'Cancelled' ? taskId : null
   })()`)
   if (typeof result !== 'string') throw new Error('Desktop task IPC smoke failed')
@@ -237,7 +284,8 @@ async function checkWorkspaceBridge(window: BrowserWindow) {
     const denied = await otherWindow.webContents.executeJavaScript(`(async () => {
       const results = await Promise.all([window.desktop.listWorkspaces({}), window.desktop.listAgents({}),
         window.desktop.getAgentRunSummary({ agent_id: 'pi' }), window.desktop.listTasks({ workspace_id: 'space' }),
-        window.desktop.inspectTask({ task_id: 'other' }), window.desktop.listSessionEvents({ session_id: 'other' })])
+        window.desktop.inspectTask({ task_id: 'other' }), window.desktop.listSessionEvents({ session_id: 'other' }),
+        window.desktop.previewArtifact({ artifact_id: 'other' }), window.desktop.saveArtifactAs({ artifact_id: 'other' })])
       return results.every(result => !result.ok && result.error.code === 'ACCESS_DENIED')
     })()`)
     if (!denied) throw new Error('Untrusted desktop window could access IPC')

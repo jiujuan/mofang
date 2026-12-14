@@ -2,11 +2,16 @@ import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, getTaskOperation, cancelTaskOperation,
-  inspectTaskOperation, sessionEventsOperation,
+  inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
   operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
-import { desktopReply, desktopRequest, type DesktopReply, type DesktopRequest } from '@mofang/contracts/internal'
-import { PlatformError, type LocalSession, type PiCatalog, type TaskOperations, type WorkspacePlatform } from '@mofang/platform-core'
+import {
+  desktopConsumeArtifactTicket, desktopIssueArtifactTicket, desktopReply, desktopRequest, type DesktopReply, type DesktopRequest,
+} from '@mofang/contracts/internal'
+import {
+  PlatformError, type LocalSession, type PiCatalog, type ResultDelivery, type TaskOperations, type WorkspacePlatform,
+} from '@mofang/platform-core'
+import type { createArtifactTickets } from './artifact-tickets.js'
 
 function register<Input extends z.ZodType, Output extends z.ZodType>(
   operation: { name: string; input: Input; output: Output; idempotency: Operation['idempotency'] },
@@ -29,6 +34,7 @@ export function createDesktopDispatch(
   catalog?: Pick<PiCatalog, 'listAgents' | 'getAgentRunSummary'>,
   tasks?: TaskOperations,
   executionEnabled = false,
+  artifacts?: { delivery: ResultDelivery; tickets: ReturnType<typeof createArtifactTickets> },
 ) {
   const registrations = [
     register(getStatusOperation, () => platform.getStatus()),
@@ -42,6 +48,11 @@ export function createDesktopDispatch(
         ? tasks.lookupTaskRequest(session, input) : platform.lookupRequest(session, input)),
     ...(catalog ? [register(listAgentsOperation, catalog.listAgents),
       register(agentRunSummaryOperation, catalog.getAgentRunSummary)] : []),
+    ...(artifacts ? [
+      register(listDeliveriesOperation, artifacts.delivery.listDeliveries),
+      register(desktopIssueArtifactTicket, artifacts.tickets.issue),
+      register(desktopConsumeArtifactTicket, artifacts.tickets.consume),
+    ] : []),
     ...(tasks ? [
       register(submitTaskOperation, tasks.submitTask), register(listTasksOperation, tasks.listTasks),
       register(getTaskOperation, tasks.getTask), register(cancelTaskOperation, tasks.cancelTask),

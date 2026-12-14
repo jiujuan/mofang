@@ -1,8 +1,9 @@
-import type { PlatformClient } from '@mofang/client'
+import type { HostFiles, PlatformClient } from '@mofang/client'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation,
   cancelTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, sessionEventsOperation, submitTaskOperation,
+  artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
   renameWorkspaceOperation, type ApiError,
 } from '@mofang/contracts/public'
 
@@ -18,9 +19,17 @@ export const desktopOperations = {
   cancelTask: cancelTaskOperation,
   inspectTask: inspectTaskOperation,
   listSessionEvents: sessionEventsOperation,
+  listDeliveries: listDeliveriesOperation,
   createWorkspace: createWorkspaceOperation,
   renameWorkspace: renameWorkspaceOperation,
   lookupRequest: lookupRequestOperation,
+} as const
+
+export const desktopFileOperations = {
+  previewArtifact: { name: 'artifacts.preview', kind: 'query', idempotency: 'none',
+    input: artifactReferenceSchema, output: artifactPreviewSchema, error: apiErrorSchema },
+  saveArtifactAs: { name: 'artifacts.saveAs', kind: 'command', idempotency: 'none',
+    input: artifactReferenceSchema, output: artifactSaveResultSchema, error: apiErrorSchema },
 } as const
 
 export const operationChannel = (name: string) => 'mofang:' + name
@@ -29,8 +38,8 @@ export type DesktopResult<Data> = { request_id: string; trace_id: string } &
   ({ ok: true; data: Data } | { ok: false; error: ApiError })
 
 type DesktopOperations = Pick<PlatformClient, keyof typeof desktopOperations>
-export type DesktopClient = DesktopOperations & Pick<PlatformClient, 'watchSession'>
+export type DesktopClient = DesktopOperations & Pick<PlatformClient, 'watchSession'> & HostFiles
 export type DesktopBridge = {
-  [Key in keyof DesktopOperations]: (...input: Parameters<DesktopOperations[Key]>) =>
-    Promise<DesktopResult<Awaited<ReturnType<DesktopOperations[Key]>>>>
+  [Key in keyof (DesktopOperations & HostFiles)]: (...input: Parameters<(DesktopOperations & HostFiles)[Key]>) =>
+    Promise<DesktopResult<Awaited<ReturnType<(DesktopOperations & HostFiles)[Key]>>>>
 }
