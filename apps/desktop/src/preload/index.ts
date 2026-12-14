@@ -38,6 +38,7 @@ const desktop: DesktopBridge = {
   listSessionEvents: input => invoke(desktopOperations.listSessionEvents, input),
   listDeliveries: input => invoke(desktopOperations.listDeliveries, input),
   previewArtifact: input => invoke(desktopFileOperations.previewArtifact, input),
+  copyArtifact: input => invoke(desktopFileOperations.copyArtifact, input),
   saveArtifactAs: input => invoke(desktopFileOperations.saveArtifactAs, input),
   createWorkspace: (input, metadata) => invoke(desktopOperations.createWorkspace, input, metadata),
   renameWorkspace: (input, metadata) => invoke(desktopOperations.renameWorkspace, input, metadata),

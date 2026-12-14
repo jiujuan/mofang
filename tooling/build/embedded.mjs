@@ -7,8 +7,8 @@ import { createRequire } from 'node:module'
 const host = basename(process.cwd()) === 'platform-host'
 const storage = resolve('../../packages/storage')
 await build({
-  entryPoints: ['src/embedded.ts'],
-  outfile: 'dist/embedded.js',
+  entryPoints: host ? ['src/embedded.ts'] : ['src/embedded.ts', 'src/smoke-worker.ts'],
+  outdir: 'dist',
   bundle: true, platform: 'node', target: 'node24', format: 'cjs',
   plugins: [{
     name: 'sqlite-runtime',

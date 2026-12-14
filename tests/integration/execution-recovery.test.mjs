@@ -297,7 +297,7 @@ test('watch resumes from its last committed cursor and stops following when acce
   try {
     await completed.promise
     assert.deepEqual(cursors.slice(0, 3), [undefined, task.event_cursor.event_id, task.event_cursor.event_id])
-    assert.deepEqual(received.map(frame => frame.kind), ['event', 'error', 'event', 'event', 'event', 'access_revoked'])
+    assert.deepEqual(received.map(frame => frame.kind), ['event', 'error', 'heartbeat', 'event', 'event', 'event', 'access_revoked'])
     assert.deepEqual(received.filter(frame => frame.kind === 'event').map(frame => frame.event.sequence), [1, 2, 3, 4])
   } finally {
     clearTimeout(timeout)

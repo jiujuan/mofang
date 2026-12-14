@@ -1,6 +1,6 @@
 # Mofang Desktop MVP v0.1 开发入口
 
-> 2026-12-15 · T01–T10 已实施并验证 · Windows Desktop 优先
+> 2026-12-15 · T01–T11 已实施并验证 · Windows Desktop 优先
 
 从 [00 实现方案](00-Implementation-Plan.md) 开始。下列 T01–T12 对应 Pi 单轮交付先导。产品 V1.0 的双引擎、附件、原任务续聊和同空间并发纳入 [首版承接计划](00-Implementation-Plan.md#13-承接产品-v10-首版)。用户在左栏创建工作空间，在中栏选 Pi、Provider 和模型并输入问题，在右栏核对状态和保存 `result.md`。每次发送创建独立 Task。首期通过本机 Magpie 访问 Agnes 2.5 Flash 和 Agnes 3.0 Flash。
 
@@ -20,7 +20,7 @@
 | V01-T08 | [串联执行事件、停止、超时与重启恢复](tasks/08-execution-events-and-recovery.md) | T06、T07 | 已通过执行恢复集成测试和 Windows IPC 冒烟 |
 | V01-T09 | [生成、核验、预览和另存 result.md](tasks/09-result-delivery.md) | T08 | 文件交付和 Desktop 接口通过集成及 Windows 冒烟 |
 | V01-T10 | [实现 Desktop 三栏与空间导航](tasks/10-desktop-workbench.md) | T04 | 三栏工作台与空间操作通过 Windows Desktop 验收 |
-| V01-T11 | [接入中栏提问、任务跟踪与右栏交付](tasks/11-task-composer-and-results.md) | T09、T10 | 待实施 |
+| V01-T11 | [接入中栏提问、任务跟踪与右栏交付](tasks/11-task-composer-and-results.md) | T09、T10 | Pi 单轮闭环通过 Windows Desktop 回环验收 |
 | V01-T12 | [完成离线回归、真实模型与打包验收](tasks/12-release-acceptance.md) | T11 | 待实施 |
 
 ```mermaid
@@ -34,7 +34,7 @@ flowchart LR
 
 ## 建议执行顺序
 
-T08、T09 和 T10 已完成。T11 将提交、跟踪与交付接入桌面工作台，T12 负责打包与真实模型验收。
+T11 已在 Windows Desktop 上完成默认与自建空间的 Pi 单轮提问、任务跟踪、停止和成果另存。T12 负责打包与真实模型验收。
 
 T05 本机只读验收确认 Desktop 可读取唯一的 Pi 预置和三个策略内候选，当前推理授权均未验证。T01 曾确认 `agnes-cn` 可服务两个 Agnes 模型，`agnes/agnes-3.0-flash` 曾返回 401，跨 Provider 成功留待 T12。参见 [T05 实施记录](tasks/05-pi-catalog-and-model-access.md#9-实现记录)及 [Pi 与 Magpie 证据](evidence/pi-magpie.md)。
 
@@ -44,9 +44,11 @@ T07 的隔离 Worker 已用 Pi 1.10.0 和回环替身验证成功、限流失败
 
 T08 已把执行命令、Worker 证据、停止意图和任务时间线接入 Host。可信完成进入 `Finalizing`，按执行标识和摘要暂存候选，由 T09 接续登记并交付。参见 [T08 实施记录](tasks/08-execution-events-and-recovery.md#9-实现记录)。
 
-T09 已接通 `result.md` 的登记、来源核验、预览和另存接口。T11 使用这些接口展示成果和提供操作入口。参见 [T09 实施记录](tasks/09-result-delivery.md#9-实现记录)。
+T09 已接通 `result.md` 的登记、来源核验、预览和另存接口。参见 [T09 实施记录](tasks/09-result-delivery.md#9-实现记录)。
 
 T10 已交付三栏工作台、空间创建和改名、窄屏抽屉和最近空间重启恢复。Windows Electron 验证了离线空间管理与键盘操作。参见 [T10 实施记录](tasks/10-desktop-workbench.md#9-实现记录)。
+
+T11 用真实 Pi 1.10.0 和回环网关替身验收两空间、两模型、受理回执核对、排队取消、运行停止、来源核验和重启后复查。参见 [T11 实施记录](tasks/11-task-composer-and-results.md#9-实现记录)。
 
 1. **先消除接入风险**。T01 与 T02 可同时启动。T01 先交付离线探测、路由清单和实测方法。缺少推理权限时标注受限，T05、T07 仍可使用固定样本开发，T12 保留真实验收缺口。
 2. **跑通第一条可见业务流程**。T03 → T04 → T10，实现新建空间、切换和重启保留。同期可按 T07 验证 Worker 最小执行。

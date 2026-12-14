@@ -26,9 +26,9 @@ const credentialProtection = process.platform === 'linux' ? {
   decrypt: (ciphertext: Buffer) => safeStorage.decryptStringAsync(ciphertext),
 }
 
-function startConnection(profile: string) {
+function startConnection(profile: string, fixtureOrigin?: string) {
   const host = utilityProcess.fork(entry('platform-host'), [join(profile, 'db'),
-    ...(process.argv.includes('--mofang-smoke') ? ['--smoke-no-dispatch'] : []),
+    ...(process.argv.includes('--mofang-smoke') && !fixtureOrigin ? ['--smoke-no-dispatch'] : []),
   ], {
     serviceName: 'Mofang Platform',
   })
@@ -73,7 +73,8 @@ function startConnection(profile: string) {
     host.on('message', rpc.receive)
     const runtime = join(profile, 'runtime')
     mkdirSync(runtime, { recursive: true, mode: 0o700 })
-    worker = utilityProcess.fork(entry('worker'), [runtime], { serviceName: 'Mofang Worker' })
+    const workerEntry = fixtureOrigin ? join(app.getAppPath(), '..', 'worker', 'dist', 'smoke-worker.js') : entry('worker')
+    worker = utilityProcess.fork(workerEntry, fixtureOrigin ? [runtime, fixtureOrigin] : [runtime], { serviceName: 'Mofang Worker' })
     workerExited = new Promise(resolve => worker?.once('exit', code => resolve(code === 0)))
     worker.on('error', () => console.error('Mofang Worker unavailable'))
     const { port1, port2 } = new MessageChannelMain()
@@ -126,8 +127,8 @@ function startConnection(profile: string) {
   }
 }
 
-export function startServices(profile: string) {
-  let current = startConnection(profile)
+export function startServices(profile: string, fixtureOrigin?: string) {
+  let current = startConnection(profile, fixtureOrigin)
   let reconnecting: Promise<typeof current> | undefined
   let stopped = false
   return {
@@ -144,7 +145,7 @@ export function startServices(profile: string) {
           if (connection.disconnected()) {
             reconnecting ??= connection.close().then(() => {
               if (stopped) throw new Error('Platform stopped')
-              current = startConnection(profile)
+              current = startConnection(profile, fixtureOrigin)
               return current
             }).finally(() => { reconnecting = undefined })
             connection = await reconnecting

@@ -49,10 +49,11 @@ interface FileRequestContext {
   isCurrent(): boolean
 }
 
-export function createArtifactAccess({ profile, invoke, chooseDestination }: {
+export function createArtifactAccess({ profile, invoke, chooseDestination, writeClipboard }: {
   profile: string
   invoke: ReturnType<typeof startServices>['invoke']
   chooseDestination(): Promise<string | undefined>
+  writeClipboard?(text: string): void
 }) {
   return async function access<T extends keyof typeof desktopFileOperations>(key: T, raw: unknown, context: FileRequestContext):
     Promise<DesktopResult<ReturnType<(typeof desktopFileOperations)[T]['output']['parse']>>> {
@@ -64,7 +65,7 @@ export function createArtifactAccess({ profile, invoke, chooseDestination }: {
     const current = () => !signal.aborted && isCurrent()
     const denied = () => operationFailure(trace, trace, 'ACCESS_DENIED', 'transport')
     if (!current()) return denied()
-    const action = key === 'previewArtifact' ? 'preview' : 'save_as'
+    const action = key === 'saveArtifactAs' ? 'save_as' : 'preview'
     const success = (data: unknown) => ({
       request_id: trace, trace_id: trace, ok: true as const,
       data: spec.output.parse(data) as ReturnType<(typeof desktopFileOperations)[T]['output']['parse']>,
@@ -85,6 +86,16 @@ export function createArtifactAccess({ profile, invoke, chooseDestination }: {
     const body = await invoke(desktopConsumeArtifactTicket, { ...request, ticket: permit.ticket }, undefined, signal)
     if (!current()) return denied()
     if (!body.ok) return body
+    if (key === 'copyArtifact') {
+      try {
+        const file = desktopConsumeArtifactTicket.output.parse(body.data)
+        if (!writeClipboard) throw new Error('Clipboard unavailable')
+        writeClipboard(file.text)
+        return success({ name: file.name })
+      } catch {
+        return operationFailure(trace, trace, 'ARTIFACT_COPY_FAILED', 'transport')
+      }
+    }
     if (!destination) return success(body.data)
     try {
       const file = desktopConsumeArtifactTicket.output.parse(body.data)

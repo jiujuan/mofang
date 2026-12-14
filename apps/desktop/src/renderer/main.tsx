@@ -13,5 +13,5 @@ if (!root) throw new Error('Missing workbench mount point')
 const client = createDesktopClient(window.desktop)
 
 createRoot(root).render(
-  <StrictMode><App client={client} /></StrictMode>,
+  <StrictMode><App client={client} files={client} /></StrictMode>,
 )

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
@@ -10,8 +10,12 @@ import { createArtifactAccess } from './artifact-access.js'
 import { startServices } from './processes.js'
 import { isTrustedFrame } from './trusted-frame.js'
 import { checkWorkbench, checkWorkbenchRestart, workbenchSmokeFixture } from './workbench-smoke.js'
+import { checkTaskWorkbench, checkTaskWorkbenchRestart, taskSmokeFixture } from './task-smoke.js'
+import { startTaskSmokeGateway } from './task-smoke-gateway.js'
 
 const smoke = process.argv.includes('--mofang-smoke')
+const taskSmoke = smoke && !app.isPackaged && process.argv.includes('--mofang-smoke-tasks')
+const taskSmokeRestart = smoke && !app.isPackaged && process.argv.includes('--mofang-smoke-tasks-reopen')
 const development = !app.isPackaged && process.argv.includes('--mofang-dev')
 const page = development
   ? 'http://127.0.0.1:5173/'
@@ -19,11 +23,12 @@ const page = development
 
 async function launch(profile: string) {
   mkdirSync(join(profile, 'artifacts'), { recursive: true, mode: 0o700 })
-  const services = startServices(profile)
+  const gateway = taskSmoke ? await startTaskSmokeGateway() : undefined
+  const services = startServices(profile, gateway?.origin)
   const { ready, close } = services
   let stopping: Promise<void> | undefined
   let stopped = false
-  const stop = () => stopping ??= close().finally(() => { stopped = true })
+  const stop = () => stopping ??= close().finally(() => { gateway?.close(); stopped = true })
   app.on('before-quit', event => {
     if (stopped) return
     event.preventDefault()
@@ -31,24 +36,27 @@ async function launch(profile: string) {
   })
   try {
     await ready
-    if (!stopping) await openWindow(services, profile)
+    if (!stopping) await openWindow(services, profile, gateway)
   } catch {
     await stop()
     throw new Error('Mofang desktop startup failed')
   }
 }
 
-async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof startServices>, profile: string) {
+async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof startServices>, profile: string,
+  gateway?: Awaited<ReturnType<typeof startTaskSmokeGateway>>,
+) {
   const workbenchSmoke = smoke && process.argv.includes('--mofang-smoke-workbench')
   const workbenchRestart = smoke && process.argv.find(arg => arg.startsWith('--mofang-smoke-workbench-reopen='))?.split('=')[1]
   const fixture = workbenchSmoke ? workbenchSmokeFixture(invoke) : undefined
+  const taskFixture = gateway ? taskSmokeFixture(invoke, profile) : undefined
   const window = new BrowserWindow({
     title: 'Mofang', width: 1152, height: 760, minWidth: 760, minHeight: 540,
     show: !smoke, autoHideMenuBar: true, useContentSize: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
-      backgroundThrottling: !workbenchSmoke,
+      backgroundThrottling: !workbenchSmoke && !taskSmoke,
     },
   })
   const contents = window.webContents
@@ -61,7 +69,7 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
   const channels = Object.values(desktopOperations).map(operation => {
     const channel = operationChannel(operation.name)
     ipcMain.handle(channel, (event, input: unknown, metadata: unknown) => {
-      if (isTrustedFrame(event, contents, page)) return (fixture?.invoke ?? invoke)(operation, input, metadata, windowLifetime.signal)
+      if (isTrustedFrame(event, contents, page)) return (fixture?.invoke ?? taskFixture?.invoke ?? invoke)(operation, input, metadata, windowLifetime.signal)
       const trace = randomUUID()
       const request = commandMetadataSchema.safeParse(metadata)
       return operationFailure(request.success ? request.data.request_id : trace, trace, 'ACCESS_DENIED', 'transport')
@@ -69,14 +77,15 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
     return channel
   })
   const artifactAccess = createArtifactAccess({
-    invoke, profile, async chooseDestination() {
+    invoke, profile, writeClipboard: taskFixture?.writeClipboard ?? (text => clipboard.writeText(text)), async chooseDestination() {
+      if (taskFixture) return taskFixture.chooseDestination()
       const selection = await dialog.showSaveDialog(window, {
         defaultPath: 'result.md', filters: [{ name: 'Markdown', extensions: ['md'] }],
       })
       return selection.canceled ? undefined : selection.filePath
     },
   })
-  for (const key of ['previewArtifact', 'saveArtifactAs'] as const) {
+  for (const key of Object.keys(desktopFileOperations) as Array<keyof typeof desktopFileOperations>) {
     const channel = operationChannel(desktopFileOperations[key].name)
     channels.push(channel)
     ipcMain.handle(channel, (event, input: unknown) => {
@@ -98,12 +107,16 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
     app.removeListener('second-instance', focus)
   })
   await window.loadURL(page)
-  if (fixture || workbenchRestart) {
+  if (fixture || workbenchRestart || taskFixture || taskSmokeRestart) {
     try {
       if (fixture) {
         contents.debugger.attach()
         await checkWorkbench(window, fixture)
       } else if (workbenchRestart) await checkWorkbenchRestart(window, workbenchRestart)
+      else if (taskFixture && gateway) {
+        contents.debugger.attach()
+        await checkTaskWorkbench(window, taskFixture, gateway)
+      } else await checkTaskWorkbenchRestart(window)
     } catch (error) {
       console.error(error)
       throw error

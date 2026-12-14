@@ -45,7 +45,7 @@ export function workbenchSmokeFixture(hostInvoke: HostInvoke) {
   }
 }
 
-function renderer(window: BrowserWindow) {
+export function renderer(window: BrowserWindow) {
   const { webContents } = window
   async function evaluate<T>(expression: string): Promise<T> {
     const reply: { value: T } | { error: string } = await webContents.executeJavaScript(`(async () => {
@@ -94,8 +94,7 @@ function renderer(window: BrowserWindow) {
   return { evaluate, waitFor, button, click, clickText, text, field, active, type, key, current, defaultId, ready }
 }
 
-async function capture(window: BrowserWindow, name: string) {
-  const directory = process.env.MOFANG_WORKBENCH_EVIDENCE_DIR
+export async function capture(window: BrowserWindow, name: string, directory = process.env.MOFANG_WORKBENCH_EVIDENCE_DIR) {
   if (!directory) return
   await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
   const image = await window.webContents.capturePage(undefined, { stayHidden: true })
@@ -227,7 +226,7 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
 }
 
 export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: string) {
-  const { evaluate, waitFor, text, current, defaultId, ready } = renderer(window)
+  const { evaluate, waitFor, current, defaultId, ready } = renderer(window)
   await waitFor(ready, 'restarted workbench')
   assert.equal(await current(), selectedId)
   assert.equal(await evaluate("document.querySelector('[data-current-workspace]').textContent"), '重启后保留的名称')
@@ -239,6 +238,6 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   await waitFor(ready, 'workbench after stale workspace selection')
   assert.equal(await current(), await defaultId())
   assert.equal(await evaluate("localStorage.getItem('mofang:last-workspace')"), await current())
-  await waitFor(text('已保存 1 个任务'), 'stored task count without Pi')
+  await waitFor(`document.querySelector('[data-task-id][title="合成交付冒烟"]')?.textContent.includes('已交付')`, 'stored delivery without Pi')
   console.log('Mofang workbench workspace ID restored after restart and stale selection fell back to Default')
 }

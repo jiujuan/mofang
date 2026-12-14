@@ -17,14 +17,26 @@ export function useWorkbenchStatus(client: PlatformClient) {
   })
   const localReady = !connection.isError && connection.data?.database === 'ready' && connection.data.initialized
   const workerReady = localReady && connection.data?.worker === 'ready'
+  const agents = useQuery({
+    queryKey: ['agents', 'list'], enabled: localReady, queryFn: () => client.listAgents({}), retry: false,
+  })
+  const pi = agents.data?.items.find(agent => agent.agent_id === 'pi')
   const runtime = useQuery({
-    queryKey: ['agents', 'pi', 'run-summary'],
-    enabled: workerReady,
-    queryFn: () => client.getAgentRunSummary({ agent_id: 'pi', refresh: true }),
+    queryKey: ['agents', pi?.agent_id, 'run-summary'],
+    enabled: workerReady && !!pi && !agents.isError,
+    queryFn: () => {
+      if (!pi) throw new Error('Missing Pi agent')
+      return client.getAgentRunSummary({ agent_id: pi.agent_id, refresh: true })
+    },
     staleTime: 30_000,
     retry: false,
   })
-  return { connection, localReady: !!localReady, workerReady, runtime }
+  async function refreshCatalog() {
+    const latest = await agents.refetch()
+    if (workerReady && pi && latest.isSuccess && latest.data.items.some(agent => agent.agent_id === pi.agent_id)) await runtime.refetch()
+    else if (!workerReady) await connection.refetch()
+  }
+  return { connection, localReady: !!localReady, workerReady, agents, pi, runtime, refreshCatalog }
 }
 
 interface WorkbenchStatusProps {
@@ -34,7 +46,7 @@ interface WorkbenchStatusProps {
 }
 
 export function WorkbenchStatus({ status, workspaces, onRetry }: WorkbenchStatusProps) {
-  const { connection, localReady, workerReady, runtime } = status
+  const { connection, localReady, workerReady, agents, pi, runtime } = status
   if (connection.isError) return <LoadError title="本机平台连接失败" error={connection.error} onRetry={onRetry} />
   if (connection.data?.database === 'unavailable') {
     return <LoadError title="本地数据库不可用" message="请检查数据目录的读写权限和磁盘空间，然后重试。" onRetry={onRetry} />
@@ -47,6 +59,8 @@ export function WorkbenchStatus({ status, workspaces, onRetry }: WorkbenchStatus
   let notice: string | undefined
   if (connection.data?.worker === 'starting') notice = '正在连接执行进程…'
   else if (!workerReady) notice = '执行进程未连接。'
+  else if (agents.isError) notice = '无法读取 Agent 目录。'
+  else if (agents.isSuccess && !pi) notice = '当前没有可用的 Pi Agent。'
   else if (runtime.isError) notice = '无法读取 Pi 和 Magpie 的状态。'
   else if (runtime.isPending) notice = '正在检查 Pi 和 Magpie…'
   else if (environment) {
@@ -58,7 +72,7 @@ export function WorkbenchStatus({ status, workspaces, onRetry }: WorkbenchStatus
   }
   if (!notice) return null
 
-  const checking = connection.isFetching || (workerReady && runtime.isFetching)
+  const checking = connection.isFetching || agents.isFetching || (workerReady && runtime.isFetching)
   return (
     <div className="mx-4 mt-4 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-xs md:mx-6">
       <AlertCircle size={15} aria-hidden className="shrink-0 text-muted-foreground" />
@@ -66,7 +80,7 @@ export function WorkbenchStatus({ status, workspaces, onRetry }: WorkbenchStatus
       <Button
         className="shrink-0 border-transparent bg-transparent px-2 py-1 text-xs"
         disabled={checking}
-        onClick={() => void (workerReady ? runtime.refetch() : connection.refetch())}
+        onClick={() => void status.refreshCatalog()}
       >
         <RefreshCw size={13} aria-hidden />重查
       </Button>

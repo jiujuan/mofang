@@ -30,6 +30,7 @@ const operationMessages = {
   ARTIFACT_UNAVAILABLE: '成果文件不可用或未通过完整性核验。',
   ARTIFACT_TICKET_INVALID: '本次文件读取已失效，请重新打开或另存。',
   ARTIFACT_SAVE_FAILED: '无法写入所选位置，请选择其他位置后重试。',
+  ARTIFACT_COPY_FAILED: '无法将成果复制到剪贴板，请重试。',
   INTERNAL_ERROR: '本机平台暂时无法完成请求。',
 } as const
 

@@ -1,39 +1,70 @@
 import { useRef, useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { PlatformClient } from '@mofang/client'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
+import type { HostFiles, PlatformClient } from '@mofang/client'
 import { WorkbenchLayout } from '../layouts/workbench-layout.js'
-import { ExecutionContext, TaskCanvas, TaskDraft } from '../features/workbench/task-canvas.js'
+import { TaskCanvas } from '../features/workbench/task-canvas.js'
 import { useWorkspaces } from '../features/workspaces/use-workspaces.js'
 import { WorkspaceEditor } from '../features/workspaces/workspace-editor.js'
 import type { WorkspaceEdit } from '../features/workspaces/workspace-editor.js'
 import { WorkspaceSidebar } from '../features/workspaces/workspace-sidebar.js'
+import { TaskComposer } from '../features/task-create/task-composer.js'
+import { emptyDraft } from '../features/task-create/task-intent.js'
+import { useTaskSubmission } from '../features/task-create/use-task-submission.js'
+import { DeliveryPanel } from '../features/deliveries/delivery-panel.js'
+import { ExecutionSummary, TaskHistory } from '../features/task-detail/task-details.js'
+import { TaskList } from '../features/task-detail/task-list.js'
+import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
+import { taskListKey, useTaskDetail, useTaskList } from '../features/task-detail/use-tasks.js'
+import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
 
-interface AppProps { client: PlatformClient }
+interface AppProps { client: PlatformClient; files: HostFiles }
 
-export function App({ client }: AppProps) {
+export function App({ client, files }: AppProps) {
   const [queries] = useState(() => new QueryClient())
   return (
     <QueryClientProvider client={queries}>
-      <Workbench client={client} />
+      <Workbench client={client} files={files} />
     </QueryClientProvider>
   )
 }
 
-function Workbench({ client }: AppProps) {
+function Workbench({ client, files }: AppProps) {
+  const cache = useQueryClient()
   const status = useWorkbenchStatus(client)
   const spaces = useWorkspaces(client, status.localReady)
   const [editor, setEditor] = useState<WorkspaceEdit | null>(null)
   const [workspaceDrawer, setWorkspaceDrawer] = useState(false)
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [selectedTasks, setSelectedTasks] = useState<Partial<Record<string, string>>>({})
+  const navigation = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const workspace = status.localReady && !spaces.query.isError ? spaces.selected : undefined
   const workspaceId = workspace?.workspace_id
   const ready = status.localReady && spaces.query.isSuccess
   const retry = () => void (status.localReady ? spaces.query.refetch() : status.connection.refetch())
+  const selectedTask = workspaceId ? selectedTasks[workspaceId] : undefined
+  const list = useTaskList(client, workspaceId)
+  const detail = useTaskDetail(client, workspaceId, selectedTask)
+  const commands = useTaskCommands(client)
+  const refreshCatalog = () => void status.refreshCatalog()
+  const submission = useTaskSubmission(client, (space, task, originalNavigation) => {
+    void cache.invalidateQueries({ queryKey: taskListKey(space) })
+    if (originalNavigation === navigation.current) setSelectedTasks(previous => ({ ...previous, [space]: task }))
+  }, refreshCatalog)
+  const draft = (workspaceId ? submission.drafts[workspaceId] : undefined) ?? emptyDraft
+  const task = detail.task
+  const command = task ? commands.states[task.task_id] : undefined
+  const summary = status.workerReady && !status.agents.isError && !status.runtime.isError ? status.runtime.data : undefined
+
+  function selectTask(id: string | undefined) {
+    if (!workspaceId) return
+    navigation.current++
+    setSelectedTasks(previous => ({ ...previous, [workspaceId]: id }))
+    setWorkspaceDrawer(false)
+  }
 
   function focusDraft() {
-    setWorkspaceDrawer(false)
+    selectTask(undefined)
     requestAnimationFrame(() => input.current?.focus())
   }
 
@@ -51,27 +82,59 @@ function Workbench({ client }: AppProps) {
             refreshing={spaces.query.isFetching}
             selected={workspace}
             onSelect={id => {
+              navigation.current++
               spaces.select(id)
               setWorkspaceDrawer(false)
             }}
             onRename={item => setEditor({ kind: 'rename', workspace: item })}
             onNewTask={focusDraft}
+            tasks={<TaskList query={list} selectedId={selectedTask} onSelect={selectTask} />}
           />
         }
         status={<WorkbenchStatus status={status} workspaces={spaces.query} onRetry={retry} />}
         composer={
-          <TaskDraft
+          <TaskComposer
             inputRef={input}
-            enabled={!!workspace}
-            value={workspaceId ? drafts[workspaceId] ?? '' : ''}
-            onChange={value => {
-              if (workspaceId) setDrafts(previous => ({ ...previous, [workspaceId]: value }))
-            }}
+            workspace={workspace}
+            draft={draft}
+            summary={summary}
+            refreshing={status.connection.isFetching || status.agents.isFetching || status.runtime.isFetching}
+            submission={workspaceId ? submission.submissions[workspaceId] : undefined}
+            onChange={patch => { if (workspaceId) submission.edit(workspaceId, patch) }}
+            onSubmit={data => submission.submit(data, draft.revision, navigation.current)}
+            onReconcile={() => { if (workspaceId) submission.reconcile(workspaceId) }}
+            onRefresh={refreshCatalog}
           />
         }
-        context={<ExecutionContext workspace={workspace} />}
+        context={
+          <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
+            <ExecutionSummary task={task}>
+              {task && (
+                <div className="space-y-2">
+                  {command?.message && <p role="alert">{command.message}</p>}
+                  {command?.pending
+                    ? <Button type="button" className="px-2 py-1 text-xs" onClick={() => commands.run(task, 'reconcile')}>核对停止请求</Button>
+                    : task.allowed_actions.includes('cancel') && <Button type="button" className="px-2 py-1 text-xs" disabled={command?.busy}
+                        onClick={() => commands.run(task, 'stop')}>{['Queued', 'Preparing'].includes(task.execution_state) ? '取消排队' : '请求停止'}</Button>}
+                  {task.allowed_actions.includes('inspect') && <Button type="button" className="px-2 py-1 text-xs" disabled={command?.busy}
+                    onClick={() => commands.run(task, 'inspect')}>核查执行</Button>}
+                  {command?.busy && <p role="status">正在联系平台…</p>}
+                </div>
+              )}
+            </ExecutionSummary>
+            {task
+              ? <DeliveryPanel key={task.task_id} client={client} files={files} task={task} />
+              : <section className="space-y-2 rounded-lg border border-border p-3">
+                  <h3 className="text-sm font-semibold">交付物</h3>
+                  <p className="text-xs text-muted-foreground">请选择任务以查看交付物。</p>
+                </section>}
+          </div>
+        }
       >
-        {ready && <TaskCanvas workspace={workspace} onCreate={() => setEditor({ kind: 'create' })} onNewTask={() => input.current?.focus()} />}
+        {ready && (selectedTask
+          ? <TaskHistory detail={detail} />
+          : <TaskCanvas workspace={workspace} hasTasks={!!list.data?.pages[0]?.items.length}
+              loading={!!workspace && list.isPending} failed={list.isError} onCreate={() => setEditor({ kind: 'create' })} onNewTask={focusDraft} />)}
       </WorkbenchLayout>
       {editor && (
         <WorkspaceEditor
@@ -82,7 +145,10 @@ function Workbench({ client }: AppProps) {
           onSaved={async (saved, created) => {
             await spaces.accept(saved, created)
             setEditor(null)
-            if (created) setWorkspaceDrawer(false)
+            if (created) {
+              navigation.current++
+              setWorkspaceDrawer(false)
+            }
           }}
         />
       )}

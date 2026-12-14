@@ -28,3 +28,4 @@ export interface PlatformClient {
 }
 
 export type { HostFiles } from './host-files.js'
+export { createSessionWatcher } from './subscriptions/session-events.js'

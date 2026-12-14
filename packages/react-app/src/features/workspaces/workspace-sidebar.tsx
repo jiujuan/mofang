@@ -1,4 +1,5 @@
 import { Folder, FolderOpen, Pencil, Plus } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
 import type { WorkspaceListItem } from './use-workspaces.js'
@@ -10,9 +11,10 @@ interface WorkspaceSidebarProps {
   onSelect(id: string): void
   onRename(workspace: WorkspaceListItem): void
   onNewTask(): void
+  tasks: ReactNode
 }
 
-export function WorkspaceSidebar({ workspaces, refreshing, selected, onSelect, onRename, onNewTask }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({ workspaces, refreshing, selected, onSelect, onRename, onNewTask, tasks }: WorkspaceSidebarProps) {
   return (
     <div className="min-h-0 flex-1 overflow-auto px-2 pt-3 pb-4">
       {!!workspaces?.length && (
@@ -53,7 +55,7 @@ export function WorkspaceSidebar({ workspaces, refreshing, selected, onSelect, o
           <Button type="button" className="w-full justify-start border-transparent bg-transparent px-1.5 py-1.5" onClick={onNewTask}>
             <Plus size={15} aria-hidden />新任务
           </Button>
-          <p className="px-1.5 text-xs text-muted-foreground">{selected.task_count ? `已保存 ${selected.task_count} 个任务` : '暂无任务'}</p>
+          {tasks}
         </section>
       )}
     </div>

@@ -12,6 +12,7 @@ import electron from 'electron'
 import { stageCandidate } from '../platform-host/src/stage-candidate.ts'
 import { createExecutionControl, createPiCatalog, createTaskOperations, createTaskQueue } from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { findPi } from '../../tooling/probes/pi-rpc.mjs'
 
 const profile = await mkdtemp(join(tmpdir(), 'mofang-smoke-'))
 const workbenchProfile = await mkdtemp(join(tmpdir(), 'mofang-workbench-smoke-'))
@@ -22,7 +23,7 @@ const Database = requireStorage('better-sqlite3')
 
 async function launchProfile(root, env, expectedCode, ...extraArgs) {
   const child = spawn(executable ?? electron, [...args, '--mofang-smoke', `--mofang-smoke-profile=${root}`, ...extraArgs], {
-    stdio: 'inherit', timeout: 30000, env,
+    stdio: 'inherit', timeout: 45000, env,
   })
   const [code] = await once(child, 'exit')
   assert.equal(code, expectedCode, 'Desktop smoke exited with an unexpected code')
@@ -53,6 +54,36 @@ async function checkWorkbench() {
   }
   await stageSmokeResult(workbenchProfile)
   await launchProfile(workbenchProfile, env, 0, `--mofang-smoke-workbench-reopen=${lastWorkspace.id}`)
+}
+
+async function checkTaskWorkbench() {
+  if (executable || (await findPi())?.version !== '1.10.0') {
+    process.stdout.write('Loopback task workbench needs the source build and Pi 1.10.0\n')
+    return
+  }
+  const data = await mkdtemp(join(tmpdir(), 'mofang-task-smoke-'))
+  try {
+    const profile = join(data, 'profile')
+    const output = join(data, 'export')
+    const env = { ...process.env, MOFANG_TASK_SMOKE_EXPORT_DIR: output }
+    if (env.MOFANG_TASK_EVIDENCE_DIR) {
+      env.MOFANG_TASK_EVIDENCE_DIR = resolve(env.MOFANG_TASK_EVIDENCE_DIR)
+      await mkdir(env.MOFANG_TASK_EVIDENCE_DIR, { recursive: true })
+    }
+    await mkdir(output)
+    await launchProfile(profile, env, 0, '--mofang-smoke-tasks')
+    const db = new Database(join(profile, 'db', 'mofang.sqlite'), { readonly: true, fileMustExist: true })
+    try {
+      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 6)
+      assert.deepEqual(db.prepare('SELECT result FROM tasks ORDER BY result').all().map(row => row.result),
+        ['cancelled', 'delivered', 'delivered', 'execution_failed', 'execution_failed', 'interrupted'])
+    } finally {
+      db.close()
+    }
+    await launchProfile(profile, env, 0, '--mofang-smoke-tasks-reopen')
+  } finally {
+    await rm(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
 }
 
 async function stageSmokeResult(root = profile) {
@@ -161,6 +192,7 @@ try {
   await launch(0, `--mofang-smoke-artifact=${artifact.task_id}`)
   assert.equal(await readFile(join(profile, 'artifacts', artifact.execution_id, 'result.md'), 'utf8'), artifact.candidate)
   await checkWorkbench()
+  await checkTaskWorkbench()
 } finally {
   await Promise.all([profile, workbenchProfile].map(directory =>
     rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })))

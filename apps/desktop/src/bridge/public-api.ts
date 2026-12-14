@@ -28,6 +28,8 @@ export const desktopOperations = {
 export const desktopFileOperations = {
   previewArtifact: { name: 'artifacts.preview', kind: 'query', idempotency: 'none',
     input: artifactReferenceSchema, output: artifactPreviewSchema, error: apiErrorSchema },
+  copyArtifact: { name: 'artifacts.copy', kind: 'command', idempotency: 'none',
+    input: artifactReferenceSchema, output: artifactPreviewSchema.pick({ name: true }), error: apiErrorSchema },
   saveArtifactAs: { name: 'artifacts.saveAs', kind: 'command', idempotency: 'none',
     input: artifactReferenceSchema, output: artifactSaveResultSchema, error: apiErrorSchema },
 } as const
