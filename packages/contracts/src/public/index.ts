@@ -1,11 +1,11 @@
 export {
   platformStatusSchema, platformStatusSchema as platformStatus, healthResponseSchema,
-  getCapabilitiesOperation, platformCapabilitiesSchema, supportsModelBinding,
+  getCapabilitiesOperation, getStatusOperation, platformCapabilitiesSchema, supportsModelBinding,
   type PlatformCapabilities, type PlatformStatus,
 } from './platform.js'
 export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
-export { apiErrorSchema, type ApiError } from './errors.js'
+export { apiErrorSchema, operationFailure, type ApiError, type OperationErrorCode } from './errors.js'
 export {
   submitTaskSchema, mvpSubmitTaskSchema, taskReceiptSchema, taskViewSchema,
   listTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,

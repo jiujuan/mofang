@@ -1,8 +1,9 @@
 export {
-  attachPort, hostMessage, localCredentialRecord, localProofPayload, localProofRequest, shutdownHost, statusRequest,
+  attachPort, hostMessage, localCredentialRecord, localProofPayload, localProofRequest, shutdownHost,
   workerHello, type HostMessage,
 } from './bootstrap.js'
 export { issueArtifactTicketOperation } from './artifact-ticket.js'
+export { desktopRequest, desktopReply, type DesktopRequest, type DesktopReply } from './desktop.js'
 export { modelSelectionPolicySchema, type ModelSelectionPolicy } from './model-policy.js'
 export {
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,

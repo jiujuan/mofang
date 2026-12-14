@@ -12,3 +12,29 @@ export const apiErrorSchema = z.object({
 })
 
 export type ApiError = z.output<typeof apiErrorSchema>
+
+const operationMessages = {
+  MALFORMED_REQUEST: '请求格式无效。',
+  INVALID_CURSOR: '分页游标已失效，请重新打开列表。',
+  SESSION_EXPIRED: '本机会话已失效。',
+  ACCESS_DENIED: '无法访问此操作。',
+  RESOURCE_NOT_FOUND: '无法访问此资源。',
+  CAPABILITY_REQUIRED: '当前平台暂未开放此操作。',
+  KEY_CONFLICT: '该请求键已用于另一项操作内容。',
+  REVISION_CONFLICT: '资源已更新，请刷新后再试。',
+  PLATFORM_UNAVAILABLE: '本机平台连接已中断。',
+  PLATFORM_TIMEOUT: '本机平台响应超时。',
+  INTERNAL_ERROR: '本机平台暂时无法完成请求。',
+} as const
+
+export type OperationErrorCode = keyof typeof operationMessages
+
+export function operationFailure(request_id: string, trace_id: string, code: OperationErrorCode, phase: 'transport' | 'platform',
+  checkReceipt = false,
+) {
+  const error: ApiError = {
+    code, phase, message: operationMessages[code], diagnostic_id: trace_id,
+    ...(checkReceipt ? { next_action: 'lookup_request' } : {}),
+  }
+  return { request_id, trace_id, ok: false as const, error }
+}

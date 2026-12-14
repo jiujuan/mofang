@@ -1,4 +1,25 @@
 import type { PlatformClient } from '@mofang/client'
+import {
+  createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation, listWorkspacesOperation, lookupRequestOperation,
+  renameWorkspaceOperation, type ApiError,
+} from '@mofang/contracts/public'
 
-export const statusChannel = 'mofang:platform:status'
-export type DesktopBridge = Pick<PlatformClient, 'getStatus'>
+export const desktopOperations = {
+  getStatus: getStatusOperation,
+  getCapabilities: getCapabilitiesOperation,
+  listWorkspaces: listWorkspacesOperation,
+  createWorkspace: createWorkspaceOperation,
+  renameWorkspace: renameWorkspaceOperation,
+  lookupRequest: lookupRequestOperation,
+} as const
+
+export const operationChannel = (name: string) => 'mofang:' + name
+
+export type DesktopResult<Data> = { request_id: string; trace_id: string } &
+  ({ ok: true; data: Data } | { ok: false; error: ApiError })
+
+export type DesktopClient = Pick<PlatformClient, keyof typeof desktopOperations>
+export type DesktopBridge = {
+  [Key in keyof DesktopClient]: (...input: Parameters<DesktopClient[Key]>) =>
+    Promise<DesktopResult<Awaited<ReturnType<DesktopClient[Key]>>>>
+}

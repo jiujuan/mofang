@@ -6,6 +6,7 @@ import type { Operation } from './operation.js'
 import { pageInputFields, pageSchema } from './pagination.js'
 
 export const workspaceNameSchema = z.string().trim().min(1).max(64)
+const workspaceNameInput = z.string().refine(name => !/\p{Cc}/u.test(name)).pipe(workspaceNameSchema)
 export const workspaceSchema = z.object({
   workspace_id: idSchema,
   name: workspaceNameSchema,
@@ -26,7 +27,7 @@ export const listWorkspacesOperation = {
 
 export const createWorkspaceOperation = {
   name: 'workspaces.create', kind: 'command', idempotency: 'required',
-  input: z.strictObject({ name: workspaceNameSchema }),
+  input: z.strictObject({ name: workspaceNameInput }),
   output: workspaceSchema,
   error: apiErrorSchema,
 } as const satisfies Operation

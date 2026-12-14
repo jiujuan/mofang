@@ -1,12 +1,13 @@
 import type {} from 'electron'
-import { createPublicKey, randomUUID, verify } from 'node:crypto'
+import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { createLocalIdentity, createPlatform, type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
-import { attachPort, hostMessage, localProofPayload, localProofRequest, shutdownHost, statusRequest, workerHello } from '@mofang/contracts/internal'
+import { attachPort, hostMessage, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
 import type { HostMessage } from '@mofang/contracts/internal'
 import type { PlatformStatus } from '@mofang/contracts/public'
+import { createDesktopDispatch } from './desktop-dispatch.js'
 
 function verifyProof(challengeId: string, proof: LocalProof) {
   try {
@@ -31,9 +32,14 @@ function start() {
   let worker: PlatformStatus['worker'] = 'starting'
   let workerPort: Electron.MessagePortMain | undefined
   let session: LocalSession | null = null
-  const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => worker })
+  const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => worker }, {
+    transaction: storage.transaction, clock: Date.now, newId: randomUUID,
+    hash: content => createHash('sha256').update(content).digest('hex'),
+  })
+  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID)
   const installation = identity.prepare()
-  let challengeId: string | undefined = randomUUID()
+  const generation = randomUUID()
+  let challengeId: string | undefined = generation
 
   const send = (message: HostMessage) => process.parentPort.postMessage(hostMessage.parse(message))
   process.parentPort.on('message', ({ data, ports }) => {
@@ -58,19 +64,12 @@ function start() {
       return
     }
 
-    const request = statusRequest.safeParse(data)
-    if (ports.length === 0 && request.success) {
-      const { id } = request.data
-      try {
-        if (session && identity.authorize(session)) {
-          send({ kind: 'platform.status', id, status: platform.getStatus() })
-          return
-        }
-      } catch {
-        console.error('Local authorization check failed')
+    if (ports.length === 0) {
+      const reply = dispatch(data, session, generation)
+      if (reply) {
+        process.parentPort.postMessage(reply)
+        return
       }
-      send({ kind: 'platform.status.error', id })
-      return
     }
 
     const init = attachPort.safeParse(data)

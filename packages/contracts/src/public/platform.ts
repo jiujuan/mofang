@@ -9,6 +9,10 @@ export const platformStatusSchema = z.strictObject({
 })
 
 export type PlatformStatus = z.output<typeof platformStatusSchema>
+export const getStatusOperation = {
+  name: 'platform.getStatus', kind: 'query', idempotency: 'none',
+  input: z.strictObject({}), output: platformStatusSchema, error: apiErrorSchema,
+} as const satisfies Operation
 
 export const healthResponseSchema = z.strictObject({ ok: z.literal(true) })
 

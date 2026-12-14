@@ -1,5 +1,6 @@
 {
   "capabilities": {"schema_version":1,"model_binding_selection":true,"event_versions":[1]},
+  "workspaceName": {"input":"  研究  ","normalized":"研究","controlCharacters":["研究\u0000","研究\t","\u0085研究"]},
   "rename": {
     "schema_version":1,"operation":"workspaces.rename","request_id":"req-rename","idempotency_key":"intent-rename",
     "input":{"workspace_id":"W-3","name":"研究","expected_revision":2}

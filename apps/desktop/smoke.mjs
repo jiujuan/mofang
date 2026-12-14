@@ -27,11 +27,15 @@ function inspectDatabase() {
   const db = new Database(join(profile, 'db', 'mofang.sqlite'), { readonly: true, fileMustExist: true })
   try {
     const users = db.prepare('SELECT id, credential_ref FROM users').all()
-    const workspaces = db.prepare('SELECT id, owner_id, is_default FROM workspaces').all()
+    const workspaces = db.prepare('SELECT id, owner_id, name, is_default, revision FROM workspaces ORDER BY is_default DESC').all()
     assert.equal(users.length, 1)
-    assert.equal(workspaces.length, 1)
+    assert.equal(workspaces.length, 2)
     assert.equal(workspaces[0].owner_id, users[0].id, 'Default workspace owner differs from the local principal')
     assert.equal(workspaces[0].is_default, 1)
+    assert.equal(workspaces[1].owner_id, users[0].id)
+    assert.equal(workspaces[1].name, '重启核对')
+    assert.equal(workspaces[1].revision, 2)
+    assert.equal(db.prepare('SELECT count(*) AS total FROM requests').get().total, 2)
     return { users, workspaces }
   } finally {
     db.close()

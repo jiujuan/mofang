@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { hostMessage, localProofRequest, workerHello } from '../../packages/contracts/dist/internal/index.js'
+import { getStatusOperation, operationResponseSchema } from '../../packages/contracts/dist/public/index.js'
 import { createWorkerHello } from '../../packages/runtime/dist/runner/index.js'
 
 test('a Worker must present a valid startup generation and protocol version', () => {
@@ -15,12 +16,13 @@ test('a Worker must present a valid startup generation and protocol version', ()
 
 test('status responses exclude native handles and paths', () => {
   const response = {
-    id: randomUUID(), kind: 'platform.status',
-    status: { database: 'ready', worker: 'starting', initialized: false },
+    request_id: randomUUID(), trace_id: randomUUID(), ok: true,
+    data: { database: 'ready', worker: 'starting', initialized: false },
   }
-  assert.ok(hostMessage.safeParse(response).success)
-  response.status.path = 'private'
-  assert.equal(hostMessage.safeParse(response).success, false)
+  const schema = operationResponseSchema(getStatusOperation)
+  assert.ok(schema.safeParse(response).success)
+  response.data.path = 'private'
+  assert.equal(schema.safeParse(response).success, false)
 })
 
 test('the versioned Main–Host handshake accepts verification material only', () => {

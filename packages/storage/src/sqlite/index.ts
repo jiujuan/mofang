@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import type { LocalTransaction, PlatformDependencies, RunTransaction } from '@mofang/platform-core/dependencies'
 import { createIdentityRepo } from './identity-repo.js'
+import { createRequestsRepo } from './requests-repo.js'
 import { createWorkspacesRepo } from './workspaces-repo.js'
 import { platformState } from './schema/identity.js'
 
@@ -37,7 +38,10 @@ export function openStorage(filename: string, migrationsFolder: string): LocalSt
         return db
       }
       try {
-        const result = work({ identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase) })
+        const result = work({
+          identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
+          requests: createRequestsRepo(activeDatabase),
+        })
         if (isThenable(result)) {
           // A mistakenly async callback may still finish later. Its repositories have expired.
           void Promise.resolve(result).catch(() => {})

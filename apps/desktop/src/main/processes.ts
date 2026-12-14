@@ -3,8 +3,9 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { app, MessageChannelMain, safeStorage, utilityProcess } from 'electron'
-import { attachPort, hostMessage, shutdownHost, statusRequest } from '@mofang/contracts/internal'
-import type { PlatformStatus } from '@mofang/contracts/public'
+import { attachPort, hostMessage, shutdownHost } from '@mofang/contracts/internal'
+import { commandMetadataSchema, operationFailure, type Operation } from '@mofang/contracts/public'
+import { createHostRpc } from './host-rpc.js'
 import { answerLocalChallenge, LocalCredentialError } from './local-credential.js'
 
 function entry(name: 'platform-host' | 'worker') {
@@ -24,33 +25,26 @@ const credentialProtection = process.platform === 'linux' ? {
   decrypt: (ciphertext: Buffer) => safeStorage.decryptStringAsync(ciphertext),
 }
 
-export function startServices(profile: string) {
+function startConnection(profile: string) {
   const host = utilityProcess.fork(entry('platform-host'), [join(profile, 'db')], {
     serviceName: 'Mofang Platform',
   })
   let worker: Electron.UtilityProcess | undefined
-  let available = true
+  let running = true
+  let rpc: ReturnType<typeof createHostRpc> | undefined
+  let closing: Promise<void> | undefined
   const connection = new AbortController()
   const exited = new Promise<void>(resolve => host.once('exit', () => resolve()))
-  host.once('error', () => connection.abort())
-  const pending = new Map<string, (status?: PlatformStatus) => void>()
-  host.once('exit', () => {
-    available = false
+
+  function disconnect() {
     connection.abort()
-    for (const finish of pending.values()) finish()
+    rpc?.disconnect()
     worker?.kill()
-  })
-  host.on('message', (raw: unknown) => {
-    const parsed = hostMessage.safeParse(raw)
-    if (!parsed.success) {
-      // An invalid envelope cannot be correlated safely. Do not forward the payload.
-      for (const finish of pending.values()) finish()
-      console.error('Invalid platform response')
-      return
-    }
-    const message = parsed.data
-    if (message.kind === 'platform.status') pending.get(message.id)?.(message.status)
-    if (message.kind === 'platform.status.error') pending.get(message.id)?.()
+  }
+  host.once('error', disconnect)
+  host.once('exit', () => {
+    running = false
+    disconnect()
   })
 
   async function authenticate() {
@@ -72,46 +66,79 @@ export function startServices(profile: string) {
     }
     await credential.confirm()
     signal.throwIfAborted()
+    rpc = createHostRpc(challenge.id, request => host.postMessage(request))
+    host.on('message', rpc.receive)
     worker = utilityProcess.fork(entry('worker'), [], { serviceName: 'Mofang Worker' })
     worker.on('error', () => console.error('Mofang Worker unavailable'))
     const { port1, port2 } = new MessageChannelMain()
     const init = attachPort.parse({ kind: 'attach', generation: randomUUID(), version: 1 })
     host.postMessage(init, [port1])
     worker.postMessage(init, [port2])
+    return rpc
   }
 
-  async function close() {
-    connection.abort()
-    worker?.kill()
-    if (!available) return
-    host.postMessage(shutdownHost.parse({ kind: 'platform.shutdown', version: 1 }))
-    await Promise.race([exited, delay(3000, undefined, { ref: false })]).catch(() => {})
-    if (available) host.kill()
-  }
-
-  function getStatus() {
-    return new Promise<PlatformStatus>((resolve, reject) => {
-      if (!available) return reject(new Error('Platform unavailable'))
-      const id = randomUUID()
-      const timeout = setTimeout(() => {
-        pending.delete(id)
-        reject(new Error('Platform did not respond'))
-      }, 5000)
-      pending.set(id, status => {
-        clearTimeout(timeout)
-        pending.delete(id)
-        if (status) resolve(status)
-        else reject(new Error('Platform response unavailable'))
-      })
-      host.postMessage(statusRequest.parse({ kind: 'status.get', id }))
-    })
+  async function stopHost() {
+    disconnect()
+    if (!running) return
+    try {
+      host.postMessage(shutdownHost.parse({ kind: 'platform.shutdown', version: 1 }))
+      await Promise.race([exited, delay(3000, undefined, { ref: false })])
+    } catch {
+      // Move to forced termination if the shutdown message cannot be delivered.
+    }
+    if (!running) return
+    host.kill()
+    await Promise.race([exited, delay(3000, undefined, { ref: false })])
+    if (running) throw new Error('Platform did not shut down')
   }
 
   const ready = authenticate().catch((error: unknown) => {
     if (!connection.signal.aborted) {
       console.error(error instanceof LocalCredentialError ? error.message : 'Local authentication could not complete')
     }
+    disconnect()
     throw error
   })
-  return { ready, close, getStatus }
+  return {
+    ready, close: () => closing ??= stopHost(), disconnected: () => connection.signal.aborted,
+    terminate: () => {
+      host.kill()
+      return exited
+    },
+  }
+}
+
+export function startServices(profile: string) {
+  let current = startConnection(profile)
+  let reconnecting: Promise<typeof current> | undefined
+  let stopped = false
+  return {
+    ready: current.ready,
+    terminateHostForSmoke: () => current.terminate(),
+    close() {
+      stopped = true
+      return current.close()
+    },
+    async invoke(operation: Operation, input: unknown, metadata: unknown, signal: AbortSignal) {
+      try {
+        if (!stopped && !signal.aborted) {
+          let connection = current
+          if (connection.disconnected()) {
+            reconnecting ??= connection.close().then(() => {
+              if (stopped) throw new Error('Platform stopped')
+              current = startConnection(profile)
+              return current
+            }).finally(() => { reconnecting = undefined })
+            connection = await reconnecting
+          }
+          return await (await connection.ready).invoke(operation, input, metadata, signal)
+        }
+      } catch {
+        // A failed Host handshake is local to this attempt.
+      }
+      const trace = randomUUID()
+      const command = commandMetadataSchema.safeParse(metadata)
+      return operationFailure(command.success ? command.data.request_id : trace, trace, 'PLATFORM_UNAVAILABLE', 'transport')
+    },
+  }
 }

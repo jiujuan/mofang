@@ -1,12 +1,35 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { platformStatusSchema } from '@mofang/contracts/public'
-import { statusChannel, type DesktopBridge } from '../bridge/public-api.js'
+import {
+  commandMetadataSchema, operationFailure, operationResponseSchema,
+  type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
+} from '@mofang/contracts/public'
+import { desktopOperations, operationChannel, type DesktopBridge, type DesktopResult } from '../bridge/public-api.js'
+
+async function invoke<T extends Operation>(operation: T, input: OperationInput<T>, metadata?: CommandMetadata): Promise<DesktopResult<OperationOutput<T>>> {
+  const trace = globalThis.crypto.randomUUID()
+  const requestId = commandMetadataSchema.safeParse(metadata).data?.request_id
+  const checkedInput = operation.input.safeParse(input)
+  if (!checkedInput.success || (operation.idempotency === 'required') !== Boolean(requestId)) {
+    return operationFailure(requestId ?? trace, trace, 'MALFORMED_REQUEST', 'transport')
+  }
+  try {
+    const raw: unknown = await ipcRenderer.invoke(operationChannel(operation.name), checkedInput.data, metadata)
+    const checked = operationResponseSchema<T['output']>(operation).safeParse(raw)
+    if (checked.success && (!requestId || checked.data.request_id === requestId)) {
+      return checked.data as DesktopResult<OperationOutput<T>>
+    }
+    return operationFailure(requestId ?? trace, trace, 'INTERNAL_ERROR', 'transport', Boolean(requestId))
+  } catch {
+    return operationFailure(requestId ?? trace, trace, 'PLATFORM_UNAVAILABLE', 'transport', Boolean(requestId))
+  }
+}
 
 const desktop: DesktopBridge = {
-  async getStatus() {
-    const result = platformStatusSchema.safeParse(await ipcRenderer.invoke(statusChannel))
-    if (!result.success) throw new Error('Invalid platform status')
-    return result.data
-  },
+  getStatus: () => invoke(desktopOperations.getStatus, {}),
+  getCapabilities: () => invoke(desktopOperations.getCapabilities, {}),
+  listWorkspaces: input => invoke(desktopOperations.listWorkspaces, input),
+  createWorkspace: (input, metadata) => invoke(desktopOperations.createWorkspace, input, metadata),
+  renameWorkspace: (input, metadata) => invoke(desktopOperations.renameWorkspace, input, metadata),
+  lookupRequest: input => invoke(desktopOperations.lookupRequest, input),
 }
 contextBridge.exposeInMainWorld('desktop', desktop)

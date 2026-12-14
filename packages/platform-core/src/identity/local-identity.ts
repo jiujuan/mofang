@@ -27,6 +27,13 @@ function isBound(installation: LocalInstallation) {
   return installation.credentialRef !== null && installation.publicKey !== null
 }
 
+export function authorizeLocalSession(account: LocalAccount | undefined, session: LocalSession, role: LocalRole = 'Member') {
+  const active = usableAccount(account, session.instanceId, session.credentialRef)
+  if (!active || active.actorId !== session.actorId || active.authVersion !== session.authVersion ||
+      active.securityEpoch !== session.securityEpoch || !active.roles.includes(role)) return null
+  return { actorId: active.actorId, instanceId: active.instanceId }
+}
+
 export function createLocalIdentity(deps: {
   read: Pick<LocalTransaction['identity'], 'account'>
   transaction: RunTransaction
@@ -74,10 +81,7 @@ export function createLocalIdentity(deps: {
       })
     },
     authorize(session: LocalSession, role: LocalRole = 'Member'): { actorId: string; instanceId: string } | null {
-      const account = usableAccount(deps.read.account(), session.instanceId, session.credentialRef)
-      if (!account || account.actorId !== session.actorId || account.authVersion !== session.authVersion ||
-          account.securityEpoch !== session.securityEpoch || !account.roles.includes(role)) return null
-      return { actorId: account.actorId, instanceId: account.instanceId }
+      return authorizeLocalSession(deps.read.account(), session, role)
     },
   }
 }

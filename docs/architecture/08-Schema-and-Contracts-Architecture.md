@@ -138,14 +138,14 @@ sequenceDiagram
     M->>W: attach 与专用端口 B
     W->>H: worker.hello
     H->>H: 核对 version 和 generation
-    M->>H: status.get 与请求 ID
-    H-->>M: platform.status 与同一 ID
+    M->>H: desktop.request 与代际、操作和请求 ID
+    H-->>M: desktop.reply 与对应结果
 ```
 
 - `local.challenge`、`local.prove` 和 `local.verified` 使用版本 1。Main 使用系统保护的 Ed25519 私钥签署一次性挑战。Host 校验证明、实例绑定及成员权限，随后保留本轮会话。Main 确认绑定后启动 Worker。
 - `attachPort` 固定 `version = 1`，`generation` 是本轮启动生成的 UUID。合法 UUID 仍需与本轮握手值一致。端口随消息单独传递并核对数量。
 - `workerHello` 通过结构和代际检查后，Host 将 Worker 标记为 `ready`。握手失败关闭端口，端口关闭时标为 `offline`。Worker 就绪只证明通信可用。
-- `statusRequest` 和 `hostMessage` 约束 Main 与 Host 的往返。Host 发送前校验，Main 接收后再次校验并按 ID 匹配等待者。错误消息不透传页面。
+- `desktopRequest` 和 `desktopReply` 约束已验证的 Main 与 Host 之间的普通操作。Main 核对连接代际、操作和请求 ID。Host 校验操作输入和结果，返回公共错误对象。
 - 后续 `commands`、`leases`、`receipts`、`runtime-events` 和 `streams` 按 [06 §8](./06-API-Architecture.md) 接入。命令身份、执行租约、过期代际和来源去重由平台检查，禁止将启动 `generation` 充当执行授权。
 
 ## 8. 前端表单 Schema
@@ -206,16 +206,16 @@ export function readTaskInput(value: unknown): SubmitTask | null {
 
 ## 12. Electron IPC 数据校验
 
-### 12.1 当前启动链路
+### 12.1 当前桌面请求链路
 
 | 边界 | 代码与职责 |
 |---|---|
-| Renderer → Preload | [入口](../../apps/desktop/src/renderer/main.tsx)向 React 注入客户端。[桥接接口](../../apps/desktop/src/bridge/public-api.ts)通过 `Pick<PlatformClient, 'getStatus'>` 选取启动查询签名 |
+| Renderer → Preload | [桌面客户端](../../apps/desktop/src/renderer/desktop-client.ts)实现状态、能力、工作空间和受理查询签名。[桥接接口](../../apps/desktop/src/bridge/public-api.ts)列出可用方法 |
 | Preload → Main | [Main](../../apps/desktop/src/main/index.ts)验证目标窗口、主框架和来源。禁止页面指定任意通道 |
-| Main → Host | [进程管理](../../apps/desktop/src/main/processes.ts)生成请求 ID，登记等待者和超时。[Host](../../apps/platform-host/src/embedded.ts)验证请求和端口，读取启动状态 |
-| Host → Main → Preload | Host 校验返回消息，Main 根据 ID 结束等待。[Preload](../../apps/desktop/src/preload/index.ts)再次验证公共状态，向页面返回 DTO |
+| Main → Host | [请求关联](../../apps/desktop/src/main/host-rpc.ts)登记回包与超时。[Host 分发器](../../apps/platform-host/src/desktop-dispatch.ts)复核会话并调用已注册操作 |
+| Host → Main → Preload | Host 校验结果，Main 核对代际、操作和关联 ID，[Preload](../../apps/desktop/src/preload/index.ts)再次校验公共响应 |
 
-无效进程消息不转发。Host 退出时 Main 释放等待者，状态查询超时只报告查询不可用。`platformStatusSchema` 采用严格结构，新增字段时需要验证随同一版本发行的整个进程组合。
+Host 退出或窗口销毁时，Main 释放等待者。Host 退出后的下一次可信窗口调用可重新连接。已发出的写入如未收到回包，页面可用原受理键查询结果。`platformStatusSchema` 采用严格结构，新增字段时需要验证随同一版本发行的整个进程组合。
 
 ### 12.2 后续业务操作
 
@@ -227,7 +227,7 @@ export function readTaskInput(value: unknown): SubmitTask | null {
 | 输入或权限拒绝 | `ok: false` 与 `error: ApiError` | 对应错误状态码和直接的 `ApiError` 正文 |
 | 没有收到回执 | 保留原意图和请求上下文 | 查原任务或在同一主体与实例下用原键恢复 |
 
-当前 `getStatus()` 保持独立的启动协议。业务信封仅接受固定版本和二选一的结果结构。文件传输和订阅使用各自的通道和释放机制。
+状态查询与其他普通操作共用固定版本的信封。文件传输和订阅使用各自的通道和释放机制。
 
 ## 13. Fastify 与 OpenAPI 集成
 

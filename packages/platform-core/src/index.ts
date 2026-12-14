@@ -1,9 +1,17 @@
 import { getStatus } from './application/get-status.js'
+import { createWorkspaceOperations, type WorkspaceDependencies } from './application/workspaces.js'
 import type { PlatformDependencies } from './dependencies.js'
 export { createLocalIdentity, type LocalProof, type LocalSession } from './identity/local-identity.js'
+export { PlatformError } from './application/platform-error.js'
 
-export function createPlatform(deps: PlatformDependencies) {
-  return { getStatus: () => getStatus(deps) }
+export interface Platform {
+  getStatus(): ReturnType<typeof getStatus>
 }
 
-export type Platform = ReturnType<typeof createPlatform>
+export type WorkspacePlatform = Platform & ReturnType<typeof createWorkspaceOperations>
+
+export function createPlatform(deps: PlatformDependencies, workspaceDeps: WorkspaceDependencies): WorkspacePlatform
+export function createPlatform(deps: PlatformDependencies): Platform
+export function createPlatform(deps: PlatformDependencies, workspaceDeps?: WorkspaceDependencies) {
+  return { getStatus: () => getStatus(deps), ...workspaceDeps && createWorkspaceOperations(workspaceDeps) }
+}

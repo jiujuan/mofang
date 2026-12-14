@@ -28,7 +28,7 @@ pnpm start
 | `pnpm lint` | 运行 ESLint |
 | `pnpm check:boundaries` | 检查工作区导入和运行环境依赖 |
 | `pnpm check` | 运行上述检查、构建、单元测试、契约测试和集成测试 |
-| `pnpm test:e2e:desktop` | 用同一个临时配置验证首启、重启恢复和凭据缺失时拒绝启动，结束后清理临时数据 |
+| `pnpm test:e2e:desktop` | 在临时配置验证本机身份、工作空间 IPC、窗口权限、Host 重连和应用重启，结束后清理临时数据 |
 | `pnpm api:export` | 生成 `apps/platform-host/openapi.v1.json`，当前包含 `GET /health` |
 | `pnpm db:generate` | 根据表定义生成待审阅的 Drizzle 迁移，不直接写入用户库 |
 | `pnpm package:desktop` | 生成当前平台的 Electron 应用目录 |
@@ -44,7 +44,7 @@ pnpm --filter @mofang/desktop exec node smoke.mjs ./out/Mofang-win32-x64/Mofang.
 
 [Schema 与数据契约架构设计](docs/architecture/08-Schema-and-Contracts-Architecture.md)记录了各边界的职责及接入顺序。修改 [公共契约](packages/contracts/src/public/index.ts)后，使用 [v1 样本](tests/fixtures/contracts/v1.json)检查兼容性。`pnpm test` 先构建再执行测试。单跑 `pnpm test:contracts` 或 `pnpm test:integration` 前需要更新构建产物。
 
-任务提交路由只在[隔离集成测试](tests/integration/contracts.test.mjs)注册。桌面启动仍走 `getStatus()`，默认 HTTP 工厂只提供 `/health`。新增正式操作时同时更新已启用的操作清单，检查 `pnpm api:export` 结果。
+桌面使用 `getStatus()` 查询启动状态，并通过同一 IPC 请求链路列出、新建和改名工作空间。工作空间写入结果丢失时，调用 `requests.lookup` 查询原受理键。任务提交路由在[隔离集成测试](tests/integration/contracts.test.mjs)注册，默认 HTTP 工厂提供 `/health`。新增正式操作时同时更新已启用的操作清单，检查 `pnpm api:export` 结果。
 
 ## 工程入口
 

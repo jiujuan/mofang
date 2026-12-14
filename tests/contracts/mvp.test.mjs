@@ -26,6 +26,11 @@ test('workspace writes and cancellation require an attempt, intent key, and revi
   assert.equal(api.workspaceNameSchema.parse('  研究  '), '研究')
   assert.equal(api.workspaceNameSchema.safeParse(' '.repeat(65)).success, false)
   assert.equal(api.workspaceNameSchema.safeParse('a'.repeat(65)).success, false)
+  assert.deepEqual(api.createWorkspaceOperation.input.parse({ name: mvp.workspaceName.input }), { name: mvp.workspaceName.normalized })
+  for (const name of mvp.workspaceName.controlCharacters) {
+    assert.equal(api.createWorkspaceOperation.input.safeParse({ name }).success, false)
+    assert.equal(api.renameWorkspaceOperation.input.safeParse({ ...rename.input, name }).success, false)
+  }
   assert.equal(api.listTasksOperation.input.safeParse({ workspace_id: 'W-3', limit: 101 }).success, false)
   assert.equal(api.getTaskOperation.output, api.inspectTaskOperation.output)
   assert.equal(api.inspectTaskOperation.input.safeParse({ task_id: 'T-17', command: 'start', pid: 411 }).success, false)
