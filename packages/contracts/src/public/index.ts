@@ -7,10 +7,10 @@ export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export { apiErrorSchema, operationFailure, type ApiError, type OperationErrorCode } from './errors.js'
 export {
-  submitTaskSchema, mvpSubmitTaskSchema, taskReceiptSchema, taskViewSchema,
+  submitTaskSchema, mvpSubmitTaskSchema, taskReceiptSchema, taskViewSchema, queueWaitSchema,
   listTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
-  type SubmitTaskInput, type SubmitTask, type TaskReceipt, type TaskView,
+  type SubmitTaskInput, type SubmitTask, type TaskReceipt, type TaskView, type QueueWait,
   type SubmitTaskRequest, type SubmitTaskResponse,
 } from './tasks.js'
 export {
@@ -22,7 +22,7 @@ export {
   approveSchema, rejectSchema, approvalDecisionSchema, type Approve, type Reject, type ApprovalDecision,
 } from './approvals.js'
 export {
-  deliveryListSchema, artifactSchema, retryDeliverySchema, deliveryAttemptSchema,
+  deliveryListSchema, deliverySummarySchema, artifactSchema, retryDeliverySchema, deliveryAttemptSchema,
   listDeliveriesOperation,
   type DeliveryList, type RetryDelivery, type DeliveryAttempt,
 } from './deliveries.js'

@@ -2,7 +2,7 @@ import type {} from 'electron'
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { createLocalIdentity, createPiCatalog, createPlatform, initializePiPreset, workerUnavailable,
+import { createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, initializePiPreset, workerUnavailable,
   type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
 import { attachPort, hostMessage, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
@@ -44,7 +44,8 @@ function start() {
     ...services, probe: () => workerPort && workerGeneration && worker === 'ready'
       ? probeWorker(workerPort, workerGeneration) : Promise.resolve(workerUnavailable),
   })
-  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog)
+  const tasks = createTaskOperations({ ...services, catalog })
+  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks)
   const installation = identity.prepare()
   const generation = randomUUID()
   let challengeId: string | undefined = generation

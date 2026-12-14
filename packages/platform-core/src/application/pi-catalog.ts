@@ -3,7 +3,7 @@ import type { agentRunSummaryOperation, AgentRunSummary, listAgentsOperation, Mo
   OperationInput, OperationOutput } from '@mofang/contracts/public'
 import { piAgentId } from '../agents/pi-preset.js'
 import { classifyModelFailure, restrictionForRoute, restrictionFromFailure,
-  type ModelFailureEvidence, type ModelRestriction } from '../catalog/model-access.js'
+  type ModelFailureEvidence } from '../catalog/model-access.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from './platform-error.js'
@@ -15,10 +15,11 @@ export const workerUnavailable: PiCatalogProbe = {
 interface BindingSelection {
   agent_id: string
   agent_version_id: string
-  model_binding_id: string
+  model_binding_id?: string | undefined
 }
 
 export interface ResolvedPiBinding extends BindingSelection {
+  model_binding_id: string
   runtime: 'pi'
   runtime_profile_id: string
   model_policy_id: string
@@ -89,34 +90,68 @@ export function createPiCatalog(deps: {
     }
   }
 
-  function routeAccess(route: string, environment: PiCatalogProbe, restrictions: ModelRestriction[], now: number): ModelAccess {
+  function routeAccess(route: string, environment: PiCatalogProbe, now: number, restriction?: ModelAccess): ModelAccess {
     if (environment.gateway.status !== 'ready') return unavailable('gateway_unavailable', 'gateway')
     const visible = environment.gateway.routes.find(entry => entry.route === route)
     if (!visible) return unavailable('model_unavailable')
     if (environment.runtime.status !== 'ready') return unavailable('runtime_incompatible')
     if (visible.routing !== 'exact') return unavailable(visible.routing === 'unsafe' ? 'routing_unsafe' : 'routing_unverified')
-    return restrictionForRoute(route, restrictions) ?? {
+    return restriction ?? {
       state: 'available', verification: (verifiedRoutes.get(route) ?? 0) > now ? 'inference_verified' : 'catalog_only',
     }
   }
 
-  function binding(tx: LocalTransaction, actorId: string, input: BindingSelection, pinned: boolean): ResolvedPiBinding {
+  function binding(tx: LocalTransaction, actorId: string, input: BindingSelection, pinned: boolean) {
     const release = getRelease(tx, actorId, input.agent_id, pinned ? input.agent_version_id : undefined)
     if (release.id !== input.agent_version_id) throw new PlatformError('VERSION_CHANGED')
-    const candidate = describe(release).candidates.find(entry => entry.model_binding_id === input.model_binding_id)
+    const { candidates, defaultId } = describe(release)
+    const id = input.model_binding_id ?? (candidates.length === 1 ? defaultId : null)
+    const candidate = candidates.find(entry => entry.model_binding_id === id)
     if (!candidate) throw new PlatformError('INVALID_MODEL_BINDING')
-    piProfileSchema.parse(JSON.parse(release.profileJson))
+    const profile = piProfileSchema.parse(JSON.parse(release.profileJson))
     const { route, provider, model } = candidate.selection
-    return {
+    const resolved: ResolvedPiBinding = {
       agent_id: input.agent_id, agent_version_id: release.id, model_binding_id: candidate.model_binding_id,
       runtime: 'pi', runtime_profile_id: release.profileId, model_policy_id: release.policyId, provider, model, route,
     }
+    return { resolved, profile, selection: candidate.selection,
+      deliveries: piDeliverySpecSchema.parse(JSON.parse(release.deliverySpecJson)) }
   }
 
   function assertAvailable(tx: LocalTransaction, route: string, environment: PiCatalogProbe) {
     const now = deps.clock()
-    const access = routeAccess(route, environment, tx.modelRestrictions.active(now), now)
+    // A failed catalog probe cannot erase a known access restriction or its deadline.
+    const restriction = restrictionForRoute(route, tx.modelRestrictions.active(now))
+    const access = restriction ?? routeAccess(route, environment, now)
     if (access.state !== 'available') throw new ModelAccessError(access)
+    return access
+  }
+
+  function pinnedBinding(tx: LocalTransaction, actorId: string, pinned: ResolvedPiBinding) {
+    const configured = binding(tx, actorId, pinned, true)
+    const { resolved } = configured
+    if (resolved.route !== pinned.route || resolved.provider !== pinned.provider || resolved.model !== pinned.model ||
+        resolved.runtime !== pinned.runtime || resolved.runtime_profile_id !== pinned.runtime_profile_id ||
+        resolved.model_policy_id !== pinned.model_policy_id) throw new PlatformError('INVALID_MODEL_BINDING')
+    return configured
+  }
+
+  async function prepareBindingCheck(session: LocalSession, input: BindingSelection | ResolvedPiBinding, pinned?: ResolvedPiBinding) {
+    const resolve = (tx: LocalTransaction) => {
+      const actor = authorizeLocalSession(tx.identity.account(), session)
+      if (!actor) throw new PlatformError('SESSION_EXPIRED')
+      return pinned ? pinnedBinding(tx, actor.actorId, pinned) : binding(tx, actor.actorId, input, false)
+    }
+    forMember(session, resolve)
+    const snapshot = await probe(true)
+    const checkedAt = deps.clock()
+    return (tx: LocalTransaction) => {
+      const configured = resolve(tx)
+      if (deps.clock() >= checkedAt + 60_000) throw new PlatformError('PLATFORM_UNAVAILABLE')
+      const access = assertAvailable(tx, configured.resolved.route, snapshot)
+      return { ...configured,
+        environment: { runtime: snapshot.runtime, gateway: snapshot.gateway.status, verification: access.verification } }
+    }
   }
 
   return {
@@ -138,7 +173,7 @@ export function createPiCatalog(deps: {
         const restrictions = tx.modelRestrictions.active(now)
         const visible = new Set(snapshot.gateway.status === 'ready' ? snapshot.gateway.routes.map(entry => entry.route) : [])
         const models: ModelCandidate[] = candidates.filter(entry => visible.has(entry.selection.route)).map(entry => ({
-          ...entry, access: routeAccess(entry.selection.route, snapshot, restrictions, now),
+          ...entry, access: routeAccess(entry.selection.route, snapshot, now, restrictionForRoute(entry.selection.route, restrictions)),
         }))
         const providers = new Map<string, { provider: string; label: string; model_binding_ids: string[] }>()
         for (const { model_binding_id, selection: { provider, provider_label } } of models) {
@@ -162,30 +197,15 @@ export function createPiCatalog(deps: {
       })
     },
     async resolveBinding(session: LocalSession, input: BindingSelection): Promise<ResolvedPiBinding> {
-      forMember(session, (tx, actorId) => binding(tx, actorId, input, false))
-      const snapshot = await probe(true)
-      return forMember(session, (tx, actorId) => {
-        const resolved = binding(tx, actorId, input, false)
-        assertAvailable(tx, resolved.route, snapshot)
-        return resolved
-      })
+      const verify = await prepareBindingCheck(session, input)
+      return forMember(session, tx => verify(tx).resolved)
     },
     async recheckPinnedBinding(session: LocalSession, pinned: ResolvedPiBinding): Promise<ResolvedPiBinding> {
-      const resolve = (tx: LocalTransaction, actorId: string) => {
-        const resolved = binding(tx, actorId, pinned, true)
-        if (resolved.route !== pinned.route || resolved.provider !== pinned.provider || resolved.model !== pinned.model ||
-            resolved.runtime !== pinned.runtime || resolved.runtime_profile_id !== pinned.runtime_profile_id ||
-            resolved.model_policy_id !== pinned.model_policy_id) throw new PlatformError('INVALID_MODEL_BINDING')
-        return resolved
-      }
-      forMember(session, resolve)
-      const snapshot = await probe(true)
-      return forMember(session, (tx, actorId) => {
-        const resolved = resolve(tx, actorId)
-        assertAvailable(tx, resolved.route, snapshot)
-        return resolved
-      })
+      const verify = await prepareBindingCheck(session, pinned, pinned)
+      return forMember(session, tx => verify(tx).resolved)
     },
+    prepareActiveBinding: (session: LocalSession, input: BindingSelection) => prepareBindingCheck(session, input),
+    preparePinnedBinding: (session: LocalSession, pinned: ResolvedPiBinding) => prepareBindingCheck(session, pinned, pinned),
     recordAccessFailure(route: string, evidence: ModelFailureEvidence) {
       verifiedRoutes.delete(route)
       deps.transaction(({ modelRestrictions }) => {

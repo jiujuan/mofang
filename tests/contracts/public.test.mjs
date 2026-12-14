@@ -72,6 +72,21 @@ test('a v1 reader drops extra fields but rejects missing or invalid snapshot dat
   assert.equal(contracts.taskViewSchema.parse(unconfirmed).task_result, 'pending')
 })
 
+test('queue wait in task details and list items is optional and has a reason, scope and deadline', () => {
+  const { queue_wait: wait, ...old } = queued
+  const detail = contracts.taskViewSchema
+  const list = contracts.listTasksOperation.output
+  const page = task => ({ items: [task], next_cursor: null })
+  assert.deepEqual(detail.parse(old), old)
+  assert.equal(list.parse(page(old)).items[0].queue_wait, undefined)
+  assert.deepEqual(list.parse(page(queued)).items[0].queue_wait, wait)
+  for (const patch of [{ reason: 'permission_denied' }, { scope: 'global' }, { cooldown_until: null }, { cooldown_until: 'soon' }]) {
+    const task = { ...old, queue_wait: { ...wait, ...patch } }
+    assert.equal(detail.safeParse(task).success, false)
+    assert.equal(list.safeParse(page(task)).success, false)
+  }
+})
+
 test('stream frames reject unknown versions, unknown events and reversed gaps', () => {
   const schema = contracts.sessionFrameSchema
   for (const extra of [{ event_version: 2 }, { event_type: 'new.event' }, { sequence: 0 }, { payload: {} }]) {

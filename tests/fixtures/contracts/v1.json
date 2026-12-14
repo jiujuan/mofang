@@ -114,7 +114,12 @@
     "failure_phase": null,
     "last_trusted_at": null,
     "updated_at": "2026-12-14T02:00:00Z",
-    "review_summary": null
+    "review_summary": null,
+    "queue_wait": {
+      "reason": "rate_limited",
+      "scope": "route",
+      "cooldown_until": "2026-12-14T02:01:00Z"
+    }
   },
   "unconfirmed": {
     "task_id": "T-17",

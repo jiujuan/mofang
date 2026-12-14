@@ -77,8 +77,11 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
         && (await window.desktop.getStatus()).data?.initialized === true)()`)) {
         await checkWorkspaceBridge(window)
         await checkCatalogBridge(window)
+        const task = await checkTaskBridge(window, !process.argv.includes('--mofang-smoke-reopen'))
         await terminateHostForSmoke()
         await checkHostReconnect(window)
+        if (await checkTaskBridge(window, false) !== task) throw new Error('Desktop task changed after Host reconnect')
+        console.log(task ? 'Mofang task IPC accepted and cancelled' : 'Mofang task IPC checked without an available model')
         console.log('Mofang desktop ready')
         app.quit()
         return
@@ -125,11 +128,78 @@ async function checkHostReconnect(window: BrowserWindow) {
   if (!restored) throw new Error('Desktop smoke Host reconnect failed')
 }
 
+async function checkTaskBridge(window: BrowserWindow, acceptNew: boolean): Promise<string> {
+  const result: unknown = await window.webContents.executeJavaScript(`(async () => {
+    const api = window.desktop
+    const spaces = await api.listWorkspaces({})
+    const agents = await api.listAgents({})
+    if (!spaces.ok || !agents.ok) return null
+    const workspace = spaces.data.items[1]?.workspace_id
+    const agent = agents.data.items[0]
+    if (!workspace || !agent) return null
+    const goal = '验证任务受理和排队取消'
+    const lookup = () => api.lookupRequest({ operation: 'tasks.submit', idempotency_key: 'smoke-task' })
+    const submit = (version, binding, attempt) => api.submitTask({ workspace_id: workspace, agent_id: agent.agent_id,
+      expected_agent_version_id: version, model_binding_id: binding, goal, input_refs: [] },
+    { request_id: attempt, idempotency_key: 'smoke-task' })
+    const prior = await lookup()
+    if (!prior.ok) return null
+
+    let taskId = prior.data.resource?.task_id
+    if (!taskId && ${acceptNew}) {
+      const summary = await api.getAgentRunSummary({ agent_id: agent.agent_id })
+      if (!summary.ok) return null
+      const model = summary.data.model_candidates.find(model => model.access.state === 'available')
+      if (model) {
+        const accepted = await submit(summary.data.agent_version_id, model.model_binding_id, 'smoke-task-submit')
+        if (accepted.ok) {
+          const receipt = accepted.data
+          taskId = receipt.task_id
+          if (receipt.execution_state !== 'Queued' || receipt.event_cursor.sequence !== 1 || !receipt.diagnostic_id ||
+              receipt.delivery_items[0]?.key !== 'result' || !receipt.delivery_items[0].required) return null
+          const cancelled = await api.cancelTask({ task_id: taskId, expected_revision: receipt.revision },
+            { request_id: 'smoke-task-cancel', idempotency_key: 'smoke-task-cancel' })
+          if (!cancelled.ok || cancelled.data.execution_id !== receipt.execution_id || !cancelled.data.confirmed_stopped) return null
+        } else if (accepted.error.code !== 'MODEL_ACCESS_RESTRICTED') return null
+      }
+    }
+
+    const listed = await api.listTasks({ workspace_id: workspace })
+    if (!listed.ok) return null
+    if (!taskId) {
+      const rejected = await submit(agent.agent_version_id, 'missing-binding', 'smoke-task-rejected')
+      const missing = await api.getTask({ task_id: 'missing-task' })
+      const cannotCancel = await api.cancelTask({ task_id: 'missing-task', expected_revision: 1 },
+        { request_id: 'smoke-task-missing', idempotency_key: 'smoke-task-missing' })
+      const absent = await lookup()
+      return !listed.data.items.length && !rejected.ok && rejected.error.code === 'INVALID_MODEL_BINDING' &&
+        !missing.ok && missing.error.code === 'RESOURCE_NOT_FOUND' && !cannotCancel.ok &&
+        cannotCancel.error.code === 'RESOURCE_NOT_FOUND' && absent.ok && absent.data.status === 'not_found' ? '' : null
+    }
+
+    const stored = await api.getTask({ task_id: taskId })
+    if (!stored.ok || listed.data.items.length !== 1 || stored.data.task_id !== taskId ||
+        stored.data.workspace_id !== workspace || stored.data.execution_state !== 'Cancelled' ||
+        stored.data.revision !== 2 || stored.data.event_cursor.sequence !== 2 || stored.data.selected_model?.actual_route !== null) return null
+    const receipt = await lookup()
+    const cancelReceipt = await api.lookupRequest({ operation: 'tasks.cancel', idempotency_key: 'smoke-task-cancel' })
+    const replay = await submit(stored.data.agent_version_id, stored.data.selected_model.model_binding_id, 'smoke-task-replay')
+    const row = listed.data.items[0]
+    return receipt.ok && receipt.data.resource?.task_id === taskId && cancelReceipt.ok &&
+      cancelReceipt.data.resource?.task_id === taskId && replay.ok && replay.request_id === 'smoke-task-replay' &&
+      replay.data.task_id === taskId && replay.data.session_id === stored.data.session_id &&
+      replay.data.execution_id === stored.data.execution_id && replay.data.revision === row.revision &&
+      row.task_id === taskId && row.execution_state === 'Cancelled' ? taskId : null
+  })()`)
+  if (typeof result !== 'string') throw new Error('Desktop task IPC smoke failed')
+  return result
+}
+
 async function checkWorkspaceBridge(window: BrowserWindow) {
   const ok = await window.webContents.executeJavaScript(`(async () => {
     const api = window.desktop
     const capabilities = await api.getCapabilities()
-    if (!capabilities.ok || capabilities.data.model_binding_selection || capabilities.data.event_versions.length) return false
+    if (!capabilities.ok || !capabilities.data.model_binding_selection || capabilities.data.event_versions.length) return false
     const create = metadata => api.createWorkspace({ name: '  冒烟空间  ' }, metadata)
     const [created, replay] = await Promise.all([
       create({ request_id: 'smoke-create-1', idempotency_key: 'smoke-workspace' }),
@@ -159,7 +229,7 @@ async function checkWorkspaceBridge(window: BrowserWindow) {
     await otherWindow.loadURL(page)
     const denied = await otherWindow.webContents.executeJavaScript(`(async () => {
       const results = await Promise.all([window.desktop.listWorkspaces({}), window.desktop.listAgents({}),
-        window.desktop.getAgentRunSummary({ agent_id: 'pi' })])
+        window.desktop.getAgentRunSummary({ agent_id: 'pi' }), window.desktop.listTasks({ workspace_id: 'space' })])
       return results.every(result => !result.ok && result.error.code === 'ACCESS_DENIED')
     })()`)
     if (!denied) throw new Error('Untrusted desktop window could access IPC')

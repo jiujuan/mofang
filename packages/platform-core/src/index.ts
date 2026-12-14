@@ -6,6 +6,8 @@ export { PlatformError } from './application/platform-error.js'
 export { initializePiPreset } from './agents/pi-preset.js'
 export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type ResolvedPiBinding } from './application/pi-catalog.js'
 export type { ModelFailureEvidence } from './catalog/model-access.js'
+export { createTaskOperations, type TaskOperations } from './application/submit-task.js'
+export { createTaskQueue } from './execution/task-queue.js'
 
 export interface Platform {
   getStatus(): ReturnType<typeof getStatus>

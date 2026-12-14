@@ -7,6 +7,7 @@ import { createRequestsRepo } from './requests-repo.js'
 import { createWorkspacesRepo } from './workspaces-repo.js'
 import { createAgentsRepo } from './agents-repo.js'
 import { createModelRestrictionsRepo } from './model-restrictions-repo.js'
+import { createTasksRepo } from './tasks-repo.js'
 import { platformState } from './schema/identity.js'
 
 interface LocalStorage {
@@ -44,6 +45,7 @@ export function openStorage(filename: string, migrationsFolder: string): LocalSt
           identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
           requests: createRequestsRepo(activeDatabase),
           agents: createAgentsRepo(activeDatabase), modelRestrictions: createModelRestrictionsRepo(activeDatabase),
+          tasks: createTasksRepo(activeDatabase),
         })
         if (isThenable(result)) {
           // A mistakenly async callback may still finish later. Its repositories have expired.

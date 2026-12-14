@@ -28,6 +28,11 @@ export const mvpSubmitTaskSchema = submitTaskSchema.extend({
 })
 
 export const eventCursorSchema = z.object({ event_id: idSchema, sequence: eventSequenceSchema })
+export const queueWaitSchema = z.object({
+  reason: z.enum(['rate_limited', 'quota_exhausted']),
+  scope: z.enum(['route', 'provider', 'account', 'shared_quota', 'gateway']),
+  cooldown_until: timestampSchema,
+})
 export const taskReceiptSchema = z.object({
   task_id: idSchema,
   session_id: idSchema,
@@ -53,6 +58,7 @@ export const taskViewSchema = taskReceiptSchema.extend({
   last_trusted_at: timestampSchema.nullable(),
   updated_at: timestampSchema,
   review_summary: textSchema.nullable(),
+  queue_wait: queueWaitSchema.optional(),
   selected_model: z.object({
     model_binding_id: modelBindingIdSchema,
     requested_route: modelRouteSummarySchema,
@@ -91,7 +97,7 @@ export const listTasksOperation = {
   input: z.strictObject({ workspace_id: idSchema, ...pageInputFields }),
   output: pageSchema(taskViewSchema.pick({
     task_id: true, workspace_id: true, session_id: true, execution_id: true, agent_version_id: true,
-    execution_state: true, task_result: true, goal: true, updated_at: true, selected_model: true, revision: true,
+    execution_state: true, task_result: true, goal: true, updated_at: true, selected_model: true, revision: true, queue_wait: true,
   })),
   error: apiErrorSchema,
 } as const satisfies Operation
@@ -127,5 +133,6 @@ export type SubmitTaskInput = OperationInput<typeof submitTaskOperation>
 export type SubmitTask = z.output<typeof submitTaskSchema>
 export type TaskReceipt = OperationOutput<typeof submitTaskOperation>
 export type TaskView = z.output<typeof taskViewSchema>
+export type QueueWait = z.output<typeof queueWaitSchema>
 export type SubmitTaskRequest = z.output<typeof submitTaskRequestSchema>
 export type SubmitTaskResponse = z.output<typeof submitTaskResponseSchema>
