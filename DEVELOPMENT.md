@@ -1,0 +1,68 @@
+# Mofang 开发指南
+
+当前工程对应 [W00 基础工程](docs/product/04-Implementation-Plan.md)。桌面启动页通过真实的 Electron IPC 显示平台、SQLite 和 Worker 的连接状态。首次启动只迁移数据库，不创建默认管理员。任务、审批、引擎执行和 Web 界面留待对应工作包实现。
+
+## 启动桌面应用
+
+在仓库根目录使用 Node.js 24.15.0 和 pnpm 10.14.0。已安装依赖时直接执行 `pnpm dev`。
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+首次运行需要下载 Electron 二进制文件。开发模式以 `127.0.0.1:5173` 提供 Vite 页面，React 组件支持热更新。请在 Electron 窗口中操作，受限的 `window.desktop` 由预加载脚本提供。修改主进程、预加载脚本、契约、Platform Host 或 Worker 后关闭窗口并重新执行 `pnpm dev`。
+
+使用本地构建产物启动时执行以下命令。启动过程不需要 Vite 或本机 HTTP 服务。
+
+```powershell
+pnpm build:desktop
+pnpm start
+```
+
+## 检查、迁移与发布
+
+| 根目录命令 | 用途 |
+|---|---|
+| `pnpm typecheck` | 从根 TypeScript 项目引用检查各个入口 |
+| `pnpm lint` | 运行 ESLint |
+| `pnpm check:boundaries` | 检查工作区导入和运行环境依赖 |
+| `pnpm check` | 运行上述检查、构建、单元测试、契约测试和集成测试 |
+| `pnpm test:e2e:desktop` | 用临时数据目录启动隐藏窗口，等待页面确认平台、数据库和 Worker 就绪后退出 |
+| `pnpm api:export` | 生成 `apps/platform-host/openapi.v1.json`，当前包含 `GET /health` |
+| `pnpm db:generate` | 根据表定义生成待审阅的 Drizzle 迁移，不直接写入用户库 |
+| `pnpm package:desktop` | 生成当前平台的 Electron 应用目录 |
+| `pnpm make:desktop` | 将应用打包为 ZIP，输出到 `apps/desktop/out/make/zip/` |
+
+首个桌面包在 Windows x64 上验证，采用未签名 ZIP。解压后运行 `Mofang.exe`，保留同目录下的所有资源。已构建的应用可按下列方式执行启动检查。
+
+```powershell
+pnpm --filter @mofang/desktop exec node smoke.mjs ./out/Mofang-win32-x64/Mofang.exe
+```
+
+## 共享契约联调
+
+[Schema 与数据契约架构设计](docs/architecture/08-Schema-and-Contracts-Architecture.md)记录了各边界的职责及接入顺序。修改 [公共契约](packages/contracts/src/public/index.ts)后，使用 [v1 样本](tests/fixtures/contracts/v1.json)检查兼容性。`pnpm test` 先构建再执行测试。单跑 `pnpm test:contracts` 或 `pnpm test:integration` 前需要更新构建产物。
+
+任务提交路由只在[隔离集成测试](tests/integration/contracts.test.mjs)注册。桌面启动仍走 `getStatus()`，默认 HTTP 工厂只提供 `/health`。新增正式操作时同时更新已启用的操作清单，检查 `pnpm api:export` 结果。
+
+## 工程入口
+
+| 位置 | 责任 |
+|---|---|
+| [工作区](pnpm-workspace.yaml) · [构建任务](turbo.json) · [共享 TS 选项](tsconfig.base.json) | 一个工作区，三个应用和六个共享包，内部依赖使用 `workspace:*` |
+| [Desktop](apps/desktop/src/main/index.ts) · [Vite](apps/desktop/vite.config.ts) · [Forge](apps/desktop/forge.config.mjs) | 窗口、安全设置、IPC 和发布资源。Main、Preload、Renderer 使用独立 TS 配置 |
+| [Platform Host](apps/platform-host/src/embedded.ts) · [HTTP 工厂](apps/platform-host/src/transports/http/index.ts) | 组装本机平台。Fastify 插件及 OpenAPI 通过独立工厂验证，本机启动不打开 HTTP 监听 |
+| [Worker](apps/worker/src/embedded.ts) · [运行时](packages/runtime/src/runner/index.ts) | 独立进程与私有端口，校验启动代际和协议版本。握手成功表示进程已连接 |
+| [业务核心](packages/platform-core/src/index.ts) · [依赖接口](packages/platform-core/src/dependencies.ts) | 按 [05 目录设计](docs/architecture/05-Platform-Core-Structure.md) 保留十个领域目录、`kernel` 和 `application`，仓储实现采用 `-repo.ts` 后缀 |
+| [契约](packages/contracts/src/public/index.ts) · [客户端](packages/client/src/index.ts) | Zod 公共与内部消息隔离，React 使用类型化客户端 |
+| [共享 React 应用](packages/react-app/src/app/app.tsx) · [组件配置](packages/react-app/components.json) | TanStack Query、Tailwind CSS、Base UI、Lucide，shadcn/ui 组件目录位于 `src/ui` |
+| [存储](packages/storage/src/sqlite/index.ts) · [Drizzle Kit](packages/storage/drizzle.config.ts) | SQLite 连接、约束和迁移，由 Platform Host 统一持有 |
+
+## 数据与资源
+
+默认数据库位于 Electron `app.getPath('userData')` 下的 `db/mofang.sqlite`。首次迁移创建 `users`、`platform_state` 和 Drizzle 迁移记录。修改表定义后检查生成的 SQL，保留 `STRICT`、外键和索引。已经交付的迁移通过新迁移修正。
+
+`better-sqlite3` 13 使用随包提供的预编译文件。项目的 pnpm 配置跳过该包隐式触发的 `node-gyp rebuild`，因此已验证的 Windows x64 路径无需安装 Visual Studio C++ 工具链。切换系统、CPU 架构或驱动版本后，应重新验证原生模块与打包后的应用。
+
+Forge 将两个子进程、SQLite 驱动与迁移资源复制到安装资源目录。`.npmrc` 只为 `@electron-forge/*` 配置依赖提升。工作区中的 `node_modules`、`dist`、`.turbo`、`.resources`、`out` 和本地数据库均由 Git 忽略。
