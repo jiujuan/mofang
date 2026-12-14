@@ -159,11 +159,29 @@ export function parseArguments(args) {
   if (args.length === 3 && args[0] === '--live' && args[1] === '--route' && routes.includes(args[2])) {
     return { mode: 'live', route: args[2] }
   }
-  throw probeError('usage: node tooling/probes/pi-magpie.mjs [--live --route <exact-provider/model>]')
+  if (args.length === 5 && args[0] === '--desktop-trace' && args[1] === '--route' && routes.includes(args[2]) &&
+      args[3] === '--execution' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(args[4])) {
+    return { mode: 'desktop-trace', route: args[2], execution: args[4] }
+  }
+  throw probeError('usage: node tooling/probes/pi-magpie.mjs [--live --route <provider/model> | --desktop-trace --route <provider/model> --execution <uuid>]')
+}
+
+async function desktopTrace({ route, execution }, signal) {
+  const gateway = await discoverMagpie({ signal, cliCatalog: false })
+  if (gateway.status !== 'ready' || gateway.version !== '0.1.6378') throw probeError('desktop_trace_gateway_unavailable')
+  const [provider] = route.split('/')
+  const { data } = await getJson(gateway.origin, '/v1/magpie/accounts?provider=' + provider, signal)
+  const enabled = Array.isArray(data) ? data.filter(account => account?.provider === provider && account.on === true) : []
+  if (enabled.length !== 1 || typeof enabled[0].pin !== 'string') throw probeError('unique_enabled_account_required')
+  const trace = await getJson(gateway.origin, '/v1/magpie/trace?after=0', signal)
+  const evidence = routeEvidence(trace, 'mofang-' + execution, route, enabled[0].pin)
+  console.log(JSON.stringify({ route, trace: evidence, magpie: gateway.version }, null, 2))
+  if (!evidence?.actualRoute) process.exitCode = 1
 }
 
 async function main(args, signal) {
   const options = parseArguments(args)
+  if (options.mode === 'desktop-trace') return desktopTrace(options, signal)
   const [pi, gateway] = await Promise.all([findPi(), discoverMagpie({ signal })])
   const { origin, ...magpie } = gateway
   const result = { mode: options.mode, node: process.versions.node, pi: { version: pi?.version ?? null }, magpie }

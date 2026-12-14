@@ -8,7 +8,7 @@ export const smokeMarkdown = '# 回环交付\n<script>window.smokeExecuted = tru
 export async function startTaskSmokeGateway() {
   const requests: string[] = []
   let release: (() => void) | undefined
-  let routeForResponse: 'success' | 'hold' | 'denied' | 'limited' = 'success'
+  let routeForResponse: 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' = 'success'
   function respond(response: ServerResponse, model: string, hold: boolean) {
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (delta: Record<string, string>, finish_reason: string | null) => response.write('data: ' + JSON.stringify({
@@ -37,13 +37,15 @@ export async function startTaskSmokeGateway() {
       assert.equal(stream, true)
       assert.ok(!tools?.length)
       assert.equal(request.headers['x-magpie-account'], model.split('/')[0] + '/desktop-smoke')
+      assert.match(String(request.headers['x-magpie-session']), /^mofang-[0-9a-f-]{36}$/)
       requests.push(model)
       const mode = routeForResponse
       routeForResponse = 'success'
       if (mode === 'denied' || mode === 'limited') {
         response.writeHead(mode === 'denied' ? 403 : 429, { 'content-type': 'application/json', 'retry-after': '90' })
           .end(JSON.stringify({ error: { code: mode, message: mode } }))
-      } else respond(response, model, mode === 'hold')
+      } else if (mode === 'disconnect') response.destroy()
+      else respond(response, model, mode === 'hold')
     })
   })
   server.listen(0, '127.0.0.1')

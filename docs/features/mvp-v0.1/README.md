@@ -1,6 +1,6 @@
 # Mofang Desktop MVP v0.1 开发入口
 
-> 2026-12-15 · T01–T11 已实施并验证 · Windows Desktop 优先
+> 2026-12-15 · T12 离线与打包通过，真实模型受限演示 · Windows Desktop 优先
 
 从 [00 实现方案](00-Implementation-Plan.md) 开始。下列 T01–T12 对应 Pi 单轮交付先导。产品 V1.0 的双引擎、附件、原任务续聊和同空间并发纳入 [首版承接计划](00-Implementation-Plan.md#13-承接产品-v10-首版)。用户在左栏创建工作空间，在中栏选 Pi、Provider 和模型并输入问题，在右栏核对状态和保存 `result.md`。每次发送创建独立 Task。首期通过本机 Magpie 访问 Agnes 2.5 Flash 和 Agnes 3.0 Flash。
 
@@ -21,7 +21,7 @@
 | V01-T09 | [生成、核验、预览和另存 result.md](tasks/09-result-delivery.md) | T08 | 文件交付和 Desktop 接口通过集成及 Windows 冒烟 |
 | V01-T10 | [实现 Desktop 三栏与空间导航](tasks/10-desktop-workbench.md) | T04 | 三栏工作台与空间操作通过 Windows Desktop 验收 |
 | V01-T11 | [接入中栏提问、任务跟踪与右栏交付](tasks/11-task-composer-and-results.md) | T09、T10 | Pi 单轮闭环通过 Windows Desktop 回环验收 |
-| V01-T12 | [完成离线回归、真实模型与打包验收](tasks/12-release-acceptance.md) | T11 | 待实施 |
+| V01-T12 | [完成离线回归、真实模型与打包验收](tasks/12-release-acceptance.md) | T11 | 离线和 Windows ZIP 通过，`agnes-cn` 双模型交付，第二个 Provider 受限 |
 
 ```mermaid
 flowchart LR
@@ -34,9 +34,9 @@ flowchart LR
 
 ## 建议执行顺序
 
-T11 已在 Windows Desktop 上完成默认与自建空间的 Pi 单轮提问、任务跟踪、停止和成果另存。T12 负责打包与真实模型验收。
+T11 已在 Windows Desktop 上完成默认与自建空间的 Pi 单轮提问、任务跟踪、停止和成果另存。T12 完成 Windows ZIP 与两模型的真实交付验收。第二个 Provider 返回 HTTP 401，完整验收待补证。见[发布验收报告](evidence/release-acceptance.md)。
 
-T05 本机只读验收确认 Desktop 可读取唯一的 Pi 预置和三个策略内候选，当前推理授权均未验证。T01 曾确认 `agnes-cn` 可服务两个 Agnes 模型，`agnes/agnes-3.0-flash` 曾返回 401，跨 Provider 成功留待 T12。参见 [T05 实施记录](tasks/05-pi-catalog-and-model-access.md#9-实现记录)及 [Pi 与 Magpie 证据](evidence/pi-magpie.md)。
+T05 本机只读验收确认 Desktop 可读取唯一的 Pi 预置和三个策略内候选。T01 曾确认 `agnes-cn` 可服务两个 Agnes 模型，`agnes/agnes-3.0-flash` 曾返回 401。参见 [T05 实施记录](tasks/05-pi-catalog-and-model-access.md#9-实现记录)及 [Pi 与 Magpie 证据](evidence/pi-magpie.md)。
 
 T06 已接通 Desktop 任务受理、回执、查询和排队取消。事务回滚、单槽领取和发送竞争使用临时 SQLite 与可控接收器验收。Windows 冒烟验证了 Host 重连和应用重启后的回执恢复。真实 Worker 投递由 T08 接线。参见 [T06 实施记录](tasks/06-task-acceptance-and-queue.md#9-实现记录)。
 

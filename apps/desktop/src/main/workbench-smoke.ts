@@ -226,7 +226,7 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
 }
 
 export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: string) {
-  const { evaluate, waitFor, current, defaultId, ready } = renderer(window)
+  const { evaluate, waitFor, click, clickText, text, current, defaultId, ready } = renderer(window)
   await waitFor(ready, 'restarted workbench')
   assert.equal(await current(), selectedId)
   assert.equal(await evaluate("document.querySelector('[data-current-workspace]').textContent"), '重启后保留的名称')
@@ -238,6 +238,12 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   await waitFor(ready, 'workbench after stale workspace selection')
   assert.equal(await current(), await defaultId())
   assert.equal(await evaluate("localStorage.getItem('mofang:last-workspace')"), await current())
-  await waitFor(`document.querySelector('[data-task-id][title="合成交付冒烟"]')?.textContent.includes('已交付')`, 'stored delivery without Pi')
-  console.log('Mofang workbench workspace ID restored after restart and stale selection fell back to Default')
+  const task = '[data-task-id][title="合成交付冒烟"]'
+  await waitFor(text('未检测到 Pi，未检测到 Magpie 网关'), 'missing Pi and Magpie')
+  await waitFor(`document.querySelector(${JSON.stringify(task)})?.textContent.includes('已交付')`, 'stored delivery without Pi')
+  await click(task)
+  await waitFor(text('成果已通过核验') + " && !!document.querySelector('[data-artifact-sha]')", 'offline history and delivery evidence')
+  await clickText('预览')
+  await waitFor(`document.querySelector('dialog pre')?.textContent === '# Mofang 成果 🧪'`, 'offline result preview')
+  console.log('Mofang workbench restored workspace, default fallback and verified offline preview after restart')
 }

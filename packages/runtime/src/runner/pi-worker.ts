@@ -72,7 +72,7 @@ export function createPiWorker(generation: string, send: (report: WorkerReport) 
     if (command.command === 'start') {
       if (stopping || exitUnconfirmed || (current && !current.done) || started.has(command.execution_id)) return failed('invalid_state')
       started.add(command.execution_id)
-      const control = createPiExecution(command.plan, state => publish(run, command, { state }), execution)
+      const control = createPiExecution(command, state => publish(run, command, { state }), execution)
       const run: Run = {
         control, start: { command_id: command.command_id, execution_id: command.execution_id }, revision: command.revision, sequence: 0,
         state: { state: 'preparing' }, observedAt: null, diagnostics: [], done: false,

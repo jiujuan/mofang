@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import electron from 'electron'
 import { stageCandidate } from '../platform-host/src/stage-candidate.ts'
@@ -16,14 +16,14 @@ import { findPi } from '../../tooling/probes/pi-rpc.mjs'
 
 const profile = await mkdtemp(join(tmpdir(), 'mofang-smoke-'))
 const workbenchProfile = await mkdtemp(join(tmpdir(), 'mofang-workbench-smoke-'))
-const executable = process.argv[2]
+const executable = process.argv[2] ? resolve(process.argv[2]) : undefined
 const args = executable ? [] : ['.']
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
 const Database = requireStorage('better-sqlite3')
 
 async function launchProfile(root, env, expectedCode, ...extraArgs) {
   const child = spawn(executable ?? electron, [...args, '--mofang-smoke', `--mofang-smoke-profile=${root}`, ...extraArgs], {
-    stdio: 'inherit', timeout: 45000, env,
+    stdio: 'inherit', timeout: 45000, env, cwd: executable ? dirname(executable) : undefined,
   })
   const [code] = await once(child, 'exit')
   assert.equal(code, expectedCode, 'Desktop smoke exited with an unexpected code')
@@ -74,9 +74,9 @@ async function checkTaskWorkbench() {
     await launchProfile(profile, env, 0, '--mofang-smoke-tasks')
     const db = new Database(join(profile, 'db', 'mofang.sqlite'), { readonly: true, fileMustExist: true })
     try {
-      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 6)
+      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 7)
       assert.deepEqual(db.prepare('SELECT result FROM tasks ORDER BY result').all().map(row => row.result),
-        ['cancelled', 'delivered', 'delivered', 'execution_failed', 'execution_failed', 'interrupted'])
+        ['cancelled', 'delivered', 'delivered', 'execution_failed', 'execution_failed', 'execution_failed', 'interrupted'])
     } finally {
       db.close()
     }
@@ -173,6 +173,14 @@ function inspectDatabase() {
 }
 
 try {
+  if (executable && process.platform === 'win32' && process.arch === 'x64') {
+    const resources = join(dirname(executable), 'resources')
+    for (const entry of ['app.asar', 'platform-host/embedded.js', 'worker/embedded.js',
+      'platform-host/migrations/meta/_journal.json', 'platform-host/vendor/better-sqlite3/prebuilds/win32-x64.node']) {
+      assert.ok((await stat(join(resources, entry))).isFile(), 'Missing packaged resource ' + entry)
+    }
+    process.stdout.write('Packaged app archive, Host, Worker, migrations and Windows x64 SQLite checked\n')
+  }
   await launch(0)
   const initial = inspectDatabase()
   const credentialPath = join(profile, 'local-credential.bin')

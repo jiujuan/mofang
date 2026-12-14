@@ -117,7 +117,9 @@ test('start deduplicates once per execution, resolves early events and uses a fr
     assert.equal(providers.length, 1)
     assert.equal(providers[0][0], 'mofang-magpie')
     assert.deepEqual(providers[0][1].models.map(model => model.id), [routes[index]])
-    assert.deepEqual(providers[0][1].headers, { 'x-magpie-account': 'agnes-cn/fixture' })
+    assert.deepEqual(providers[0][1].headers, {
+      'x-magpie-account': 'agnes-cn/fixture', 'x-magpie-session': 'mofang-' + [a, b][index].execution_id,
+    })
   }
   assert.deepEqual(observed.filter(item => item.type === 'prompt').map(item => item.message),
     ['示例正文 --not-an-argument\n\n补充说明', '不同正文'])

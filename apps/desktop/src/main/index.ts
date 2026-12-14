@@ -331,8 +331,10 @@ function configureProfile() {
   const smokePrefix = '--mofang-smoke-profile='
   const smokeProfile = process.argv.find(arg => arg.startsWith(smokePrefix))?.slice(smokePrefix.length)
   if (smoke && (!smokeProfile || !isAbsolute(smokeProfile))) throw new Error('Desktop smoke profile missing')
+  const userData = app.commandLine.getSwitchValue('user-data-dir')
+  if (userData && !isAbsolute(userData)) throw new Error('Desktop profile must be absolute')
   const profile = smoke && smokeProfile ? smokeProfile
-    : development ? join(app.getPath('appData'), 'Mofang-dev') : app.getPath('userData')
+    : userData || (development ? join(app.getPath('appData'), 'Mofang-dev') : app.getPath('userData'))
   mkdirSync(profile, { recursive: true, mode: 0o700 })
   app.setPath('userData', profile)
   return profile

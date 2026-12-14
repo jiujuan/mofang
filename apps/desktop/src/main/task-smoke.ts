@@ -12,7 +12,7 @@ import { capture, renderer } from './workbench-smoke.js'
 
 const goals = {
   first: '默认空间首个任务', queued: '同空间排队任务', other: '自建空间任务', stop: '请求停止测试任务',
-  denied: '模型权限拒绝测试', limited: '模型限流测试',
+  denied: '模型权限拒绝测试', limited: '模型限流测试', disconnect: '网关断开测试',
 }
 const routes = ['agnes-cn/agnes-2.5-flash', 'agnes/agnes-3.0-flash'] as const
 
@@ -173,6 +173,13 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(ui.text('已停止'), 'confirmed runtime interrupt')
   assert.deepEqual(gateway.requests, [...routes, routes[0]])
 
+  gateway.next('disconnect')
+  await ui.type(draft, goals.disconnect)
+  await ui.key('Enter', 13)
+  await openTask(ui, goals.disconnect, '执行失败')
+  await ui.waitFor(ui.text('模型请求失败，具体原因未确认'), 'gateway disconnected without delivery')
+  assert.equal(await ui.evaluate("!!document.querySelector('[data-artifact-sha]')"), false)
+
   const modelFailures = [
     { response: 'denied', provider: 'agnes-cn', model: 'Agnes 2.5 Flash', route: routes[0], hint: '请在 Magpie 中检查账号的模型权限',
       access: { state: 'unavailable', reason: 'permission_denied', scope: 'route', cooldown_until: null } },
@@ -192,7 +199,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     await ui.type(draft, '受限模型上的新问题')
     assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(send)}).disabled`), true)
   }
-  assert.deepEqual(gateway.requests, [...routes, routes[0], ...routes])
+  assert.deepEqual(gateway.requests, [...routes, routes[0], routes[0], ...routes])
   await openTask(ui, goals.other, '已交付')
   await ui.waitFor(ui.text('成果已通过核验'), 'authorized timeline')
   fixture.denyTaskReads(true)

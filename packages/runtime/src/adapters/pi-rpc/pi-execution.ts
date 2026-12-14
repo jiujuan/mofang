@@ -4,7 +4,7 @@ import { locatePiGateway } from './magpie-probe.js'
 import { findPi, launchPi, piProvider, routes, supportedPiVersion } from './pi-probe-rpc.mjs'
 import { abortable, connectPiRpc } from './rpc-client.js'
 
-type Plan = Extract<WorkerCommand, { command: 'start' }>['plan']
+type StartCommand = Extract<WorkerCommand, { command: 'start' }>
 type UnknownEvidence = Extract<RuntimeEvidence, { outcome: 'unknown' }>
 type Diagnostics = NonNullable<WorkerReport['diagnostics']>
 type Phase = 'starting' | 'running'
@@ -18,7 +18,7 @@ const settledFailure = (code: Extract<RuntimeEvidence, { evidence: 'settled_with
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 
-export function createPiExecution(plan: Plan, onPhase: (state: Phase) => void, {
+export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: Phase) => void, {
   find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent,
   setupMs = 15_000, executionMs = 120_000, stopMs = 5_000, exitGraceMs = 1500,
 }: {
@@ -101,7 +101,8 @@ export function createPiExecution(plan: Plan, onPhase: (state: Phase) => void, {
     // launch owns its cleanup on a failed or cancelled setup.
     const launched = await launch(pi, {
       origin: gateway.origin, route: plan.route, signal: setup, stderr: 'pipe', parent,
-      switchTo: undefined, localKey: 'mofang-local', maxTokens: 4096, headers: { 'x-magpie-account': gateway.accountPin },
+      switchTo: undefined, localKey: 'mofang-local', maxTokens: 4096,
+      headers: { 'x-magpie-account': gateway.accountPin, 'x-magpie-session': 'mofang-' + execution_id },
     })
     cleanup = launched.cleanup
     rpc = connectPiRpc(launched.child, observe)
