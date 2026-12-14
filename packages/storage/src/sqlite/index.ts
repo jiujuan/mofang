@@ -1,10 +1,20 @@
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
-import type { PlatformDependencies } from '@mofang/platform-core/dependencies'
+import type { LocalTransaction, PlatformDependencies, RunTransaction } from '@mofang/platform-core/dependencies'
+import { createIdentityRepo } from './identity-repo.js'
+import { createWorkspacesRepo } from './workspaces-repo.js'
 import { platformState } from './schema/identity.js'
 
-export function openStorage(filename: string, migrationsFolder: string) {
+interface LocalStorage {
+  isInitialized: PlatformDependencies['isInitialized']
+  identity: Pick<LocalTransaction['identity'], 'account'>
+  workspaces: Pick<LocalTransaction['workspaces'], 'findDefault'>
+  transaction: RunTransaction
+  close(): void
+}
+
+export function openStorage(filename: string, migrationsFolder: string): LocalStorage {
   const connection = new Database(filename)
   try {
     connection.pragma('foreign_keys = ON')
@@ -12,12 +22,51 @@ export function openStorage(filename: string, migrationsFolder: string) {
       throw new Error('SQLite foreign key enforcement unavailable')
     }
     const db = drizzle(connection)
+    // Fail before running migrations against an inconsistent database.
+    checkForeignKeys(connection)
     migrate(db, { migrationsFolder })
+    checkForeignKeys(connection)
     const isInitialized: PlatformDependencies['isInitialized'] = () =>
       db.select({ id: platformState.singleton }).from(platformState).get() !== undefined
-    return { isInitialized, close: () => { connection.close() } }
+    const readIdentity = createIdentityRepo(() => db)
+    const readWorkspaces = createWorkspacesRepo(() => db)
+    const transaction: RunTransaction = work => connection.transaction(() => {
+      let active = true
+      const activeDatabase = () => {
+        if (!active) throw new Error('Transaction context expired')
+        return db
+      }
+      try {
+        const result = work({ identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase) })
+        if (isThenable(result)) {
+          // A mistakenly async callback may still finish later. Its repositories have expired.
+          void Promise.resolve(result).catch(() => {})
+          throw new Error('SQLite transaction callback must be synchronous')
+        }
+        return result
+      } finally {
+        active = false
+      }
+    }).immediate()
+    return {
+      isInitialized,
+      identity: { account: readIdentity.account },
+      workspaces: { findDefault: readWorkspaces.findDefault },
+      transaction,
+      close: () => { if (connection.open) connection.close() },
+    }
   } catch (error) {
     connection.close()
     throw error
   }
+}
+
+function checkForeignKeys(connection: Database.Database) {
+  const violations = connection.pragma('foreign_key_check', { simple: true })
+  if (violations !== undefined) throw new Error('SQLite foreign key check failed')
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return ((typeof value === 'object' && value !== null) || typeof value === 'function') &&
+    'then' in value && typeof value.then === 'function'
 }

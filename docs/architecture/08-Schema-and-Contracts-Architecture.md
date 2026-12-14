@@ -131,7 +131,9 @@ sequenceDiagram
     participant H as Platform Host
     participant W as Worker
     M->>H: 启动内置宿主
-    H-->>M: platform.ready
+    H-->>M: local.challenge 与实例 ID
+    M->>H: local.prove 与签名
+    H-->>M: local.verified 与认证结果
     M->>H: attach 与专用端口 A
     M->>W: attach 与专用端口 B
     W->>H: worker.hello
@@ -140,6 +142,7 @@ sequenceDiagram
     H-->>M: platform.status 与同一 ID
 ```
 
+- `local.challenge`、`local.prove` 和 `local.verified` 使用版本 1。Main 使用系统保护的 Ed25519 私钥签署一次性挑战。Host 校验证明、实例绑定及成员权限，随后保留本轮会话。Main 确认绑定后启动 Worker。
 - `attachPort` 固定 `version = 1`，`generation` 是本轮启动生成的 UUID。合法 UUID 仍需与本轮握手值一致。端口随消息单独传递并核对数量。
 - `workerHello` 通过结构和代际检查后，Host 将 Worker 标记为 `ready`。握手失败关闭端口，端口关闭时标为 `offline`。Worker 就绪只证明通信可用。
 - `statusRequest` 和 `hostMessage` 约束 Main 与 Host 的往返。Host 发送前校验，Main 接收后再次校验并按 ID 匹配等待者。错误消息不透传页面。

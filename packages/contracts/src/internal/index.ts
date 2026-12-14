@@ -1,4 +1,7 @@
-export { attachPort, hostMessage, statusRequest, workerHello } from './bootstrap.js'
+export {
+  attachPort, hostMessage, localCredentialRecord, localProofPayload, localProofRequest, shutdownHost, statusRequest,
+  workerHello, type HostMessage,
+} from './bootstrap.js'
 export { issueArtifactTicketOperation } from './artifact-ticket.js'
 export { modelSelectionPolicySchema, type ModelSelectionPolicy } from './model-policy.js'
 export {

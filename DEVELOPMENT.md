@@ -1,6 +1,6 @@
 # Mofang 开发指南
 
-当前工程对应 [W00 基础工程](docs/product/04-Implementation-Plan.md)。桌面启动页通过真实的 Electron IPC 显示平台、SQLite 和 Worker 的连接状态。首次启动只迁移数据库，不创建默认管理员。任务、审批、引擎执行和 Web 界面留待对应工作包实现。
+桌面启动页通过 Electron IPC 显示平台、SQLite 和 Worker 的连接状态。空库首次启动时验证并绑定本机管理员和默认空间。后续启动会重新验证同一本机身份。实现进度见 [Desktop MVP v0.1](docs/features/mvp-v0.1/README.md)。
 
 ## 启动桌面应用
 
@@ -28,7 +28,7 @@ pnpm start
 | `pnpm lint` | 运行 ESLint |
 | `pnpm check:boundaries` | 检查工作区导入和运行环境依赖 |
 | `pnpm check` | 运行上述检查、构建、单元测试、契约测试和集成测试 |
-| `pnpm test:e2e:desktop` | 用临时数据目录启动隐藏窗口，等待页面确认平台、数据库和 Worker 就绪后退出 |
+| `pnpm test:e2e:desktop` | 用同一个临时配置验证首启、重启恢复和凭据缺失时拒绝启动，结束后清理临时数据 |
 | `pnpm api:export` | 生成 `apps/platform-host/openapi.v1.json`，当前包含 `GET /health` |
 | `pnpm db:generate` | 根据表定义生成待审阅的 Drizzle 迁移，不直接写入用户库 |
 | `pnpm package:desktop` | 生成当前平台的 Electron 应用目录 |
@@ -61,7 +61,9 @@ pnpm --filter @mofang/desktop exec node smoke.mjs ./out/Mofang-win32-x64/Mofang.
 
 ## 数据与资源
 
-默认数据库位于 Electron `app.getPath('userData')` 下的 `db/mofang.sqlite`。首次迁移创建 `users`、`platform_state` 和 Drizzle 迁移记录。修改表定义后检查生成的 SQL，保留 `STRICT`、外键和索引。已经交付的迁移通过新迁移修正。
+正式启动继续使用 Electron 默认 `userData`。开发模式使用应用数据目录下的 `Mofang-dev`，冒烟测试使用临时配置。各自保存 `db/mofang.sqlite`、`artifacts/` 和系统加密的 `local-credential.bin`。手动调用 `openStorage()` 只会迁移和打开数据库。修改表定义后应审阅生成的 SQL 并保留 `STRICT`、外键和索引。已经交付的迁移通过新迁移修正。
+
+本机身份依赖当前系统账号及原数据目录中的数据库与凭据。Windows 的系统保护限制了其他账号访问。同一 Windows 账号运行的程序仍处于该账号的信任边界内。凭据丢失、损坏或与数据库不匹配时，Desktop 会拒绝启动并保留数据库内容。
 
 `better-sqlite3` 13 使用随包提供的预编译文件。项目的 pnpm 配置跳过该包隐式触发的 `node-gyp rebuild`，因此已验证的 Windows x64 路径无需安装 Visual Studio C++ 工具链。切换系统、CPU 架构或驱动版本后，应重新验证原生模块与打包后的应用。
 

@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { mkdirSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { statusChannel } from '../bridge/public-api.js'
@@ -11,8 +12,27 @@ const page = development
   ? 'http://127.0.0.1:5173/'
   : pathToFileURL(join(__dirname, '../renderer/index.html')).href
 
-async function launch() {
-  const getStatus = startServices()
+async function launch(profile: string) {
+  mkdirSync(join(profile, 'artifacts'), { recursive: true, mode: 0o700 })
+  const { ready, close, getStatus } = startServices(profile)
+  let stopping: Promise<void> | undefined
+  let stopped = false
+  const stop = () => stopping ??= close().finally(() => { stopped = true })
+  app.on('before-quit', event => {
+    if (stopped) return
+    event.preventDefault()
+    void stop().then(() => app.quit(), () => app.exit(1))
+  })
+  try {
+    await ready
+    if (!stopping) await openWindow(getStatus)
+  } catch {
+    await stop()
+    throw new Error('Mofang desktop startup failed')
+  }
+}
+
+async function openWindow(getStatus: ReturnType<typeof startServices>['getStatus']) {
   const window = new BrowserWindow({
     title: 'Mofang', width: 1152, height: 760, minWidth: 760, minHeight: 540,
     show: !smoke, autoHideMenuBar: true,
@@ -38,7 +58,8 @@ async function launch() {
   await window.loadURL(page)
   if (smoke) {
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (await contents.executeJavaScript(`document.querySelector('[data-ready="true"]') !== null`)) {
+      if (await contents.executeJavaScript(`(async () => document.querySelector('[data-ready="true"]') !== null
+        && (await window.desktop.getStatus()).initialized === true)()`)) {
         console.log('Mofang desktop ready')
         app.quit()
         return
@@ -49,12 +70,31 @@ async function launch() {
   }
 }
 
-if (!app.requestSingleInstanceLock()) {
+function configureProfile() {
+  const smokePrefix = '--mofang-smoke-profile='
+  const smokeProfile = process.argv.find(arg => arg.startsWith(smokePrefix))?.slice(smokePrefix.length)
+  if (smoke && (!smokeProfile || !isAbsolute(smokeProfile))) throw new Error('Desktop smoke profile missing')
+  const profile = smoke && smokeProfile ? smokeProfile
+    : development ? join(app.getPath('appData'), 'Mofang-dev') : app.getPath('userData')
+  mkdirSync(profile, { recursive: true, mode: 0o700 })
+  app.setPath('userData', profile)
+  return profile
+}
+
+function startupFailed() {
+  console.error('Mofang desktop startup failed')
+  if (!smoke) dialog.showErrorBox('Mofang 无法启动', '无法连接本机服务或验证本机身份。')
   app.exit(1)
-} else {
-  app.on('window-all-closed', () => app.quit())
-  app.whenReady().then(launch).catch(error => {
-    console.error(error)
+}
+
+try {
+  const profile = configureProfile()
+  if (!app.requestSingleInstanceLock()) {
     app.exit(1)
-  })
+  } else {
+    app.on('window-all-closed', () => app.quit())
+    void app.whenReady().then(() => launch(profile)).catch(startupFailed)
+  }
+} catch {
+  startupFailed()
 }
