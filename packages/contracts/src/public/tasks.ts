@@ -1,9 +1,12 @@
 import { z } from 'zod/v4'
-import { idSchema, revisionSchema, textSchema, timestampSchema } from '../shared/fields.js'
+import { eventSequenceSchema, idSchema, revisionSchema, textSchema, timestampSchema } from '../shared/fields.js'
+import { modelBindingIdSchema, modelRouteSummarySchema } from './agents.js'
 import { approvalSummarySchema } from './approvals.js'
 import { deliverySummarySchema } from './deliveries.js'
 import { apiErrorSchema } from './errors.js'
+import { commandRequestSchema, operationResponseSchema } from './operation.js'
 import type { Operation, OperationInput, OperationOutput } from './operation.js'
+import { pageInputFields, pageSchema } from './pagination.js'
 import {
   executionStateSchema, failurePhaseSchema, runtimeOutcomeSchema, taskResultSchema,
 } from './executions.js'
@@ -12,11 +15,19 @@ export const submitTaskSchema = z.strictObject({
   workspace_id: idSchema,
   agent_id: idSchema,
   expected_agent_version_id: idSchema,
+  model_binding_id: modelBindingIdSchema.optional(),
   goal: textSchema,
   instructions: z.string().optional(),
   input_refs: z.array(idSchema.regex(/^[^/\\:]+$/)),
 })
 
+// Host can apply these Desktop MVP constraints after decoding the compatible v1 request.
+export const mvpSubmitTaskSchema = submitTaskSchema.extend({
+  goal: z.string().trim().min(1).max(8000),
+  input_refs: submitTaskSchema.shape.input_refs.max(0),
+})
+
+export const eventCursorSchema = z.object({ event_id: idSchema, sequence: eventSequenceSchema })
 export const taskReceiptSchema = z.object({
   task_id: idSchema,
   session_id: idSchema,
@@ -30,7 +41,7 @@ export const taskReceiptSchema = z.object({
   delivery_items: z.array(deliverySummarySchema),
   allowed_actions: z.array(textSchema),
   diagnostic_id: idSchema,
-  event_cursor: z.object({ event_id: idSchema, sequence: z.int().positive() }),
+  event_cursor: eventCursorSchema,
 })
 
 export const taskViewSchema = taskReceiptSchema.extend({
@@ -42,6 +53,11 @@ export const taskViewSchema = taskReceiptSchema.extend({
   last_trusted_at: timestampSchema.nullable(),
   updated_at: timestampSchema,
   review_summary: textSchema.nullable(),
+  selected_model: z.object({
+    model_binding_id: modelBindingIdSchema,
+    requested_route: modelRouteSummarySchema,
+    actual_route: modelRouteSummarySchema.nullable(),
+  }).optional(),
 })
 
 export const submitTaskOperation = {
@@ -66,18 +82,46 @@ export const submitTaskHttp = {
   successStatus: 202,
 } as const
 
-export const submitTaskRequestSchema = z.strictObject({
-  schema_version: z.literal(1),
-  operation: z.literal(submitTaskOperation.name),
-  request_id: idSchema,
-  idempotency_key: idSchema,
-  input: submitTaskOperation.input,
+export const submitTaskRequestSchema = commandRequestSchema(submitTaskOperation)
+export const submitTaskResponseSchema = operationResponseSchema(submitTaskOperation)
+
+const taskInputSchema = z.strictObject({ task_id: idSchema })
+export const listTasksOperation = {
+  name: 'tasks.list', kind: 'query', idempotency: 'none',
+  input: z.strictObject({ workspace_id: idSchema, ...pageInputFields }),
+  output: pageSchema(taskViewSchema.pick({
+    task_id: true, workspace_id: true, session_id: true, execution_id: true, agent_version_id: true,
+    execution_state: true, task_result: true, goal: true, updated_at: true, selected_model: true, revision: true,
+  })),
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const getTaskOperation = {
+  name: 'tasks.get', kind: 'query', idempotency: 'none',
+  input: taskInputSchema, output: taskViewSchema, error: apiErrorSchema,
+} as const satisfies Operation
+
+export const inspectTaskOperation = {
+  name: 'tasks.inspect', kind: 'query', idempotency: 'none',
+  input: taskInputSchema, output: taskViewSchema, error: apiErrorSchema,
+} as const satisfies Operation
+
+const cancellationSchema = taskReceiptSchema.pick({
+  task_id: true, execution_id: true, execution_state: true, revision: true, diagnostic_id: true,
+}).extend({
+  command_id: idSchema.nullable(),
+  accepted: z.boolean(),
+  confirmed_stopped: z.boolean().nullable(),
 })
-const correlation = { request_id: idSchema, trace_id: idSchema }
-export const submitTaskResponseSchema = z.discriminatedUnion('ok', [
-  z.strictObject({ ...correlation, ok: z.literal(true), data: submitTaskOperation.output }),
-  z.strictObject({ ...correlation, ok: z.literal(false), error: submitTaskOperation.error }),
-])
+
+export const cancelTaskOperation = {
+  name: 'tasks.cancel', kind: 'command', idempotency: 'required',
+  input: taskInputSchema.extend({ expected_revision: revisionSchema, reason: z.string().trim().min(1).max(1000).optional() }),
+  output: cancellationSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const cancelTaskRequestSchema = commandRequestSchema(cancelTaskOperation)
 
 export type SubmitTaskInput = OperationInput<typeof submitTaskOperation>
 export type SubmitTask = z.output<typeof submitTaskSchema>

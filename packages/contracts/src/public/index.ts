@@ -1,20 +1,42 @@
 export {
   platformStatusSchema, platformStatusSchema as platformStatus, healthResponseSchema,
-  type PlatformStatus,
+  getCapabilitiesOperation, platformCapabilitiesSchema, supportsModelBinding,
+  type PlatformCapabilities, type PlatformStatus,
 } from './platform.js'
 export type { Operation, OperationInput, OperationOutput } from './operation.js'
+export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export { apiErrorSchema, type ApiError } from './errors.js'
 export {
-  submitTaskSchema, taskReceiptSchema, taskViewSchema,
+  submitTaskSchema, mvpSubmitTaskSchema, taskReceiptSchema, taskViewSchema,
+  listTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
   type SubmitTaskInput, type SubmitTask, type TaskReceipt, type TaskView,
   type SubmitTaskRequest, type SubmitTaskResponse,
 } from './tasks.js'
-export { sessionFrameSchema, type SessionFrame } from './events.js'
+export {
+  readSessionFrame, sessionEventSchema, sessionEventsOperation, sessionFrameSchema,
+  sessionWatchSchema, sessionSubscriptionSchema, sessionUnwatchResultSchema,
+  unwatchSessionSubscription, watchSessionSubscription, type SessionFrame, type SessionWatch,
+} from './events.js'
 export {
   approveSchema, rejectSchema, approvalDecisionSchema, type Approve, type Reject, type ApprovalDecision,
 } from './approvals.js'
 export {
   deliveryListSchema, artifactSchema, retryDeliverySchema, deliveryAttemptSchema,
+  listDeliveriesOperation,
   type DeliveryList, type RetryDelivery, type DeliveryAttempt,
 } from './deliveries.js'
+export {
+  createWorkspaceOperation, createWorkspaceRequestSchema, listWorkspacesOperation, renameWorkspaceOperation,
+  renameWorkspaceRequestSchema, workspaceNameSchema, workspaceSchema, type Workspace,
+} from './workspaces.js'
+export {
+  agentRunSummaryOperation, agentRunSummarySchema, listAgentsOperation, modelAccessSchema,
+  modelBindingIdSchema, modelCandidateSchema, modelRouteSummarySchema,
+  type AgentRunSummary, type ModelAccess, type ModelCandidate,
+} from './agents.js'
+export { lookupRequestOperation } from './requests.js'
+export {
+  artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema,
+  type ArtifactPreview, type ArtifactReference, type ArtifactSaveResult,
+} from './artifact-access.js'

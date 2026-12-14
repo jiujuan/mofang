@@ -1,0 +1,25 @@
+import { z } from 'zod/v4'
+import { idSchema } from '../shared/fields.js'
+import { apiErrorSchema } from './errors.js'
+import { commandMetadataSchema } from './operation.js'
+import type { Operation } from './operation.js'
+import { cancelTaskOperation, submitTaskOperation } from './tasks.js'
+import { createWorkspaceOperation, renameWorkspaceOperation } from './workspaces.js'
+
+const lookupOperationSchema = z.enum([
+  createWorkspaceOperation.name, renameWorkspaceOperation.name, submitTaskOperation.name, cancelTaskOperation.name,
+])
+const requestResourceSchema = z.discriminatedUnion('operation', [
+  z.object({ operation: z.literal([createWorkspaceOperation.name, renameWorkspaceOperation.name]), workspace_id: idSchema }),
+  z.object({ operation: z.literal([submitTaskOperation.name, cancelTaskOperation.name]), task_id: idSchema }),
+])
+
+export const lookupRequestOperation = {
+  name: 'requests.lookup', kind: 'query', idempotency: 'none',
+  input: commandMetadataSchema.pick({ idempotency_key: true }).extend({ operation: lookupOperationSchema }),
+  output: z.discriminatedUnion('status', [
+    z.object({ status: z.literal('not_found') }),
+    z.object({ status: z.literal('found'), resource: requestResourceSchema }),
+  ]),
+  error: apiErrorSchema,
+} as const satisfies Operation

@@ -1,5 +1,30 @@
-import type { PlatformStatus } from '@mofang/contracts/public'
+import type {
+  agentRunSummaryOperation, cancelTaskOperation, CommandMetadata, createWorkspaceOperation, getCapabilitiesOperation,
+  getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation,
+  listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
+  renameWorkspaceOperation, sessionEventsOperation, SessionFrame, SessionWatch, submitTaskOperation,
+} from '@mofang/contracts/public'
+
+type Query<T extends Operation> = (input: OperationInput<T>) => Promise<OperationOutput<T>>
+type Command<T extends Operation> = (input: OperationInput<T>, metadata: CommandMetadata) => Promise<OperationOutput<T>>
 
 export interface PlatformClient {
   getStatus(): Promise<PlatformStatus>
+  getCapabilities(): Promise<OperationOutput<typeof getCapabilitiesOperation>>
+  listWorkspaces: Query<typeof listWorkspacesOperation>
+  createWorkspace: Command<typeof createWorkspaceOperation>
+  renameWorkspace: Command<typeof renameWorkspaceOperation>
+  listAgents: Query<typeof listAgentsOperation>
+  getAgentRunSummary: Query<typeof agentRunSummaryOperation>
+  submitTask: Command<typeof submitTaskOperation>
+  listTasks: Query<typeof listTasksOperation>
+  getTask: Query<typeof getTaskOperation>
+  cancelTask: Command<typeof cancelTaskOperation>
+  inspectTask: Query<typeof inspectTaskOperation>
+  lookupRequest: Query<typeof lookupRequestOperation>
+  listSessionEvents: Query<typeof sessionEventsOperation>
+  watchSession(input: SessionWatch, onFrame: (frame: SessionFrame) => void): () => void
+  listDeliveries: Query<typeof listDeliveriesOperation>
 }
+
+export type { HostFiles } from './host-files.js'

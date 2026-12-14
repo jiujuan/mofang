@@ -1,0 +1,139 @@
+import { z } from 'zod/v4'
+import { gatewayRouteSchema, revisionSchema, stableIdSchema, textSchema, timestampSchema } from '../shared/fields.js'
+
+const correlation = {
+  version: z.literal(1),
+  generation: z.uuid(),
+  command_id: z.uuid(),
+}
+const execution = { execution_id: stableIdSchema, revision: revisionSchema }
+const executionRef = { ...correlation, ...execution }
+const startPlanSchema = z.strictObject({
+  runtime: z.literal('pi'),
+  runtime_profile_id: stableIdSchema,
+  model_binding_id: stableIdSchema,
+  route: gatewayRouteSchema,
+  goal: z.string().trim().min(1).max(8000),
+  instructions: z.string().optional(),
+})
+
+export const workerCommandSchema = z.discriminatedUnion('command', [
+  z.strictObject({ ...correlation, kind: z.literal('worker.command'), command: z.literal('probe') }),
+  z.strictObject({ ...executionRef, kind: z.literal('worker.command'), command: z.literal('start'), plan: startPlanSchema }),
+  z.strictObject({
+    ...executionRef, kind: z.literal('worker.command'), command: z.literal('interrupt'),
+    reason: z.enum(['user_request', 'timeout', 'shutdown']),
+  }),
+  z.strictObject({
+    ...executionRef, kind: z.literal('worker.command'), command: z.literal('inspect'),
+    previous_generation: z.uuid().optional(),
+  }),
+  z.strictObject({ ...correlation, kind: z.literal('worker.command'), command: z.literal('close') }),
+])
+
+const responseFields = { ...correlation, kind: z.literal('worker.response') }
+const responseFailure = {
+  ok: z.literal(false),
+  code: z.enum(['not_available', 'invalid_state', 'stale_revision', 'execution_mismatch', 'runtime_error']),
+}
+const failureWithoutRun = z.strictObject({ ...responseFields, ...responseFailure, command: z.literal(['probe', 'close']) })
+const failureWithRun = z.strictObject({
+  ...responseFields, ...execution, ...responseFailure, command: z.literal(['start', 'interrupt', 'inspect']),
+})
+
+const unconfirmedEvidenceSchema = z.strictObject({
+  outcome: z.literal('unknown'), evidence: z.literal('unconfirmed'),
+  reason: z.enum(['missing_settled', 'connection_lost', 'timeout', 'identity_unconfirmed', 'protocol_error']),
+})
+
+export const runtimeEvidenceSchema = z.discriminatedUnion('evidence', [
+  z.strictObject({
+    outcome: z.literal('normal'), evidence: z.literal('settled_with_final_answer'),
+    actual_route: gatewayRouteSchema.nullable(), candidate_text: textSchema.max(1024 * 1024),
+  }),
+  z.strictObject({
+    outcome: z.literal('failed'), evidence: z.literal('settled_with_failure'),
+    code: z.enum(['authentication_failed', 'permission_denied', 'rate_limited', 'quota_exhausted', 'model_unavailable',
+      'invalid_answer', 'stream_incomplete', 'request_failed']),
+    http_status: z.int().min(400).max(599).optional(),
+    retry_until: timestampSchema.optional(),
+  }),
+  z.strictObject({
+    outcome: z.literal('failed'), evidence: z.literal('owned_process_exited'),
+    exit_code: z.int().nullable(), signal: stableIdSchema.nullable(),
+  }),
+  z.strictObject({
+    outcome: z.literal('interrupted'), evidence: z.literal('settled_aborted'),
+    interrupt_command_id: z.uuid(),
+  }),
+  unconfirmedEvidenceSchema,
+]).refine(result => result.evidence !== 'owned_process_exited' || result.exit_code !== null || result.signal !== null)
+
+export const workerRunStateSchema = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal(['preparing', 'starting', 'running', 'interrupting']) }),
+  z.strictObject({ state: z.literal('finished'), evidence: runtimeEvidenceSchema })
+    .refine(run => run.evidence.outcome !== 'unknown'),
+  z.strictObject({
+    state: z.literal('unknown'), last_trusted_at: timestampSchema.nullable(), evidence: unconfirmedEvidenceSchema,
+  }),
+])
+
+export const workerResponseSchema = z.union([
+  failureWithoutRun,
+  failureWithRun,
+  z.strictObject({
+    ...responseFields, ok: z.literal(true), command: z.literal('probe'),
+    runtime: z.discriminatedUnion('status', [
+      z.strictObject({ status: z.literal('ready'), version: z.string().regex(/^\d+\.\d+\.\d+$/) }),
+      z.strictObject({ status: z.literal(['missing', 'incompatible', 'unavailable']) }),
+    ]),
+  }),
+  z.strictObject({
+    ...responseFields, ...execution, ok: z.literal(true),
+    command: z.literal(['start', 'interrupt']), disposition: z.literal('accepted'),
+  }),
+  z.strictObject({
+    ...responseFields, ...execution, ok: z.literal(true), command: z.literal('inspect'), run: workerRunStateSchema,
+  }),
+  z.strictObject({ ...responseFields, ok: z.literal(true), command: z.literal('close'), disposition: z.literal('closed') }),
+])
+
+// Host deduplicates by (generation, execution_id, source_key). revision echoes the originating command.
+export const workerReportSchema = z.strictObject({
+  ...executionRef,
+  kind: z.literal('worker.report'),
+  source_key: stableIdSchema,
+  occurred_at: timestampSchema,
+  run: workerRunStateSchema,
+})
+
+export type WorkerCommand = z.output<typeof workerCommandSchema>
+export type WorkerResponse = z.output<typeof workerResponseSchema>
+export type WorkerReport = z.output<typeof workerReportSchema>
+export type RuntimeEvidence = z.output<typeof runtimeEvidenceSchema>
+
+export function parseWorkerCommand(value: unknown, generation: string): WorkerCommand | null {
+  const parsed = workerCommandSchema.safeParse(value)
+  return parsed.success && parsed.data.generation === generation ? parsed.data : null
+}
+
+export function parseWorkerResponse(value: unknown, expected: WorkerCommand): WorkerResponse | null {
+  const parsed = workerResponseSchema.safeParse(value)
+  if (!parsed.success) return null
+  const response = parsed.data
+  if (response.generation !== expected.generation || response.command_id !== expected.command_id ||
+      response.command !== expected.command) return null
+  if ('execution_id' in expected && (!('execution_id' in response) ||
+      response.execution_id !== expected.execution_id || response.revision !== expected.revision)) return null
+  return response
+}
+
+export function parseWorkerReport(
+  value: unknown, expected: Extract<WorkerCommand, { execution_id: string }>,
+): WorkerReport | null {
+  const parsed = workerReportSchema.safeParse(value)
+  if (!parsed.success) return null
+  const report = parsed.data
+  return report.generation === expected.generation && report.command_id === expected.command_id &&
+    report.execution_id === expected.execution_id && report.revision === expected.revision ? report : null
+}

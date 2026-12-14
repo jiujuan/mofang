@@ -15,7 +15,11 @@ test('the default OpenAPI document includes only enabled routes', async t => {
 
 test('an isolated HTTP route and IPC envelopes agree on v1 acceptance and errors', async t => {
   const ipc = submitTaskRequestSchema.parse(fixtures.submit)
+  const bound = submitTaskRequestSchema.parse({
+    ...fixtures.submit, input: { ...fixtures.submit.input, model_binding_id: 'binding-2' },
+  })
   const { method, path, operation, headers, successStatus } = submitTaskHttp
+  let expectedInput = ipc.input
   let result = { status: successStatus, body: fixtures.receipt }
   const app = await createHttpApp(async routes => {
     routes.route({
@@ -31,7 +35,7 @@ test('an isolated HTTP route and IPC envelopes agree on v1 acceptance and errors
         },
       },
       async handler(request, reply) {
-        assert.deepEqual(request.body, ipc.input)
+        assert.deepEqual(request.body, expectedInput)
         assert.equal(request.headers['x-request-id'], ipc.request_id)
         assert.equal(request.headers['idempotency-key'], ipc.idempotency_key)
         return reply.code(result.status).send(result.body)
@@ -52,13 +56,23 @@ test('an isolated HTTP route and IPC envelopes agree on v1 acceptance and errors
   const response = submitTaskResponseSchema.parse({ ...ids, ok: true, data: accepted.json() })
   assert.deepEqual(response.data, fixtures.receipt)
 
+  expectedInput = bound.input
+  const acceptedWithBinding = await app.inject({ ...request, payload: bound.input })
+  assert.equal(acceptedWithBinding.statusCode, expected.successStatus)
+  assert.ok(route.requestBody.content['application/json'].schema.properties.model_binding_id)
+  expectedInput = ipc.input
+
   result = { status: 409, body: fixtures.versionConflict }
   const conflict = await app.inject(request)
   assert.equal(conflict.statusCode, 409)
   const failure = submitTaskResponseSchema.parse({ ...ids, ok: false, error: conflict.json() })
   assert.deepEqual(failure.error, fixtures.versionConflict)
 
-  for (const invalid of [{ headers: {} }, { payload: { ...ipc.input, private_field: 'private_value' } }]) {
+  for (const invalid of [
+    { headers: {} },
+    { payload: { ...ipc.input, private_field: 'private_value' } },
+    { payload: { ...ipc.input, model_binding_id: 'https://invalid/secret' } },
+  ]) {
     const rejected = await app.inject({ ...request, ...invalid })
     assert.equal(rejected.statusCode, 400)
     assert.equal(apiErrorSchema.parse(rejected.json()).code, 'MALFORMED_REQUEST')

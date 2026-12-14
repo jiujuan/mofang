@@ -3,6 +3,8 @@ import { idSchema, sha256Schema, textSchema, timestampSchema } from '../shared/f
 import {
   executionStateSchema, failurePhaseSchema, runtimeOutcomeSchema, taskResultSchema,
 } from './executions.js'
+import { apiErrorSchema } from './errors.js'
+import type { Operation } from './operation.js'
 
 export const deliverySummarySchema = z.object({
   key: idSchema,
@@ -52,3 +54,8 @@ export const deliveryAttemptSchema = z.object({
 export type DeliveryList = z.output<typeof deliveryListSchema>
 export type RetryDelivery = z.output<typeof retryDeliverySchema>
 export type DeliveryAttempt = z.output<typeof deliveryAttemptSchema>
+
+export const listDeliveriesOperation = {
+  name: 'deliveries.list', kind: 'query', idempotency: 'none',
+  input: z.strictObject({ task_id: idSchema }), output: deliveryListSchema, error: apiErrorSchema,
+} as const satisfies Operation

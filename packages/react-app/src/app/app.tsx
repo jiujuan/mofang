@@ -4,7 +4,7 @@ import { Box, CheckCircle2, Cpu, Database, Layers, RefreshCw } from 'lucide-reac
 import type { PlatformClient } from '@mofang/client'
 import { Button } from '../ui/button.js'
 
-interface AppProps { client: PlatformClient }
+interface AppProps { client: Pick<PlatformClient, 'getStatus'> }
 
 export function App({ client }: AppProps) {
   const [queries] = useState(() => new QueryClient())

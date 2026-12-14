@@ -1,0 +1,31 @@
+{
+  "capabilities": {"schema_version":1,"model_binding_selection":true,"event_versions":[1]},
+  "rename": {
+    "schema_version":1,"operation":"workspaces.rename","request_id":"req-rename","idempotency_key":"intent-rename",
+    "input":{"workspace_id":"W-3","name":"研究","expected_revision":2}
+  },
+  "lookup": {
+    "input":{"operation":"tasks.submit","idempotency_key":"submit-17"},
+    "output":{"status":"found","resource":{"operation":"tasks.submit","task_id":"T-17"}}
+  },
+  "modelSelection": {
+    "model_binding_id":"binding-2",
+    "selection":{
+      "provider":"agnes-cn","model":"agnes-3.0-flash","provider_label":"Agnes CN",
+      "model_label":"Agnes 3.0 Flash","route":"agnes-cn/agnes-3.0-flash"
+    },
+    "access":{"state":"cooldown","reason":"rate_limited","scope":"provider","cooldown_until":"2026-12-14T09:30:00Z"}
+  },
+  "start": {
+    "kind":"worker.command","version":1,"command":"start","command_id":"1b6538c8-f612-4533-8673-2da11d24256e",
+    "generation":"0fa1fdb5-0a7d-4ead-a978-a6a919255405","execution_id":"E-17","revision":2,
+    "plan":{"runtime":"pi","runtime_profile_id":"pi-rpc","model_binding_id":"binding-2","route":"agnes-cn/agnes-3.0-flash","goal":"验证契约"}
+  },
+  "report": {
+    "kind":"worker.report","version":1,"command_id":"1b6538c8-f612-4533-8673-2da11d24256e",
+    "generation":"0fa1fdb5-0a7d-4ead-a978-a6a919255405","execution_id":"E-17","revision":2,
+    "source_key":"E-17.settled","occurred_at":"2026-12-14T09:20:00Z",
+    "run":{"state":"finished","evidence":{"outcome":"normal","evidence":"settled_with_final_answer",
+      "actual_route":null,"candidate_text":"示例文本"}}
+  }
+}

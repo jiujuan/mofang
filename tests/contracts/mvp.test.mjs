@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import * as api from '../../packages/contracts/dist/public/index.js'
+import * as internal from '../../packages/contracts/dist/internal/index.js'
+import mvp from '../fixtures/contracts/mvp-v0.1.json' with { type: 'json' }
+import v1 from '../fixtures/contracts/v1.json' with { type: 'json' }
+
+test('workspace writes and cancellation require an attempt, intent key, and revision where applicable', () => {
+  const { rename } = mvp
+  const cases = [
+    [api.createWorkspaceOperation, api.createWorkspaceRequestSchema, { name: '研究' }],
+    [api.renameWorkspaceOperation, api.renameWorkspaceRequestSchema, rename.input],
+    [api.cancelTaskOperation, api.cancelTaskRequestSchema, { task_id: 'T-17', expected_revision: 2 }],
+  ]
+  for (const [operation, schema, input] of cases) {
+    const command = { ...rename, input, operation: operation.name }
+    assert.equal(operation.idempotency, 'required')
+    assert.deepEqual(schema.parse(command), command)
+    for (const [field, value] of [['idempotency_key', undefined], ['request_id', ' '], ['schema_version', 2]]) {
+      assert.equal(schema.safeParse({ ...command, [field]: value }).success, false)
+    }
+    assert.equal(schema.safeParse({ ...command, input: { ...input, owner_id: 'other' } }).success, false)
+  }
+  assert.equal(api.renameWorkspaceOperation.input.safeParse({ ...rename.input, expected_revision: 0 }).success, false)
+  assert.equal(api.cancelTaskOperation.input.safeParse({ task_id: 'T-17' }).success, false)
+  assert.equal(api.workspaceNameSchema.parse('  研究  '), '研究')
+  assert.equal(api.workspaceNameSchema.safeParse(' '.repeat(65)).success, false)
+  assert.equal(api.workspaceNameSchema.safeParse('a'.repeat(65)).success, false)
+  assert.equal(api.listTasksOperation.input.safeParse({ workspace_id: 'W-3', limit: 101 }).success, false)
+  assert.equal(api.getTaskOperation.output, api.inspectTaskOperation.output)
+  assert.equal(api.inspectTaskOperation.input.safeParse({ task_id: 'T-17', command: 'start', pid: 411 }).success, false)
+})
+
+test('binding is additive in v1 and guarded by negotiated capabilities and a strict MVP payload', () => {
+  assert.deepEqual(api.submitTaskRequestSchema.parse(v1.submit), v1.submit)
+  for (const capabilities of [undefined, { model_binding_selection: true }, { ...mvp.capabilities, schema_version: 2 }]) {
+    assert.equal(api.supportsModelBinding(capabilities), false)
+  }
+  assert.equal(api.supportsModelBinding(mvp.capabilities), true)
+  assert.equal(api.supportsModelBinding({ ...mvp.capabilities, model_binding_selection: false }), false)
+  const input = { ...v1.submit.input, input_refs: [], model_binding_id: 'binding-2' }
+  assert.deepEqual(api.mvpSubmitTaskSchema.parse(input), input)
+  assert.deepEqual(api.submitTaskRequestSchema.parse({ ...v1.submit, input }).input, input)
+  for (const foreign of [
+    { model_binding_id: 'https://invalid/secret' }, { model_binding_id: 'auto/agnes-2.5-flash' },
+    { model_binding_id: ['binding-2'] }, { api_key: 'opaque' }, { base_url: 'http://127.0.0.1' },
+    { env: {} }, { cwd: '/tmp/foreign' }, { runtime: 'other' }, { args: ['--tools'] },
+  ]) assert.equal(api.submitTaskOperation.input.safeParse({ ...input, ...foreign }).success, false)
+  assert.equal(api.mvpSubmitTaskSchema.safeParse({ ...input, input_refs: ['input-1'] }).success, false)
+  assert.equal(api.mvpSubmitTaskSchema.safeParse({ ...input, goal: 'x'.repeat(8001) }).success, false)
+  assert.equal(api.platformStatusSchema.safeParse({
+    database: 'ready', initialized: false, worker: 'ready', ...mvp.capabilities,
+  }).success, false)
+})
+
+test('run summaries can represent multiple providers with no automatic default and bounded access states', () => {
+  const candidate = mvp.modelSelection
+  const alternate = {
+    model_binding_id: 'binding-3',
+    selection: { ...candidate.selection, provider: 'agnes', route: 'agnes/agnes-3.0-flash' },
+    access: { state: 'unavailable', reason: 'authentication_failed', scope: 'account', cooldown_until: null },
+  }
+  const summary = {
+    agent_id: 'pi', agent_version_id: 'pi-v1', label: 'Pi', runtime: 'pi',
+    model_candidates: [candidate, alternate], default_model_binding_id: null,
+    capabilities: {
+      supports_interrupt: true, approval_mode: 'none', allowed_tools: [],
+      network: 'gateway_only', execution_timeout_ms: 120000,
+    },
+    required_deliveries: [{ key: 'result', name: 'result.md' }],
+  }
+  assert.deepEqual(api.agentRunSummarySchema.parse(summary), summary)
+  assert.equal(api.agentRunSummarySchema.safeParse({ ...summary, default_model_binding_id: 'foreign' }).success, false)
+  assert.equal(api.agentRunSummarySchema.safeParse({ ...summary, model_candidates: [candidate, candidate] }).success, false)
+  assert.equal(api.modelAccessSchema.safeParse({ ...candidate.access, cooldown_until: null }).success, false)
+  assert.equal(api.modelRouteSummarySchema.safeParse({ ...candidate.selection, route: 'agnes/agnes-3.0-flash' }).success, false)
+  const selection = { model_binding_id: candidate.model_binding_id, requested_route: candidate.selection, actual_route: null }
+  const history = { ...v1.queued, selected_model: selection }
+  assert.deepEqual(api.taskViewSchema.parse(history), history)
+  const policy = {
+    schema_version: 1, default_binding_id: null,
+    candidates: [candidate, alternate].map(({ model_binding_id: id, selection: { provider, model, route } }) =>
+      ({ id, provider, model, route })),
+  }
+  assert.deepEqual(internal.modelSelectionPolicySchema.parse(policy), policy)
+  assert.equal(internal.modelSelectionPolicySchema.safeParse({ ...policy, schema_version: 2 }).success, false)
+})
+
+test('request lookup exposes only resources for allowed idempotent commands', () => {
+  const { input, output } = mvp.lookup
+  assert.deepEqual(api.lookupRequestOperation.input.parse(input), input)
+  assert.deepEqual(api.lookupRequestOperation.output.parse(output), output)
+  assert.deepEqual(api.lookupRequestOperation.output.parse({ status: 'not_found' }), { status: 'not_found' })
+  for (const modified of [{ operation: 'tasks.inspect' }, { operation: 'artifacts.issueTicket' }, { actor_id: 'other' }]) {
+    assert.equal(api.lookupRequestOperation.input.safeParse({ ...input, ...modified }).success, false)
+  }
+  assert.equal(api.lookupRequestOperation.output.safeParse({
+    status: 'found', resource: { operation: 'workspaces.create', task_id: 'T-17' },
+  }).success, false)
+})
+
+test('session replay shares Timeline frames and requests a snapshot on future or malformed input', () => {
+  const newEvents = [
+    ['task.accepted', { execution_state: 'Queued' }],
+    ['execution.state_changed', { execution_state: 'Interrupting', task_result: 'pending' }],
+    ['runtime.failed', { code: 'FUTURE_ERROR', diagnostic_id: 'diag', failure_phase: 'execution' }],
+    ['delivery.updated', { item: { key: 'result', required: true, status: 'verified' }, artifact_ids: ['file-1'] }],
+  ]
+  const frames = newEvents.map(([event_type, payload]) => ({ ...v1.finished, event: { ...v1.finished.event, event_type, payload } }))
+  assert.deepEqual(api.sessionEventsOperation.output.parse({
+    frames, next_cursor: null, high_watermark: v1.queued.event_cursor,
+  }).frames, frames)
+  assert.equal(api.readSessionFrame(v1.finished).kind, 'frame')
+  assert.deepEqual(api.readSessionFrame({ ...v1.finished, event: { ...v1.finished.event, event_version: 2 } }), {
+    kind: 'refresh_snapshot', reason: 'unsupported_event_version',
+  })
+  assert.equal(api.readSessionFrame({ ...v1.finished, event: { ...v1.finished.event, event_type: 'future.kind' } }).kind,
+    'refresh_snapshot')
+  assert.equal(api.sessionWatchSchema.safeParse({ session_id: 'S-17', owner_id: 'other' }).success, false)
+  assert.equal(api.sessionSubscriptionSchema.safeParse({ subscription_id: 'stream-1' }).success, true)
+  assert.equal(api.sessionUnwatchResultSchema.safeParse({ closed: true }).success, true)
+  assert.equal(api.watchSessionSubscription.frame, api.sessionFrameSchema)
+  assert.equal(api.unwatchSessionSubscription.input, api.watchSessionSubscription.receipt)
+  assert.equal(api.apiErrorSchema.safeParse({ ...v1.versionConflict, code: 'FUTURE_CODE' }).success, true)
+})
+
+test('public file access accepts only opaque references and omits ticket, paths, and Worker evidence', () => {
+  const privateFields = { ticket: 'secret', path: '/tmp/file', rpc: { raw: true }, generation: 'test' }
+  for (const field of ['issueArtifactTicketOperation', 'modelSelectionPolicySchema', 'workerCommandSchema', 'workerReportSchema']) {
+    assert.equal(Object.hasOwn(api, field), false)
+  }
+  assert.equal(api.artifactReferenceSchema.safeParse({ artifact_id: '/host/file.md' }).success, false)
+  assert.equal(api.artifactReferenceSchema.safeParse({ artifact_id: 'file-1', ...privateFields }).success, false)
+  assert.deepEqual(api.artifactPreviewSchema.parse({
+    name: 'result.md', size_bytes: 3, text: 'abc', ...privateFields,
+  }), { name: 'result.md', size_bytes: 3, text: 'abc' })
+  assert.deepEqual(api.artifactSaveResultSchema.parse({ status: 'cancelled', ...privateFields }), { status: 'cancelled' })
+  assert.equal(internal.issueArtifactTicketOperation.input, api.artifactReferenceSchema)
+})
+
+test('Worker commands and responses reject wrong protocol, generation, command, execution and revision', () => {
+  const { start } = mvp
+  const idle = { version: start.version, generation: start.generation, command_id: start.command_id }
+  const correlation = { ...idle, execution_id: start.execution_id, revision: start.revision, command: start.command }
+  const response = { ...correlation, kind: 'worker.response', ok: true, disposition: 'accepted' }
+  const accepted = internal.parseWorkerCommand(start, start.generation)
+  assert.deepEqual(accepted, start)
+  assert.deepEqual(internal.parseWorkerResponse(response, accepted), response)
+  const other = '2b6538c8-f612-4533-8673-2da11d24256e'
+  for (const modified of [
+    { version: 2 }, { generation: other }, { command_id: other }, { command: 'interrupt' },
+    { execution_id: undefined }, { execution_id: 'E-18' }, { revision: 3 }, { confirmed_stopped: true },
+  ]) assert.equal(internal.parseWorkerResponse({ ...response, ...modified }, accepted), null)
+  assert.equal(internal.parseWorkerCommand({ ...start, generation: other }, start.generation), null)
+  for (const injected of [
+    { cwd: '/root' }, { apiKey: 'secret' }, { baseUrl: 'http://localhost' }, { tools: [] },
+    { route: 'auto/agnes-2.5-flash' }, { route: 'group/agnes-2.5-flash' },
+  ]) {
+    assert.equal(internal.workerCommandSchema.safeParse({ ...start, plan: { ...start.plan, ...injected } }).success, false)
+  }
+  for (const command of ['probe', 'close']) {
+    assert.equal(internal.workerCommandSchema.safeParse({ ...idle, kind: start.kind, command }).success, true)
+  }
+  assert.equal(internal.workerResponseSchema.safeParse({
+    ...idle, kind: 'worker.response', command: 'probe', ok: true, runtime: { status: 'ready', version: '1.10.0' },
+  }).success, true)
+  assert.equal(internal.workerResponseSchema.safeParse({
+    ...idle, kind: 'worker.response', command: 'close', ok: false, code: 'invalid_state',
+  }).success, true)
+  const inspect = { ...correlation, kind: 'worker.command', command: 'inspect', previous_generation: other }
+  assert.deepEqual(internal.parseWorkerCommand(inspect, start.generation), inspect)
+})
+
+test('Worker reports preserve source deduplication and require positive evidence for end or stop', () => {
+  const { start, report } = mvp
+  assert.deepEqual(internal.parseWorkerReport(report, start), report)
+  for (const modified of [{ execution_id: undefined }, { source_key: undefined }, { revision: 3 }, { raw_rpc: {} }]) {
+    assert.equal(internal.parseWorkerReport({ ...report, ...modified }, start), null)
+  }
+  for (const evidence of [
+    { outcome: 'normal', evidence: 'settled_with_final_answer', candidate_text: '', actual_route: null },
+    { outcome: 'failed', evidence: 'owned_process_exited', exit_code: null, signal: null },
+    { outcome: 'interrupted', evidence: 'settled_aborted' },
+    { outcome: 'normal', evidence: 'unconfirmed', reason: 'timeout' },
+  ]) assert.equal(internal.runtimeEvidenceSchema.safeParse(evidence).success, false)
+  for (const evidence of [
+    { outcome: 'failed', evidence: 'owned_process_exited', exit_code: 1, signal: null },
+    { outcome: 'failed', evidence: 'settled_with_failure', code: 'rate_limited', http_status: 429 },
+    { outcome: 'unknown', evidence: 'unconfirmed', reason: 'missing_settled' },
+    { outcome: 'interrupted', evidence: 'settled_aborted', interrupt_command_id: start.command_id },
+  ]) assert.deepEqual(internal.runtimeEvidenceSchema.parse(evidence), evidence)
+  const evidence = { outcome: 'unknown', evidence: 'unconfirmed', reason: 'missing_settled' }
+  assert.equal(internal.workerRunStateSchema.safeParse({ state: 'finished', evidence }).success, false)
+  const unknown = { state: 'unknown', last_trusted_at: null, evidence }
+  assert.deepEqual(internal.workerRunStateSchema.parse(unknown), unknown)
+})
