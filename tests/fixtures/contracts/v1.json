@@ -1,0 +1,223 @@
+{
+  "submit": {
+    "schema_version": 1,
+    "request_id": "req-17-1",
+    "operation": "tasks.submit",
+    "idempotency_key": "submit-17",
+    "input": {
+      "workspace_id": "W-3",
+      "agent_id": "table",
+      "expected_agent_version_id": "table-v3",
+      "goal": "合并两份表格，保留全部记录，输出 summary.csv",
+      "input_refs": [
+        "input-a",
+        "input-b"
+      ]
+    }
+  },
+  "receipt": {
+    "task_id": "T-17",
+    "session_id": "S-17",
+    "execution_id": "E-17",
+    "agent_version_id": "table-v3",
+    "revision": 1,
+    "execution_state": "Queued",
+    "task_result": "pending",
+    "connection_state": "not_started",
+    "approval_summary": [],
+    "delivery_items": [
+      {
+        "key": "summary",
+        "required": true,
+        "status": "pending"
+      }
+    ],
+    "allowed_actions": [
+      "cancel"
+    ],
+    "diagnostic_id": "diag-17",
+    "event_cursor": {
+      "event_id": "EV-1",
+      "sequence": 1
+    }
+  },
+  "queued": {
+    "task_id": "T-17",
+    "session_id": "S-17",
+    "execution_id": "E-17",
+    "agent_version_id": "table-v3",
+    "revision": 1,
+    "execution_state": "Queued",
+    "task_result": "pending",
+    "connection_state": "not_started",
+    "approval_summary": [],
+    "delivery_items": [
+      {
+        "key": "summary",
+        "required": true,
+        "status": "pending"
+      }
+    ],
+    "allowed_actions": [
+      "cancel"
+    ],
+    "diagnostic_id": "diag-17",
+    "event_cursor": {
+      "event_id": "EV-1",
+      "sequence": 1
+    },
+    "workspace_id": "W-3",
+    "goal": "合并两份表格，保留全部记录，输出 summary.csv",
+    "run_summary": null,
+    "runtime_outcome": null,
+    "failure_phase": null,
+    "last_trusted_at": null,
+    "updated_at": "2026-12-14T02:00:00Z",
+    "review_summary": null
+  },
+  "unconfirmed": {
+    "task_id": "T-17",
+    "session_id": "S-17",
+    "execution_id": "E-17",
+    "agent_version_id": "table-v3",
+    "revision": 10,
+    "execution_state": "Unknown",
+    "task_result": "pending",
+    "connection_state": "disconnected",
+    "approval_summary": [],
+    "delivery_items": [
+      {
+        "key": "summary",
+        "required": true,
+        "status": "pending"
+      }
+    ],
+    "allowed_actions": [],
+    "diagnostic_id": "diag-17",
+    "event_cursor": {
+      "event_id": "EV-40",
+      "sequence": 40
+    },
+    "workspace_id": "W-3",
+    "goal": "合并两份表格，保留全部记录，输出 summary.csv",
+    "run_summary": null,
+    "runtime_outcome": null,
+    "failure_phase": null,
+    "last_trusted_at": "2026-12-14T02:10:00Z",
+    "updated_at": "2026-12-14T02:12:00Z",
+    "review_summary": "停止结果待核查"
+  },
+  "finished": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-42",
+      "event_version": 1,
+      "event_type": "runtime.finished",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 42,
+      "source": "adapter",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:01Z",
+      "payload": {
+        "outcome": "normal"
+      }
+    }
+  },
+  "approve": {
+    "expected_revision": 1,
+    "arguments_hash": "a626f6541416064c594feea5edb0423ac787c94d6c189203d0627eb411375a77"
+  },
+  "decision": {
+    "approval_id": "AP-17",
+    "operation_id": "OP-17",
+    "status": "Approved",
+    "consumption": "Unused",
+    "effect": "NotSent",
+    "revision": 2
+  },
+  "transferFailed": {
+    "task_id": "T-17",
+    "execution_id": "E-17",
+    "task_result": "delivery_failed",
+    "runtime_outcome": "normal",
+    "execution_state": "Failed",
+    "failure_phase": "delivery",
+    "items": [
+      {
+        "item_id": "DI-17",
+        "key": "summary",
+        "required": true,
+        "status": "transfer_failed",
+        "last_attempt_id": "DA-1",
+        "reason_code": "TRANSFER_INTERRUPTED",
+        "artifacts": [],
+        "allowed_actions": [
+          "retry_delivery"
+        ]
+      }
+    ]
+  },
+  "retry": {
+    "execution_id": "E-17",
+    "item_id": "DI-17",
+    "attempt_id": "DA-2",
+    "retry_of": "DA-1",
+    "status": "queued"
+  },
+  "delivered": {
+    "task_id": "T-17",
+    "execution_id": "E-17",
+    "task_result": "delivered",
+    "runtime_outcome": "normal",
+    "execution_state": "Failed",
+    "failure_phase": "delivery",
+    "items": [
+      {
+        "item_id": "DI-17",
+        "key": "summary",
+        "required": true,
+        "status": "verified",
+        "last_attempt_id": "DA-2",
+        "reason_code": null,
+        "artifacts": [
+          {
+            "artifact_id": "AR-17",
+            "name": "summary.csv",
+            "media_type": "text/csv",
+            "size_bytes": 240,
+            "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "availability": "available",
+            "expires_at": "2026-12-21T02:30:00Z",
+            "source_event_id": "EV-43",
+            "agent_version_id": "table-v3"
+          }
+        ],
+        "allowed_actions": [
+          "download"
+        ]
+      }
+    ]
+  },
+  "versionConflict": {
+    "code": "VERSION_CHANGED",
+    "phase": "acceptance",
+    "message": "助手已发布新版本，请重新核对交付要求。",
+    "field_errors": [
+      {
+        "field": "expected_agent_version_id",
+        "code": "STALE_VERSION"
+      }
+    ],
+    "next_action": "refresh_summary",
+    "diagnostic_id": "diag-17"
+  },
+  "accessDenied": {
+    "code": "ACCESS_DENIED",
+    "phase": "authorization",
+    "message": "当前操作不可用。",
+    "diagnostic_id": "diag-18"
+  }
+}
