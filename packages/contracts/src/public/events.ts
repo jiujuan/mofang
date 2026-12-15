@@ -40,6 +40,15 @@ export const sessionEventSchema = z.discriminatedUnion('event_type', [
     event_type: z.literal('delivery.updated'),
     payload: z.object({ item: deliverySummarySchema, artifact_ids: z.array(idSchema) }),
   }),
+  // Live assistant output. These events advance the session cursor but never change the task revision.
+  eventBaseSchema.extend({
+    event_type: z.literal('assistant.thinking'),
+    payload: z.object({ delta: z.string().min(1).max(4096) }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('assistant.answer'),
+    payload: z.object({ delta: z.string().min(1).max(4096) }),
+  }),
 ])
 
 const eventFrame = z.object({ kind: z.literal('event'), task_revision: revisionSchema, event: sessionEventSchema })

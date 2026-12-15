@@ -17,9 +17,9 @@ record({ cwd, pid: process.pid, args: process.argv.slice(2), env: Object.keys(pr
     (process.platform !== 'win32' || ['HOMEDRIVE', 'LOGONSERVER', 'USERDOMAIN', 'USERNAME'].every(key => process.env[key] === '')),
   agentDir: arg('--agent-dir'), settings: config('settings'), models: config('models') })
 
-function finish(stopReason = 'stop', text = '收到 😀', aborted = false) {
+function finish(stopReason = 'stop', text = '收到 😀', aborted = false, thinking = 'not a result') {
   send({ type: 'message_end', message: { role: 'assistant', stopReason, content: [
-    { type: 'thinking', thinking: 'not a result' }, { type: 'text', text }, { type: 'text', text: '' },
+    { type: 'thinking', thinking }, { type: 'text', text }, { type: 'text', text: '' },
   ] } })
   send({ type: 'agent_end' })
   send({ type: 'agent_settled', aborted })
@@ -49,6 +49,21 @@ lines.on('line', line => {
       send({ type: 'future.event' })
       send({ type: 'agent_start' })
       finish()
+      respond({ disposition: 'started' })
+      return
+    }
+    if (scenario === 'stream') {
+      send({ type: 'agent_start' })
+      send({ type: 'message_start', message: { role: 'assistant', content: [] } })
+      send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: 0 } })
+      send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: '先分析' } })
+      send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: '问题。' } })
+      send({ type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: 0, content: '先分析问题。' } })
+      send({ type: 'message_update', assistantMessageEvent: { type: 'text_start', contentIndex: 1 } })
+      send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: '## 标题\n\n' } })
+      send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: '正文内容' } })
+      send({ type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 1, content: '## 标题\n\n正文内容' } })
+      finish('stop', '## 标题\n\n正文内容', false, '先分析问题。')
       respond({ disposition: 'started' })
       return
     }

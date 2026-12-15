@@ -109,6 +109,21 @@ export const workerRunStateSchema = z.discriminatedUnion('state', [
 
 const workerDiagnostics = z.array(z.enum(['stderr_output', 'stderr_truncated', 'cleanup_failed'])).max(2).optional()
 
+// Best-effort live content streamed from the native runtime to the Host.
+// Unlike worker.report, progress never carries run-state or completion evidence.
+export const workerProgressSchema = z.strictObject({
+  kind: z.literal('worker.progress'),
+  version: z.literal(1),
+  generation: z.uuid(),
+  command_id: z.uuid(),
+  execution_id: stableIdSchema,
+  revision: revisionSchema,
+  source_key: stableIdSchema,
+  occurred_at: timestampSchema,
+  channel: z.enum(['thinking', 'answer']),
+  delta: z.string().min(1).max(4096),
+})
+
 export const workerResponseSchema = z.union([
   failureWithoutRun,
   failureWithRun,
@@ -140,6 +155,7 @@ export const workerReportSchema = z.strictObject({
 export type WorkerCommand = z.output<typeof workerCommandSchema>
 export type WorkerResponse = z.output<typeof workerResponseSchema>
 export type WorkerReport = z.output<typeof workerReportSchema>
+export type WorkerProgress = z.output<typeof workerProgressSchema>
 export type RuntimeEvidence = z.output<typeof runtimeEvidenceSchema>
 export type WorkerRunState = z.output<typeof workerRunStateSchema>
 

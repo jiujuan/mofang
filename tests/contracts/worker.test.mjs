@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { hostMessage, localProofRequest, workerHello, workerReportSchema } from '../../packages/contracts/dist/internal/index.js'
+import { hostMessage, localProofRequest, workerHello, workerProgressSchema, workerReportSchema } from '../../packages/contracts/dist/internal/index.js'
 import { getStatusOperation, operationResponseSchema } from '../../packages/contracts/dist/public/index.js'
 import { createWorkerHello } from '../../packages/runtime/dist/runner/index.js'
 
@@ -57,4 +57,16 @@ test('the versioned Main–Host handshake accepts verification material only', (
   assert.equal(localProofRequest.safeParse({ ...request, version: 2 }).success, false)
   assert.equal(localProofRequest.safeParse({ ...request, proof: { ...request.proof, privateKey: 'private' } }).success, false)
   assert.equal(localProofRequest.safeParse({ ...request, proof: { ...request.proof, signature: 'invalid' } }).success, false)
+})
+
+test('Worker progress carries bounded preview deltas and rejects unknown channels or extra fields', () => {
+  const progress = {
+    kind: 'worker.progress', version: 1, generation: randomUUID(), command_id: randomUUID(),
+    execution_id: randomUUID(), revision: 3, source_key: 'command-p1',
+    occurred_at: '2026-12-15T00:00:00.000Z', channel: 'answer', delta: '## 标题',
+  }
+  assert.deepEqual(workerProgressSchema.parse(progress), progress)
+  for (const patch of [{ channel: 'tool' }, { delta: '' }, { delta: 'x'.repeat(4097) }, { extra: 1 }, { version: 2 }, { source_key: 'bad key' }]) {
+    assert.equal(workerProgressSchema.safeParse({ ...progress, ...patch }).success, false)
+  }
 })

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
-  parseWorkerCommand, workerReportSchema, workerResponseSchema,
-  type RuntimeEvidence, type WorkerCommand, type WorkerReport, type WorkerResponse, type WorkerRunState,
+  parseWorkerCommand, workerProgressSchema, workerReportSchema, workerResponseSchema,
+  type RuntimeEvidence, type WorkerCommand, type WorkerProgress, type WorkerReport, type WorkerResponse, type WorkerRunState,
 } from '@mofang/contracts/internal'
 import { probePiCatalog } from '../adapters/pi-rpc/magpie-probe.js'
 import { createPiExecution } from '../adapters/pi-rpc/pi-execution.js'
@@ -33,8 +33,13 @@ function unconfirmed(reason: Extract<RuntimeEvidence, { outcome: 'unknown' }>['r
 }
 
 export function createPiWorker(generation: string, send: (report: WorkerReport) => void, {
-  probe = probePiCatalog, execution, clock = Date.now,
-}: { probe?: typeof probePiCatalog; execution?: Parameters<typeof createPiExecution>[2]; clock?: () => number } = {}) {
+  probe = probePiCatalog, execution, clock = Date.now, onProgress,
+}: {
+  probe?: typeof probePiCatalog
+  execution?: Parameters<typeof createPiExecution>[2]
+  clock?: () => number
+  onProgress?: (progress: WorkerProgress) => void
+} = {}) {
   let current: Run | undefined
   let stopping: Promise<boolean> | undefined
   let exitUnconfirmed = false
@@ -72,7 +77,24 @@ export function createPiWorker(generation: string, send: (report: WorkerReport) 
     if (command.command === 'start') {
       if (stopping || exitUnconfirmed || (current && !current.done) || started.has(command.execution_id)) return failed('invalid_state')
       started.add(command.execution_id)
-      const control = createPiExecution(command, state => publish(run, command, { state }), execution)
+      let progressSequence = 0
+      const control = createPiExecution(command, state => publish(run, command, { state }), {
+        ...execution,
+        ...(onProgress ? {
+          onProgress(channel, delta) {
+            try {
+              onProgress(workerProgressSchema.parse({
+                kind: 'worker.progress', version: 1, generation, command_id: command.command_id,
+                execution_id: command.execution_id, revision: command.revision,
+                source_key: command.command_id + '-p' + ++progressSequence,
+                occurred_at: new Date(clock()).toISOString(), channel, delta,
+              }))
+            } catch {
+              // Progress is optional; malformed previews must not disturb the run.
+            }
+          },
+        } : {}),
+      })
       const run: Run = {
         control, start: { command_id: command.command_id, execution_id: command.execution_id }, revision: command.revision, sequence: 0,
         state: { state: 'preparing' }, observedAt: null, diagnostics: [], done: false,

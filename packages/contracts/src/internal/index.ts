@@ -9,6 +9,6 @@ export { gatewayRouteSchema } from '../shared/fields.js'
 export { piTaskSpecSchema, taskContextSpecSchema } from './task-snapshots.js'
 export {
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
-  runtimeEvidenceSchema, workerCommandSchema, workerReportSchema, workerResponseSchema, workerRunStateSchema,
-  type PiCatalogProbe, type RuntimeEvidence, type WorkerCommand, type WorkerReport, type WorkerResponse, type WorkerRunState,
+  runtimeEvidenceSchema, workerCommandSchema, workerProgressSchema, workerReportSchema, workerResponseSchema, workerRunStateSchema,
+  type PiCatalogProbe, type RuntimeEvidence, type WorkerCommand, type WorkerProgress, type WorkerReport, type WorkerResponse, type WorkerRunState,
 } from './worker.js'

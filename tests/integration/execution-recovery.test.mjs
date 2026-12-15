@@ -303,3 +303,45 @@ test('watch resumes from its last committed cursor and stops following when acce
     clearTimeout(timeout)
   }
 })
+
+test('assistant preview events advance the session cursor without changing the task revision', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const task = await host.submit()
+  await host.advance()
+  const [start] = env.outgoing
+  host.report(start, { state: 'running' })
+  const running = host.get(task)
+  const progress = (channel, delta, source_key, overrides = {}) => ({
+    kind: 'worker.progress', version: 1, generation: start.generation, command_id: start.command_id,
+    execution_id: start.execution_id, revision: start.revision, source_key,
+    occurred_at: '2026-12-15T00:00:00.000Z', channel, delta, ...overrides,
+  })
+  host.execution.receive(progress('thinking', '先分析', 'preview-1'))
+  host.execution.receive(progress('answer', '## 标题\n\n', 'preview-2'))
+  host.execution.receive(progress('answer', '重复内容', 'preview-2'))
+  host.execution.receive(progress('answer', '旧代际', 'preview-3', { generation: randomUUID() }))
+  host.execution.receive(progress('answer', '旧修订', 'preview-4', { revision: start.revision - 1 }))
+  const view = host.get(task)
+  assert.equal(view.revision, running.revision)
+  assert.equal(view.execution_state, 'Running')
+  assert.equal(view.event_cursor.sequence, running.event_cursor.sequence + 2)
+  const frames = host.events(task).frames
+  const preview = frames.filter(frame => frame.event.event_type.startsWith('assistant.'))
+  assert.deepEqual(preview.map(frame => [frame.event.event_type, frame.event.payload.delta, frame.task_revision]), [
+    ['assistant.thinking', '先分析', running.revision],
+    ['assistant.answer', '## 标题\n\n', running.revision],
+  ])
+  assert.equal(view.event_cursor.event_id, preview.at(-1).event.event_id)
+  const page = host.events(task, { limit: 3 })
+  const rest = host.events(task, { after_event_id: page.next_cursor.event_id })
+  assert.deepEqual([...page.frames, ...rest.frames].map(frame => frame.event.sequence), frames.map(frame => frame.event.sequence))
+
+  host.report(start, { state: 'finished', evidence: {
+    evidence: 'settled_with_final_answer', outcome: 'normal', actual_route: null, candidate_text: '## 标题\n\n正文',
+  } })
+  const finalizing = host.get(task)
+  host.execution.receive(progress('answer', '结束后', 'preview-5'))
+  assert.equal(host.get(task).event_cursor.sequence, finalizing.event_cursor.sequence)
+  assert.equal(host.events(task).frames.filter(frame => frame.event.event_type.startsWith('assistant.')).length, 2)
+})

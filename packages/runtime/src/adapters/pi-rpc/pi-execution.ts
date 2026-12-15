@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { clearTimeout, setTimeout } from 'node:timers'
 import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contracts/internal'
 import { locatePiGateway } from './magpie-probe.js'
 import { findPi, launchPi, piProvider, routes, supportedPiVersion } from './pi-probe-rpc.mjs'
@@ -8,7 +9,25 @@ type StartCommand = Extract<WorkerCommand, { command: 'start' }>
 type UnknownEvidence = Extract<RuntimeEvidence, { outcome: 'unknown' }>
 type Diagnostics = NonNullable<WorkerReport['diagnostics']>
 type Phase = 'starting' | 'running'
+export type ProgressChannel = 'thinking' | 'answer'
 const maxAnswerBytes = 1024 * 1024
+const maxProgressDeltaBytes = 2048
+const maxThinkingBytes = 64 * 1024
+const maxStreamedAnswerBytes = 512 * 1024
+const progressFlushMs = 120
+
+function takeUtf8(text: string, maxBytes: number): [string, string] {
+  if (Buffer.byteLength(text) <= maxBytes) return [text, '']
+  let bytes = 0
+  let index = 0
+  for (const character of text) {
+    const size = Buffer.byteLength(character)
+    if (bytes + size > maxBytes) break
+    bytes += size
+    index += character.length
+  }
+  return [text.slice(0, index), text.slice(index)]
+}
 
 const unknown = (reason: UnknownEvidence['reason']): UnknownEvidence => ({ outcome: 'unknown', evidence: 'unconfirmed', reason })
 const notStarted = (code: Extract<RuntimeEvidence, { evidence: 'not_started' }>['code']): RuntimeEvidence =>
@@ -19,13 +38,14 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 
 export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: Phase) => void, {
-  find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent,
+  find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent, onProgress,
   setupMs = 15_000, executionMs = 120_000, stopMs = 5_000, exitGraceMs = 1500,
 }: {
   find?: typeof findPi
   locateGateway?: typeof locatePiGateway
   launch?: typeof launchPi
   parent?: string
+  onProgress?: (channel: ProgressChannel, delta: string) => void
   setupMs?: number
   executionMs?: number
   stopMs?: number
@@ -46,6 +66,41 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
   let reportedRunning = false
   let settle!: () => void
   const settlement = new Promise<void>(resolve => { settle = resolve })
+  const pendingProgress: Record<ProgressChannel, string> = { thinking: '', answer: '' }
+  const streamedProgress: Record<ProgressChannel, string> = { thinking: '', answer: '' }
+  const streamedBytes: Record<ProgressChannel, number> = { thinking: 0, answer: 0 }
+  let progressTimer: ReturnType<typeof setTimeout> | undefined
+
+  function flushProgress() {
+    if (progressTimer !== undefined) {
+      clearTimeout(progressTimer)
+      progressTimer = undefined
+    }
+    for (const channel of ['thinking', 'answer'] as const) {
+      while (pendingProgress[channel]) {
+        const [chunk, rest] = takeUtf8(pendingProgress[channel], maxProgressDeltaBytes)
+        if (!chunk) break
+        pendingProgress[channel] = rest
+        try {
+          onProgress?.(channel, chunk)
+        } catch {
+          // Progress is a best-effort preview; delivery evidence never depends on it.
+        }
+      }
+    }
+  }
+
+  function pushProgress(channel: ProgressChannel, delta: string) {
+    if (!onProgress || !delta || settled !== undefined) return
+    const limit = channel === 'thinking' ? maxThinkingBytes : maxStreamedAnswerBytes
+    const [piece] = takeUtf8(delta, limit - streamedBytes[channel])
+    if (!piece) return
+    streamedBytes[channel] += Buffer.byteLength(piece)
+    streamedProgress[channel] += piece
+    pendingProgress[channel] += piece
+    if (Buffer.byteLength(pendingProgress[channel]) >= maxProgressDeltaBytes) flushProgress()
+    else progressTimer ??= setTimeout(flushProgress, progressFlushMs)
+  }
 
   function reportRunning() {
     if (!reportedRunning && !interrupt && (disposition === 'started' || (disposition === 'queued' && nativeStarted))) {
@@ -61,16 +116,26 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         nativeStarted = true
         reportRunning()
         break
+      case 'message_update': {
+        const update = object(event.assistantMessageEvent)
+        const delta = update?.delta
+        if (typeof delta !== 'string') break
+        if (update?.type === 'thinking_delta') pushProgress('thinking', delta)
+        else if (update?.type === 'text_delta') pushProgress('answer', delta)
+        break
+      }
       case 'message_end': {
         const message = object(event.message)
         toolUsed ||= message?.role === 'toolResult'
         if (message?.role === 'assistant') {
           const parts = Array.isArray(message.content) ? message.content.map(object) : []
           toolUsed ||= message.stopReason === 'toolUse' || parts.some(part => part?.type === 'toolCall')
-          assistant = {
-            reason: message.stopReason,
-            text: parts.map(part => part?.type === 'text' && typeof part.text === 'string' ? part.text : '').join(''),
-          }
+          const thinking = parts.map(part => part?.type === 'thinking' && typeof part.thinking === 'string' ? part.thinking : '').join('')
+          const text = parts.map(part => part?.type === 'text' && typeof part.text === 'string' ? part.text : '').join('')
+          // Fill any gap when the provider sent final blocks without incremental deltas.
+          if (thinking.startsWith(streamedProgress.thinking)) pushProgress('thinking', thinking.slice(streamedProgress.thinking.length))
+          if (text.startsWith(streamedProgress.answer)) pushProgress('answer', text.slice(streamedProgress.answer.length))
+          assistant = { reason: message.stopReason, text }
         }
         break
       }
@@ -83,6 +148,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         nativeEnded = true
         break
       case 'agent_settled':
+        flushProgress()
         settled = event.aborted as boolean
         settle()
         break
@@ -155,6 +221,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         ? 'timeout' : rpc?.issue() ?? 'protocol_error'
       evidence = promptSent ? unknown(reason) : notStarted('rpc_setup_failed')
     }
+    flushProgress()
     finalizing = true
     if (!promptSent && interrupt) {
       evidence = { outcome: 'interrupted', evidence: 'stopped_before_prompt', interrupt_command_id: interrupt.id }

@@ -19,6 +19,7 @@ export function startWorker(options: WorkerOptions = {}) {
     let connected = true
     const worker = createPiWorker(generation, message => { if (connected) port.postMessage(message) }, {
       ...options, execution: { ...options.execution, parent },
+      onProgress: progress => { if (connected) port.postMessage(progress) },
     })
     port.on('message', ({ data }: Electron.MessageEvent) => {
       void worker.handle(data).then(response => {

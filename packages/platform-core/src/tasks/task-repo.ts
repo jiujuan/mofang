@@ -88,6 +88,15 @@ export type TaskTransition = { eventId: string; now: number } & (
   { state: 'Failed'; errorCode: string; phase?: 'preparation' | 'execution' | 'delivery' }
 )
 
+export interface ContentEvent {
+  id: string
+  type: 'assistant.thinking' | 'assistant.answer'
+  payloadJson: string
+  sourceKey: string
+  occurredAt: number
+  now: number
+}
+
 export interface TasksRepo {
   add(task: AcceptedTask): void
   findOwned(ownerId: string, taskId: string): TaskRecord | undefined
@@ -95,6 +104,7 @@ export interface TasksRepo {
   occupied(): TaskRecord | undefined
   eventSequence(sessionId: string, eventId: string): number | undefined
   events(task: TaskRecord, after: number, limit: number): Extract<SessionFrame, { kind: 'event' }>[]
+  appendContent(row: TaskRecord, event: ContentEvent): boolean
   interrupt(executionId: string): ExecutionCommandRecord | undefined
   markCommand(id: string, phase: string, previous: string, sent?: { generation: string; now: number }): void
   recordReceipt(receipt: ExecutionReceipt): boolean

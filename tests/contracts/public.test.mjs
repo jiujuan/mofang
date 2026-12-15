@@ -121,3 +121,14 @@ test('retransmission keeps the original execution and excludes private storage f
   assert.equal(contracts.artifactSchema.safeParse({ ...artifact, size_bytes: -1 }).success, false)
   assert.equal(contracts.deliveryListSchema.safeParse({ ...delivered, items: [artifact] }).success, false)
 })
+
+test('assistant stream events carry bounded deltas and remain ordinary session frames', () => {
+  const frame = (event_type, payload) => ({ ...finished, event: { ...finished.event, event_type, payload } })
+  for (const [event_type, payload] of [['assistant.thinking', { delta: '先分析问题。' }], ['assistant.answer', { delta: '# 标题\n\n正文' }]]) {
+    const sample = frame(event_type, payload)
+    assert.deepEqual(contracts.sessionFrameSchema.parse(sample), sample)
+    for (const bad of [{ delta: '' }, { delta: 'x'.repeat(4097) }, {}]) {
+      assert.equal(contracts.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false)
+    }
+  }
+})

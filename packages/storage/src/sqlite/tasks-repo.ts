@@ -92,6 +92,20 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
           }),
         }))
     },
+    appendContent(row, event) {
+      const db = database()
+      const sequence = row.session.lastSequence + 1
+      const inserted = db.insert(events).values({
+        id: event.id, sessionId: row.session.id, executionId: row.execution.id, sequence,
+        taskRevision: row.task.revision, eventVersion: 1, eventType: event.type, source: 'adapter',
+        sourceKey: event.sourceKey, payloadJson: event.payloadJson, occurredAt: event.occurredAt, receivedAt: event.now,
+      }).onConflictDoNothing({ target: [events.sessionId, events.source, events.sourceKey] }).run()
+      if (inserted.changes !== 1) return false
+      const cursor = db.update(sessions).set({ lastSequence: sequence })
+        .where(and(eq(sessions.id, row.session.id), eq(sessions.lastSequence, row.session.lastSequence))).run()
+      if (cursor.changes !== 1) throw new Error('Stale session sequence')
+      return true
+    },
     interrupt(executionId) {
       return database().select().from(commands).where(and(eq(commands.executionId, executionId), eq(commands.kind, 'interrupt'))).get()
     },

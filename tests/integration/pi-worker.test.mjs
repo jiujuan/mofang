@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { createPiWorker } from '../../packages/runtime/dist/runner/index.js'
 import { createRpcDecoder } from '../../packages/runtime/dist/adapters/pi-rpc/rpc-client.js'
 import { findPi, launchPi, routes } from '../../tooling/probes/pi-rpc.mjs'
-import { parseWorkerReport, parseWorkerResponse } from '../../packages/contracts/dist/internal/index.js'
+import { parseWorkerReport, parseWorkerResponse, workerProgressSchema } from '../../packages/contracts/dist/internal/index.js'
 import { mockGateway } from '../fixtures/runtime/pi/gateway.mjs'
 
 const peer = fileURLToPath(new URL('../fixtures/runtime/pi/worker-peer.mjs', import.meta.url))
@@ -16,7 +16,7 @@ const route = routes[0]
 const { AbortSignal } = globalThis
 const terminal = report => report.run.state === 'finished' || report.run.state === 'unknown'
 
-async function fixture(t, scenario, options = {}) {
+async function fixture(t, scenario, options = {}, onProgress) {
   const parent = await mkdtemp(join(await realpath(tmpdir()), 'mofang-worker-test-'))
   const scenarioPath = join(parent, 'peer.txt')
   await writeFile(scenarioPath, scenario)
@@ -29,7 +29,7 @@ async function fixture(t, scenario, options = {}) {
   }, { execution: {
     parent, find: async () => ({ entry: peer, version: '1.10.0' }),
     locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }), ...options,
-  } })
+  }, ...(onProgress ? { onProgress } : {}) })
   t.after(async () => {
     await worker.close()
     await rm(parent, { recursive: true, force: true })
@@ -70,7 +70,7 @@ async function fixture(t, scenario, options = {}) {
   async function clean() {
     assert.equal((await readdir(parent)).some(file => file.startsWith('mofang-pi-')), false)
   }
-  return { command, start, followup, worker, reports, waitReport, observed, clean, parent }
+  return { command, start, followup, worker, reports, waitReport, observed, clean, parent, generation }
 }
 
 test('start deduplicates once per execution, resolves early events and uses a fresh private Pi process', async t => {
@@ -288,3 +288,29 @@ test('installed Pi completes, fails on limit or stops through loopback with one 
       })
     }
   })
+
+test('streams thinking and answer previews separately from run reports', async t => {
+  const progress = []
+  const f = await fixture(t, 'stream', {}, item => progress.push(item))
+  const a = f.start()
+  const response = await f.worker.handle(a)
+  assert.equal(parseWorkerResponse(response, a)?.ok, true)
+  const final = await f.waitReport(a)
+  assert.deepEqual(final.run, { state: 'finished', evidence: {
+    outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '## 标题\n\n正文内容',
+  } })
+  assert.ok(progress.length >= 2)
+  for (const item of progress) {
+    assert.deepEqual(workerProgressSchema.parse(item), item)
+    assert.equal(item.generation, f.generation)
+    assert.equal(item.command_id, a.command_id)
+    assert.equal(item.execution_id, a.execution_id)
+    assert.equal(item.revision, a.revision)
+  }
+  const joined = channel => progress.filter(item => item.channel === channel).map(item => item.delta).join('')
+  assert.equal(joined('thinking'), '先分析问题。')
+  assert.equal(joined('answer'), '## 标题\n\n正文内容')
+  assert.equal(new Set(progress.map(item => item.source_key)).size, progress.length)
+  assert.ok(f.reports.every(report => report.kind === 'worker.report'))
+  assert.doesNotMatch(JSON.stringify(f.reports), /先分析问题/)
+})

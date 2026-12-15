@@ -1,5 +1,6 @@
 import {
-  parseWorkerResponse, workerReportSchema, workerResponseSchema, type WorkerCommand, type WorkerRunState,
+  parseWorkerResponse, workerProgressSchema, workerReportSchema, workerResponseSchema, type WorkerCommand,
+  type WorkerProgress, type WorkerRunState,
 } from '@mofang/contracts/internal'
 import type { WorkspaceDependencies } from '../application/workspaces.js'
 import type { LocalTransaction } from '../dependencies.js'
@@ -93,7 +94,30 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
     })
   }
 
+  function recordProgress(progress: WorkerProgress) {
+    const peer = connection()
+    if (!peer || progress.generation !== peer.generation) return
+    const now = clock()
+    const occurredAt = Date.parse(progress.occurred_at)
+    transaction(({ tasks }) => {
+      const row = tasks.occupied()
+      if (!row || row.execution.id !== progress.execution_id || row.start.id !== progress.command_id ||
+          row.start.generation !== peer.generation || row.start.revision !== progress.revision ||
+          !['Starting', 'Running'].includes(row.execution.state)) return
+      tasks.appendContent(row, {
+        id: newId(), type: progress.channel === 'thinking' ? 'assistant.thinking' : 'assistant.answer',
+        payloadJson: JSON.stringify({ delta: progress.delta }), sourceKey: progress.source_key,
+        occurredAt: Number.isFinite(occurredAt) ? occurredAt : now, now,
+      })
+    })
+  }
+
   function receive(raw: unknown) {
+    const progress = workerProgressSchema.safeParse(raw)
+    if (progress.success) {
+      recordProgress(progress.data)
+      return
+    }
     const peer = connection()
     if (!peer) return
     const report = workerReportSchema.safeParse(raw)
