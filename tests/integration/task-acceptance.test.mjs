@@ -538,8 +538,13 @@ test('continuation appends one turn atomically, replays the original turn and bl
     [1, first.turn_id, first.execution_id, 'execution_failed'],
     [2, second.turn_id, second.execution_id, 'pending'],
   ])
-  assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.continue', idempotency_key: 'continue-1' })).data,
-    { status: 'found', resource: { operation: 'tasks.continue', task_id: first.task_id } })
+  const continuationLookup = (key, source = host) => source.call('requests.lookup', {
+    operation: 'tasks.continue', idempotency_key: key,
+  })
+  const foundContinuation = ({ task_id, turn_id, execution_id }) => ({
+    status: 'found', resource: { operation: 'tasks.continue', task_id, turn_id, execution_id },
+  })
+  assert.deepEqual((await continuationLookup('continue-1')).data, foundContinuation(second))
 
   env.useProbe(async () => { assert.fail('Replays must not probe') })
   const probeCount = env.lookups()
@@ -571,8 +576,9 @@ test('continuation appends one turn atomically, replays the original turn and bl
   assert.deepEqual((await host.call('tasks.continue', continueInput(first, '补充要求'), metadata('continue-1'))).data, second)
   assert.deepEqual((await host.call('tasks.get', { task_id: first.task_id })).data.turn_summaries.map(turn => turn.turn_no),
     [1, 2, 3])
-  assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.continue', idempotency_key: 'continue-1' })).data,
-    { status: 'found', resource: { operation: 'tasks.continue', task_id: first.task_id } })
+  const reopened = env.open()
+  assert.deepEqual((await continuationLookup('continue-1', reopened)).data, foundContinuation(second))
+  assert.deepEqual((await continuationLookup('continue-2', reopened)).data, foundContinuation(third))
 })
 
 test('concurrent different continuations accept only one turn and same-key retries share the original receipt', async t => {

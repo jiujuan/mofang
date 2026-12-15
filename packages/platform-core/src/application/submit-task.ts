@@ -1,5 +1,5 @@
 import {
-  cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema, submitTaskOperation,
+  cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema, submitTaskOperation, taskReceiptSchema,
   type CommandMetadata, type getTaskOperation, type listTasksOperation, type recentTasksOperation,
   type lookupRequestOperation, type OperationInput, type OperationOutput, type SubmitTaskInput,
   type TaskReceipt, type sessionEventsOperation, type TaskView,
@@ -206,8 +206,14 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         if (operation !== submitTaskOperation.name && operation !== cancelTaskOperation.name &&
             operation !== continueTaskOperation.name) throw new PlatformError('CAPABILITY_REQUIRED')
         const prior = tx.requests.find(actorId, operation, idempotency_key)
-        const row = prior && tx.tasks.findOwned(actorId, prior.resourceId)
+        if (!prior) return { status: 'not_found' }
+        const row = tx.tasks.findOwned(actorId, prior.resourceId)
         if (!row || !tx.workspaces.findOwned(actorId, row.task.workspaceId)) return { status: 'not_found' }
+        if (operation === continueTaskOperation.name) {
+          const { task_id, turn_id, execution_id } = taskReceiptSchema.parse(JSON.parse(prior.receiptJson))
+          if (task_id !== row.task.id || turn_id === undefined) throw new PlatformError('INTERNAL_ERROR')
+          return { status: 'found', resource: { operation, task_id, turn_id, execution_id } }
+        }
         return { status: 'found', resource: { operation, task_id: row.task.id } }
       })
     },

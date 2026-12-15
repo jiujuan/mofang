@@ -116,9 +116,14 @@ test('request lookup exposes only resources for allowed idempotent commands', ()
   assert.deepEqual(api.lookupRequestOperation.output.parse({ status: 'not_found' }), { status: 'not_found' })
   const continuationLookup = { operation: 'tasks.continue', idempotency_key: 'continue-17' }
   assert.deepEqual(api.lookupRequestOperation.input.parse(continuationLookup), continuationLookup)
-  assert.deepEqual(api.lookupRequestOperation.output.parse({
-    status: 'found', resource: { operation: 'tasks.continue', task_id: 'T-17' },
-  }), { status: 'found', resource: { operation: 'tasks.continue', task_id: 'T-17' } })
+  const continuationResource = { operation: 'tasks.continue', task_id: 'T-17', turn_id: 'U-2', execution_id: 'E-2' }
+  const continuationOutput = { status: 'found', resource: continuationResource }
+  assert.deepEqual(api.lookupRequestOperation.output.parse(continuationOutput), continuationOutput)
+  for (const field of ['turn_id', 'execution_id']) {
+    const resource = { ...continuationResource }
+    delete resource[field]
+    assert.equal(api.lookupRequestOperation.output.safeParse({ status: 'found', resource }).success, false)
+  }
   for (const modified of [{ operation: 'tasks.inspect' }, { operation: 'artifacts.issueTicket' }, { actor_id: 'other' }]) {
     assert.equal(api.lookupRequestOperation.input.safeParse({ ...input, ...modified }).success, false)
   }

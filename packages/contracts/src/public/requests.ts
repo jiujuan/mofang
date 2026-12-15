@@ -13,8 +13,14 @@ const lookupOperationSchema = z.enum([
 const requestResourceSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal([createWorkspaceOperation.name, renameWorkspaceOperation.name]), workspace_id: idSchema }),
   z.object({
-    operation: z.literal([submitTaskOperation.name, cancelTaskOperation.name, continueTaskOperation.name]),
+    operation: z.literal([submitTaskOperation.name, cancelTaskOperation.name]),
     task_id: idSchema,
+  }),
+  z.object({
+    operation: z.literal(continueTaskOperation.name),
+    task_id: idSchema,
+    turn_id: idSchema,
+    execution_id: idSchema,
   }),
 ])
 
