@@ -320,6 +320,7 @@ async function checkWorkspaceBridge(window: BrowserWindow) {
     const denied = await otherWindow.webContents.executeJavaScript(`(async () => {
       const results = await Promise.all([window.desktop.listWorkspaces({}), window.desktop.listAgents({}),
         window.desktop.getAgentRunSummary({ agent_id: 'pi' }), window.desktop.listTasks({ workspace_id: 'space' }),
+        window.desktop.listRecentTasks({}),
         window.desktop.inspectTask({ task_id: 'other' }), window.desktop.listSessionEvents({ session_id: 'other' }),
         window.desktop.previewArtifact({ artifact_id: 'other' }), window.desktop.saveArtifactAs({ artifact_id: 'other' })])
       return results.every(result => !result.ok && result.error.code === 'ACCESS_DENIED')

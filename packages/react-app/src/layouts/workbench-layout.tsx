@@ -1,6 +1,6 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
-import { Box, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
+import { Box, ChevronDown, ChevronRight, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../ui/button.js'
 import { Modal } from '../ui/modal.js'
@@ -27,6 +27,9 @@ interface WorkbenchLayoutProps {
   workspaceDrawer: boolean
   onWorkspaceDrawer(open: boolean): void
   onCreateWorkspace: (() => void) | undefined
+  workspacesCollapsed: boolean
+  onToggleWorkspaces(): void
+  workspaceCount: number | undefined
   sidebar: ReactNode
   status: ReactNode
   children: ReactNode
@@ -35,7 +38,8 @@ interface WorkbenchLayoutProps {
 }
 
 export function WorkbenchLayout({
-  ready, workspace, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, sidebar, children, status, composer, context,
+  ready, workspace, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, workspacesCollapsed, onToggleWorkspaces,
+  workspaceCount, sidebar, children, status, composer, context,
 }: WorkbenchLayoutProps) {
   const sidebarCompact = useCompactPanel(sidebarMedia)
   const contextCompact = useCompactPanel(contextMedia)
@@ -65,11 +69,28 @@ export function WorkbenchLayout({
 
   const sidebarPanel = (
     <>
-      <header className="workbench-header px-3">
-        <h2 id={sidebarTitle} className="min-w-0 flex-1 text-sm font-semibold">工作空间</h2>
+      <header className="workbench-header px-2">
+        <h2 id={sidebarTitle} className="min-w-0 flex-1">
+          <button
+            type="button"
+            aria-expanded={!workspacesCollapsed}
+            aria-controls="workspace-list"
+            className="inline-flex h-7 max-w-full items-center gap-1 rounded-md px-1.5 text-sm font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
+            onClick={onToggleWorkspaces}
+          >
+            <span className="truncate">工作空间</span>
+            {workspacesCollapsed
+              ? <ChevronRight size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+              : <ChevronDown size={14} className="shrink-0 text-muted-foreground" aria-hidden />}
+          </button>
+        </h2>
+        {workspacesCollapsed && workspaceCount !== undefined && (
+          <span className="shrink-0 text-xs text-muted-foreground" aria-label={`${workspaceCount} 个工作空间`}>{workspaceCount}</span>
+        )}
         {onCreateWorkspace && (
-          <Button type="button" className={compactIcon} aria-label="新建工作空间" title="新建工作空间" onClick={onCreateWorkspace}>
-            <Plus size={16} aria-hidden />
+          <Button type="button" className="size-7 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground hover:bg-hover hover:text-foreground"
+            aria-label="新建工作空间" title="新建工作空间" onClick={onCreateWorkspace}>
+            <Plus size={12} aria-hidden />
           </Button>
         )}
         {sidebarCompact && (

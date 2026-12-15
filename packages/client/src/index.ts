@@ -1,6 +1,6 @@
 import type {
   agentRunSummaryOperation, cancelTaskOperation, CommandMetadata, createWorkspaceOperation, getCapabilitiesOperation,
-  getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation,
+  getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation, recentTasksOperation,
   listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
   renameWorkspaceOperation, sessionEventsOperation, SessionFrame, SessionWatch, submitTaskOperation,
 } from '@mofang/contracts/public'
@@ -18,6 +18,7 @@ export interface PlatformClient {
   getAgentRunSummary: Query<typeof agentRunSummaryOperation>
   submitTask: Command<typeof submitTaskOperation>
   listTasks: Query<typeof listTasksOperation>
+  listRecentTasks: Query<typeof recentTasksOperation>
   getTask: Query<typeof getTaskOperation>
   cancelTask: Command<typeof cancelTaskOperation>
   inspectTask: Query<typeof inspectTaskOperation>

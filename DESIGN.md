@@ -887,11 +887,12 @@ Header:
 
 Workspace section:
 
-- Section label: `工作区`.
+- Section label: `工作空间`, clickable to collapse or expand the workspace list; the chevron points down when expanded and right when collapsed, and the workspace count appears beside it while collapsed. The add-workspace `+` uses a 12px icon (2px shorter than the 14px title text) and stays separate from the toggle.
 - Add workspace action.
 - Workspace row with folder icon, workspace name, add-task action (`+`, neutral gray hover fill), and more menu (`⋮`) whose popup contains `修改工作空间` with a pencil icon.
 - Each workspace row toggles its own nested task list. Clicking the active workspace expands or collapses its list; clicking another workspace selects it and expands its list, while other workspaces keep their current expanded or collapsed state.
 - Task rows show a single-line truncated title plus a status dot (running, delivered, failed, or cancelled); hovering the dot reveals the status label. Relative time is not shown.
+- A `最近` section below the workspace list aggregates tasks across all workspaces ordered by last update, without workspace names. It shows ten tasks at a time with `更多` and `收起` controls; the same selected task is highlighted in both the recent list and its workspace list. Its title toggles the recent list independently, defaults to expanded on each launch, and keeps its state in memory only.
 - Empty state text such as `暂无任务` when there are no tasks.
 
 Rules:

@@ -99,6 +99,7 @@ export interface TasksRepo {
   markCommand(id: string, phase: string, previous: string, sent?: { generation: string; now: number }): void
   recordReceipt(receipt: ExecutionReceipt): boolean
   listOwned(ownerId: string, workspaceId: string, after: TaskRecord | undefined, limit: number): TaskRecord[]
+  listRecentOwned(ownerId: string, after: TaskRecord | undefined, limit: number): TaskRecord[]
   deliveries(taskId: string): TaskReceipt['delivery_items']
   nextQueued(after: TaskRecord | undefined, now: number): TaskRecord | undefined
   change(task: TaskRecord, change: TaskTransition): void

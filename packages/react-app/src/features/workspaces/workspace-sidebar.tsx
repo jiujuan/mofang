@@ -1,4 +1,4 @@
-import { EllipsisVertical, Folder, FolderOpen, Pencil, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, EllipsisVertical, Folder, FolderOpen, Pencil, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Menu } from '@base-ui/react/menu'
@@ -15,21 +15,26 @@ interface WorkspaceSidebarProps {
   expanded(id: string): boolean
   onSelect(id: string): void
   onRename(workspace: WorkspaceListItem): void
+  workspacesCollapsed: boolean
   onNewTask(workspaceId: string): void
   tasks(workspaceId: string): ReactNode
+  recent: ReactNode
 }
 
-export function WorkspaceSidebar({ workspaces, refreshing, selected, expanded, onSelect, onRename, onNewTask, tasks }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({
+  workspaces, refreshing, selected, expanded, workspacesCollapsed, onSelect, onRename, onNewTask, tasks, recent,
+}: WorkspaceSidebarProps) {
+  const [recentCollapsed, setRecentCollapsed] = useState(false)
   return (
-    <div className="min-h-0 flex-1 overflow-auto px-2 pt-3 pb-4">
-      {!!workspaces?.length && (
-        <ul aria-label="工作空间列表" aria-busy={refreshing} className="space-y-1">
+    <div className="min-h-0 flex-1 overflow-auto px-2 pt-1 pb-4">
+      {!!workspaces?.length && !workspacesCollapsed && (
+        <ul id="workspace-list" aria-label="工作空间列表" aria-busy={refreshing} className="space-y-1">
           {workspaces.map(item => {
             const active = item.workspace_id === selected?.workspace_id
             const open = expanded(item.workspace_id)
             const Icon = open ? FolderOpen : Folder
             return (
-              <li key={item.workspace_id} className={cn('min-w-0 rounded-md', active && 'bg-selected')}>
+              <li key={item.workspace_id} className="min-w-0 rounded-md">
                 <div className="flex min-w-0 items-center gap-0.5 px-1">
                   <Button
                     type="button"
@@ -37,7 +42,7 @@ export function WorkspaceSidebar({ workspaces, refreshing, selected, expanded, o
                     aria-expanded={open}
                     aria-controls={open ? `workspace-tasks-${item.workspace_id}` : undefined}
                     data-workspace-id={item.workspace_id}
-                    className={cn('h-9 min-w-0 flex-1 justify-start gap-2 border-transparent bg-transparent px-1.5 py-0', active && 'font-medium text-primary hover:bg-selected')}
+                    className={cn('h-9 min-w-0 flex-1 justify-start gap-2 border-transparent bg-transparent px-1.5 py-0 hover:bg-hover', active && 'font-medium text-primary')}
                     title={item.name}
                     onClick={() => onSelect(item.workspace_id)}
                   >
@@ -56,7 +61,7 @@ export function WorkspaceSidebar({ workspaces, refreshing, selected, expanded, o
                   <WorkspaceMenu name={item.name} onRename={() => onRename(item)} />
                 </div>
                 {open && (
-                  <div id={`workspace-tasks-${item.workspace_id}`} className="pb-1 pl-6 pr-1" aria-label={`${item.name} 的任务`}>
+                  <div id={`workspace-tasks-${item.workspace_id}`} className="pb-1" aria-label={`${item.name} 的任务`}>
                     {tasks(item.workspace_id)}
                   </div>
                 )}
@@ -64,6 +69,25 @@ export function WorkspaceSidebar({ workspaces, refreshing, selected, expanded, o
             )
           })}
         </ul>
+      )}
+      {recent && (
+        <section aria-label="最近任务" className="mt-4">
+          <h3>
+            <button
+              type="button"
+              aria-expanded={!recentCollapsed}
+              aria-controls="recent-task-list"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-sm font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={() => setRecentCollapsed(value => !value)}
+            >
+              <span>最近</span>
+              {recentCollapsed
+                ? <ChevronRight size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+                : <ChevronDown size={14} className="shrink-0 text-muted-foreground" aria-hidden />}
+            </button>
+          </h3>
+          {!recentCollapsed && <div id="recent-task-list" className="mt-1">{recent}</div>}
+        </section>
       )}
     </div>
   )

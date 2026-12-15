@@ -7,6 +7,7 @@ import { mergeEvents, newestSnapshot } from './task-progress.js'
 
 type EventFrame = Extract<SessionFrame, { kind: 'event' }>
 export const taskListKey = (workspace: string | undefined) => ['tasks', 'list', workspace] as const
+export const recentTasksKey = ['tasks', 'recent'] as const
 export const taskKey = (id: string | undefined) => ['tasks', 'detail', id] as const
 export const deliveryKey = (id: string | undefined) => ['deliveries', id] as const
 const historyKey = (session: string | undefined) => ['sessions', 'history', session] as const
@@ -25,6 +26,16 @@ export function useTaskList(client: PlatformClient, workspace: string | undefine
       if (!workspace) throw new Error('Missing workspace')
       return client.listTasks({ workspace_id: workspace, ...(pageParam ? { cursor: pageParam } : {}) })
     },
+    getNextPageParam: page => page.next_cursor,
+    retry: false,
+    refetchInterval: query => query.state.data?.pages.some(page => page.items.some(task => task.task_result === 'pending')) ? 1500 : false,
+  })
+}
+
+export function useRecentTasks(client: PlatformClient, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: recentTasksKey, enabled, initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => client.listRecentTasks({ limit: 10, ...(pageParam ? { cursor: pageParam } : {}) }),
     getNextPageParam: page => page.next_cursor,
     retry: false,
     refetchInterval: query => query.state.data?.pages.some(page => page.items.some(task => task.task_result === 'pending')) ? 1500 : false,
@@ -93,6 +104,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
     function refresh() {
       void cache.invalidateQueries({ queryKey: taskKey(id) })
       void cache.invalidateQueries({ queryKey: taskListKey(workspace) })
+      void cache.invalidateQueries({ queryKey: recentTasksKey })
       void cache.invalidateQueries({ queryKey: deliveryKey(id) })
     }
     return client.watchSession({ session_id: session, after_event_id: initial.event_cursor.event_id }, frame => {
@@ -120,6 +132,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
           cache.removeQueries({ queryKey: historyKey(session) })
           cache.removeQueries({ queryKey: deliveryKey(id) })
           void cache.invalidateQueries({ queryKey: taskListKey(workspace) })
+          void cache.invalidateQueries({ queryKey: recentTasksKey })
           break
         case 'error':
           setStream(previous => ({ ...previous, error: frame.error.message + ' 诊断编号 ' + frame.error.diagnostic_id }))

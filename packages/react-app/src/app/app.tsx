@@ -13,8 +13,9 @@ import { useTaskSubmission } from '../features/task-create/use-task-submission.j
 import { DeliveryPanel } from '../features/deliveries/delivery-panel.js'
 import { ExecutionSummary, TaskHistory } from '../features/task-detail/task-details.js'
 import { WorkspaceTasks } from '../features/task-detail/task-list.js'
+import { RecentTasks } from '../features/task-detail/recent-tasks.js'
 import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
-import { taskListKey, useTaskDetail, useTaskList } from '../features/task-detail/use-tasks.js'
+import { recentTasksKey, taskListKey, useTaskDetail, useTaskList } from '../features/task-detail/use-tasks.js'
 import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
 
@@ -37,6 +38,7 @@ function Workbench({ client, files }: AppProps) {
   const [workspaceDrawer, setWorkspaceDrawer] = useState(false)
   const [selectedTasks, setSelectedTasks] = useState<Partial<Record<string, string>>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [workspacesCollapsed, setWorkspacesCollapsed] = useState(false)
   const navigation = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const workspace = status.localReady && !spaces.query.isError ? spaces.selected : undefined
@@ -50,6 +52,7 @@ function Workbench({ client, files }: AppProps) {
   const refreshCatalog = () => void status.refreshCatalog()
   const submission = useTaskSubmission(client, (space, task, originalNavigation) => {
     void cache.invalidateQueries({ queryKey: taskListKey(space) })
+    void cache.invalidateQueries({ queryKey: recentTasksKey })
     setExpanded(previous => ({ ...previous, [space]: true }))
     if (originalNavigation === navigation.current) setSelectedTasks(previous => ({ ...previous, [space]: task }))
   }, refreshCatalog)
@@ -94,10 +97,12 @@ function Workbench({ client, files }: AppProps) {
   }
 
   function selectTaskIn(target: string, id: string) {
-    if (target !== workspaceId) spaces.select(target)
-    navigation.current++
+    if (target !== workspaceId) switchWorkspace(target)
+    else {
+      navigation.current++
+      setWorkspaceDrawer(false)
+    }
     setSelectedTasks(previous => ({ ...previous, [target]: id }))
-    setWorkspaceDrawer(false)
   }
 
   function startNewTask(id: string) {
@@ -121,12 +126,16 @@ function Workbench({ client, files }: AppProps) {
         workspaceDrawer={workspaceDrawer}
         onWorkspaceDrawer={setWorkspaceDrawer}
         onCreateWorkspace={ready ? () => setEditor({ kind: 'create' }) : undefined}
+        workspacesCollapsed={workspacesCollapsed}
+        onToggleWorkspaces={() => setWorkspacesCollapsed(value => !value)}
+        workspaceCount={ready ? spaces.query.data?.length : undefined}
         sidebar={
           <WorkspaceSidebar
             workspaces={ready ? spaces.query.data ?? [] : undefined}
             refreshing={spaces.query.isFetching}
             selected={workspace}
             expanded={isExpanded}
+            workspacesCollapsed={workspacesCollapsed}
             onSelect={selectWorkspace}
             onRename={item => setEditor({ kind: 'rename', workspace: item })}
             onNewTask={startNewTask}
@@ -134,9 +143,12 @@ function Workbench({ client, files }: AppProps) {
               <WorkspaceTasks
                 client={client}
                 workspaceId={id}
-                selectedId={selectedTasks[id]}
+                selectedId={id === workspaceId ? selectedTasks[id] : undefined}
                 onSelect={taskId => selectTaskIn(id, taskId)}
               />
+            )}
+            recent={ready && (
+              <RecentTasks client={client} selectedId={selectedTask} onSelect={selectTaskIn} />
             )}
           />
         }
@@ -195,6 +207,7 @@ function Workbench({ client, files }: AppProps) {
             await spaces.accept(saved, created)
             setEditor(null)
             if (created) {
+              setWorkspacesCollapsed(false)
               setExpanded(previous => ({
                 ...previous,
                 ...(workspaceId ? { [workspaceId]: previous[workspaceId] ?? true } : {}),

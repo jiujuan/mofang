@@ -207,6 +207,12 @@ test('task selectors are workspace-scoped and invalid requests never reach the p
   assert.equal(second.next_cursor, null)
   assert.deepEqual((await host.call('tasks.list', { workspace_id: other })).data.items.map(item => item.task_id), [cross.task_id])
   assert.equal((await host.call('tasks.list', { workspace_id: other, cursor: a.task_id })).error.code, 'INVALID_CURSOR')
+  const recent = (await host.call('tasks.recent', { limit: 2 })).data
+  assert.equal(recent.items.length, 2)
+  const recentRest = (await host.call('tasks.recent', { limit: 2, cursor: recent.next_cursor })).data
+  assert.equal(recentRest.next_cursor, null)
+  assert.deepEqual([...recent.items, ...recentRest.items].map(item => item.task_id), [a.task_id, b.task_id, cross.task_id].sort().reverse())
+  assert.equal((await host.call('tasks.recent', { cursor: 'missing' })).error.code, 'INVALID_CURSOR')
   assert.equal((await host.call('tasks.get', { task_id: a.task_id }, undefined, null)).error.code, 'SESSION_EXPIRED')
   assert.equal((await host.call('tasks.get', { task_id: 'guessed' })).error.code, 'RESOURCE_NOT_FOUND')
   assert.equal((await host.call('tasks.submit', { ...own, workspace_id: 'foreign' }, metadata('first'))).error.code, 'RESOURCE_NOT_FOUND')

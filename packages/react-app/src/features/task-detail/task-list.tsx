@@ -1,9 +1,42 @@
 import type { PlatformClient } from '@mofang/client'
+import type { TaskReceipt } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { cn } from '../../lib/utils.js'
 import { taskStatus, taskStatusTone } from './task-progress.js'
 import type { TaskStatusTone } from './task-progress.js'
 import { taskAccessError, useTaskList } from './use-tasks.js'
+
+const toneDot: Record<TaskStatusTone, string> = {
+  running: 'bg-primary',
+  success: 'bg-emerald-500',
+  danger: 'bg-red-500',
+  neutral: 'bg-muted-foreground/40',
+}
+
+type TaskRowItem = Pick<TaskReceipt, 'execution_state' | 'task_result'> & { task_id: string, goal: string }
+
+interface TaskRowProps {
+  task: TaskRowItem
+  selected: boolean
+  indent?: boolean
+  onSelect(): void
+}
+
+export function TaskRow({ task, selected, indent = false, onSelect }: TaskRowProps) {
+  const status = taskStatus(task)
+  const tone = taskStatusTone(task)
+  return (
+    <Button type="button" data-task-id={task.task_id} aria-current={selected ? 'true' : undefined}
+      title={task.goal} onClick={onSelect}
+      className={cn('w-full min-w-0 justify-start gap-2 border-transparent bg-transparent py-1.5 text-left', indent ? 'pl-8 pr-2' : 'px-2', selected ? 'bg-selected text-primary hover:bg-selected' : 'hover:bg-hover')}>
+      <span className="min-w-0 flex-1 truncate text-xs font-medium">{task.goal}</span>
+      <span role="img" aria-label={`状态：${status}`} title={status} data-status-tone={tone}
+        className="grid size-3.5 shrink-0 place-items-center">
+        <span className={cn('size-1.5 rounded-full', toneDot[tone], tone === 'running' && 'animate-pulse')} />
+      </span>
+    </Button>
+  )
+}
 
 interface WorkspaceTasksProps {
   client: PlatformClient
@@ -14,23 +47,17 @@ interface WorkspaceTasksProps {
 
 export function WorkspaceTasks({ client, workspaceId, selectedId, onSelect }: WorkspaceTasksProps) {
   const query = useTaskList(client, workspaceId)
-  return <TaskList query={query} selectedId={selectedId} onSelect={onSelect} />
-}
-
-const toneDot: Record<TaskStatusTone, string> = {
-  running: 'bg-primary',
-  success: 'bg-emerald-500',
-  danger: 'bg-red-500',
-  neutral: 'bg-muted-foreground/40',
+  return <TaskList query={query} selectedId={selectedId} indent onSelect={onSelect} />
 }
 
 interface TaskListProps {
   query: ReturnType<typeof useTaskList>
   selectedId: string | undefined
+  indent?: boolean
   onSelect(id: string): void
 }
 
-export function TaskList({ query, selectedId, onSelect }: TaskListProps) {
+export function TaskList({ query, selectedId, indent = false, onSelect }: TaskListProps) {
   const denied = taskAccessError(query.error)
   const tasks = denied ? [] : query.data?.pages.flatMap(page => page.items) ?? []
   const unique = new Map(tasks.map(task => [task.task_id, task]))
@@ -46,24 +73,11 @@ export function TaskList({ query, selectedId, onSelect }: TaskListProps) {
       {query.isSuccess && !unique.size && <p className="px-2 py-1 text-xs text-muted-foreground">暂无任务</p>}
       {!!unique.size && (
         <ul aria-label="任务列表" className="space-y-0.5">
-          {[...unique.values()].map(task => {
-            const selected = selectedId === task.task_id
-            const status = taskStatus(task)
-            const tone = taskStatusTone(task)
-            return (
-              <li key={task.task_id}>
-                <Button type="button" data-task-id={task.task_id} aria-current={selected ? 'true' : undefined}
-                  title={task.goal} onClick={() => onSelect(task.task_id)}
-                  className={cn('w-full min-w-0 justify-start gap-2 border-transparent bg-transparent px-2 py-1.5 text-left', selected ? 'bg-selected text-primary hover:bg-selected' : 'hover:bg-hover')}>
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium">{task.goal}</span>
-                  <span role="img" aria-label={`状态：${status}`} title={status} data-status-tone={tone}
-                    className="grid size-3.5 shrink-0 place-items-center">
-                    <span className={cn('size-1.5 rounded-full', toneDot[tone], tone === 'running' && 'animate-pulse')} />
-                  </span>
-                </Button>
-              </li>
-            )
-          })}
+          {[...unique.values()].map(task => (
+            <li key={task.task_id}>
+              <TaskRow task={task} selected={selectedId === task.task_id} indent={indent} onSelect={() => onSelect(task.task_id)} />
+            </li>
+          ))}
         </ul>
       )}
       {!denied && query.hasNextPage && <Button type="button" className="w-full px-2 py-1 text-xs" disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>加载更多</Button>}

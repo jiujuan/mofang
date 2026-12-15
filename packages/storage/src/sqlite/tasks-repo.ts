@@ -111,6 +111,12 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
       return query().where(and(eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), boundary))
         .orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
     },
+    listRecentOwned(ownerId, after, limit) {
+      const boundary = after && or(lt(tasks.updatedAt, after.task.updatedAt),
+        and(eq(tasks.updatedAt, after.task.updatedAt), lt(tasks.id, after.task.id)))
+      return query().where(and(eq(tasks.ownerId, ownerId), boundary))
+        .orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
+    },
     deliveries(taskId) {
       const rows = database().select({ key: deliveryItems.itemKey, required: deliveryItems.required, status: deliveryItems.status })
         .from(deliveryItems).where(eq(deliveryItems.taskId, taskId)).orderBy(asc(deliveryItems.itemKey)).all()

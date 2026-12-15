@@ -1,6 +1,6 @@
 import {
   cancelTaskOperation, mvpSubmitTaskSchema, submitTaskOperation, type CommandMetadata, type getTaskOperation,
-  type listTasksOperation, type lookupRequestOperation, type OperationInput, type OperationOutput,
+  type listTasksOperation, type recentTasksOperation, type lookupRequestOperation, type OperationInput, type OperationOutput,
   type SubmitTaskInput, type TaskReceipt, type sessionEventsOperation, type TaskView,
 } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
@@ -132,6 +132,17 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
         if (input.cursor && after?.task.workspaceId !== input.workspace_id) throw new PlatformError('INVALID_CURSOR')
         const limit = input.limit ?? 30
         const rows = tx.tasks.listOwned(actorId, input.workspace_id, after, limit + 1)
+        const now = clock()
+        const items = rows.slice(0, limit).map(row => taskListItem(row, now))
+        return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null }
+      })
+    },
+    listRecentTasks(session: LocalSession, input: OperationInput<typeof recentTasksOperation>): OperationOutput<typeof recentTasksOperation> {
+      return forMember(session, (tx, actorId) => {
+        const after = input.cursor ? tx.tasks.findOwned(actorId, input.cursor) : undefined
+        if (input.cursor && !after) throw new PlatformError('INVALID_CURSOR')
+        const limit = input.limit ?? 30
+        const rows = tx.tasks.listRecentOwned(actorId, after, limit + 1)
         const now = clock()
         const items = rows.slice(0, limit).map(row => taskListItem(row, now))
         return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null }

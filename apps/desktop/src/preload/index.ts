@@ -32,6 +32,7 @@ const desktop: DesktopBridge = {
   getAgentRunSummary: input => invoke(desktopOperations.getAgentRunSummary, input),
   submitTask: (input, metadata) => invoke(desktopOperations.submitTask, input, metadata),
   listTasks: input => invoke(desktopOperations.listTasks, input),
+  listRecentTasks: input => invoke(desktopOperations.listRecentTasks, input),
   getTask: input => invoke(desktopOperations.getTask, input),
   cancelTask: (input, metadata) => invoke(desktopOperations.cancelTask, input, metadata),
   inspectTask: input => invoke(desktopOperations.inspectTask, input),

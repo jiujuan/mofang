@@ -81,6 +81,11 @@ select:disabled {
   border-inline-end: 1px solid var(--border);
 }
 
+.workbench-sidebar .workbench-header {
+  border-bottom: 0;
+  min-height: 2.5rem;
+}
+
 .workbench-context {
   border-inline-start: 1px solid var(--border);
 }

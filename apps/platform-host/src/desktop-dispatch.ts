@@ -1,7 +1,7 @@
 import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
-  listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, getTaskOperation, cancelTaskOperation,
+  listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation,
   inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
   operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
@@ -55,6 +55,7 @@ export function createDesktopDispatch(
     ] : []),
     ...(tasks ? [
       register(submitTaskOperation, tasks.submitTask), register(listTasksOperation, tasks.listTasks),
+      register(recentTasksOperation, tasks.listRecentTasks),
       register(getTaskOperation, tasks.getTask), register(cancelTaskOperation, tasks.cancelTask),
       ...(executionEnabled ? [register(inspectTaskOperation, tasks.inspectTask),
         register(sessionEventsOperation, tasks.listSessionEvents)] : []),

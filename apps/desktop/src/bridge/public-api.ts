@@ -2,7 +2,7 @@ import type { HostFiles, PlatformClient } from '@mofang/client'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation,
-  cancelTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, sessionEventsOperation, submitTaskOperation,
+  cancelTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, recentTasksOperation, sessionEventsOperation, submitTaskOperation,
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
   renameWorkspaceOperation, type ApiError,
 } from '@mofang/contracts/public'
@@ -15,6 +15,7 @@ export const desktopOperations = {
   getAgentRunSummary: agentRunSummaryOperation,
   submitTask: submitTaskOperation,
   listTasks: listTasksOperation,
+  listRecentTasks: recentTasksOperation,
   getTask: getTaskOperation,
   cancelTask: cancelTaskOperation,
   inspectTask: inspectTaskOperation,
