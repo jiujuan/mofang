@@ -1,0 +1,106 @@
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type {
+  LeaseRecord, LeasesRepo, LeaseRequest, SlotHoldRecord, SlotScopeKind,
+} from '@mofang/platform-core/dependencies'
+import { leases, slotHolds } from './schema/execution.js'
+
+const SYSTEM_SCOPE_ID = 'local'
+
+function leaseRecord(row: typeof leases.$inferSelect): LeaseRecord {
+  return {
+    id: row.id, executionId: row.executionId, workerId: row.workerId, epoch: row.epoch,
+    claimedAt: row.claimedAt, heartbeatAt: row.heartbeatAt, expiresAt: row.expiresAt, releasedAt: row.releasedAt,
+  }
+}
+
+function holdRecord(row: typeof slotHolds.$inferSelect): SlotHoldRecord {
+  return {
+    leaseId: row.leaseId, scopeKind: row.scopeKind as SlotScopeKind, scopeId: row.scopeId,
+    slotNo: row.slotNo, releasedAt: row.releasedAt,
+  }
+}
+
+export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesRepo {
+  function freeSlot(db: BetterSQLite3Database, scopeKind: SlotScopeKind, scopeId: string, limit: number): number | undefined {
+    if (limit < 1) return undefined
+    const used = db.select({ slotNo: slotHolds.slotNo }).from(slotHolds)
+      .where(and(eq(slotHolds.scopeKind, scopeKind), eq(slotHolds.scopeId, scopeId), isNull(slotHolds.releasedAt))).all()
+    const occupied = new Set(used.map(row => row.slotNo))
+    for (let slotNo = 1; slotNo <= limit; slotNo++) {
+      if (!occupied.has(slotNo)) return slotNo
+    }
+    return undefined
+  }
+
+  return {
+    acquire(request: LeaseRequest) {
+      const db = database()
+      const live = db.select().from(leases)
+        .where(and(eq(leases.executionId, request.executionId), isNull(leases.releasedAt))).get()
+      if (live) throw new Error('Execution already holds a lease')
+      const scopes: { scopeKind: SlotScopeKind; scopeId: string; limit: number }[] = [
+        { scopeKind: 'system', scopeId: SYSTEM_SCOPE_ID, limit: request.limits.system },
+        { scopeKind: 'workspace', scopeId: request.workspaceId, limit: request.limits.workspace },
+        { scopeKind: 'engine', scopeId: request.engine, limit: request.limits.engine },
+      ]
+      const slots: { scopeKind: SlotScopeKind; scopeId: string; slotNo: number }[] = []
+      for (const scope of scopes) {
+        const slotNo = freeSlot(db, scope.scopeKind, scope.scopeId, scope.limit)
+        if (slotNo === undefined) return undefined
+        slots.push({ scopeKind: scope.scopeKind, scopeId: scope.scopeId, slotNo })
+      }
+      const prior = db.select({ epoch: sql<number>`coalesce(max(${leases.epoch}), 0)` }).from(leases)
+        .where(eq(leases.executionId, request.executionId)).get()
+      const epoch = (prior?.epoch ?? 0) + 1
+      db.insert(leases).values({
+        id: request.id, executionId: request.executionId, workerId: request.workerId, epoch,
+        claimedAt: request.now, heartbeatAt: request.now, expiresAt: request.expiresAt, releasedAt: null,
+      }).run()
+      for (const slot of slots) {
+        const inserted = db.insert(slotHolds).values({ leaseId: request.id, ...slot, releasedAt: null })
+          .onConflictDoNothing().run()
+        if (inserted.changes !== 1) {
+          // The partial unique index rejected a concurrent holder; undo this allocation in place.
+          db.delete(slotHolds).where(eq(slotHolds.leaseId, request.id)).run()
+          db.delete(leases).where(eq(leases.id, request.id)).run()
+          return undefined
+        }
+      }
+      const saved = db.select().from(leases).where(eq(leases.id, request.id)).get()
+      if (!saved) throw new Error('Lease allocation lost')
+      return leaseRecord(saved)
+    },
+    current(executionId) {
+      const row = database().select().from(leases)
+        .where(and(eq(leases.executionId, executionId), isNull(leases.releasedAt))).get()
+      return row ? leaseRecord(row) : undefined
+    },
+    holds(leaseId) {
+      return database().select().from(slotHolds).where(eq(slotHolds.leaseId, leaseId))
+        .orderBy(asc(slotHolds.scopeKind), asc(slotHolds.slotNo)).all().map(holdRecord)
+    },
+    live() {
+      return database().select().from(leases).where(isNull(leases.releasedAt))
+        .orderBy(asc(leases.claimedAt), asc(leases.id)).all().map(leaseRecord)
+    },
+    renew(executionId, now, expiresAt) {
+      const db = database()
+      const live = db.select().from(leases)
+        .where(and(eq(leases.executionId, executionId), isNull(leases.releasedAt))).get()
+      if (!live) return false
+      return db.update(leases).set({ heartbeatAt: now, expiresAt })
+        .where(eq(leases.id, live.id)).run().changes === 1
+    },
+    release(executionId, now) {
+      const db = database()
+      const live = db.select().from(leases)
+        .where(and(eq(leases.executionId, executionId), isNull(leases.releasedAt))).get()
+      if (!live) return false
+      db.update(leases).set({ releasedAt: now }).where(eq(leases.id, live.id)).run()
+      db.update(slotHolds).set({ releasedAt: now })
+        .where(and(eq(slotHolds.leaseId, live.id), isNull(slotHolds.releasedAt))).run()
+      return true
+    },
+  }
+}

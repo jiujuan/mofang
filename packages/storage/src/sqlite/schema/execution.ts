@@ -100,8 +100,6 @@ export const executions = sqliteTable('executions', {
   unique().on(t.id, t.taskId),
   unique().on(t.id, t.turnId),
   index('execution_queue').on(t.state, t.createdAt, t.id),
-  uniqueIndex('one_occupied_execution_slot').on(sql`(1)`).where(sql`${t.state} in (
-    'Preparing','Starting','Running','WaitingApproval','Interrupting','Recovering','Unknown','NeedsAttention','Finalizing')`),
   check('execution_attempt', sql`${t.attemptNo} = 1 and ${t.revision} > 0`),
   check('execution_state', sql`${t.state} in ('Queued','Preparing','Starting','Running','WaitingApproval',
     'Interrupting','Recovering','Unknown','NeedsAttention','Finalizing','Cancelled','Interrupted',
@@ -166,6 +164,41 @@ export const receipts = sqliteTable('receipts', {
   unique().on(t.generation, t.executionId, t.sourceKey),
   check('receipt_flags', sql`${t.accepted} in (0,1) and ${t.confirmedStopped} in (0,1)`),
   check('receipt_evidence', sql`json_valid(${t.evidenceJson})`),
+])
+
+// System / workspace / engine slots are reserved together by one lease (data design §5).
+export const leases = sqliteTable('leases', {
+  id: text('id').primaryKey(),
+  executionId: text('execution_id').notNull().references(() => executions.id),
+  workerId: text('worker_id').notNull(),
+  epoch: integer('epoch').notNull(),
+  claimedAt: integer('claimed_at').notNull(),
+  heartbeatAt: integer('heartbeat_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+  releasedAt: integer('released_at'),
+}, t => [
+  unique().on(t.executionId, t.epoch),
+  unique().on(t.id, t.executionId),
+  uniqueIndex('one_live_lease').on(t.executionId).where(sql`${t.releasedAt} is null`),
+  index('stale_leases').on(t.expiresAt).where(sql`${t.releasedAt} is null`),
+  check('lease_worker', sql`length(trim(${t.workerId})) between 1 and 512`),
+  check('lease_epoch', sql`${t.epoch} > 0`),
+  check('lease_times', sql`${t.heartbeatAt} >= ${t.claimedAt} and ${t.expiresAt} > ${t.claimedAt}`),
+  check('lease_release', sql`${t.releasedAt} is null or ${t.releasedAt} >= ${t.claimedAt}`),
+])
+
+export const slotHolds = sqliteTable('slot_holds', {
+  leaseId: text('lease_id').notNull().references(() => leases.id),
+  scopeKind: text('scope_kind').notNull(),
+  scopeId: text('scope_id').notNull(),
+  slotNo: integer('slot_no').notNull(),
+  releasedAt: integer('released_at'),
+}, t => [
+  primaryKey({ columns: [t.leaseId, t.scopeKind] }),
+  uniqueIndex('occupied_slot').on(t.scopeKind, t.scopeId, t.slotNo).where(sql`${t.releasedAt} is null`),
+  check('slot_scope_kind', sql`${t.scopeKind} in ('system','workspace','engine')`),
+  check('slot_scope_id', sql`length(trim(${t.scopeId})) between 1 and 512`),
+  check('slot_no', sql`${t.slotNo} >= 1`),
 ])
 
 // Native session identity is recorded separately from platform task identifiers (EX-002).

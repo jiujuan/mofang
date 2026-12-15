@@ -40,7 +40,15 @@ export {
   type UnsettledExecutionState, type PendingConfirmationState, type TerminalExecutionState,
   type ContinuationBlocker, type CancelDecision,
 } from './tasks/task-policy.js'
+export {
+  createScheduler, type Scheduler, type SchedulerDeps, type StartReceiver,
+} from './execution/scheduler.js'
 export { createTaskQueue } from './execution/task-queue.js'
+export {
+  acquireSlots, defaultLeaseTtlMs, defaultSlotLimits, holdsSlots, reclaimOrphanedSlots, releaseSlots, renewSlots,
+  slotHoldingStates, SYSTEM_SCOPE_ID,
+  type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits, type SlotScopeKind,
+} from './execution/lease.js'
 export { createExecutionControl } from './execution/execution-control.js'
 export { createResultDelivery, ResultFileError, type ResultDelivery } from './delivery/result-delivery.js'
 export type { ResultSource, RegisteredResult } from './delivery/deliveries-repo.js'

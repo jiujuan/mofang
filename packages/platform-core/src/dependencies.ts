@@ -7,10 +7,14 @@ import type { ModelRestrictionsRepo } from './catalog/model-access.js'
 import type { TasksRepo } from './tasks/task-repo.js'
 import type { DeliveriesRepo } from './delivery/deliveries-repo.js'
 import type { ContextRepo } from './context/context-repo.js'
+import type { LeasesRepo } from './execution/lease-repo.js'
 
 export type { LocalAccount } from './identity/identity-repo.js'
 export { runtimeOutcomeForExecution, taskResultForExecution } from './tasks/task.js'
 export { unsettledExecutionStates } from './tasks/task-policy.js'
+export type {
+  LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits, SlotScopeKind,
+} from './execution/lease-repo.js'
 export type {
   ContextExecutionRecord, ContextRepo, ContextSnapshotRecord, RuntimeSessionBindingInput,
   RuntimeSessionBindingRecord, TurnContextRequest,
@@ -33,6 +37,7 @@ export interface LocalTransaction {
   readonly tasks: TasksRepo
   readonly deliveries: DeliveriesRepo
   readonly context: ContextRepo
+  readonly leases: LeasesRepo
 }
 
 export type RunTransaction = <Result>(

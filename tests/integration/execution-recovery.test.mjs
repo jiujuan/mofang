@@ -48,7 +48,7 @@ async function setup(t) {
   }
   connect()
 
-  function open(hooks) {
+  function open(hooks, limits) {
     const storage = openStorage(filename, migrations, hooks)
     stores.push(storage.close)
     const deps = { transaction: storage.transaction, clock: () => now, newId: randomUUID, hash }
@@ -63,7 +63,7 @@ async function setup(t) {
       gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
     }) })
     const execution = createExecutionControl({
-      ...deps, queue: createTaskQueue({ ...deps, catalog }), connection: () => peer,
+      ...deps, queue: createTaskQueue({ ...deps, catalog, ...(limits ? { limits } : {}) }), connection: () => peer,
       stage(id, text, digest) {
         if (!stageAvailable) throw new Error('Fixture storage unavailable')
         stageCandidate(dir, id, text, digest)
@@ -72,14 +72,19 @@ async function setup(t) {
     const api = createTaskOperations({ ...deps, catalog, execution })
     return {
       storage, execution, api, session,
-      async submit(goal = '合成测试问题') {
+      async submit(goal = '合成测试问题', workspaceId) {
         const summary = await catalog.getAgentRunSummary(session, { agent_id: 'pi' })
         return api.submitTask(session, {
-          workspace_id: storage.workspaces.findDefault(session.actorId).id,
+          workspace_id: workspaceId ?? storage.workspaces.findDefault(session.actorId).id,
           agent_id: 'pi', expected_agent_version_id: summary.agent_version_id,
           model_binding_id: summary.model_candidates.find(candidate => candidate.selection.route === route).model_binding_id,
           input_refs: [], goal,
         }, metadata())
+      },
+      createWorkspace(name) {
+        return storage.transaction(tx => tx.workspaces.add({
+          id: randomUUID(), ownerId: session.actorId, name, createdAt: now,
+        }))
       },
       advance: () => execution.tick(session),
       get: task => api.getTask(session, { task_id: task.task_id }),
@@ -102,9 +107,9 @@ async function setup(t) {
     inspection: state => { inspection = state } }
 }
 
-test('one slot, durable stop before dispatch, duplicate evidence and cursor replay', async t => {
+test('single-slot limits, durable stop before dispatch, duplicate evidence and cursor replay', async t => {
   const env = await setup(t)
-  const host = env.open()
+  const host = env.open(undefined, { system: 1, workspace: 1, engine: 1 })
   const first = await host.submit()
   await Promise.all([host.advance(), host.advance()])
   const [start] = env.outgoing
@@ -140,6 +145,95 @@ test('one slot, durable stop before dispatch, duplicate evidence and cursor repl
   assert.equal(host.events(first, { after_event_id: second.event_cursor.event_id }).frames[0].kind, 'gap')
   assert.throws(() => host.api.listSessionEvents({ ...host.session, actorId: randomUUID() }, { session_id: first.session_id }),
     { code: 'SESSION_EXPIRED' })
+})
+
+test('two tasks in default and custom workspaces overlap and stopping one leaves the others running', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const first = await host.submit('并行一')
+  env.elapse(10)
+  const second = await host.submit('并行二')
+  const custom = host.createWorkspace('并发空间')
+  env.elapse(10)
+  const third = await host.submit('并行三', custom.id)
+  env.elapse(10)
+  const fourth = await host.submit('并行四', custom.id)
+  await host.advance()
+  const starts = env.outgoing.filter(command => command.command === 'start')
+  assert.equal(starts.length, 4)
+  const startOf = task => starts.find(command => command.execution_id === task.execution_id)
+  const firstStart = startOf(first)
+  const secondStart = startOf(second)
+  const thirdStart = startOf(third)
+  const fourthStart = startOf(fourth)
+  assert.ok(firstStart && secondStart && thirdStart && fourthStart)
+  for (const command of [firstStart, secondStart, thirdStart, fourthStart]) {
+    host.report(command, { state: 'running' })
+    env.elapse(10)
+  }
+  for (const task of [first, second, third, fourth]) {
+    assert.equal(host.get(task).execution_state, 'Running')
+  }
+  const active = host.get(first)
+  const stopping = host.stop(active, metadata())
+  assert.equal(stopping.execution_state, 'Interrupting')
+  await host.advance()
+  const interrupt = env.outgoing.find(command => command.command === 'interrupt' && command.execution_id === first.execution_id)
+  assert.ok(interrupt)
+  assert.equal(env.outgoing.filter(command => command.command === 'interrupt' &&
+    command.execution_id !== first.execution_id).length, 0)
+  host.report(interrupt, { state: 'finished', evidence: {
+    evidence: 'settled_aborted', outcome: 'interrupted', interrupt_command_id: interrupt.command_id,
+  } })
+  assert.equal(host.get(first).execution_state, 'Interrupted')
+  for (const task of [second, third, fourth]) {
+    assert.equal(host.get(task).execution_state, 'Running')
+  }
+  host.execution.receive({
+    kind: 'worker.progress', version: 1, generation: secondStart.generation, command_id: secondStart.command_id,
+    execution_id: second.execution_id, revision: secondStart.revision, source_key: 'second-progress',
+    occurred_at: new Date(Date.UTC(2026, 11, 15)).toISOString(), channel: 'answer', delta: '仍继续',
+  })
+  assert.equal(host.get(second).execution_state, 'Running')
+  host.report(secondStart, { state: 'finished', evidence: {
+    outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: '第二项完成',
+  } })
+  assert.equal(host.get(second).execution_state, 'Finalizing')
+  assert.equal(host.get(third).execution_state, 'Running')
+  assert.equal(host.get(fourth).execution_state, 'Running')
+  assert.equal(host.get(first).execution_state, 'Interrupted')
+})
+
+test('Unknown retains its slot until terminal evidence releases it for queued work', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const first = await host.submit('保留名额一')
+  const second = await host.submit('并行二')
+  env.elapse(10)
+  const third = await host.submit('等待名额三')
+  await host.advance()
+  const starts = () => env.outgoing.filter(command => command.command === 'start')
+  assert.equal(starts().length, 2)
+  assert.equal(host.get(third).execution_state, 'Queued')
+  const firstStart = starts().find(command => command.execution_id === first.execution_id)
+  const secondStart = starts().find(command => command.execution_id === second.execution_id)
+  host.report(firstStart, { state: 'running' })
+  host.report(secondStart, { state: 'running' })
+  host.report(firstStart, {
+    state: 'unknown', last_trusted_at: new Date(Date.UTC(2026, 11, 15)).toISOString(),
+    evidence: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'connection_lost' },
+  })
+  assert.equal(host.get(first).execution_state, 'Unknown')
+  await host.advance()
+  assert.equal(host.get(third).execution_state, 'Queued')
+  assert.equal(starts().length, 2)
+  host.report(firstStart, { state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'owned_process_exited', exit_code: 1, signal: null,
+  } })
+  assert.equal(host.get(first).execution_state, 'Failed')
+  await host.advance()
+  assert.equal(starts().length, 3)
+  assert.equal(starts()[2].execution_id, third.execution_id)
 })
 
 test('a natural finish during a stop stages one verified candidate and preserves the source after reopening', async t => {
@@ -178,7 +272,7 @@ test('timeout requires correlated cessation and missing stop evidence retains th
   for (const confirmed of [true, false]) {
     await t.test(confirmed ? 'confirmed timeout' : 'unconfirmed timeout', async t => {
       const env = await setup(t)
-      const host = env.open()
+      const host = env.open(undefined, { system: 1, workspace: 1, engine: 1 })
       const first = await host.submit()
       await host.advance()
       host.report(env.outgoing[0], { state: 'running' })

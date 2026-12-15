@@ -9,6 +9,7 @@ import { createAgentsRepo } from './agents-repo.js'
 import { createModelRestrictionsRepo } from './model-restrictions-repo.js'
 import { createContextRepo, createTasksRepo } from './tasks-repo.js'
 import { createDeliveriesRepo } from './deliveries-repo.js'
+import { createLeasesRepo } from './leases-repo.js'
 import { platformState } from './schema/identity.js'
 
 interface LocalStorage {
@@ -60,6 +61,7 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
             tasks: createTasksRepo(activeDatabase, sessionId => changedSessions.add(sessionId)),
             deliveries: createDeliveriesRepo(activeDatabase),
             context: createContextRepo(activeDatabase),
+            leases: createLeasesRepo(activeDatabase),
           })
           if (isThenable(value)) {
             // A mistakenly async callback may still finish later. Its repositories have expired.

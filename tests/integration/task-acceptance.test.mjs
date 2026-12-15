@@ -7,7 +7,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
-import { createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, createTaskQueue, initializePiPreset } from '../../packages/platform-core/dist/index.js'
+import {
+  acquireSlots, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, createTaskQueue,
+  initializePiPreset, reclaimOrphanedSlots, releaseSlots,
+} from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
@@ -69,7 +72,7 @@ async function fixture(t) {
   }
   const counts = () => sql(db => requestTableNames.map(table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n))
   return {
-    open, sql, counts, lookups: () => lookups, advance: ms => { time += ms },
+    open, sql, counts, lookups: () => lookups, now: () => time, advance: ms => { time += ms },
     useProbe: fn => { probe = fn },
   }
 }
@@ -86,8 +89,13 @@ function receiver() {
 }
 
 function fakeFinish(sql, receipt) {
-  // Simulate T08 committing terminal evidence to release the slot.
+  // Simulate T08 committing terminal evidence and returning the execution's slots.
   sql(db => db.transaction(() => {
+    const lease = db.prepare('SELECT id, claimed_at FROM leases WHERE execution_id = ? AND released_at IS NULL').get(receipt.execution_id)
+    if (lease) {
+      db.prepare('UPDATE leases SET released_at = claimed_at WHERE id = ?').run(lease.id)
+      db.prepare('UPDATE slot_holds SET released_at = ? WHERE lease_id = ?').run(lease.claimed_at, lease.id)
+    }
     db.prepare("UPDATE executions SET state = 'Failed', failure_phase = 'execution' WHERE id = ?").run(receipt.execution_id)
     db.prepare("UPDATE tasks SET result = 'execution_failed' WHERE id = ?").run(receipt.task_id)
     db.prepare("UPDATE turns SET status = 'execution_failed' WHERE id = ?").run(receipt.turn_id)
@@ -255,38 +263,122 @@ test('task selectors are workspace-scoped and invalid requests never reach the p
   assert.deepEqual(env.counts(), [4, 3, 3, 3, 12, 3, 3, 3])
 })
 
-test('single slot spans workspaces and queued cancellation permanently prevents B from reaching the receiver', async t => {
+test('multi-slot scheduler fills default and custom workspaces, queues overflow and cancels without dispatch', async t => {
   const env = await fixture(t)
   const host = env.open()
+  const another = env.open()
   const base = await taskInput(host)
   const a = await host.task.submitTask(host.session, { ...base, goal: 'A' }, metadata('A'))
   env.advance(10)
-  const workspace = (await host.call('workspaces.create', { name: '另一个执行空间' }, metadata('space'))).data.workspace_id
-  const b = await host.task.submitTask(host.session, { ...base, workspace_id: workspace, goal: 'B' }, metadata('B'))
+  const b = await host.task.submitTask(host.session, { ...base, goal: 'B' }, metadata('B'))
   env.advance(10)
-  const c = await host.task.submitTask(host.session, { ...base, goal: 'C' }, metadata('C'))
+  const e = await host.task.submitTask(host.session, { ...base, goal: 'E' }, metadata('E'))
+  env.advance(10)
+  const workspace = (await host.call('workspaces.create', { name: '另一个执行空间' }, metadata('space'))).data.workspace_id
+  const c = await host.task.submitTask(host.session, { ...base, workspace_id: workspace, goal: 'C' }, metadata('C'))
+  env.advance(10)
+  const d = await host.task.submitTask(host.session, { ...base, workspace_id: workspace, goal: 'D' }, metadata('D'))
   const sink = receiver()
-  const another = env.open()
   await Promise.all([host.queue.dispatchNext(host.session, sink), another.queue.dispatchNext(another.session, sink)])
-  assert.deepEqual(sink.sent.map(command => command.execution_id), [a.execution_id])
-  const aView = host.task.getTask(host.session, { task_id: a.task_id })
-  assert.equal(aView.execution_state, 'Starting')
-  assert.equal(aView.runtime_outcome, null)
-  const cancel = { task_id: b.task_id, expected_revision: 1 }
-  const stopped = await host.call('tasks.cancel', cancel, metadata('cancel-B'))
+  assert.deepEqual(sink.sent.map(command => command.execution_id).sort(),
+    [a, b, c, d].map(receipt => receipt.execution_id).sort())
+  assert.equal(new Set(sink.sent.map(command => command.command_id)).size, 4)
+  for (const receipt of [a, b, c, d]) {
+    assert.equal(host.task.getTask(host.session, { task_id: receipt.task_id }).execution_state, 'Starting')
+  }
+  assert.equal(host.task.getTask(host.session, { task_id: e.task_id }).execution_state, 'Queued')
+  env.sql(db => {
+    assert.equal(db.prepare('SELECT count(*) AS n FROM leases WHERE released_at IS NULL').get().n, 4)
+    const [left, right] = [host.workspace, workspace].sort()
+    assert.deepEqual(db.prepare('SELECT scope_kind, scope_id, slot_no FROM slot_holds WHERE released_at IS NULL ' +
+      'ORDER BY scope_kind, scope_id, slot_no').all(), [
+      { scope_kind: 'engine', scope_id: 'pi', slot_no: 1 },
+      { scope_kind: 'engine', scope_id: 'pi', slot_no: 2 },
+      { scope_kind: 'engine', scope_id: 'pi', slot_no: 3 },
+      { scope_kind: 'engine', scope_id: 'pi', slot_no: 4 },
+      { scope_kind: 'system', scope_id: 'local', slot_no: 1 },
+      { scope_kind: 'system', scope_id: 'local', slot_no: 2 },
+      { scope_kind: 'system', scope_id: 'local', slot_no: 3 },
+      { scope_kind: 'system', scope_id: 'local', slot_no: 4 },
+      { scope_kind: 'workspace', scope_id: left, slot_no: 1 },
+      { scope_kind: 'workspace', scope_id: left, slot_no: 2 },
+      { scope_kind: 'workspace', scope_id: right, slot_no: 1 },
+      { scope_kind: 'workspace', scope_id: right, slot_no: 2 },
+    ])
+  })
+  const cancel = { task_id: e.task_id, expected_revision: 1 }
+  const stopped = await host.call('tasks.cancel', cancel, metadata('cancel-E'))
   assert.equal(stopped.data.confirmed_stopped, true)
-  assert.deepEqual((await host.call('tasks.cancel', cancel, metadata('cancel-B'))).data, stopped.data)
-  assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.cancel', idempotency_key: 'cancel-B' })).data,
-    { status: 'found', resource: { operation: 'tasks.cancel', task_id: b.task_id } })
-  assert.equal((await host.call('tasks.cancel', { task_id: a.task_id, expected_revision: aView.revision }, metadata('cancel-A'))).error.code,
-    'CAPABILITY_REQUIRED')
-  fakeFinish(env.sql, a)
+  assert.equal(stopped.data.execution_state, 'Cancelled')
+  assert.deepEqual((await host.call('tasks.cancel', cancel, metadata('cancel-E'))).data, stopped.data)
+  assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.cancel', idempotency_key: 'cancel-E' })).data,
+    { status: 'found', resource: { operation: 'tasks.cancel', task_id: e.task_id } })
+  const f = await host.task.submitTask(host.session, { ...base, goal: 'F' }, metadata('F'))
   await host.queue.dispatchNext(host.session, sink)
-  assert.deepEqual(sink.sent.map(command => command.execution_id), [a.execution_id, c.execution_id])
+  assert.equal(sink.sent.length, 4)
+  fakeFinish(env.sql, a)
+  await Promise.all([host.queue.dispatchNext(host.session, sink), another.queue.dispatchNext(another.session, sink)])
+  assert.equal(sink.sent.length, 5)
+  assert.equal(sink.sent.at(-1).execution_id, f.execution_id)
+  await host.queue.dispatchNext(host.session, sink)
+  assert.equal(sink.sent.length, 5)
   const timeline = env.sql(db => db.prepare(`SELECT sequence, json_extract(payload_json,'$.execution_state') AS state
-    FROM events WHERE execution_id = ? ORDER BY sequence`).all(b.execution_id))
+    FROM events WHERE execution_id = ? ORDER BY sequence`).all(e.execution_id))
   assert.deepEqual(timeline, [{ sequence: 1, state: 'Queued' }, { sequence: 2, state: 'Cancelled' }])
-  assert.equal(env.sql(db => db.prepare('SELECT phase FROM commands WHERE execution_id = ?').get(b.execution_id).phase), 'voided')
+  assert.equal(env.sql(db => db.prepare('SELECT phase FROM commands WHERE execution_id = ?').get(e.execution_id).phase), 'voided')
+})
+
+test('engine slots are independent, Unknown and NeedsAttention keep holds, and orphaned holds are reclaimed', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const base = await taskInput(host)
+  const submitted = []
+  for (const goal of ['一', '二', '三']) {
+    submitted.push(await host.task.submitTask(host.session, { ...base, goal }, metadata(goal)))
+  }
+  const [first, second, third] = submitted
+  const limits = { system: 10, workspace: 10, engine: 1 }
+  const leaseA = host.storage.transaction(tx => acquireSlots(tx, {
+    id: 'L-pi-1', executionId: first.execution_id, workerId: 'worker', workspaceId: host.workspace,
+    engine: 'pi', now: env.now(), limits,
+  }))
+  assert.ok(leaseA)
+  assert.deepEqual(host.storage.transaction(tx => tx.leases.holds(leaseA.id)).map(hold => [hold.scopeKind, hold.scopeId, hold.slotNo]), [
+    ['engine', 'pi', 1], ['system', 'local', 1], ['workspace', host.workspace, 1],
+  ])
+  const leaseB = host.storage.transaction(tx => acquireSlots(tx, {
+    id: 'L-codex-1', executionId: second.execution_id, workerId: 'worker', workspaceId: host.workspace,
+    engine: 'codex', now: env.now(), limits,
+  }))
+  assert.ok(leaseB)
+  assert.deepEqual(host.storage.transaction(tx => tx.leases.holds(leaseB.id)).map(hold => [hold.scopeKind, hold.scopeId, hold.slotNo]), [
+    ['engine', 'codex', 1], ['system', 'local', 2], ['workspace', host.workspace, 2],
+  ])
+  assert.equal(host.storage.transaction(tx => acquireSlots(tx, {
+    id: 'L-pi-2', executionId: third.execution_id, workerId: 'worker', workspaceId: host.workspace,
+    engine: 'pi', now: env.now(), limits,
+  })), undefined)
+  env.sql(db => db.transaction(() => {
+    db.prepare("UPDATE executions SET state = 'Unknown', error_code = 'connection_lost' WHERE id = ?").run(first.execution_id)
+    db.prepare("UPDATE executions SET state = 'NeedsAttention' WHERE id = ?").run(second.execution_id)
+  })())
+  assert.equal(host.storage.transaction(tx => reclaimOrphanedSlots(tx, env.now())), 0)
+  assert.equal(host.storage.transaction(tx => tx.leases.live()).length, 2)
+  env.sql(db => db.prepare("UPDATE executions SET state = 'Failed', failure_phase = 'execution' WHERE id = ?").run(first.execution_id))
+  assert.equal(host.storage.transaction(tx => reclaimOrphanedSlots(tx, env.now())), 1)
+  assert.equal(host.storage.transaction(tx => tx.leases.current(first.execution_id)), undefined)
+  assert.ok(host.storage.transaction(tx => tx.leases.current(second.execution_id)))
+  const leaseC = host.storage.transaction(tx => acquireSlots(tx, {
+    id: 'L-pi-3', executionId: third.execution_id, workerId: 'worker', workspaceId: host.workspace,
+    engine: 'pi', now: env.now(), limits,
+  }))
+  assert.ok(leaseC)
+  assert.deepEqual(host.storage.transaction(tx => tx.leases.holds(leaseC.id)).map(hold => [hold.scopeKind, hold.scopeId, hold.slotNo]), [
+    ['engine', 'pi', 1], ['system', 'local', 1], ['workspace', host.workspace, 1],
+  ])
+  assert.equal(host.storage.transaction(tx => releaseSlots(tx, second.execution_id, env.now())), true)
+  assert.equal(host.storage.transaction(tx => releaseSlots(tx, second.execution_id, env.now())), false)
+  assert.equal(host.storage.transaction(tx => tx.leases.live()).length, 1)
 })
 
 test('a cancel during Preparing wins before durable send and a receiver failure never replays Sending', async t => {

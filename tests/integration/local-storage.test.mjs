@@ -121,10 +121,10 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 2)
-  assert.equal(count(db, '__drizzle_migrations'), 5)
+  assert.equal(count(db, '__drizzle_migrations'), 6)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 27)
+  assert.equal(tables.length, 29)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(db.pragma('foreign_key_check'), [])
 })
@@ -288,7 +288,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 5)
+  assert.equal(count(db, '__drizzle_migrations'), 6)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -363,11 +363,11 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 5)
+  assert.equal(count(upgraded, '__drizzle_migrations'), 6)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 27)
+  assert.equal(tables.length, 29)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(upgraded.prepare("SELECT * FROM tasks WHERE id = 'T-1'").get(), before.task)
   assert.deepEqual(upgraded.prepare("SELECT * FROM sessions WHERE id = 'S-1'").get(), before.session)
@@ -395,9 +395,10 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
     .all().map(row => row.name))
   for (const name of [
     'turns_by_task', 'turns_session_id_turn_no_unique', 'messages_by_session', 'input_usage',
-    'one_occupied_execution_slot', 'execution_queue', 'executions_turn_id_attempt_no_unique',
+    'execution_queue', 'executions_turn_id_attempt_no_unique', 'one_live_lease', 'stale_leases', 'occupied_slot',
     'one_fixed_snapshot', 'tasks_recent', 'events_session_id_sequence_unique',
   ]) assert.equal(indexes.has(name), true, name)
+  assert.equal(indexes.has('one_occupied_execution_slot'), false)
 
   // Replaying the migration backfills must not duplicate turns, messages or inputs.
   const migrationSql = await readFile(
@@ -538,10 +539,29 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
   addExecution.run('execution-2', 'task-2', 'session-2', 'turn-2', 'Queued')
   // A task is no longer one-to-one with executions: each turn owns its own execution attempt.
   addExecution.run('execution-1b', 'task-1', 'session-1', 'turn-1b', 'Succeeded')
+  // Multiple executions may occupy runtime capacity; slots are limited by leases instead of one global index.
   const occupy = db.prepare("UPDATE executions SET state = ? WHERE id = 'execution-2'")
-  for (const state of ['Starting', 'Recovering', 'Unknown', 'NeedsAttention', 'Finalizing']) {
-    assert.throws(() => occupy.run(state), unique)
-  }
+  for (const state of ['Starting', 'Recovering', 'Unknown', 'NeedsAttention', 'Finalizing']) occupy.run(state)
+  occupy.run('Queued')
+  const addLease = db.prepare(`INSERT INTO leases (id, execution_id, worker_id, epoch, claimed_at, heartbeat_at, expires_at)
+    VALUES (?, ?, 'worker', ?, 1, 1, 10)`)
+  const addHold = db.prepare('INSERT INTO slot_holds (lease_id, scope_kind, scope_id, slot_no) VALUES (?, ?, ?, ?)')
+  addLease.run('lease-1', 'execution-1', 1)
+  addLease.run('lease-2', 'execution-2', 1)
+  assert.throws(() => addLease.run('lease-dup', 'execution-1', 2), unique)
+  assert.throws(() => addLease.run('lease-epoch', 'execution-1', 1), unique)
+  assert.throws(() => addLease.run('lease-foreign', 'missing-execution', 1), foreignKey)
+  addHold.run('lease-1', 'system', 'local', 1)
+  addHold.run('lease-1', 'workspace', workspaceId, 1)
+  addHold.run('lease-1', 'engine', 'pi', 1)
+  assert.throws(() => addHold.run('lease-1', 'system', 'local', 1), unique)
+  assert.throws(() => addHold.run('lease-2', 'system', 'local', 1), unique)
+  assert.throws(() => addHold.run('lease-2', 'workspace', 'other-space', 0), { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addHold.run('lease-2', 'cluster', 'local', 1), { code: 'SQLITE_CONSTRAINT_CHECK' })
+  db.exec("UPDATE slot_holds SET released_at = 5 WHERE lease_id = 'lease-1' AND scope_kind = 'system'")
+  addHold.run('lease-2', 'system', 'local', 1)
+  db.exec("UPDATE leases SET released_at = 5 WHERE id = 'lease-1'")
+  addLease.run('lease-3', 'execution-1', 2)
   db.exec("UPDATE executions SET state = 'Succeeded' WHERE id = 'execution-1'")
   occupy.run('Recovering')
 

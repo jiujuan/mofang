@@ -94,6 +94,11 @@ function receiver() {
 
 function fakeFinish(sql, receipt) {
   sql(db => db.transaction(() => {
+    const lease = db.prepare('SELECT id, claimed_at FROM leases WHERE execution_id = ? AND released_at IS NULL').get(receipt.execution_id)
+    if (lease) {
+      db.prepare('UPDATE leases SET released_at = claimed_at WHERE id = ?').run(lease.id)
+      db.prepare('UPDATE slot_holds SET released_at = ? WHERE lease_id = ?').run(lease.claimed_at, lease.id)
+    }
     db.prepare("UPDATE executions SET state = 'Failed', failure_phase = 'execution' WHERE id = ?").run(receipt.execution_id)
     db.prepare("UPDATE tasks SET result = 'execution_failed' WHERE id = ?").run(receipt.task_id)
     db.prepare("UPDATE turns SET status = 'execution_failed' WHERE id = ?").run(receipt.turn_id)

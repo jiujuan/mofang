@@ -38,52 +38,59 @@ export function createResultDelivery({ transaction, newId, clock, files }: {
 
   return {
     finishPending() {
-      const attempt = transaction(({ tasks, deliveries }) => {
-        const row = tasks.occupied()
-        if (row?.execution.state !== 'Finalizing') return
-        const source = deliveries.source(row)
-        const [item, extra] = deliveries.items(row)
-        const existing = deliveries.attempt(row.execution.id)
-        if (!source || !item?.required || item.key !== 'result' || extra ||
-            (existing && (existing.itemId !== item.item_id || existing.taskId !== row.task.id ||
-              existing.sourceEventId !== source.sourceEventId || existing.sha256 !== source.sha256))) {
-          const failure = { status: 'invalid', reason: 'invalid_delivery_source' } as const
+      const attempts = transaction(({ tasks, deliveries }) => {
+        const started = []
+        for (const row of tasks.occupied()) {
+          if (row.execution.state !== 'Finalizing') continue
+          const source = deliveries.source(row)
+          const [item, extra] = deliveries.items(row)
+          const existing = deliveries.attempt(row.execution.id)
+          if (!source || !item?.required || item.key !== 'result' || extra ||
+              (existing && (existing.itemId !== item.item_id || existing.taskId !== row.task.id ||
+                existing.sourceEventId !== source.sourceEventId || existing.sha256 !== source.sha256))) {
+            const failure = { status: 'invalid', reason: 'invalid_delivery_source' } as const
+            const now = clock()
+            if (existing) deliveries.fail(existing, failure, now)
+            else deliveries.failUnstaged(row.task.id, failure)
+            tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: failure.reason, now, eventId: newId() })
+            continue
+          }
+          if (existing) {
+            started.push(existing)
+            continue
+          }
+          const initial = { ...source, id: newId(), taskId: row.task.id, itemId: item.item_id, createdAt: clock() }
+          deliveries.begin(initial)
+          started.push(initial)
+        }
+        return started
+      })
+      for (const attempt of attempts) {
+        let outcome: { sizeBytes: number } | { failure: ResultFailure }
+        try {
+          outcome = { sizeBytes: files.publish(attempt) }
+        } catch (error) {
+          outcome = { failure: error instanceof ResultFileError ? error.failure : { status: 'transfer_failed', reason: 'publish_failed' } }
+        }
+        const committed = transaction(({ tasks, deliveries }) => {
+          const row = tasks.execution(attempt.executionId)
+          if (!row || row.execution.state !== 'Finalizing' ||
+              deliveries.attempt(attempt.executionId)?.id !== attempt.id) return false
           const now = clock()
-          if (existing) deliveries.fail(existing, failure, now)
-          else deliveries.failUnstaged(row.task.id, failure)
-          tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: failure.reason, now, eventId: newId() })
-          return
-        }
-        if (existing) return existing
-        const initial = { ...source, id: newId(), taskId: row.task.id, itemId: item.item_id, createdAt: clock() }
-        deliveries.begin(initial)
-        return initial
-      })
-      if (!attempt) return
-      let outcome: { sizeBytes: number } | { failure: ResultFailure }
-      try {
-        outcome = { sizeBytes: files.publish(attempt) }
-      } catch (error) {
-        outcome = { failure: error instanceof ResultFileError ? error.failure : { status: 'transfer_failed', reason: 'publish_failed' } }
+          const eventId = newId()
+          if ('failure' in outcome) {
+            deliveries.fail(attempt, outcome.failure, now)
+            tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: outcome.failure.reason, now, eventId })
+          } else {
+            const id = newId()
+            deliveries.verify(attempt, { id, now, sizeBytes: outcome.sizeBytes })
+            tasks.change(row, { state: 'Succeeded', now, eventId, artifactId: id,
+              item: { key: 'result', required: true, status: 'verified' } })
+          }
+          return true
+        })
+        if (committed) files.discard(attempt)
       }
-      const committed = transaction(({ tasks, deliveries }) => {
-        const row = tasks.occupied()
-        if (row?.execution.id !== attempt.executionId || row.execution.state !== 'Finalizing' ||
-            deliveries.attempt(attempt.executionId)?.id !== attempt.id) return false
-        const now = clock()
-        const eventId = newId()
-        if ('failure' in outcome) {
-          deliveries.fail(attempt, outcome.failure, now)
-          tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: outcome.failure.reason, now, eventId })
-        } else {
-          const id = newId()
-          deliveries.verify(attempt, { id, now, sizeBytes: outcome.sizeBytes })
-          tasks.change(row, { state: 'Succeeded', now, eventId, artifactId: id,
-            item: { key: 'result', required: true, status: 'verified' } })
-        }
-        return true
-      })
-      if (committed) files.discard(attempt)
     },
 
     listDeliveries(session: LocalSession, input: OperationInput<typeof listDeliveriesOperation>): DeliveryList {

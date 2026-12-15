@@ -36,6 +36,13 @@
       "when": 1797346775984,
       "tag": "0004_context_and_runtime_bindings",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797347743155,
+      "tag": "0005_scheduler_slots",
+      "breakpoints": true
     }
   ]
 }

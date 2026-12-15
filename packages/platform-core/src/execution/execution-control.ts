@@ -6,7 +6,8 @@ import type { WorkspaceDependencies } from '../application/workspaces.js'
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
-import type { createTaskQueue } from './task-queue.js'
+import { defaultLeaseTtlMs, holdsSlots, reclaimOrphanedSlots, renewSlots } from './lease.js'
+import type { createScheduler } from './scheduler.js'
 
 interface WorkerConnection {
   generation: string
@@ -16,7 +17,7 @@ interface WorkerConnection {
 }
 
 interface ExecutionDependencies extends WorkspaceDependencies {
-  queue: ReturnType<typeof createTaskQueue>
+  queue: ReturnType<typeof createScheduler>
   connection(): WorkerConnection | undefined
   stage(executionId: string, text: string, digest: string): void
 }
@@ -26,6 +27,12 @@ const startAcknowledgementMs = 15_000
 const stopGraceMs = 8_000
 const envelope = { kind: 'worker.command', version: 1 } as const
 
+type PlannedAction = {
+  row: TaskRecord
+  command?: Extract<WorkerCommand, { command: 'interrupt' }>
+  reconcile?: boolean
+}
+
 export function createExecutionControl({ transaction, clock, newId, hash, queue, connection, stage }: ExecutionDependencies) {
   let pending: Promise<void> | undefined
   let closing = false
@@ -33,9 +40,8 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
 
   function uncertain(row: TaskRecord, code: string) {
     transaction(({ tasks }) => {
-      const current = tasks.occupied()
-      if (current?.execution.id === row.execution.id && current.execution.revision === row.execution.revision &&
-          current.execution.state !== 'Unknown') {
+      const current = tasks.execution(row.execution.id)
+      if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
         tasks.change(current, { state: 'Unknown', now: clock(), eventId: newId(), errorCode: code })
       }
     })
@@ -77,8 +83,8 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
       }
     }
     transaction(({ tasks }) => {
-      const current = tasks.occupied()
-      if (current?.execution.id !== execution.id || current.execution.revision !== execution.revision) return
+      const current = tasks.execution(execution.id)
+      if (current?.execution.revision !== execution.revision) return
       const saved = tasks.recordReceipt({
         id: newId(), commandId, executionId: execution.id, generation, sourceKey: key,
         evidenceJson: JSON.stringify(recordedEvidence), receivedAt: now,
@@ -100,8 +106,8 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
     const now = clock()
     const occurredAt = Date.parse(progress.occurred_at)
     transaction(({ tasks }) => {
-      const row = tasks.occupied()
-      if (!row || row.execution.id !== progress.execution_id || row.start.id !== progress.command_id ||
+      const row = tasks.execution(progress.execution_id)
+      if (!row || row.start.id !== progress.command_id ||
           row.start.generation !== peer.generation || row.start.revision !== progress.revision ||
           !['Starting', 'Running'].includes(row.execution.state)) return
       tasks.appendContent(row, {
@@ -125,8 +131,8 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
     const message = report.data ?? reply.data
     if (!message || !('execution_id' in message) || message.generation !== peer.generation) return
     const source = transaction(({ tasks }) => {
-      const row = tasks.occupied()
-      if (row?.execution.id !== message.execution_id || !inspectable.includes(row.execution.state)) return
+      const row = tasks.execution(message.execution_id)
+      if (!row || !inspectable.includes(row.execution.state)) return
       const command = row.start.id === message.command_id ? row.start : tasks.interrupt(row.execution.id)
       if (command?.id === message.command_id && command.generation === peer.generation && command.revision === message.revision) {
         return { row, command }
@@ -178,48 +184,70 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
   async function schedule(session: LocalSession) {
     const peer = connection()
     if (!peer) return
-    const next = transaction(tx => {
-      const row = tx.tasks.occupied()
-      if (!row) return
-      if (row.execution.state === 'Preparing' && row.start.phase === 'claimed') {
-        tx.tasks.change(row, { state: 'Queued', now: clock(), eventId: newId() })
-        return
-      }
-      if (!inspectable.includes(row.execution.state)) return { row }
-      const inspection = lastInspection?.generation === peer.generation && lastInspection.executionId === row.execution.id
-        ? lastInspection : undefined
-      if (row.execution.state === 'Unknown') return { row, reconcile: !inspection }
-      if (row.start.generation !== peer.generation) return { row, reconcile: true }
-      const { execution } = row
-      if (execution.state === 'Starting' || execution.state === 'Running') {
-        if (closing || (execution.deadlineAt !== null && execution.deadlineAt <= clock())) {
-          requestStop(tx, row, closing ? 'shutdown' : 'timeout')
-          return { row }
+    const actions = transaction(tx => {
+      const now = clock()
+      // Defensive reclaim only touches leases whose execution already left the holding states.
+      reclaimOrphanedSlots(tx, now)
+      const planned: PlannedAction[] = []
+      for (const row of tx.tasks.occupied()) {
+        if (holdsSlots(row.execution.state)) renewSlots(tx, row.execution.id, now, now + defaultLeaseTtlMs)
+        if (row.execution.state === 'Preparing' && row.start.phase === 'claimed') {
+          tx.tasks.change(row, { state: 'Queued', now, eventId: newId() })
+          continue
         }
-        const startedTooLongAgo = row.start.sentAt !== null && clock() - row.start.sentAt >= startAcknowledgementMs
-        return { row, reconcile: execution.state === 'Starting' && startedTooLongAgo &&
-          (!inspection || clock() - inspection.at >= 2000) }
+        if (!inspectable.includes(row.execution.state)) continue
+        const inspection = lastInspection?.generation === peer.generation && lastInspection.executionId === row.execution.id
+          ? lastInspection : undefined
+        if (row.execution.state === 'Unknown') {
+          if (!inspection) planned.push({ row, reconcile: true })
+          continue
+        }
+        if (row.start.generation !== peer.generation) {
+          planned.push({ row, reconcile: true })
+          continue
+        }
+        const { execution } = row
+        if (execution.state === 'Starting' || execution.state === 'Running') {
+          if (closing || (execution.deadlineAt !== null && execution.deadlineAt <= now)) {
+            requestStop(tx, row, closing ? 'shutdown' : 'timeout')
+            continue
+          }
+          const startedTooLongAgo = row.start.sentAt !== null && now - row.start.sentAt >= startAcknowledgementMs
+          if (execution.state === 'Starting' && startedTooLongAgo &&
+              (!inspection || now - inspection.at >= 2000)) {
+            planned.push({ row, reconcile: true })
+          }
+          continue
+        }
+        const stop = tx.tasks.interrupt(execution.id)
+        if (execution.state === 'Interrupting' && stop?.phase === 'pending') {
+          const reason = execution.stopReason === 'timeout' || execution.stopReason === 'shutdown' ? execution.stopReason : 'user_request'
+          tx.tasks.markCommand(stop.id, 'sending', 'pending', { generation: peer.generation, now })
+          planned.push({ row, command: { ...envelope, command: 'interrupt', reason, generation: peer.generation,
+            command_id: stop.id, execution_id: execution.id, revision: stop.revision } as const })
+          continue
+        }
+        if (execution.stopRequestedAt !== null && now - execution.stopRequestedAt >= stopGraceMs) {
+          planned.push({ row, reconcile: true })
+        }
       }
-      const stop = tx.tasks.interrupt(execution.id)
-      if (execution.state === 'Interrupting' && stop?.phase === 'pending') {
-        const reason = execution.stopReason === 'timeout' || execution.stopReason === 'shutdown' ? execution.stopReason : 'user_request'
-        tx.tasks.markCommand(stop.id, 'sending', 'pending', { generation: peer.generation, now: clock() })
-        return { row, command: { ...envelope, command: 'interrupt', reason, generation: peer.generation,
-          command_id: stop.id, execution_id: execution.id, revision: stop.revision } as const }
-      }
-      return { row, reconcile: execution.stopRequestedAt !== null && clock() - execution.stopRequestedAt >= stopGraceMs }
+      return planned
     })
-    if (!next && !closing) {
-      await queue.dispatchNext(session, { ...peer, isCurrent: () => !closing && peer.isCurrent() })
-    } else if (next?.command) {
-      try {
-        peer.send(next.command)
-      } catch {
-        uncertain(next.row, 'connection_lost')
+    for (const action of actions ?? []) {
+      if (action.command) {
+        try {
+          peer.send(action.command)
+        } catch {
+          uncertain(action.row, 'connection_lost')
+        }
+      } else if (action.reconcile) {
+        await inspect(action.row)
+        if (action.row.execution.state === 'Interrupting') uncertain(action.row, 'stop_unconfirmed')
       }
-    } else if (next?.reconcile) {
-      await inspect(next.row)
-      if (next.row.execution.state === 'Interrupting') uncertain(next.row, 'stop_unconfirmed')
+    }
+    if (!closing) {
+      // The scheduler enforces the system / workspace / engine slots and fills every free slot.
+      await queue.dispatchNext(session, { ...peer, isCurrent: () => !closing && peer.isCurrent() })
     }
   }
 
@@ -230,13 +258,21 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
       return pending
     },
     disconnect() {
-      const row = transaction(({ tasks }) => tasks.occupied())
-      if (row && inspectable.includes(row.execution.state)) uncertain(row, 'connection_lost')
+      transaction(({ tasks }) => {
+        const now = clock()
+        for (const row of tasks.occupied()) {
+          if (!inspectable.includes(row.execution.state) || row.execution.state === 'Unknown') continue
+          const current = tasks.execution(row.execution.id)
+          if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
+            tasks.change(current, { state: 'Unknown', now, eventId: newId(), errorCode: 'connection_lost' })
+          }
+        }
+      })
     },
     beginShutdown() { closing = true },
     get hasActiveRun() {
-      const row = transaction(({ tasks }) => tasks.occupied())
-      return row !== undefined && ['Starting', 'Running', 'Interrupting'].includes(row.execution.state)
+      const rows = transaction(({ tasks }) => tasks.occupied())
+      return rows.some(row => ['Starting', 'Running', 'Interrupting'].includes(row.execution.state))
     },
   }
 }

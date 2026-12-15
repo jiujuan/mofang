@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt, notExists, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { deliverySummarySchema, sessionEventSchema } from '@mofang/contracts/public'
@@ -8,7 +8,8 @@ import {
 import { artifacts, deliveryAttempts, deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
 import {
-  commands, executions, messages, receipts, runtimeSessionBindings, sessions, snapshots, turnInputs, turns,
+  commands, executions, leases, messages, receipts, runtimeSessionBindings, sessions, slotHolds, snapshots,
+  turnInputs, turns,
 } from './schema/execution.js'
 import { tasks } from './schema/tasks.js'
 import { inputRefs } from './schema/workspaces.js'
@@ -17,11 +18,21 @@ const spec = alias(snapshots, 'fixed_spec')
 const context = alias(snapshots, 'fixed_context')
 const environment = alias(snapshots, 'last_environment')
 const history = alias(snapshots, 'environment_history')
-const occupied = alias(executions, 'occupied')
 const latestTurn = alias(turns, 'latest_turn')
 
 const occupiedStates = sql.raw(`(${unsettledExecutionStates.filter(state => state !== 'Queued')
   .map(state => `'${state}'`).join(',')})`)
+const slotHoldingStates = new Set([
+  'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Unknown', 'NeedsAttention',
+])
+function releaseLease(db: BetterSQLite3Database, executionId: string, now: number) {
+  const live = db.select({ id: leases.id }).from(leases)
+    .where(and(eq(leases.executionId, executionId), isNull(leases.releasedAt))).get()
+  if (!live) return
+  db.update(leases).set({ releasedAt: now }).where(eq(leases.id, live.id)).run()
+  db.update(slotHolds).set({ releasedAt: now })
+    .where(and(eq(slotHolds.leaseId, live.id), isNull(slotHolds.releasedAt))).run()
+}
 const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const
 const dispatched = ['Starting', 'Running', 'Interrupting', 'Recovering', 'NeedsAttention', 'Unknown']
 const validOrigins: Record<Parameters<LocalTransaction['tasks']['change']>[1]['state'], readonly string[]> = {
@@ -168,7 +179,11 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       )).get()
     },
     occupied() {
-      return query().where(sql`${executions.state} in ${occupiedStates}`).get()
+      return query().where(sql`${executions.state} in ${occupiedStates}`)
+        .orderBy(asc(executions.createdAt), asc(executions.id)).all()
+    },
+    execution(executionId) {
+      return query().where(eq(executions.id, executionId)).get()
     },
     eventSequence(sessionId, eventId) {
       return database().select({ sequence: events.sequence }).from(events)
@@ -235,13 +250,12 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       return rows.map(row => deliverySummarySchema.parse(row))
     },
     nextQueued(after, now) {
-      const db = database()
       const boundary = after && or(gt(executions.createdAt, after.execution.createdAt),
         and(eq(executions.createdAt, after.execution.createdAt), gt(executions.id, after.execution.id)))
-      const noOccupant = notExists(db.select({ id: occupied.id }).from(occupied).where(sql`${occupied.state} in ${occupiedStates}`))
       const notCooling = sql`coalesce(julianday(json_extract(${environment.contentJson}, '$.queue_wait.cooldown_until'))
         <= julianday(${new Date(now).toISOString()}), 1)`
-      return query().where(and(eq(executions.state, 'Queued'), eq(commands.phase, 'pending'), noOccupant, boundary, notCooling))
+      // FIFO order: created_at, id. Dynamic priority is reserved to be prepended to this ordering key.
+      return query().where(and(eq(executions.state, 'Queued'), eq(commands.phase, 'pending'), boundary, notCooling))
         .orderBy(asc(executions.createdAt), asc(executions.id)).get()
     },
     change(current, change) {
@@ -285,6 +299,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       if ([changed, projection, turnProjection, cursor].some(write => write.changes !== 1)) {
         throw new Error('Stale task transition')
       }
+      if (!slotHoldingStates.has(state)) releaseLease(db, execution.id, now)
       if (state === 'Queued' && change.snapshot) {
         db.insert(snapshots).values({ ...change.snapshot, executionId: execution.id, kind: 'environment',
           sequence, capturedAt: now }).run()

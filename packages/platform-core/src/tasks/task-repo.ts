@@ -181,7 +181,8 @@ export interface TasksRepo {
   messages(sessionId: string, after?: number, limit?: number): MessageRecord[]
   findOwned(ownerId: string, taskId: string, turnId?: string): TaskRecord | undefined
   findSession(ownerId: string, sessionId: string): TaskRecord | undefined
-  occupied(): TaskRecord | undefined
+  occupied(): TaskRecord[]
+  execution(executionId: string): TaskRecord | undefined
   eventSequence(sessionId: string, eventId: string): number | undefined
   events(task: TaskRecord, after: number, limit: number): Extract<SessionFrame, { kind: 'event' }>[]
   appendContent(row: TaskRecord, event: ContentEvent): boolean
