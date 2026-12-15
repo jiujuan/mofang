@@ -1,42 +1,28 @@
 import {
-  cancelTaskOperation, mvpSubmitTaskSchema, submitTaskOperation, type CommandMetadata, type getTaskOperation,
-  type listTasksOperation, type recentTasksOperation, type lookupRequestOperation, type OperationInput, type OperationOutput,
-  type SubmitTaskInput, type TaskReceipt, type sessionEventsOperation, type TaskView,
+  cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema, submitTaskOperation,
+  type CommandMetadata, type getTaskOperation, type listTasksOperation, type recentTasksOperation,
+  type lookupRequestOperation, type OperationInput, type OperationOutput, type SubmitTaskInput,
+  type TaskReceipt, type sessionEventsOperation, type TaskView,
 } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
 import type { ExecutionControl } from '../execution/execution-control.js'
-import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
-import { canCancelBeforeSend, taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
+import type { LocalSession } from '../identity/local-identity.js'
+import { cancelDecision } from '../tasks/task-policy.js'
+import { taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { acceptCommand } from './accept-command.js'
-import type { PiCatalog } from './pi-catalog.js'
+import { createContinueTask } from './continue-task.js'
 import { PlatformError } from './platform-error.js'
-import type { WorkspaceDependencies } from './workspaces.js'
+import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
 
-function ownedSpace(tx: LocalTransaction, actorId: string, id: string) {
-  if (!tx.workspaces.findOwned(actorId, id)) throw new PlatformError('RESOURCE_NOT_FOUND')
-}
-
-function ownedTask(tx: LocalTransaction, actorId: string, id: string) {
-  const task = tx.tasks.findOwned(actorId, id)
-  if (!task) throw new PlatformError('RESOURCE_NOT_FOUND')
-  ownedSpace(tx, actorId, task.task.workspaceId)
-  return task
-}
-
-export function createTaskOperations(deps: WorkspaceDependencies & {
-  catalog: Pick<PiCatalog, 'prepareActiveBinding'>
+export interface TaskOperationsDeps extends TaskAcceptanceDeps {
   execution?: Pick<ExecutionControl, 'inspect'>
-}) {
-  const { transaction, clock, newId, hash, catalog } = deps
-  function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
-    Result & (Result extends PromiseLike<unknown> ? never : unknown),
-  ) {
-    return transaction<Result>(tx => {
-      const actor = authorizeLocalSession(tx.identity.account(), session)
-      if (!actor) throw new PlatformError('SESSION_EXPIRED')
-      return run(tx, actor.actorId)
-    })
-  }
+}
+
+export function createTaskOperations(deps: TaskOperationsDeps) {
+  const { clock, newId, hash } = deps
+  const acceptance = createTaskAcceptance(deps)
+  const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding } = acceptance
+  const { continueTask } = createContinueTask(deps)
 
   async function submitTask(session: LocalSession, raw: SubmitTaskInput, metadata: CommandMetadata): Promise<TaskReceipt> {
     const parsed = mvpSubmitTaskSchema.safeParse(raw)
@@ -57,9 +43,9 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
     const previous = forMember(session, replay)
     if (previous) return previous
 
-    const checked = await catalog.prepareActiveBinding(session, {
+    const checked = await probeActiveBinding(session, {
       agent_id: input.agent_id, agent_version_id: input.expected_agent_version_id, model_binding_id: input.model_binding_id,
-    }).then(verify => ({ ok: true as const, verify }), (error: unknown) => ({ ok: false as const, error }))
+    })
 
     // The immediate transaction serializes writers and rechecks any intent accepted during the probe.
     return forMember(session, (tx, actorId) => {
@@ -84,21 +70,18 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
         approval_summary: [], allowed_actions: ['cancel'],
         delivery_items: deliveries.map(({ key, required }) => ({ key, required, status: 'pending' })),
       }
-      const authorization = {
-        basis: 'local_session', actor_id: actorId, workspace_id: input.workspace_id,
-        auth_version: session.authVersion, security_epoch: session.securityEpoch, checked_at: new Date(now).toISOString(),
+      const message = {
+        id: messageId, role: 'user' as const, sequence: 1, createdAt: now,
+        content: input.instructions ? `${input.goal}\n${input.instructions}` : input.goal,
       }
       const content = {
         spec: { binding: resolved, selection },
-        context: {
-          schema_version: 2, actor_id: actorId, instance_id: session.instanceId, workspace_id: input.workspace_id,
-          auth_version: session.authVersion, security_epoch: session.securityEpoch,
-          history_messages: [], input_refs: [], artifact_refs: [], authorization,
-        },
+        context: contextFor(tx, {
+          actorId, session, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
+        }),
         policy: { profile, deliveries },
         environment,
       }
-      const kinds = ['spec', 'context', 'policy', 'environment'] as const
       tx.requests.add({
         id: requestId, actorId, operation: submitTaskOperation.name, idempotencyKey: metadata.idempotency_key,
         requestHash, resourceId: taskId, acceptedAt: now, receiptJson: JSON.stringify(receipt),
@@ -107,12 +90,7 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
         id: taskId, requestId, ownerId: actorId, workspaceId: input.workspace_id, agentVersionId: resolved.agent_version_id,
         goal: input.goal, instructions: input.instructions ?? null, diagnosticId, acceptedAt: now,
         sessionId, turnId, messageId, executionId, commandId: newId(), eventId,
-        snapshots: kinds.map(kind => {
-          const contentJson = JSON.stringify(content[kind])
-          return {
-            id: newId(), kind, schemaVersion: kind === 'context' ? 2 : 1, contentJson, digest: hash(contentJson),
-          }
-        }),
+        snapshots: snapshotsFor(content),
         deliveries: deliveries.map(item => ({ id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item) })),
       })
       return receipt
@@ -137,6 +115,7 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
 
   return {
     submitTask,
+    continueTask,
     listTasks(session: LocalSession, input: OperationInput<typeof listTasksOperation>): OperationOutput<typeof listTasksOperation> {
       return forMember(session, (tx, actorId) => {
         ownedSpace(tx, actorId, input.workspace_id)
@@ -204,11 +183,13 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
           requestHash: hash(JSON.stringify([input.task_id, input.expected_revision, input.reason ?? null])),
         }, clock, newId, id => cancelView(tx, ownedTask(tx, actorId, id)), now => {
           if (row.task.revision !== input.expected_revision) throw new PlatformError('REVISION_CONFLICT')
-          if (canCancelBeforeSend(row)) {
+          const decision = cancelDecision(row)
+          if (decision === 'cancel_before_send') {
             tx.tasks.change(row, { state: 'Cancelled', now, eventId: newId() })
-          } else if (deps.execution && ['Starting', 'Running'].includes(row.execution.state)) {
+          } else if (decision === 'interrupt') {
+            if (!deps.execution) throw new PlatformError('CAPABILITY_REQUIRED')
             tx.tasks.change(row, { state: 'Interrupting', now, eventId: newId(), commandId: newId(), reason: 'user_request' })
-          } else if (!['Cancelled', 'Interrupting', 'Interrupted', 'TimedOut'].includes(row.execution.state)) {
+          } else if (decision === 'unsupported') {
             throw new PlatformError('CAPABILITY_REQUIRED')
           }
           return { resourceId: row.task.id, result: cancelView(tx, ownedTask(tx, actorId, row.task.id)) }
@@ -218,7 +199,8 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
     lookupTaskRequest(session: LocalSession, input: OperationInput<typeof lookupRequestOperation>): OperationOutput<typeof lookupRequestOperation> {
       return forMember(session, (tx, actorId) => {
         const { operation, idempotency_key } = input
-        if (operation !== submitTaskOperation.name && operation !== cancelTaskOperation.name) throw new PlatformError('CAPABILITY_REQUIRED')
+        if (operation !== submitTaskOperation.name && operation !== cancelTaskOperation.name &&
+            operation !== continueTaskOperation.name) throw new PlatformError('CAPABILITY_REQUIRED')
         const prior = tx.requests.find(actorId, operation, idempotency_key)
         const row = prior && tx.tasks.findOwned(actorId, prior.resourceId)
         if (!row || !tx.workspaces.findOwned(actorId, row.task.workspaceId)) return { status: 'not_found' }

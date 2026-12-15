@@ -8,6 +8,7 @@ export { modelSelectionPolicySchema, piProfileSchema, piDeliverySpecSchema, type
 export { gatewayRouteSchema } from '../shared/fields.js'
 export {
   piTaskSpecSchema, taskContextSpecSchema, taskContextSpecV1Schema, taskContextSpecV2Schema,
+  type TaskContextSpec, type TaskContextSpecV2,
 } from './task-snapshots.js'
 export {
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,

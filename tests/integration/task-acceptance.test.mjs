@@ -90,9 +90,15 @@ function fakeFinish(sql, receipt) {
   sql(db => db.transaction(() => {
     db.prepare("UPDATE executions SET state = 'Failed', failure_phase = 'execution' WHERE id = ?").run(receipt.execution_id)
     db.prepare("UPDATE tasks SET result = 'execution_failed' WHERE id = ?").run(receipt.task_id)
+    db.prepare("UPDATE turns SET status = 'execution_failed' WHERE id = ?").run(receipt.turn_id)
     db.prepare("UPDATE commands SET phase = 'settled' WHERE execution_id = ?").run(receipt.execution_id)
   })())
 }
+
+const continueInput = (receipt, message, extra = {}) => ({
+  task_id: receipt.task_id, session_id: receipt.session_id, expected_turn_id: receipt.turn_id,
+  message, input_refs: [], ...extra,
+})
 
 test('parallel same-key requests share one graph and reconcile a lost receipt after restart and republish', async t => {
   const env = await fixture(t)
@@ -357,4 +363,283 @@ test('cooldown holds a queued task while another route proceeds; expired and rev
   const failed = restarted.task.getTask(newSession, { task_id: revoked.task_id })
   assert.equal(failed.execution_state, 'Failed')
   assert.equal(failed.failure_phase, 'preparation')
+})
+
+test('continuation appends one turn atomically, replays the original turn and blocks unsettled or stale views', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit-1'))).data
+  assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+
+  const probes = env.lookups()
+  const queued = await host.call('tasks.continue', continueInput(first, '排队中续聊'), metadata('blocked-queued'))
+  assert.equal(queued.error.code, 'TURN_NOT_SETTLED')
+  assert.equal(env.lookups(), probes)
+  assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+
+  fakeFinish(env.sql, first)
+  env.advance(10)
+  const secondResponse = await host.call('tasks.continue', continueInput(first, '  补充要求  '), metadata('continue-1'))
+  assert.equal(secondResponse.ok, true, JSON.stringify(secondResponse.error))
+  const second = secondResponse.data
+  assert.equal(second.task_id, first.task_id)
+  assert.equal(second.session_id, first.session_id)
+  assert.notEqual(second.turn_id, first.turn_id)
+  assert.equal(second.turn_no, 2)
+  assert.notEqual(second.execution_id, first.execution_id)
+  assert.equal(second.agent_version_id, first.agent_version_id)
+  assert.equal(second.revision, first.revision + 1)
+  assert.equal(second.execution_state, 'Queued')
+  assert.equal(second.task_result, 'pending')
+  assert.equal(second.connection_state, 'not_started')
+  assert.deepEqual(second.allowed_actions, ['cancel'])
+  assert.deepEqual(second.delivery_items, [{ key: 'result', required: true, status: 'pending' }])
+  assert.equal(second.diagnostic_id, first.diagnostic_id)
+  assert.equal(second.event_cursor.sequence, 2)
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+
+  env.sql(db => {
+    assert.deepEqual(db.prepare('SELECT turn_no, status FROM turns ORDER BY turn_no').all(), [
+      { turn_no: 1, status: 'execution_failed' }, { turn_no: 2, status: 'pending' },
+    ])
+    assert.deepEqual(db.prepare('SELECT turn_id, role, content, sequence FROM messages ORDER BY sequence').all(), [
+      { turn_id: first.turn_id, role: 'user', content: '原始目标', sequence: 1 },
+      { turn_id: second.turn_id, role: 'user', content: '补充要求', sequence: 3 },
+    ])
+    assert.deepEqual(db.prepare('SELECT event_type, turn_id, execution_id, sequence, task_revision FROM events WHERE id = ?')
+      .get(second.event_cursor.event_id), {
+      event_type: 'task.accepted', turn_id: second.turn_id, execution_id: second.execution_id, sequence: 2, task_revision: 2,
+    })
+    assert.deepEqual(db.prepare('SELECT kind, phase FROM commands WHERE execution_id = ?').get(second.execution_id),
+      { kind: 'start', phase: 'pending' })
+    assert.equal(db.prepare('SELECT count(*) AS n FROM turn_inputs').get().n, 0)
+    const rows = db.prepare('SELECT kind, schema_version, content_json, digest FROM snapshots WHERE execution_id = ?')
+      .all(second.execution_id)
+    assert.equal(rows.length, 4)
+    for (const row of rows) assert.equal(row.digest, hash(row.content_json))
+    const contextRow = rows.find(row => row.kind === 'context')
+    assert.equal(contextRow.schema_version, 2)
+    const context = JSON.parse(contextRow.content_json)
+    assert.equal(context.actor_id, host.session.actorId)
+    assert.equal(context.instance_id, host.session.instanceId)
+    assert.equal(context.workspace_id, host.workspace)
+    assert.equal(context.authorization.basis, 'local_session')
+    assert.equal(context.authorization.workspace_id, host.workspace)
+    assert.equal(context.authorization.actor_id, host.session.actorId)
+    assert.deepEqual(context.history_messages, [])
+    assert.deepEqual(context.input_refs, [])
+    assert.deepEqual(context.artifact_refs, [])
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
+  })
+
+  const view = (await host.call('tasks.get', { task_id: first.task_id })).data
+  assert.equal(view.turn_id, second.turn_id)
+  assert.equal(view.turn_no, 2)
+  assert.equal(view.execution_id, second.execution_id)
+  assert.equal(view.revision, second.revision)
+  assert.equal(view.task_result, 'pending')
+  assert.deepEqual(view.turn_summaries.map(turn => [turn.turn_no, turn.turn_id, turn.execution_id, turn.status]), [
+    [1, first.turn_id, first.execution_id, 'execution_failed'],
+    [2, second.turn_id, second.execution_id, 'pending'],
+  ])
+  assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.continue', idempotency_key: 'continue-1' })).data,
+    { status: 'found', resource: { operation: 'tasks.continue', task_id: first.task_id } })
+
+  env.useProbe(async () => { assert.fail('Replays must not probe') })
+  const probeCount = env.lookups()
+  assert.deepEqual((await host.call('tasks.continue', continueInput(first, '补充要求'), metadata('continue-1'))).data, second)
+  assert.equal((await host.call('tasks.continue', continueInput(first, '不同内容'), metadata('continue-1'))).error.code, 'KEY_CONFLICT')
+  assert.equal(env.lookups(), probeCount)
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+
+  assert.equal((await host.call('tasks.continue', {
+    ...continueInput(second, '再次续聊'), expected_turn_id: first.turn_id,
+  }, metadata('stale'))).error.code, 'REVISION_CONFLICT')
+  assert.equal((await host.call('tasks.continue', continueInput(second, '再次续聊'), metadata('unsettled'))).error.code,
+    'TURN_NOT_SETTLED')
+  assert.equal(env.lookups(), probeCount)
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+
+  env.useProbe(async () => catalogReady)
+  fakeFinish(env.sql, second)
+  env.advance(10)
+  const third = (await host.call('tasks.continue', continueInput(second, '第三轮'), metadata('continue-2'))).data
+  assert.equal(third.turn_no, 3)
+  assert.equal(third.revision, 3)
+  assert.equal(third.event_cursor.sequence, 3)
+  assert.equal(third.task_result, 'pending')
+  assert.equal(third.execution_state, 'Queued')
+  assert.deepEqual(env.counts(), [3, 1, 1, 3, 12, 3, 3, 1])
+
+  env.useProbe(async () => { assert.fail('Replays must not probe') })
+  assert.deepEqual((await host.call('tasks.continue', continueInput(first, '补充要求'), metadata('continue-1'))).data, second)
+  assert.deepEqual((await host.call('tasks.get', { task_id: first.task_id })).data.turn_summaries.map(turn => turn.turn_no),
+    [1, 2, 3])
+  assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.continue', idempotency_key: 'continue-1' })).data,
+    { status: 'found', resource: { operation: 'tasks.continue', task_id: first.task_id } })
+})
+
+test('concurrent different continuations accept only one turn and same-key retries share the original receipt', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const secondHost = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+  fakeFinish(env.sql, first)
+  env.advance(10)
+  const [a, b] = await Promise.all([
+    host.call('tasks.continue', continueInput(first, '并发 A'), metadata('race-a')),
+    secondHost.call('tasks.continue', continueInput(first, '并发 B'), metadata('race-b')),
+  ])
+  const accepted = [a, b].filter(response => response.ok)
+  const rejected = [a, b].filter(response => !response.ok)
+  assert.equal(accepted.length, 1)
+  assert.equal(rejected.length, 1)
+  assert.equal(rejected[0].error.code, 'REVISION_CONFLICT')
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+  const winner = accepted[0].data
+  assert.equal(winner.turn_no, 2)
+  const turns = env.sql(db => db.prepare('SELECT turn_no, request_id FROM turns ORDER BY turn_no').all())
+  assert.equal(turns.length, 2)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM executions').get().n), 2)
+  const content = env.sql(db => db.prepare('SELECT content FROM messages WHERE turn_id = ?').get(winner.turn_id).content)
+  assert.ok(['并发 A', '并发 B'].includes(content))
+
+  fakeFinish(env.sql, winner)
+  env.advance(10)
+  const thirdInput = continueInput(winner, '同键第三轮')
+  const [c, d] = await Promise.all([
+    host.call('tasks.continue', thirdInput, metadata('shared-turn-3')),
+    secondHost.call('tasks.continue', thirdInput, metadata('shared-turn-3')),
+  ])
+  assert.equal(c.ok, true, JSON.stringify(c.error))
+  assert.equal(d.ok, true, JSON.stringify(d.error))
+  assert.deepEqual(c.data, d.data)
+  assert.notEqual(c.request_id, d.request_id)
+  assert.equal(c.data.turn_no, 3)
+  assert.deepEqual(env.counts(), [3, 1, 1, 3, 12, 3, 3, 1])
+})
+
+test('pending-confirmation and unsettled turns reject new turns without executions or start commands', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+  const setState = state => env.sql(db => db.transaction(() => {
+    db.prepare('UPDATE executions SET state = ?, failure_phase = NULL WHERE id = ?').run(state, first.execution_id)
+    db.prepare("UPDATE tasks SET result = 'pending' WHERE id = ?").run(first.task_id)
+    db.prepare('UPDATE commands SET phase = ? WHERE execution_id = ?')
+      .run(state === 'Queued' ? 'pending' : 'settled', first.execution_id)
+  })())
+  for (const state of ['Unknown', 'NeedsAttention']) {
+    setState(state)
+    const probes = env.lookups()
+    const response = await host.call('tasks.continue', continueInput(first, '待确认续聊 ' + state), metadata('pending-' + state))
+    assert.equal(response.ok, false)
+    assert.equal(response.error.code, 'TURN_AWAITING_CONFIRMATION')
+    assert.equal(env.lookups(), probes)
+    assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+  }
+  for (const state of ['Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing']) {
+    setState(state)
+    const probes = env.lookups()
+    const response = await host.call('tasks.continue', continueInput(first, '未结案 ' + state), metadata('unsettled-' + state))
+    assert.equal(response.error.code, 'TURN_NOT_SETTLED', state)
+    assert.equal(env.lookups(), probes)
+    assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+  }
+})
+
+test('agent version change rejects a new continuation with VERSION_CHANGED while old replays stay stable', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+  fakeFinish(env.sql, first)
+  env.advance(10)
+  const second = (await host.call('tasks.continue', continueInput(first, '第二轮'), metadata('turn-2'))).data
+  fakeFinish(env.sql, second)
+  env.advance(10)
+  const changed = host.publish(only30)
+  assert.notEqual(changed, first.agent_version_id)
+  env.useProbe(async () => { assert.fail('Replays must not probe') })
+  const probes = env.lookups()
+  assert.deepEqual((await host.call('tasks.continue', continueInput(first, '第二轮'), metadata('turn-2'))).data, second)
+  assert.equal((await host.call('tasks.continue', continueInput(second, '版本变化后'), metadata('turn-3'))).error.code,
+    'VERSION_CHANGED')
+  assert.equal(env.lookups(), probes)
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+})
+
+test('continuation rejects forged scope, wrong session, cross-principal access and expired sessions without writes', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+  fakeFinish(env.sql, first)
+  env.advance(10)
+  const base = continueInput(first, '续聊')
+  const probes = env.lookups()
+  for (const forged of [
+    { ...base, workspace_id: host.workspace }, { ...base, actor_id: host.session.actorId },
+    { ...base, owner_id: host.session.actorId }, { ...base, input_refs: ['input-1'] },
+    { ...base, artifact_refs: ['artifact-1'] }, { ...base, message: '   ' },
+    { ...base, message: 'x'.repeat(8001) },
+  ]) {
+    assert.equal((await host.call('tasks.continue', forged, metadata('forged'))).error.code, 'MALFORMED_REQUEST')
+  }
+  assert.equal((await host.call('tasks.continue', { ...base, session_id: randomUUID() }, metadata('wrong-session'))).error.code,
+    'RESOURCE_NOT_FOUND')
+  assert.equal((await host.call('tasks.continue', { ...base, task_id: randomUUID() }, metadata('wrong-task'))).error.code,
+    'RESOURCE_NOT_FOUND')
+  assert.equal((await host.call('tasks.continue', { ...base, expected_turn_id: randomUUID() }, metadata('wrong-turn'))).error.code,
+    'REVISION_CONFLICT')
+  assert.equal(env.lookups(), probes)
+  assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+
+  env.sql(db => db.exec('UPDATE platform_state SET security_epoch = security_epoch + 1'))
+  assert.equal((await host.call('tasks.continue', base, metadata('expired'))).error.code, 'SESSION_EXPIRED')
+  assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+
+  const secondActor = randomUUID()
+  env.sql(db => db.transaction(() => {
+    const account = db.prepare('SELECT credential_ref FROM users LIMIT 1').get()
+    db.prepare(`INSERT INTO users (id, login_name, display_name, credential_ref, status, auth_version, revision, created_at)
+      VALUES (?, 'second', '第二用户', ?, 'active', 1, 1, ?)`)
+      .run(secondActor, account.credential_ref, Date.UTC(2026, 11, 15))
+    db.prepare('INSERT INTO user_roles (user_id, role, assigned_by, assigned_at) VALUES (?, ?, ?, ?)')
+      .run(secondActor, 'Member', secondActor, Date.UTC(2026, 11, 15))
+    db.prepare('UPDATE platform_state SET first_admin_id = ?').run(secondActor)
+  })())
+  const secondSession = host.authenticate()
+  assert.ok(secondSession)
+  assert.notEqual(secondSession.actorId, host.session.actorId)
+  const cross = await host.call('tasks.continue', base, metadata('cross-principal'), secondSession)
+  assert.equal(cross.ok, false)
+  assert.equal(cross.error.code, 'RESOURCE_NOT_FOUND')
+  assert.equal((await host.call('tasks.continue', base, metadata('old-session'))).error.code, 'SESSION_EXPIRED')
+  assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+})
+
+test('a continuation storage failure rolls back the entire turn graph and the original intent can be retried', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+  fakeFinish(env.sql, first)
+  env.advance(10)
+  env.sql(db => db.exec("CREATE TRIGGER reject_continue_command BEFORE INSERT ON commands BEGIN SELECT RAISE(ABORT, 'private data'); END"))
+  const failed = await host.call('tasks.continue', continueInput(first, '失败重试'), metadata('continue-rollback'))
+  assert.equal(failed.error.code, 'INTERNAL_ERROR')
+  assert.equal(failed.error.next_action, 'lookup_request')
+  assert.doesNotMatch(JSON.stringify(failed), /private data/)
+  assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+  assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.continue', idempotency_key: 'continue-rollback' })).data,
+    { status: 'not_found' })
+  env.sql(db => db.exec('DROP TRIGGER reject_continue_command'))
+  const retried = await host.call('tasks.continue', continueInput(first, '失败重试'), metadata('continue-rollback'))
+  assert.equal(retried.ok, true, JSON.stringify(retried.error))
+  assert.equal(retried.data.turn_no, 2)
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
 })

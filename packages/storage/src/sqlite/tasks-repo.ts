@@ -2,7 +2,9 @@ import { and, asc, desc, eq, gt, lt, notExists, or, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { deliverySummarySchema, sessionEventSchema } from '@mofang/contracts/public'
-import type { LocalTransaction } from '@mofang/platform-core/dependencies'
+import {
+  runtimeOutcomeForExecution, taskResultForExecution, unsettledExecutionStates, type LocalTransaction,
+} from '@mofang/platform-core/dependencies'
 import { deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
 import {
@@ -17,9 +19,9 @@ const history = alias(snapshots, 'environment_history')
 const occupied = alias(executions, 'occupied')
 const latestTurn = alias(turns, 'latest_turn')
 
-const occupiedStates = sql`('Preparing','Starting','Running','WaitingApproval','Interrupting','Recovering','Unknown','NeedsAttention','Finalizing')`
+const occupiedStates = sql.raw(`(${unsettledExecutionStates.filter(state => state !== 'Queued')
+  .map(state => `'${state}'`).join(',')})`)
 const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const
-const terminalResults = { Cancelled: 'cancelled', Interrupted: 'interrupted', TimedOut: 'timed_out', Succeeded: 'delivered' } as const
 const dispatched = ['Starting', 'Running', 'Interrupting', 'Recovering', 'NeedsAttention', 'Unknown']
 const validOrigins: Record<Parameters<LocalTransaction['tasks']['change']>[1]['state'], readonly string[]> = {
   Queued: ['Preparing'],
@@ -100,6 +102,41 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
           position: input.position, nameKey: input.nameKey ?? null, sha256: input.sha256 ?? null,
         }))).run()
       }
+    },
+    acceptTurn(turn) {
+      const db = database()
+      const now = turn.turn.createdAt
+      const projection = db.update(tasks).set({ revision: turn.revision, result: 'pending', updatedAt: now })
+        .where(and(eq(tasks.id, turn.taskId), eq(tasks.ownerId, turn.ownerId), eq(tasks.revision, turn.expected.revision))).run()
+      const cursor = db.update(sessions).set({ lastSequence: turn.sequence })
+        .where(and(eq(sessions.id, turn.sessionId), eq(sessions.lastSequence, turn.expected.lastSequence))).run()
+      if (projection.changes !== 1 || cursor.changes !== 1) throw new Error('Stale task continuation')
+      db.insert(turns).values({
+        id: turn.turn.id, taskId: turn.taskId, sessionId: turn.sessionId, turnNo: turn.turn.turnNo,
+        requestId: turn.requestId, status: 'pending', createdAt: now,
+      }).run()
+      db.insert(messages).values({
+        id: turn.message.id, sessionId: turn.sessionId, turnId: turn.turn.id, role: turn.message.role,
+        content: turn.message.content, sequence: turn.message.sequence, createdAt: turn.message.createdAt,
+      }).run()
+      db.insert(executions).values({
+        id: turn.execution.id, taskId: turn.taskId, sessionId: turn.sessionId, turnId: turn.turn.id,
+        createdAt: turn.execution.createdAt,
+      }).run()
+      db.insert(snapshots).values(turn.snapshots.map(snapshot => ({
+        ...snapshot, schemaVersion: snapshot.schemaVersion ?? 1, executionId: turn.execution.id,
+        sequence: 1, capturedAt: now,
+      }))).run()
+      db.insert(events).values({
+        id: turn.eventId, sessionId: turn.sessionId, executionId: turn.execution.id, turnId: turn.turn.id,
+        sequence: turn.sequence, taskRevision: turn.revision, eventType: 'task.accepted', source: 'platform',
+        sourceKey: turn.eventId, payloadJson: JSON.stringify({ execution_state: 'Queued' }), occurredAt: now, receivedAt: now,
+      }).run()
+      db.insert(commands).values({
+        id: turn.commandId, executionId: turn.execution.id, kind: 'start', dedupeKey: 'initial', payloadJson: '{}',
+        createdAt: now,
+      }).run()
+      markSessionEvent?.(turn.sessionId)
     },
     turns(taskId) {
       return database().select({
@@ -215,11 +252,8 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       const executionRevision = execution.revision + 1
       const sequence = session.lastSequence + 1
       const failurePhase = state === 'Failed' ? change.phase ?? 'preparation' : null
-      const result = state === 'Failed' ? failurePhase === 'delivery' ? 'delivery_failed' : 'execution_failed'
-        : state in terminalResults ? terminalResults[state as keyof typeof terminalResults] : 'pending'
-      const outcome = state === 'Finalizing' || state === 'Succeeded' || failurePhase === 'delivery' ? 'normal'
-        : state === 'Interrupted' || state === 'TimedOut' ? 'interrupted'
-          : failurePhase === 'execution' ? 'failed' : state === 'Unknown' ? 'unknown' : null
+      const result = taskResultForExecution(state, failurePhase)
+      const outcome = runtimeOutcomeForExecution(state, failurePhase)
       const changed = db.update(executions).set({
         state, revision: executionRevision, finishedAt: result !== 'pending' ? now : null, runtimeOutcome: outcome,
         failurePhase, errorCode: state === 'Failed' || state === 'Unknown' ? change.errorCode : null,

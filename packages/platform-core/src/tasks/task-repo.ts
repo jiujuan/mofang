@@ -92,6 +92,22 @@ export interface AcceptedTurn {
   }[]
 }
 
+export interface AcceptedTurnGraph {
+  requestId: string
+  taskId: string
+  ownerId: string
+  sessionId: string
+  expected: { revision: number; lastSequence: number }
+  turn: { id: string; turnNo: number; createdAt: number }
+  message: { id: string; role: 'user'; content: string; sequence: number; createdAt: number }
+  execution: { id: string; createdAt: number }
+  commandId: string
+  eventId: string
+  revision: number
+  sequence: number
+  snapshots: AcceptedTask['snapshots']
+}
+
 export interface ExecutionCommandRecord {
   id: string
   phase: string
@@ -160,6 +176,7 @@ export interface ContentEvent {
 export interface TasksRepo {
   add(task: AcceptedTask): void
   addTurn(turn: AcceptedTurn): void
+  acceptTurn(turn: AcceptedTurnGraph): void
   turns(taskId: string): TurnRecord[]
   messages(sessionId: string, after?: number, limit?: number): MessageRecord[]
   findOwned(ownerId: string, taskId: string, turnId?: string): TaskRecord | undefined

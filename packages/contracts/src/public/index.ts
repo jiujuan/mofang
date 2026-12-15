@@ -7,7 +7,7 @@ export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export { apiErrorSchema, operationFailure, type ApiError, type OperationErrorCode } from './errors.js'
 export {
-  submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, turnSummarySchema,
+  submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, turnSummarySchema,
   taskReceiptSchema, taskViewSchema, queueWaitSchema,
   listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,

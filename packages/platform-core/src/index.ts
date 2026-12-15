@@ -6,7 +6,23 @@ export { PlatformError } from './application/platform-error.js'
 export { initializePiPreset } from './agents/pi-preset.js'
 export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type ResolvedPiBinding } from './application/pi-catalog.js'
 export type { ModelFailureEvidence } from './catalog/model-access.js'
-export { createTaskOperations, type TaskOperations } from './application/submit-task.js'
+export {
+  createTaskOperations, type TaskOperations, type TaskOperationsDeps,
+} from './application/submit-task.js'
+export { createContinueTask } from './application/continue-task.js'
+export {
+  createTaskAcceptance, type TaskAcceptanceDeps, type TaskContextAssembler, type TaskContextInput,
+} from './application/task-acceptance.js'
+export {
+  Task, taskOf, taskResultForExecution, runtimeOutcomeForExecution, connectionStateForExecution,
+} from './tasks/task.js'
+export {
+  unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates, isUnsettledExecutionState,
+  isPendingConfirmationState, isTerminalExecutionState, continuationBlocker, canContinue, canCancelBeforeSend,
+  canRequestCancel, cancelDecision, allowedTaskActions,
+  type UnsettledExecutionState, type PendingConfirmationState, type TerminalExecutionState,
+  type ContinuationBlocker, type CancelDecision,
+} from './tasks/task-policy.js'
 export { createTaskQueue } from './execution/task-queue.js'
 export { createExecutionControl } from './execution/execution-control.js'
 export { createResultDelivery, ResultFileError, type ResultDelivery } from './delivery/result-delivery.js'

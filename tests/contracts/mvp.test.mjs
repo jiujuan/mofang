@@ -114,12 +114,38 @@ test('request lookup exposes only resources for allowed idempotent commands', ()
   assert.deepEqual(api.lookupRequestOperation.input.parse(input), input)
   assert.deepEqual(api.lookupRequestOperation.output.parse(output), output)
   assert.deepEqual(api.lookupRequestOperation.output.parse({ status: 'not_found' }), { status: 'not_found' })
+  const continuationLookup = { operation: 'tasks.continue', idempotency_key: 'continue-17' }
+  assert.deepEqual(api.lookupRequestOperation.input.parse(continuationLookup), continuationLookup)
+  assert.deepEqual(api.lookupRequestOperation.output.parse({
+    status: 'found', resource: { operation: 'tasks.continue', task_id: 'T-17' },
+  }), { status: 'found', resource: { operation: 'tasks.continue', task_id: 'T-17' } })
   for (const modified of [{ operation: 'tasks.inspect' }, { operation: 'artifacts.issueTicket' }, { actor_id: 'other' }]) {
     assert.equal(api.lookupRequestOperation.input.safeParse({ ...input, ...modified }).success, false)
   }
   assert.equal(api.lookupRequestOperation.output.safeParse({
     status: 'found', resource: { operation: 'workspaces.create', task_id: 'T-17' },
   }).success, false)
+  assert.equal(api.lookupRequestOperation.output.safeParse({
+    status: 'found', resource: { operation: 'tasks.continue', workspace_id: 'W-3' },
+  }).success, false)
+})
+
+test('continuation MVP input trims the message and rejects unvalidated references', () => {
+  const input = {
+    task_id: 'T-17', session_id: 'S-17', expected_turn_id: 'U-1', message: '  补充要求  ', input_refs: [],
+  }
+  assert.deepEqual(api.mvpContinueTaskSchema.parse(input), { ...input, message: '补充要求' })
+  assert.deepEqual(api.mvpContinueTaskSchema.parse({ ...input, artifact_refs: [] }), {
+    ...input, message: '补充要求', artifact_refs: [],
+  })
+  for (const bad of [
+    { message: '   ' }, { message: 'x'.repeat(8001) }, { input_refs: ['input-1'] }, { artifact_refs: ['artifact-1'] },
+    { workspace_id: 'W-3' }, { owner_id: 'other' }, { actor_id: 'other' }, { expected_turn_id: undefined },
+  ]) {
+    assert.equal(api.mvpContinueTaskSchema.safeParse({ ...input, ...bad }).success, false)
+  }
+  assert.equal(api.continueTaskOperation.idempotency, 'required')
+  assert.equal(api.continueTaskOperation.input, api.continueTaskSchema)
 })
 
 test('session replay shares Timeline frames and requests a snapshot on future or malformed input', () => {

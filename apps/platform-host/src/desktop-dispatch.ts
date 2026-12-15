@@ -2,7 +2,7 @@ import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation,
-  inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
+  continueTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
   operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
 import {
@@ -44,7 +44,8 @@ export function createDesktopDispatch(
     register(createWorkspaceOperation, platform.createWorkspace),
     register(renameWorkspaceOperation, platform.renameWorkspace),
     register(lookupRequestOperation, (session, input) =>
-      tasks && (input.operation === submitTaskOperation.name || input.operation === cancelTaskOperation.name)
+      tasks && (input.operation === submitTaskOperation.name || input.operation === cancelTaskOperation.name ||
+        input.operation === continueTaskOperation.name)
         ? tasks.lookupTaskRequest(session, input) : platform.lookupRequest(session, input)),
     ...(catalog ? [register(listAgentsOperation, catalog.listAgents),
       register(agentRunSummaryOperation, catalog.getAgentRunSummary)] : []),
@@ -54,7 +55,8 @@ export function createDesktopDispatch(
       register(desktopConsumeArtifactTicket, artifacts.tickets.consume),
     ] : []),
     ...(tasks ? [
-      register(submitTaskOperation, tasks.submitTask), register(listTasksOperation, tasks.listTasks),
+      register(submitTaskOperation, tasks.submitTask), register(continueTaskOperation, tasks.continueTask),
+      register(listTasksOperation, tasks.listTasks),
       register(recentTasksOperation, tasks.listRecentTasks),
       register(getTaskOperation, tasks.getTask), register(cancelTaskOperation, tasks.cancelTask),
       ...(executionEnabled ? [register(inspectTaskOperation, tasks.inspectTask),

@@ -64,3 +64,6 @@ export const taskContextSpecV2Schema = z.strictObject({
 })
 
 export const taskContextSpecSchema = z.union([taskContextSpecV2Schema, taskContextSpecV1Schema])
+
+export type TaskContextSpecV2 = z.output<typeof taskContextSpecV2Schema>
+export type TaskContextSpec = z.output<typeof taskContextSpecSchema>

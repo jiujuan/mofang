@@ -18,7 +18,7 @@
 | 编号 | 任务与交付 | 直接前置 | 状态 |
 |---|---|---|---|
 | V02-T01 | [首发/续聊契约、轮次数据模型与上下文快照 v2](tasks/01-contracts-and-data-model.md) | 无 | 已完成 |
-| V02-T02 | [Task 领域模型、续聊受理与未结案约束](tasks/02-task-domain-and-continue.md) | T01 | 待开始 |
+| V02-T02 | [Task 领域模型、续聊受理与未结案约束](tasks/02-task-domain-and-continue.md) | T01 | 已完成 |
 | V02-T03 | [上下文装配与快照模块（context）](tasks/03-context-assembly-and-snapshot.md) | T01、T02 | 待开始 |
 | V02-T04 | [调度器与系统/空间/引擎三维多名额并发](tasks/04-scheduler-and-concurrency.md) | T01、T02 | 待开始 |
 | V02-T05 | [最小 Agent 发布版本与固定绑定](tasks/05-minimal-agent-release.md) | T01 | 待开始 |

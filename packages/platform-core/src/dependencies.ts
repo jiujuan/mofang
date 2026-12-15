@@ -8,6 +8,8 @@ import type { TasksRepo } from './tasks/task-repo.js'
 import type { DeliveriesRepo } from './delivery/deliveries-repo.js'
 
 export type { LocalAccount } from './identity/identity-repo.js'
+export { runtimeOutcomeForExecution, taskResultForExecution } from './tasks/task.js'
+export { unsettledExecutionStates } from './tasks/task-policy.js'
 
 export interface PlatformDependencies {
   isInitialized(): boolean

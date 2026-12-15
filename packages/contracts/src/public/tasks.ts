@@ -36,6 +36,12 @@ export const continueTaskSchema = z.strictObject({
   artifact_refs: z.array(idSchema.regex(/^[^/\\:]+$/)).optional(),
 })
 
+export const mvpContinueTaskSchema = continueTaskSchema.extend({
+  message: z.string().trim().min(1).max(8000),
+  input_refs: continueTaskSchema.shape.input_refs.max(0),
+  artifact_refs: z.array(idSchema.regex(/^[^/\\:]+$/)).max(0).optional(),
+})
+
 export const turnSummarySchema = z.object({
   turn_id: idSchema,
   turn_no: z.int().positive(),

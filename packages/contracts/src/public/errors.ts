@@ -22,6 +22,8 @@ const operationMessages = {
   CAPABILITY_REQUIRED: '当前平台暂未开放此操作。',
   KEY_CONFLICT: '该请求键已用于另一项操作内容。',
   REVISION_CONFLICT: '资源已更新，请刷新后再试。',
+  TURN_NOT_SETTLED: '上一轮尚未结束，请等待完成后再继续。',
+  TURN_AWAITING_CONFIRMATION: '上一轮状态待确认，暂时不能继续。',
   VERSION_CHANGED: 'Agent 发布版本已更新，请刷新后重新选择。',
   INVALID_MODEL_BINDING: '模型选项与所选发布版本不匹配。',
   MODEL_ACCESS_RESTRICTED: '所选模型当前不可用，请查看运行摘要。',

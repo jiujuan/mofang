@@ -1,5 +1,5 @@
 import type {
-  agentRunSummaryOperation, cancelTaskOperation, CommandMetadata, createWorkspaceOperation, getCapabilitiesOperation,
+  agentRunSummaryOperation, cancelTaskOperation, CommandMetadata, continueTaskOperation, createWorkspaceOperation, getCapabilitiesOperation,
   getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation, recentTasksOperation,
   listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
   renameWorkspaceOperation, sessionEventsOperation, SessionFrame, SessionWatch, submitTaskOperation,
@@ -17,6 +17,7 @@ export interface PlatformClient {
   listAgents: Query<typeof listAgentsOperation>
   getAgentRunSummary: Query<typeof agentRunSummaryOperation>
   submitTask: Command<typeof submitTaskOperation>
+  continueTask: Command<typeof continueTaskOperation>
   listTasks: Query<typeof listTasksOperation>
   listRecentTasks: Query<typeof recentTasksOperation>
   getTask: Query<typeof getTaskOperation>
