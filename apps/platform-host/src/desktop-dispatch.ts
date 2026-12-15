@@ -3,6 +3,7 @@ import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation,
   continueTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
+  publishAgentOperation, getAgentOperation, listAgentVersionsOperation,
   operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
 import {
@@ -19,8 +20,13 @@ function register<Input extends z.ZodType, Output extends z.ZodType>(
 ) {
   return { name: operation.name, async run(session: LocalSession, request: DesktopRequest, traceId: string): Promise<DesktopReply['response']> {
     const data = operation.input.safeParse(request.input)
-    if (!data.success || (operation.idempotency === 'required') !== (request.idempotency_key !== undefined)) {
-      throw new PlatformError('MALFORMED_REQUEST')
+    if (!data.success) {
+      throw new PlatformError('MALFORMED_REQUEST', data.error.issues.map(issue => ({
+        field: issue.path.map(String).join('.') || 'input', code: issue.code,
+      })))
+    }
+    if ((operation.idempotency === 'required') !== (request.idempotency_key !== undefined)) {
+      throw new PlatformError('MALFORMED_REQUEST', [{ field: 'idempotency_key', code: 'required' }])
     }
     const result = await handle(session, data.data, {
       request_id: request.request_id, idempotency_key: request.idempotency_key ?? '',
@@ -31,7 +37,7 @@ function register<Input extends z.ZodType, Output extends z.ZodType>(
 
 export function createDesktopDispatch(
   platform: WorkspacePlatform, authorize: (session: LocalSession) => unknown, newId: () => string,
-  catalog?: Pick<PiCatalog, 'listAgents' | 'getAgentRunSummary'>,
+  catalog?: Pick<PiCatalog, 'listAgents' | 'getAgentRunSummary' | 'publishAgent' | 'getAgent' | 'listAgentVersions'>,
   tasks?: TaskOperations,
   executionEnabled = false,
   artifacts?: { delivery: ResultDelivery; tickets: ReturnType<typeof createArtifactTickets> },
@@ -48,7 +54,10 @@ export function createDesktopDispatch(
         input.operation === continueTaskOperation.name)
         ? tasks.lookupTaskRequest(session, input) : platform.lookupRequest(session, input)),
     ...(catalog ? [register(listAgentsOperation, catalog.listAgents),
-      register(agentRunSummaryOperation, catalog.getAgentRunSummary)] : []),
+      register(agentRunSummaryOperation, catalog.getAgentRunSummary),
+      register(publishAgentOperation, catalog.publishAgent),
+      register(getAgentOperation, catalog.getAgent),
+      register(listAgentVersionsOperation, catalog.listAgentVersions)] : []),
     ...(artifacts ? [
       register(listDeliveriesOperation, artifacts.delivery.listDeliveries),
       register(desktopIssueArtifactTicket, artifacts.tickets.issue),
@@ -81,9 +90,10 @@ export function createDesktopDispatch(
       if (!execute) throw new PlatformError('CAPABILITY_REQUIRED')
       response = await execute(session, request, trace)
     } catch (error) {
-      const code = error instanceof PlatformError ? error.code : 'INTERNAL_ERROR'
+      const failure = error instanceof PlatformError ? error : undefined
+      const code = failure?.code ?? 'INTERNAL_ERROR'
       response = operationFailure(request.request_id, trace, code, 'platform',
-        code === 'INTERNAL_ERROR' && request.idempotency_key !== undefined)
+        code === 'INTERNAL_ERROR' && request.idempotency_key !== undefined, failure?.fieldErrors)
     }
     return desktopReply.parse({
       kind: 'desktop.reply', version: 1, generation, id: request.id, operation: request.operation, response,

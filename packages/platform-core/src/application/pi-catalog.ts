@@ -1,12 +1,14 @@
-import { modelSelectionPolicySchema, piDeliverySpecSchema, piProfileSchema, type PiCatalogProbe } from '@mofang/contracts/internal'
+import type { PiCatalogProbe, ModelSelectionPolicy } from '@mofang/contracts/internal'
 import type { agentRunSummaryOperation, AgentRunSummary, listAgentsOperation, ModelAccess, ModelCandidate,
   OperationInput, OperationOutput } from '@mofang/contracts/public'
-import { piAgentId } from '../agents/pi-preset.js'
+import { parseStoredRelease } from '../agents/agent-release.js'
+import { modelLabel, providerLabel } from '../agents/model-labels.js'
 import { classifyModelFailure, restrictionForRoute, restrictionFromFailure,
   type ModelFailureEvidence } from '../catalog/model-access.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from './platform-error.js'
+import { createAgentReleaseOperations } from './publish-agent.js'
 
 export const workerUnavailable: PiCatalogProbe = {
   runtime: { status: 'unavailable' }, gateway: { status: 'unavailable', reason: 'worker_unavailable' },
@@ -41,6 +43,7 @@ function unavailable(reason: Extract<ModelAccess, { state: 'unavailable' }>['rea
 export function createPiCatalog(deps: {
   transaction: RunTransaction
   clock(): number
+  newId(): string
   hash(content: string): string
   probe(): Promise<PiCatalogProbe>
 }) {
@@ -69,28 +72,21 @@ export function createPiCatalog(deps: {
   }
 
   function getRelease(tx: LocalTransaction, actorId: string, agentId: string, pinnedVersionId?: string) {
-    const release = agentId === piAgentId ? tx.agents.findRelease(agentId, actorId, pinnedVersionId) : undefined
+    const release = tx.agents.findRelease(agentId, actorId, pinnedVersionId)
     if (!release) throw new PlatformError('RESOURCE_NOT_FOUND')
     return release
   }
 
-  function describe(release: ReturnType<typeof getRelease>) {
-    const policy = modelSelectionPolicySchema.parse(JSON.parse(release.policyJson))
-    const publicId = (id: string) => 'pi-' + deps.hash(JSON.stringify([release.id, id]))
+  function describe(releaseId: string, policy: ModelSelectionPolicy) {
+    const publicId = (id: string) => 'pi-' + deps.hash(JSON.stringify([releaseId, id]))
     return {
       candidates: policy.candidates.map(candidate => ({
         model_binding_id: publicId(candidate.id),
         selection: {
           provider: candidate.provider,
-          provider_label: { deepseek: 'DeepSeek' }[candidate.provider] ?? candidate.provider,
+          provider_label: providerLabel(candidate.provider),
           model: candidate.model,
-          model_label: {
-            'deepseek-flash': 'DeepSeek-V4.1-Flash',
-            'deepseek-v4-flash': 'DeepSeek V4 Flash',
-            'deepseek-v4-pro': 'DeepSeek V4 Pro',
-            'deepseek-v4-pro[1M]': 'DeepSeek V4 Pro [1M]',
-            'agnes-2.5-flash': 'Agnes 2.5 Flash', 'agnes-3.0-flash': 'Agnes 3.0 Flash',
-          }[candidate.model] ?? candidate.model,
+          model_label: modelLabel(candidate.model),
           route: candidate.route,
         },
       })),
@@ -111,19 +107,26 @@ export function createPiCatalog(deps: {
 
   function binding(tx: LocalTransaction, actorId: string, input: BindingSelection, pinned: boolean) {
     const release = getRelease(tx, actorId, input.agent_id, pinned ? input.agent_version_id : undefined)
-    if (release.id !== input.agent_version_id) throw new PlatformError('VERSION_CHANGED')
-    const { candidates, defaultId } = describe(release)
+    if (release.id !== input.agent_version_id) {
+      throw new PlatformError('VERSION_CHANGED', [{ field: 'expected_agent_version_id', code: 'stale_version' }])
+    }
+    const parsed = parseStoredRelease(release)
+    const { candidates, defaultId } = describe(release.id, parsed.modelPolicy)
     const id = input.model_binding_id ?? (candidates.length === 1 ? defaultId : null)
     const candidate = candidates.find(entry => entry.model_binding_id === id)
-    if (!candidate) throw new PlatformError('INVALID_MODEL_BINDING')
-    const profile = piProfileSchema.parse(JSON.parse(release.profileJson))
+    if (!candidate) {
+      throw new PlatformError('INVALID_MODEL_BINDING', [{ field: 'model_binding_id', code: 'not_in_release_policy' }])
+    }
     const { route, provider, model } = candidate.selection
     const resolved: ResolvedPiBinding = {
       agent_id: input.agent_id, agent_version_id: release.id, model_binding_id: candidate.model_binding_id,
-      runtime: 'pi', runtime_profile_id: release.profileId, model_policy_id: release.policyId, provider, model, route,
+      runtime: parsed.profile.runtime, runtime_profile_id: release.profileId, model_policy_id: release.policyId,
+      provider, model, route,
     }
-    return { resolved, profile, selection: candidate.selection,
-      deliveries: piDeliverySpecSchema.parse(JSON.parse(release.deliverySpecJson)) }
+    return {
+      resolved, profile: parsed.profile, selection: candidate.selection,
+      deliveries: parsed.deliveries, modelPolicy: parsed.modelPolicy,
+    }
   }
 
   function assertAvailable(tx: LocalTransaction, route: string, environment: PiCatalogProbe) {
@@ -140,7 +143,9 @@ export function createPiCatalog(deps: {
     const { resolved } = configured
     if (resolved.route !== pinned.route || resolved.provider !== pinned.provider || resolved.model !== pinned.model ||
         resolved.runtime !== pinned.runtime || resolved.runtime_profile_id !== pinned.runtime_profile_id ||
-        resolved.model_policy_id !== pinned.model_policy_id) throw new PlatformError('INVALID_MODEL_BINDING')
+        resolved.model_policy_id !== pinned.model_policy_id) {
+      throw new PlatformError('INVALID_MODEL_BINDING', [{ field: 'model_binding_id', code: 'binding_changed' }])
+    }
     return configured
   }
 
@@ -162,13 +167,25 @@ export function createPiCatalog(deps: {
     }
   }
 
+  const releases = createAgentReleaseOperations(deps)
   return {
+    publishAgent: releases.publishAgent,
+    getAgent: releases.getAgent,
+    listAgentVersions: releases.listAgentVersions,
     listAgents(session: LocalSession, input: OperationInput<typeof listAgentsOperation>): OperationOutput<typeof listAgentsOperation> {
       return forMember(session, (tx, actorId) => {
-        const published = tx.agents.findRelease(piAgentId, actorId)
-        if (input.cursor && (input.cursor !== piAgentId || !published)) throw new PlatformError('INVALID_CURSOR')
-        return { items: published && !input.cursor
-          ? [{ agent_id: piAgentId, agent_version_id: published.id, label: published.name }] : [], next_cursor: null }
+        let after: ReturnType<LocalTransaction['agents']['findAgent']>
+        if (input.cursor) {
+          after = tx.agents.findAgent(input.cursor)
+          if (!after || after.ownerId !== actorId) throw new PlatformError('INVALID_CURSOR')
+        }
+        const limit = input.limit ?? 30
+        const rows = tx.agents.listActiveAgents(actorId, after, limit + 1)
+        const page = rows.slice(0, limit)
+        return {
+          items: page.map(row => ({ agent_id: row.agentId, agent_version_id: row.versionId, label: row.name })),
+          next_cursor: rows.length > limit ? page.at(-1)!.agentId : null,
+        }
       })
     },
     async getAgentRunSummary(session: LocalSession, input: OperationInput<typeof agentRunSummaryOperation>): Promise<AgentRunSummary> {
@@ -176,7 +193,8 @@ export function createPiCatalog(deps: {
       const snapshot = await probe(input.refresh === true)
       return forMember(session, (tx, actorId) => {
         const release = getRelease(tx, actorId, input.agent_id)
-        const { candidates, defaultId } = describe(release)
+        const parsed = parseStoredRelease(release)
+        const { candidates, defaultId } = describe(release.id, parsed.modelPolicy)
         const now = deps.clock()
         const restrictions = tx.modelRestrictions.active(now)
         const visible = new Set(snapshot.gateway.status === 'ready' ? snapshot.gateway.routes.map(entry => entry.route) : [])
@@ -189,16 +207,16 @@ export function createPiCatalog(deps: {
           group.model_binding_ids.push(model_binding_id)
           providers.set(provider, group)
         }
-        const profile = piProfileSchema.parse(JSON.parse(release.profileJson))
+        const profile = parsed.profile
         return {
-          agent_id: piAgentId, agent_version_id: release.id, label: release.name, runtime: profile.runtime,
+          agent_id: release.agentId, agent_version_id: release.id, label: release.name, runtime: profile.runtime,
           capabilities: {
             supports_interrupt: profile.supports_interrupt, approval_mode: profile.approval_mode,
             allowed_tools: profile.allowed_tools, network: profile.network, execution_timeout_ms: profile.execution_timeout_ms,
           },
           model_candidates: models, providers: [...providers.values()],
           default_model_binding_id: models.some(entry => entry.model_binding_id === defaultId && entry.access.state === 'available') ? defaultId : null,
-          required_deliveries: piDeliverySpecSchema.parse(JSON.parse(release.deliverySpecJson)).map(({ key, name }) => ({ key, name })),
+          required_deliveries: parsed.deliveries.map(({ key, name }) => ({ key, name })),
           environment: { runtime: snapshot.runtime.status, gateway: snapshot.gateway.status,
             ...('reason' in snapshot.gateway ? { gateway_reason: snapshot.gateway.reason } : {}) },
         }

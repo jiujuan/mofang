@@ -43,6 +43,13 @@
       "when": 1797347743155,
       "tag": "0005_scheduler_slots",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797349396362,
+      "tag": "0006_agent_release_integrity",
+      "breakpoints": true
     }
   ]
 }

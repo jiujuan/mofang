@@ -36,6 +36,11 @@ export {
 export {
   agentRunSummaryOperation, agentRunSummarySchema, listAgentsOperation, modelAccessSchema,
   modelBindingIdSchema, modelCandidateSchema, modelEffortOptionSchema, modelRouteSummarySchema,
+  agentDeliverySpecItemSchema, agentProfileConfigSchema, agentModelCandidateSchema, agentModelPolicySchema,
+  agentReleaseSchema, publishAgentInputSchema, agentVersionSummarySchema,
+  publishAgentOperation, getAgentOperation, listAgentVersionsOperation,
+  type AgentRelease, type AgentVersionSummary, type AgentDeliverySpecItem, type AgentProfileConfig,
+  type AgentModelPolicy, type PublishAgentInput,
   type AgentRunSummary, type ModelAccess, type ModelCandidate, type ModelEffortOption,
 } from './agents.js'
 export { lookupRequestOperation } from './requests.js'

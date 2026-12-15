@@ -4,6 +4,13 @@ import type { PlatformDependencies } from './dependencies.js'
 export { createLocalIdentity, type LocalProof, type LocalSession } from './identity/local-identity.js'
 export { PlatformError } from './application/platform-error.js'
 export { initializePiPreset } from './agents/pi-preset.js'
+export {
+  maxExecutionTimeoutMs, parseStoredRelease, toDeliveryItems, validatePublishConfig,
+  type ParsedReleaseConfig, type ValidatedReleaseConfig,
+} from './agents/agent-release.js'
+export {
+  createAgentReleaseOperations, type AgentReleaseDeps, type AgentReleaseOperations,
+} from './application/publish-agent.js'
 export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type ResolvedPiBinding } from './application/pi-catalog.js'
 export type { ModelFailureEvidence } from './catalog/model-access.js'
 export {

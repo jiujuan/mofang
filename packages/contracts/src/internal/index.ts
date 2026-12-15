@@ -4,7 +4,10 @@ export {
 } from './bootstrap.js'
 export { issueArtifactTicketOperation, desktopIssueArtifactTicket, desktopConsumeArtifactTicket } from './artifact-ticket.js'
 export { desktopRequest, desktopReply, type DesktopRequest, type DesktopReply } from './desktop.js'
-export { modelSelectionPolicySchema, piProfileSchema, piDeliverySpecSchema, type ModelSelectionPolicy } from './model-policy.js'
+export {
+  modelSelectionPolicySchema, piProfileSchema, piDeliverySpecSchema,
+  type ModelSelectionPolicy, type PiProfile, type PiDeliverySpec,
+} from './model-policy.js'
 export { gatewayRouteSchema } from '../shared/fields.js'
 export {
   piTaskSpecSchema, taskContextSpecSchema, taskContextSpecV1Schema, taskContextSpecV2Schema,

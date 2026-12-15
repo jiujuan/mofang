@@ -23,6 +23,9 @@ const samples = [
   [contracts.taskReceiptSchema, fixtures.continueReceipt],
   [contracts.taskViewSchema, fixtures.multiTurn],
   [contracts.sessionFrameSchema, fixtures.finishedWithTurn],
+  [contracts.agentReleaseSchema, fixtures.agentRelease],
+  [contracts.agentVersionSummarySchema, fixtures.agentVersionSummary],
+  [contracts.publishAgentInputSchema, fixtures.publishAgentInput],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -199,4 +202,44 @@ test('assistant stream events carry bounded deltas and remain ordinary session f
       assert.equal(contracts.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false)
     }
   }
+})
+
+
+test('agent releases expose locked profile, model policy and delivery list with strict validation', () => {
+  const sample = fixtures.agentRelease
+  assert.equal(contracts.publishAgentOperation.name, 'agents.publish')
+  assert.equal(contracts.publishAgentOperation.kind, 'command')
+  assert.equal(contracts.publishAgentOperation.idempotency, 'required')
+  assert.equal(contracts.getAgentOperation.name, 'agents.get')
+  assert.equal(contracts.listAgentVersionsOperation.name, 'agents.versions')
+  assert.deepEqual(contracts.publishAgentOperation.input.parse(fixtures.publishAgentInput), fixtures.publishAgentInput)
+  for (const extra of [
+    { runtime: 'codex' }, { profile: sample.profile }, { owner_id: 'U-1' }, { delivery_spec: [{ key: 'result', name: 'result.md' }] },
+  ]) {
+    assert.equal(contracts.publishAgentOperation.input.safeParse({ ...fixtures.publishAgentInput, ...extra }).success, false)
+  }
+  assert.equal(contracts.agentReleaseSchema.safeParse({ ...sample, runtime: 'codex' }).success, false)
+  const mismatch = {
+    ...sample,
+    model_policy: {
+      ...sample.model_policy,
+      candidates: [{ ...sample.model_policy.candidates[0], selection: { ...sample.model_policy.candidates[0].selection, route: 'other/deepseek-flash' } }],
+    },
+  }
+  assert.equal(contracts.agentReleaseSchema.safeParse(mismatch).success, false)
+  assert.equal(contracts.agentReleaseSchema.safeParse({
+    ...sample,
+    model_policy: { ...sample.model_policy, default_binding_id: 'missing' },
+  }).success, false)
+  assert.equal(contracts.agentReleaseSchema.safeParse({
+    ...sample,
+    delivery_spec: [...sample.delivery_spec, ...sample.delivery_spec],
+  }).success, false)
+  assert.equal(contracts.agentReleaseSchema.safeParse({
+    ...sample,
+    delivery_spec: [{ ...sample.delivery_spec[0], required: false }],
+  }).success, false)
+  assert.equal(contracts.getAgentOperation.output, contracts.agentReleaseSchema)
+  assert.equal(contracts.listAgentVersionsOperation.input.safeParse({ agent_id: 'researcher', limit: 2, cursor: 'research-v2' }).success, true)
+  assert.equal(contracts.listAgentVersionsOperation.input.safeParse({ agent_id: 'researcher', limit: 0 }).success, false)
 })

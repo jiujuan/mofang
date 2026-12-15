@@ -28,6 +28,8 @@ const operationMessages = {
   INPUT_REF_UNAVAILABLE: '引用的附件已过期、无权访问或不可用。',
   VERSION_CHANGED: 'Agent 发布版本已更新，请刷新后重新选择。',
   INVALID_MODEL_BINDING: '模型选项与所选发布版本不匹配。',
+  INVALID_AGENT_RELEASE: 'Agent 发布配置校验未通过，请修正字段错误后重试。',
+  AGENT_RELEASE_CONFLICT: 'Agent 版本发布发生冲突，请重试。',
   MODEL_ACCESS_RESTRICTED: '所选模型当前不可用，请查看运行摘要。',
   PLATFORM_UNAVAILABLE: '本机平台连接已中断。',
   PLATFORM_TIMEOUT: '本机平台响应超时。',
@@ -41,10 +43,11 @@ const operationMessages = {
 export type OperationErrorCode = keyof typeof operationMessages
 
 export function operationFailure(request_id: string, trace_id: string, code: OperationErrorCode, phase: 'transport' | 'platform',
-  checkReceipt = false,
+  checkReceipt = false, fieldErrors?: readonly { field: string; code: string }[],
 ) {
   const error: ApiError = {
     code, phase, message: operationMessages[code], diagnostic_id: trace_id,
+    ...(fieldErrors?.length ? { field_errors: [...fieldErrors] } : {}),
     ...(checkReceipt ? { next_action: 'lookup_request' } : {}),
   }
   return { request_id, trace_id, ok: false as const, error }

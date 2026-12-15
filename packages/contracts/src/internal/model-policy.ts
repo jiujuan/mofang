@@ -33,3 +33,6 @@ export const piProfileSchema = z.strictObject({
 export const piDeliverySpecSchema = z.tuple([
   z.strictObject({ key: z.literal('result'), name: z.literal('result.md'), required: z.literal(true) }),
 ])
+
+export type PiProfile = z.output<typeof piProfileSchema>
+export type PiDeliverySpec = z.output<typeof piDeliverySpecSchema>

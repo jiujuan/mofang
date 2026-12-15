@@ -1,0 +1,194 @@
+import {
+  modelSelectionPolicySchema, piDeliverySpecSchema, piProfileSchema,
+  type ModelSelectionPolicy, type PiDeliverySpec, type PiProfile,
+} from '@mofang/contracts/internal'
+import type { AgentDeliverySpecItem, PublishAgentInput } from '@mofang/contracts/public'
+import type { LocalTransaction } from '../dependencies.js'
+import { PlatformError, type PlatformFieldError } from '../application/platform-error.js'
+
+export const maxExecutionTimeoutMs = 86_400_000
+
+export interface ParsedReleaseConfig {
+  profile: PiProfile
+  modelPolicy: ModelSelectionPolicy
+  deliveries: PiDeliverySpec
+}
+
+export interface ValidatedReleaseConfig extends ParsedReleaseConfig {
+  profileId: string
+  policyId: string
+  deliverySpecJson: string
+  specJson: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parseJson(value: string): unknown {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return undefined
+  }
+}
+
+function fieldPath(prefix: string, path: readonly PropertyKey[]): string {
+  const rest = path.map(String).join('.')
+  return rest ? `${prefix}.${rest}` : prefix
+}
+
+function issueErrors(prefix: string, code: string, issues: readonly { path: PropertyKey[] }[], errors: PlatformFieldError[]) {
+  for (const issue of issues) {
+    const field = fieldPath(prefix, issue.path)
+    if (!errors.some(error => error.field === field)) errors.push({ field, code })
+  }
+}
+
+export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentInput): ValidatedReleaseConfig {
+  const errors: PlatformFieldError[] = []
+  const add = (field: string, code: string) => {
+    if (!errors.some(error => error.field === field && error.code === code)) errors.push({ field, code })
+  }
+
+  let profile: PiProfile | undefined
+  const profileRecord = tx.agents.findCatalogVersion(input.profile_version_id)
+  if (!profileRecord) add('profile_version_id', 'profile_not_found')
+  else if (profileRecord.kind !== 'profile') add('profile_version_id', 'profile_kind_mismatch')
+  else if (profileRecord.entryStatus !== 'enabled') add('profile_version_id', 'profile_disabled')
+  else {
+    const raw = parseJson(profileRecord.specJson)
+    if (!isRecord(raw)) add('profile', 'invalid_profile_json')
+    else {
+      if (raw.runtime !== 'pi') add('profile.runtime', 'unsupported_runtime')
+      if (raw.supports_interrupt !== true) add('profile.supports_interrupt', 'supports_interrupt_required')
+      if (raw.approval_mode !== 'none') add('profile.approval_mode', 'unsupported_approval_mode')
+      if (raw.network !== 'gateway_only') add('profile.network', 'gateway_only_required')
+      const timeout = raw.execution_timeout_ms
+      if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0) {
+        add('profile.execution_timeout_ms', 'invalid_execution_timeout')
+      } else if (timeout > maxExecutionTimeoutMs) {
+        add('profile.execution_timeout_ms', 'execution_timeout_out_of_range')
+      }
+      const parsed = piProfileSchema.safeParse(raw)
+      if (!parsed.success) issueErrors('profile', 'invalid_profile', parsed.error.issues, errors)
+      else profile = parsed.data
+    }
+  }
+
+  let modelPolicy: ModelSelectionPolicy | undefined
+  const policyRecord = tx.agents.findCatalogVersion(input.model_policy_version_id)
+  if (!policyRecord) add('model_policy_version_id', 'model_policy_not_found')
+  else if (policyRecord.kind !== 'model') add('model_policy_version_id', 'model_policy_kind_mismatch')
+  else if (policyRecord.entryStatus !== 'enabled') add('model_policy_version_id', 'model_policy_disabled')
+  else {
+    const raw = parseJson(policyRecord.specJson)
+    if (!isRecord(raw)) add('model_policy', 'invalid_model_policy_json')
+    else {
+      if (!Array.isArray(raw.candidates) || raw.candidates.length === 0) {
+        add('model_policy.candidates', 'model_candidates_required')
+      } else {
+        raw.candidates.forEach((candidate, index) => {
+          if (!isRecord(candidate)) {
+            add(`model_policy.candidates.${index}`, 'invalid_model_candidate')
+            return
+          }
+          const { provider, model, route } = candidate
+          if (typeof provider === 'string' && typeof model === 'string' && typeof route === 'string' &&
+              route !== `${provider}/${model}`) {
+            add(`model_policy.candidates.${index}.route`, 'route_provider_model_mismatch')
+          }
+        })
+        if (raw.default_binding_id !== null && raw.default_binding_id !== undefined) {
+          const ids = new Set(raw.candidates.filter(isRecord).map(candidate => candidate.id))
+          if (!ids.has(raw.default_binding_id)) add('model_policy.default_binding_id', 'unknown_default_binding')
+        }
+      }
+      const parsed = modelSelectionPolicySchema.safeParse(raw)
+      if (!parsed.success) issueErrors('model_policy', 'invalid_model_policy', parsed.error.issues, errors)
+      else modelPolicy = parsed.data
+    }
+  }
+
+  let deliveries: PiDeliverySpec | undefined
+  if (!Array.isArray(input.delivery_spec)) {
+    add('delivery_spec', 'invalid_delivery_spec')
+  } else {
+    if (input.delivery_spec.length === 0) add('delivery_spec', 'required_delivery_missing')
+    const keys = input.delivery_spec.map(item => item.key)
+    if (new Set(keys).size !== keys.length) add('delivery_spec', 'duplicate_delivery_key')
+    if (input.delivery_spec.length > 0 && !input.delivery_spec.some(item => item.required)) {
+      add('delivery_spec', 'required_delivery_missing')
+    }
+    const parsed = piDeliverySpecSchema.safeParse(input.delivery_spec)
+    if (!parsed.success) {
+      add('delivery_spec', 'invalid_delivery_spec')
+      issueErrors('delivery_spec', 'invalid_delivery_spec', parsed.error.issues, errors)
+    } else deliveries = parsed.data
+  }
+
+  if (errors.length > 0 || !profile || !modelPolicy || !deliveries) {
+    throw new PlatformError('INVALID_AGENT_RELEASE', errors)
+  }
+  const deliverySpecJson = JSON.stringify(deliveries.map(item => ({
+    key: item.key, name: item.name, required: item.required,
+  })))
+  return {
+    profileId: input.profile_version_id,
+    policyId: input.model_policy_version_id,
+    profile,
+    modelPolicy,
+    deliveries,
+    deliverySpecJson,
+    specJson: JSON.stringify({ schema_version: 1, runtime: profile.runtime }),
+  }
+}
+
+export function parseStoredRelease(release: {
+  profileId: string
+  profileJson: string
+  policyId: string
+  policyJson: string
+  deliverySpecJson: string
+}): ParsedReleaseConfig {
+  const errors: PlatformFieldError[] = []
+  let profile: PiProfile | undefined
+  let modelPolicy: ModelSelectionPolicy | undefined
+  let deliveries: PiDeliverySpec | undefined
+
+  const rawProfile = parseJson(release.profileJson)
+  if (!isRecord(rawProfile)) {
+    errors.push({ field: 'profile', code: 'invalid_profile_json' })
+  } else {
+    const parsed = piProfileSchema.safeParse(rawProfile)
+    if (!parsed.success) issueErrors('profile', 'invalid_profile', parsed.error.issues, errors)
+    else profile = parsed.data
+  }
+
+  const rawPolicy = parseJson(release.policyJson)
+  if (!isRecord(rawPolicy)) {
+    errors.push({ field: 'model_policy', code: 'invalid_model_policy_json' })
+  } else {
+    const parsed = modelSelectionPolicySchema.safeParse(rawPolicy)
+    if (!parsed.success) issueErrors('model_policy', 'invalid_model_policy', parsed.error.issues, errors)
+    else modelPolicy = parsed.data
+  }
+
+  const rawDeliveries = parseJson(release.deliverySpecJson)
+  if (rawDeliveries === undefined) {
+    errors.push({ field: 'delivery_spec', code: 'invalid_delivery_spec_json' })
+  } else {
+    const parsed = piDeliverySpecSchema.safeParse(rawDeliveries)
+    if (!parsed.success) issueErrors('delivery_spec', 'invalid_delivery_spec', parsed.error.issues, errors)
+    else deliveries = parsed.data
+  }
+
+  if (errors.length > 0 || !profile || !modelPolicy || !deliveries) {
+    throw new PlatformError('INVALID_AGENT_RELEASE', errors)
+  }
+  return { profile, modelPolicy, deliveries }
+}
+
+export function toDeliveryItems(deliveries: PiDeliverySpec): AgentDeliverySpecItem[] {
+  return deliveries.map(item => ({ key: item.key, name: item.name, required: item.required }))
+}

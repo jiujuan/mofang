@@ -89,3 +89,99 @@ export type AgentRunSummary = z.output<typeof agentRunSummarySchema>
 export type ModelCandidate = z.output<typeof modelCandidateSchema>
 export type ModelEffortOption = z.output<typeof modelEffortOptionSchema>
 export type ModelAccess = z.output<typeof modelAccessSchema>
+
+export const agentDeliverySpecItemSchema = z.strictObject({
+  key: idSchema,
+  name: textSchema,
+  required: z.boolean(),
+})
+
+export const agentProfileConfigSchema = z.object({
+  profile_version_id: idSchema,
+  schema_version: z.literal(1),
+  runtime: stableIdSchema,
+  gateway: stableIdSchema,
+  supports_interrupt: z.boolean(),
+  approval_mode: z.enum(['none', 'required']),
+  allowed_tools: z.array(stableIdSchema),
+  network: z.enum(['disabled', 'gateway_only']),
+  execution_timeout_ms: z.int().positive(),
+})
+
+export const agentModelCandidateSchema = z.strictObject({
+  id: stableIdSchema,
+  selection: modelRouteSummarySchema,
+})
+
+export const agentModelPolicySchema = z.object({
+  model_policy_version_id: idSchema,
+  default_binding_id: stableIdSchema.nullable(),
+  candidates: z.array(agentModelCandidateSchema).min(1),
+}).refine(policy => {
+  const ids = new Set(policy.candidates.map(candidate => candidate.id))
+  const routes = new Set(policy.candidates.map(candidate => candidate.selection.route))
+  return ids.size === policy.candidates.length && routes.size === policy.candidates.length &&
+    (policy.default_binding_id === null || ids.has(policy.default_binding_id))
+})
+
+export const agentReleaseSchema = z.object({
+  agent_id: idSchema,
+  agent_version_id: idSchema,
+  version_no: z.int().positive(),
+  label: textSchema,
+  runtime: stableIdSchema,
+  profile: agentProfileConfigSchema,
+  model_policy: agentModelPolicySchema,
+  delivery_spec: z.array(agentDeliverySpecItemSchema).min(1),
+  published_by: idSchema,
+  published_at: timestampSchema,
+  digest: textSchema,
+}).refine(release => release.runtime === release.profile.runtime &&
+  new Set(release.delivery_spec.map(item => item.key)).size === release.delivery_spec.length &&
+  release.delivery_spec.some(item => item.required))
+
+export const publishAgentInputSchema = z.strictObject({
+  agent_id: stableIdSchema,
+  name: z.string().trim().min(1).max(128),
+  profile_version_id: idSchema,
+  model_policy_version_id: idSchema,
+  delivery_spec: z.array(agentDeliverySpecItemSchema).max(32),
+})
+
+export const agentVersionSummarySchema = z.object({
+  agent_id: idSchema,
+  agent_version_id: idSchema,
+  version_no: z.int().positive(),
+  label: textSchema,
+  current: z.boolean(),
+  published_by: idSchema,
+  published_at: timestampSchema,
+})
+
+export const publishAgentOperation = {
+  name: 'agents.publish', kind: 'command', idempotency: 'required',
+  input: publishAgentInputSchema,
+  output: agentReleaseSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const getAgentOperation = {
+  name: 'agents.get', kind: 'query', idempotency: 'none',
+  input: z.strictObject({ agent_id: idSchema, agent_version_id: idSchema.optional() }),
+  output: agentReleaseSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const listAgentVersionsOperation = {
+  name: 'agents.versions', kind: 'query', idempotency: 'none',
+  input: z.strictObject({ agent_id: idSchema, ...pageInputFields }),
+  output: pageSchema(agentVersionSummarySchema),
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export type AgentRelease = z.output<typeof agentReleaseSchema>
+export type AgentVersionSummary = z.output<typeof agentVersionSummarySchema>
+export type AgentDeliverySpecItem = z.output<typeof agentDeliverySpecItemSchema>
+export type AgentProfileConfig = z.output<typeof agentProfileConfigSchema>
+export type AgentModelPolicy = z.output<typeof agentModelPolicySchema>
+export type PublishAgentInput = z.output<typeof publishAgentInputSchema>

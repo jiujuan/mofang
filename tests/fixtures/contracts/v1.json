@@ -14,7 +14,10 @@
           "model_label": "Agnes 2.5 Flash",
           "route": "agnes-cn/agnes-2.5-flash"
         },
-        "access": { "state": "available", "verification": "catalog_only" }
+        "access": {
+          "state": "available",
+          "verification": "catalog_only"
+        }
       },
       {
         "model_binding_id": "binding-41m",
@@ -25,14 +28,32 @@
           "model_label": "DeepSeek V4 Pro [1M]",
           "route": "deepseek/deepseek-v4-pro[1M]"
         },
-        "access": { "state": "available", "verification": "catalog_only" }
+        "access": {
+          "state": "available",
+          "verification": "catalog_only"
+        }
       }
     ],
     "providers": [
-      { "provider": "agnes-cn", "label": "agnes-cn", "model_binding_ids": ["binding-25"] },
-      { "provider": "deepseek", "label": "DeepSeek", "model_binding_ids": ["binding-41m"] }
+      {
+        "provider": "agnes-cn",
+        "label": "agnes-cn",
+        "model_binding_ids": [
+          "binding-25"
+        ]
+      },
+      {
+        "provider": "deepseek",
+        "label": "DeepSeek",
+        "model_binding_ids": [
+          "binding-41m"
+        ]
+      }
     ],
-    "environment": { "runtime": "ready", "gateway": "ready" },
+    "environment": {
+      "runtime": "ready",
+      "gateway": "ready"
+    },
     "default_model_binding_id": null,
     "capabilities": {
       "supports_interrupt": true,
@@ -41,7 +62,12 @@
       "network": "gateway_only",
       "execution_timeout_ms": 120000
     },
-    "required_deliveries": [{ "key": "result", "name": "result.md" }]
+    "required_deliveries": [
+      {
+        "key": "result",
+        "name": "result.md"
+      }
+    ]
   },
   "submit": {
     "schema_version": 1,
@@ -404,5 +430,71 @@
     "phase": "authorization",
     "message": "当前操作不可用。",
     "diagnostic_id": "diag-18"
+  },
+  "agentRelease": {
+    "agent_id": "researcher",
+    "agent_version_id": "research-v2",
+    "version_no": 2,
+    "label": "研究助手",
+    "runtime": "pi",
+    "profile": {
+      "profile_version_id": "prof-v1",
+      "schema_version": 1,
+      "runtime": "pi",
+      "gateway": "magpie",
+      "supports_interrupt": true,
+      "approval_mode": "none",
+      "allowed_tools": [],
+      "network": "gateway_only",
+      "execution_timeout_ms": 120000
+    },
+    "model_policy": {
+      "model_policy_version_id": "model-v1",
+      "default_binding_id": "ds41",
+      "candidates": [
+        {
+          "id": "ds41",
+          "selection": {
+            "provider": "deepseek",
+            "provider_label": "DeepSeek",
+            "model": "deepseek-flash",
+            "model_label": "DeepSeek-V4.1-Flash",
+            "route": "deepseek/deepseek-flash"
+          }
+        }
+      ]
+    },
+    "delivery_spec": [
+      {
+        "key": "result",
+        "name": "result.md",
+        "required": true
+      }
+    ],
+    "published_by": "U-1",
+    "published_at": "2026-12-15T00:00:00.000Z",
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "agentVersionSummary": {
+    "agent_id": "researcher",
+    "agent_version_id": "research-v2",
+    "version_no": 2,
+    "label": "研究助手",
+    "current": true,
+    "published_by": "U-1",
+    "published_at": "2026-12-15T00:00:00.000Z"
+  },
+  "publishAgentInput": {
+    "agent_id": "researcher",
+    "name": "研究助手",
+    "profile_version_id": "prof-v1",
+    "model_policy_version_id": "model-v1",
+    "delivery_spec": [
+      {
+        "key": "result",
+        "name": "result.md",
+        "required": true
+      }
+    ]
   }
 }

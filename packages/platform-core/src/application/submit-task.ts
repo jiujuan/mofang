@@ -52,7 +52,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       const winner = replay(tx, actorId)
       if (winner) return winner
       if (!checked.ok) throw checked.error
-      const { resolved, selection, profile, deliveries, environment } = checked.verify(tx)
+      const { resolved, selection, profile, deliveries, environment, modelPolicy } = checked.verify(tx)
       const now = clock()
       const taskId = newId()
       const sessionId = newId()
@@ -80,7 +80,10 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           actorId, session, sessionId, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
           inputRefs: input.input_refs,
         }),
-        policy: { profile, deliveries },
+        policy: {
+          profile_version_id: resolved.runtime_profile_id, model_policy_version_id: resolved.model_policy_id,
+          profile, model_policy: modelPolicy, deliveries,
+        },
         environment,
       }
       tx.requests.add({
