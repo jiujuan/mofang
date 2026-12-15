@@ -889,9 +889,10 @@ Workspace section:
 
 - Section label: `工作区`.
 - Add workspace action.
-- Workspace row with folder icon, workspace name, add action, and more menu.
-- Session list nested under the active workspace.
-- Empty state text such as `无会话` when there are no sessions.
+- Workspace row with folder icon, workspace name, add-task action (`+`, neutral gray hover fill), and more menu (`⋮`) whose popup contains `修改工作空间` with a pencil icon.
+- Each workspace row toggles its own nested task list. Clicking the active workspace expands or collapses its list; clicking another workspace selects it and expands its list, while other workspaces keep their current expanded or collapsed state.
+- Task rows show a single-line truncated title plus a status dot (running, delivered, failed, or cancelled); hovering the dot reveals the status label. Relative time is not shown.
+- Empty state text such as `暂无任务` when there are no tasks.
 
 Rules:
 

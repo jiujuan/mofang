@@ -1,63 +1,99 @@
-import { Folder, FolderOpen, Pencil, Plus } from 'lucide-react'
+import { EllipsisVertical, Folder, FolderOpen, Pencil, Plus } from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Menu } from '@base-ui/react/menu'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
 import type { WorkspaceListItem } from './use-workspaces.js'
+
+const actionButton = 'size-6 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground hover:bg-hover hover:text-foreground'
 
 interface WorkspaceSidebarProps {
   workspaces: WorkspaceListItem[] | undefined
   refreshing: boolean
   selected: WorkspaceListItem | undefined
+  expanded(id: string): boolean
   onSelect(id: string): void
   onRename(workspace: WorkspaceListItem): void
-  onNewTask(): void
-  tasks: ReactNode
+  onNewTask(workspaceId: string): void
+  tasks(workspaceId: string): ReactNode
 }
 
-export function WorkspaceSidebar({ workspaces, refreshing, selected, onSelect, onRename, onNewTask, tasks }: WorkspaceSidebarProps) {
+export function WorkspaceSidebar({ workspaces, refreshing, selected, expanded, onSelect, onRename, onNewTask, tasks }: WorkspaceSidebarProps) {
   return (
     <div className="min-h-0 flex-1 overflow-auto px-2 pt-3 pb-4">
       {!!workspaces?.length && (
         <ul aria-label="工作空间列表" aria-busy={refreshing} className="space-y-1">
           {workspaces.map(item => {
             const active = item.workspace_id === selected?.workspace_id
-            const Icon = active ? FolderOpen : Folder
+            const open = expanded(item.workspace_id)
+            const Icon = open ? FolderOpen : Folder
             return (
-              <li key={item.workspace_id} className={cn('flex min-w-0 items-center gap-0.5 rounded-md px-1', active && 'bg-selected')}>
-                <Button
-                  type="button"
-                  aria-current={active ? 'true' : undefined}
-                  data-workspace-id={item.workspace_id}
-                  className={cn('h-9 min-w-0 flex-1 justify-start gap-2 border-transparent bg-transparent px-1.5 py-0', active && 'font-medium text-primary hover:bg-selected')}
-                  title={item.name}
-                  onClick={() => onSelect(item.workspace_id)}
-                >
-                  <Icon size={16} className="shrink-0" aria-hidden />
-                  <span className="truncate">{item.name}</span>
-                </Button>
-                <Button
-                  type="button"
-                  className="size-7 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground"
-                  title="工作空间改名"
-                  aria-label={`重命名工作空间 ${item.name}`}
-                  onClick={() => onRename(item)}
-                >
-                  <Pencil size={14} aria-hidden />
-                </Button>
+              <li key={item.workspace_id} className={cn('min-w-0 rounded-md', active && 'bg-selected')}>
+                <div className="flex min-w-0 items-center gap-0.5 px-1">
+                  <Button
+                    type="button"
+                    aria-current={active ? 'true' : undefined}
+                    aria-expanded={open}
+                    aria-controls={open ? `workspace-tasks-${item.workspace_id}` : undefined}
+                    data-workspace-id={item.workspace_id}
+                    className={cn('h-9 min-w-0 flex-1 justify-start gap-2 border-transparent bg-transparent px-1.5 py-0', active && 'font-medium text-primary hover:bg-selected')}
+                    title={item.name}
+                    onClick={() => onSelect(item.workspace_id)}
+                  >
+                    <Icon size={16} className="shrink-0" aria-hidden />
+                    <span className="truncate">{item.name}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    className={actionButton}
+                    title={`在 ${item.name} 新建任务`}
+                    aria-label={`在 ${item.name} 新建任务`}
+                    onClick={() => onNewTask(item.workspace_id)}
+                  >
+                    <Plus size={14} aria-hidden />
+                  </Button>
+                  <WorkspaceMenu name={item.name} onRename={() => onRename(item)} />
+                </div>
+                {open && (
+                  <div id={`workspace-tasks-${item.workspace_id}`} className="pb-1 pl-6 pr-1" aria-label={`${item.name} 的任务`}>
+                    {tasks(item.workspace_id)}
+                  </div>
+                )}
               </li>
             )
           })}
         </ul>
       )}
-      {selected && (
-        <section aria-label="当前空间的任务" className="mt-5 space-y-2 border-t border-border px-1 pt-3">
-          <h3 className="px-1 text-xs font-semibold text-muted-foreground">任务</h3>
-          <Button type="button" className="w-full justify-start border-transparent bg-transparent px-1.5 py-1.5" onClick={onNewTask}>
-            <Plus size={15} aria-hidden />新任务
-          </Button>
-          {tasks}
-        </section>
-      )}
     </div>
+  )
+}
+
+function WorkspaceMenu({ name, onRename }: { name: string, onRename(): void }) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [container, setContainer] = useState<HTMLElement>()
+  return (
+    <Menu.Root onOpenChange={open => { if (open) setContainer(trigger.current?.closest('dialog') ?? document.body) }}>
+      <Menu.Trigger
+        ref={trigger}
+        type="button"
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary data-[popup-open]:bg-hover data-[popup-open]:text-foreground"
+        title="更多操作"
+        aria-label={`${name} 的更多操作`}
+      >
+        <EllipsisVertical size={14} aria-hidden />
+      </Menu.Trigger>
+      {container && (
+        <Menu.Portal container={container}>
+          <Menu.Positioner sideOffset={4} align="end" className="z-50">
+            <Menu.Popup className="min-w-36 rounded-lg border border-border bg-white p-1 text-xs text-foreground shadow-md outline-none">
+              <Menu.Item className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 outline-none select-none data-[highlighted]:bg-hover" onClick={onRename}>
+                <Pencil size={12} aria-hidden />修改工作空间
+              </Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      )}
+    </Menu.Root>
   )
 }

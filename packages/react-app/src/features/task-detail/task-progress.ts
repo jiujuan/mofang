@@ -15,6 +15,17 @@ export function taskStatus(task: Pick<TaskReceipt, 'execution_state' | 'task_res
   return executionLabels[task.execution_state]
 }
 
+export type TaskStatusTone = 'running' | 'success' | 'danger' | 'neutral'
+
+export function taskStatusTone(task: Pick<TaskReceipt, 'execution_state' | 'task_result'>): TaskStatusTone {
+  if (task.task_result === 'delivered') return 'success'
+  if (['delivery_failed', 'execution_failed', 'timed_out'].includes(task.task_result)) return 'danger'
+  if (['cancelled', 'interrupted'].includes(task.task_result)) return 'neutral'
+  if (['Failed', 'TimedOut', 'NeedsAttention', 'Unknown'].includes(task.execution_state)) return 'danger'
+  if (['Cancelled', 'Interrupted'].includes(task.execution_state)) return 'neutral'
+  return 'running'
+}
+
 export function newestSnapshot(previous: TaskView | undefined, next: TaskView) {
   if (previous && (previous.revision > next.revision || previous.event_cursor.sequence > next.event_cursor.sequence)) return previous
   return next

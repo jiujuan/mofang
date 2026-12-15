@@ -12,7 +12,7 @@ import { emptyDraft } from '../features/task-create/task-intent.js'
 import { useTaskSubmission } from '../features/task-create/use-task-submission.js'
 import { DeliveryPanel } from '../features/deliveries/delivery-panel.js'
 import { ExecutionSummary, TaskHistory } from '../features/task-detail/task-details.js'
-import { TaskList } from '../features/task-detail/task-list.js'
+import { WorkspaceTasks } from '../features/task-detail/task-list.js'
 import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
 import { taskListKey, useTaskDetail, useTaskList } from '../features/task-detail/use-tasks.js'
 import { Button } from '../ui/button.js'
@@ -36,6 +36,7 @@ function Workbench({ client, files }: AppProps) {
   const [editor, setEditor] = useState<WorkspaceEdit | null>(null)
   const [workspaceDrawer, setWorkspaceDrawer] = useState(false)
   const [selectedTasks, setSelectedTasks] = useState<Partial<Record<string, string>>>({})
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const navigation = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const workspace = status.localReady && !spaces.query.isError ? spaces.selected : undefined
@@ -49,6 +50,7 @@ function Workbench({ client, files }: AppProps) {
   const refreshCatalog = () => void status.refreshCatalog()
   const submission = useTaskSubmission(client, (space, task, originalNavigation) => {
     void cache.invalidateQueries({ queryKey: taskListKey(space) })
+    setExpanded(previous => ({ ...previous, [space]: true }))
     if (originalNavigation === navigation.current) setSelectedTasks(previous => ({ ...previous, [space]: task }))
   }, refreshCatalog)
   const draft = (workspaceId ? submission.drafts[workspaceId] : undefined) ?? emptyDraft
@@ -68,6 +70,49 @@ function Workbench({ client, files }: AppProps) {
     requestAnimationFrame(() => input.current?.focus())
   }
 
+  function isExpanded(id: string) {
+    return expanded[id] ?? id === workspaceId
+  }
+
+  function switchWorkspace(id: string) {
+    setExpanded(previous => ({
+      ...previous,
+      ...(workspaceId && workspaceId !== id ? { [workspaceId]: previous[workspaceId] ?? true } : {}),
+      [id]: true,
+    }))
+    navigation.current++
+    spaces.select(id)
+    setWorkspaceDrawer(false)
+  }
+
+  function selectWorkspace(id: string) {
+    if (id === workspaceId) {
+      setExpanded(previous => ({ ...previous, [id]: !(previous[id] ?? true) }))
+      return
+    }
+    switchWorkspace(id)
+  }
+
+  function selectTaskIn(target: string, id: string) {
+    if (target !== workspaceId) spaces.select(target)
+    navigation.current++
+    setSelectedTasks(previous => ({ ...previous, [target]: id }))
+    setWorkspaceDrawer(false)
+  }
+
+  function startNewTask(id: string) {
+    if (id === workspaceId) {
+      setExpanded(previous => ({ ...previous, [id]: true }))
+      navigation.current++
+      setSelectedTasks(previous => ({ ...previous, [id]: undefined }))
+      setWorkspaceDrawer(false)
+    } else {
+      switchWorkspace(id)
+      setSelectedTasks(previous => ({ ...previous, [id]: undefined }))
+    }
+    requestAnimationFrame(() => input.current?.focus())
+  }
+
   return (
     <>
       <WorkbenchLayout
@@ -81,14 +126,18 @@ function Workbench({ client, files }: AppProps) {
             workspaces={ready ? spaces.query.data ?? [] : undefined}
             refreshing={spaces.query.isFetching}
             selected={workspace}
-            onSelect={id => {
-              navigation.current++
-              spaces.select(id)
-              setWorkspaceDrawer(false)
-            }}
+            expanded={isExpanded}
+            onSelect={selectWorkspace}
             onRename={item => setEditor({ kind: 'rename', workspace: item })}
-            onNewTask={focusDraft}
-            tasks={<TaskList query={list} selectedId={selectedTask} onSelect={selectTask} />}
+            onNewTask={startNewTask}
+            tasks={id => (
+              <WorkspaceTasks
+                client={client}
+                workspaceId={id}
+                selectedId={selectedTasks[id]}
+                onSelect={taskId => selectTaskIn(id, taskId)}
+              />
+            )}
           />
         }
         status={<WorkbenchStatus status={status} workspaces={spaces.query} onRetry={retry} />}
@@ -146,6 +195,11 @@ function Workbench({ client, files }: AppProps) {
             await spaces.accept(saved, created)
             setEditor(null)
             if (created) {
+              setExpanded(previous => ({
+                ...previous,
+                ...(workspaceId ? { [workspaceId]: previous[workspaceId] ?? true } : {}),
+                [saved.workspace_id]: true,
+              }))
               navigation.current++
               setWorkspaceDrawer(false)
             }
