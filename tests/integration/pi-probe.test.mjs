@@ -75,7 +75,8 @@ test('RPC peer fixture exercises unknown events and mismatched responses without
   const run = await runPi(fixture, { origin, route: routes[0], onRequest: true })
   assert.equal(run.outcome, 'normal')
   assert.equal(run.unknownEvents, 1)
-  await assert.rejects(runPi(fixture, { origin, route: routes[1] }), /rpc_correlation_mismatch/)
+  // The peer fixture only answers one mismatched response for this dedicated route.
+  await assert.rejects(runPi(fixture, { origin, route: 'agnes-cn/agnes-3.0-flash' }), /rpc_correlation_mismatch/)
 })
 
 test('installed Pi accepts full IDs, never sends from read-only setup, and streams one fixed request',

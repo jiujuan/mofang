@@ -44,6 +44,19 @@ Pi 是 Agent，Pi RPC 是 Runtime，Magpie 是 Gateway。`mofang-magpie` 是 Pi 
 
 T05 可用 401、403、429、额度和断流替身开发。401 后由用户检查对应 Magpie 配置并重新核对，受限路由保留历史记录。明确受限时使用可信 HTTP 状态与作用域。只有网关提供可信恢复时间时才记录额度恢复时刻。T12 保留跨 Provider 成功与打包应用交付验收。
 
+## 模型目录后续接入（2026-12-15）
+
+本机 Magpie 0.1.6378 的 `DeepSeek` 提供方可列出四条显式路由，Mofang 已将其加入 Pi 受控候选，顺序如下；原有 Agnes 候选保留，以支持已固定旧版本的历史任务。
+
+| 顺序 | Gateway Route | 显示名 |
+| ---: | --- | --- |
+| 1 | `deepseek/deepseek-flash` | DeepSeek-V4.1-Flash |
+| 2 | `deepseek/deepseek-v4-flash` | DeepSeek V4 Flash |
+| 3 | `deepseek/deepseek-v4-pro` | DeepSeek V4 Pro |
+| 4 | `deepseek/deepseek-v4-pro[1M]` | DeepSeek V4 Pro [1M] |
+
+`deepseek-v4-pro[1M]` 含方括号，模型 ID 与网关路由契约因此允许字面方括号，但仍拒绝斜杠、空白等字符，且 `auto/*` 与路由组继续排除。默认策略的 `default_binding_id` 指向第一条。只读发现确认四条路由均在 CLI 与 `/v1/models` 中可见、路由为 `exact`；本次接入未做真实推理验证。
+
 ## 协议依据
 
 - Pi 1.10.0 安装包内的 `docs/rpc.md`、`docs/rpc-commands.md`、`docs/json.md`、`docs/cli.md`、`docs/models-configuration.md`、`docs/settings.md`。公开源码见 [Pi](https://github.com/earendil-works/pi)。

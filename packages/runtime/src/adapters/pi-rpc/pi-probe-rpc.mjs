@@ -19,6 +19,8 @@ const isolationFlags = [
 ]
 
 export const routes = Object.freeze([
+  'deepseek/deepseek-flash', 'deepseek/deepseek-v4-flash',
+  'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro[1M]',
   'agnes-cn/agnes-2.5-flash', 'agnes-cn/agnes-3.0-flash', 'agnes/agnes-3.0-flash',
   'agnes-plugin/agnes-2.5-flash', 'agnes-plugin/agnes-3.0-flash',
 ])

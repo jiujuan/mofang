@@ -81,8 +81,16 @@ export function createPiCatalog(deps: {
       candidates: policy.candidates.map(candidate => ({
         model_binding_id: publicId(candidate.id),
         selection: {
-          provider: candidate.provider, provider_label: candidate.provider, model: candidate.model,
-          model_label: { 'agnes-2.5-flash': 'Agnes 2.5 Flash', 'agnes-3.0-flash': 'Agnes 3.0 Flash' }[candidate.model] ?? candidate.model,
+          provider: candidate.provider,
+          provider_label: { deepseek: 'DeepSeek' }[candidate.provider] ?? candidate.provider,
+          model: candidate.model,
+          model_label: {
+            'deepseek-flash': 'DeepSeek-V4.1-Flash',
+            'deepseek-v4-flash': 'DeepSeek V4 Flash',
+            'deepseek-v4-pro': 'DeepSeek V4 Pro',
+            'deepseek-v4-pro[1M]': 'DeepSeek V4 Pro [1M]',
+            'agnes-2.5-flash': 'Agnes 2.5 Flash', 'agnes-3.0-flash': 'Agnes 3.0 Flash',
+          }[candidate.model] ?? candidate.model,
           route: candidate.route,
         },
       })),

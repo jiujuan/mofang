@@ -22,6 +22,10 @@ const cn30 = 'agnes-cn/agnes-3.0-flash'
 const agnes30 = 'agnes/agnes-3.0-flash'
 const plugin25 = 'agnes-plugin/agnes-2.5-flash'
 const plugin30 = 'agnes-plugin/agnes-3.0-flash'
+const ds41 = 'deepseek/deepseek-flash'
+const dsFlash = 'deepseek/deepseek-v4-flash'
+const dsPro = 'deepseek/deepseek-v4-pro'
+const dsPro1m = 'deepseek/deepseek-v4-pro[1M]'
 const ready = (routes = [cn25, cn30, agnes30, plugin25, plugin30], routing = 'exact') => ({
   runtime: { status: 'ready', version: '1.10.0' },
   gateway: { status: 'ready', routes: routes.map(route => ({ route, routing })) },
@@ -154,6 +158,22 @@ test('T04 migration upgrades, preset is idempotent and a policy change retains p
   assert.throws(() => open({ ...policy, candidates: [
     { id: 'auto', provider: 'auto', model: 'agnes-2.5-flash', route: 'auto/agnes-2.5-flash' },
   ] }))
+})
+
+test('DeepSeek candidates lead the catalog with V4.1 Flash first, including the bracketed 1M route', async t => {
+  const { open, control } = await fixture(t)
+  const host = open()
+  control.setProbe(ready([ds41, dsFlash, dsPro, dsPro1m, cn25, cn30, agnes30]))
+  const summary = await host.summary(true)
+  assert.deepEqual(summary.model_candidates.map(candidate => candidate.selection.route),
+    [ds41, dsFlash, dsPro, dsPro1m, cn25, cn30, agnes30])
+  assert.deepEqual(summary.model_candidates.slice(0, 4).map(candidate => candidate.selection.model_label),
+    ['DeepSeek-V4.1-Flash', 'DeepSeek V4 Flash', 'DeepSeek V4 Pro', 'DeepSeek V4 Pro [1M]'])
+  assert.deepEqual(summary.providers.map(provider => provider.label), ['DeepSeek', 'agnes-cn', 'agnes'])
+  assert.equal(summary.model_candidates[0].model_binding_id, summary.default_model_binding_id)
+  assert.equal(byRoute(summary, dsPro1m).selection.model, 'deepseek-v4-pro[1M]')
+  const pin = await host.catalog.resolveBinding(host.session, selection(summary, dsPro1m))
+  assert.equal(pin.route, dsPro1m)
 })
 
 test('authenticated IPC groups the visible allowlist, merges refreshes and expires the cache', async t => {

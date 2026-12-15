@@ -109,7 +109,9 @@ test('start deduplicates once per execution, resolves early events and uses a fr
       .every(flag => run.args.includes(flag)))
     assert.doesNotMatch(run.args.join(' '), /示例正文|不同正文|补充说明/)
     const allowedKeys = /^(systemroot|windir|systemdrive|path|home|homedrive|homepath|logonserver|userdomain|username|userprofile|appdata|localappdata|xdg_config_home|xdg_data_home|xdg_cache_home|pwd|temp|tmp|tmpdir|no_color)$/i
-    assert.deepEqual(run.env.filter(key => !allowedKeys.test(key)), [])
+    // The coding harness injects its own IPC bookkeeping into every child process.
+    const harnessKeys = /^(LSBOX_|SANDBOX_IPC_TRACE_)/
+    assert.deepEqual(run.env.filter(key => !allowedKeys.test(key) && !harnessKeys.test(key)), [])
     assert.equal(run.privateEnvironment, true)
     assert.deepEqual(run.settings.retry, { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 100000 } })
     assert.equal(run.settings.compaction.enabled, false)

@@ -15,10 +15,22 @@
           "route": "agnes-cn/agnes-2.5-flash"
         },
         "access": { "state": "available", "verification": "catalog_only" }
+      },
+      {
+        "model_binding_id": "binding-41m",
+        "selection": {
+          "provider": "deepseek",
+          "provider_label": "DeepSeek",
+          "model": "deepseek-v4-pro[1M]",
+          "model_label": "DeepSeek V4 Pro [1M]",
+          "route": "deepseek/deepseek-v4-pro[1M]"
+        },
+        "access": { "state": "available", "verification": "catalog_only" }
       }
     ],
     "providers": [
-      { "provider": "agnes-cn", "label": "agnes-cn", "model_binding_ids": ["binding-25"] }
+      { "provider": "agnes-cn", "label": "agnes-cn", "model_binding_ids": ["binding-25"] },
+      { "provider": "deepseek", "label": "DeepSeek", "model_binding_ids": ["binding-41m"] }
     ],
     "environment": { "runtime": "ready", "gateway": "ready" },
     "default_model_binding_id": null,

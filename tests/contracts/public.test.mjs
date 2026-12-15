@@ -32,9 +32,14 @@ test('Pi run summary keeps old readers compatible and rejects route overrides', 
   const { providers, environment, ...old } = fixtures.piRunSummary
   assert.ok(providers.length && environment.gateway)
   assert.deepEqual(contracts.agentRunSummarySchema.parse(old), old)
-  const [candidate] = old.model_candidates
+  const [candidate, bracketed] = old.model_candidates
   for (const route of ['auto/agnes-2.5-flash', 'agnes/agnes-2.5-flash']) {
     const forged = { ...candidate, selection: { ...candidate.selection, route } }
+    assert.equal(contracts.agentRunSummarySchema.safeParse({ ...old, model_candidates: [forged] }).success, false)
+  }
+  assert.deepEqual(contracts.modelCandidateSchema.parse(bracketed), bracketed)
+  for (const model of ['deepseek-v4-pro[1M]?', 'deepseek-v4-pro[1M]/extra']) {
+    const forged = { ...bracketed, selection: { ...bracketed.selection, model, route: 'deepseek/' + model } }
     assert.equal(contracts.agentRunSummarySchema.safeParse({ ...old, model_candidates: [forged] }).success, false)
   }
 })

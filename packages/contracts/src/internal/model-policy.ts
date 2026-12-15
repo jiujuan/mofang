@@ -1,12 +1,12 @@
 import { z } from 'zod/v4'
-import { gatewayRouteSchema, stableIdSchema } from '../shared/fields.js'
+import { gatewayRouteSchema, modelIdSchema, stableIdSchema } from '../shared/fields.js'
 
 export const modelSelectionPolicySchema = z.strictObject({
   schema_version: z.literal(1),
   candidates: z.array(z.strictObject({
     id: stableIdSchema,
     provider: stableIdSchema,
-    model: stableIdSchema,
+    model: modelIdSchema,
     route: gatewayRouteSchema,
   }).refine(candidate => candidate.route === candidate.provider + '/' + candidate.model)).min(1),
   default_binding_id: stableIdSchema.nullable(),

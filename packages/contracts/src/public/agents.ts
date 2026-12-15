@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { gatewayRouteSchema, idSchema, stableIdSchema, textSchema, timestampSchema } from '../shared/fields.js'
+import { gatewayRouteSchema, idSchema, modelIdSchema, stableIdSchema, textSchema, timestampSchema } from '../shared/fields.js'
 import { apiErrorSchema } from './errors.js'
 import type { Operation } from './operation.js'
 import { pageInputFields, pageSchema } from './pagination.js'
@@ -8,7 +8,7 @@ export const modelBindingIdSchema = stableIdSchema
 
 export const modelRouteSummarySchema = z.object({
   provider: stableIdSchema,
-  model: stableIdSchema,
+  model: modelIdSchema,
   provider_label: textSchema,
   model_label: textSchema,
   route: gatewayRouteSchema,

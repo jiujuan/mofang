@@ -9,8 +9,12 @@ const policyEntryId = 'pi-model-selection'
 
 const defaultPolicy = {
   schema_version: 1,
-  default_binding_id: null,
+  default_binding_id: 'deepseek-v4-1-flash',
   candidates: [
+    { id: 'deepseek-v4-1-flash', provider: 'deepseek', model: 'deepseek-flash', route: 'deepseek/deepseek-flash' },
+    { id: 'deepseek-v4-flash', provider: 'deepseek', model: 'deepseek-v4-flash', route: 'deepseek/deepseek-v4-flash' },
+    { id: 'deepseek-v4-pro', provider: 'deepseek', model: 'deepseek-v4-pro', route: 'deepseek/deepseek-v4-pro' },
+    { id: 'deepseek-v4-pro-1m', provider: 'deepseek', model: 'deepseek-v4-pro[1M]', route: 'deepseek/deepseek-v4-pro[1M]' },
     { id: 'agnes-cn-25-flash', provider: 'agnes-cn', model: 'agnes-2.5-flash', route: 'agnes-cn/agnes-2.5-flash' },
     { id: 'agnes-cn-30-flash', provider: 'agnes-cn', model: 'agnes-3.0-flash', route: 'agnes-cn/agnes-3.0-flash' },
     { id: 'agnes-30-flash', provider: 'agnes', model: 'agnes-3.0-flash', route: 'agnes/agnes-3.0-flash' },

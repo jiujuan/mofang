@@ -190,7 +190,8 @@ async function checkCatalogBridge(window: BrowserWindow) {
     if (summary.agent_version_id !== listed.data.items[0].agent_version_id || summary.runtime !== 'pi' ||
         summary.required_deliveries[0]?.name !== 'result.md' || summary.capabilities.allowed_tools.length !== 0 ||
         !summary.environment || !summary.providers) return null
-    const allowed = ['agnes-cn/agnes-2.5-flash', 'agnes-cn/agnes-3.0-flash', 'agnes/agnes-3.0-flash']
+    const allowed = ['deepseek/deepseek-flash', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4-pro',
+      'deepseek/deepseek-v4-pro[1M]', 'agnes-cn/agnes-2.5-flash', 'agnes-cn/agnes-3.0-flash', 'agnes/agnes-3.0-flash']
     if (summary.model_candidates.some(entry => !allowed.includes(entry.selection.route))) return null
     return JSON.stringify({
       environment: summary.environment,
