@@ -1,9 +1,9 @@
 import type {} from 'electron'
 import { isAbsolute } from 'node:path'
 import { attachPort } from '@mofang/contracts/internal'
-import { createPiWorker, createWorkerHello } from '@mofang/runtime/runner'
+import { createRuntimeWorker, createWorkerHello } from '@mofang/runtime/runner'
 
-type WorkerOptions = NonNullable<Parameters<typeof createPiWorker>[2]>
+type WorkerOptions = NonNullable<Parameters<typeof createRuntimeWorker>[2]>
 
 export function startWorker(options: WorkerOptions = {}) {
   process.parentPort.once('message', ({ data, ports }) => {
@@ -17,8 +17,12 @@ export function startWorker(options: WorkerOptions = {}) {
     }
     const { generation } = init.data
     let connected = true
-    const worker = createPiWorker(generation, message => { if (connected) port.postMessage(message) }, {
-      ...options, execution: { ...options.execution, parent },
+    const worker = createRuntimeWorker(generation, message => { if (connected) port.postMessage(message) }, {
+      ...options,
+      execution: {
+        ...options.execution, parent,
+        ...(options.execution?.codex ? { codex: { ...options.execution.codex, parent } } : {}),
+      },
       onProgress: progress => { if (connected) port.postMessage(progress) },
     })
     port.on('message', ({ data }: Electron.MessageEvent) => {

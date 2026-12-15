@@ -6,7 +6,9 @@ import { workerUnavailable } from '@mofang/platform-core'
 export async function probeWorker(port: Electron.MessagePortMain, generation: string): Promise<PiCatalogProbe> {
   const command = { version: 1, kind: 'worker.command', generation, command_id: randomUUID(), command: 'probe' } as const
   const reply = await requestWorker(port, command, 6500)
-  return reply?.ok && reply.command === 'probe' && reply.gateway ? { runtime: reply.runtime, gateway: reply.gateway } : workerUnavailable
+  return reply?.ok && reply.command === 'probe' && reply.gateway
+    ? { runtime: reply.runtime, gateway: reply.gateway, ...(reply.engines ? { engines: reply.engines } : {}) }
+    : workerUnavailable
 }
 
 export function requestWorker(port: Electron.MessagePortMain, command: WorkerCommand, timeoutMs: number): Promise<WorkerResponse | undefined> {

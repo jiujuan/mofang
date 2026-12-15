@@ -1,9 +1,10 @@
 // Execution control: consumes worker evidence, drives state transitions, timeouts and reconciliation.
 import {
-  parseWorkerResponse, workerProgressSchema, workerReportSchema, workerResponseSchema, type WorkerCommand,
+  parseWorkerResponse, piTaskSpecSchema, workerProgressSchema, workerReportSchema, workerResponseSchema, type WorkerCommand,
   type WorkerProgress, type WorkerRunState,
 } from '@mofang/contracts/internal'
 import type { WorkspaceDependencies } from '../application/workspaces.js'
+import { bindExecutionSession } from '../context/context-repo.js'
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
@@ -28,6 +29,16 @@ const startAcknowledgementMs = 15_000
 const stopGraceMs = 8_000
 const envelope = { kind: 'worker.command', version: 1 } as const
 
+function runtimeOf(row: TaskRecord): 'pi' | 'codex' {
+  try {
+    const parsed = piTaskSpecSchema.safeParse(JSON.parse(row.specJson))
+    if (parsed.success) return parsed.data.binding.runtime
+  } catch {
+    // Malformed specs fall back to the default runtime for binding attribution only.
+  }
+  return 'pi'
+}
+
 type PlannedAction = {
   row: TaskRecord
   command?: Extract<WorkerCommand, { command: 'interrupt' }>
@@ -48,7 +59,8 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
     })
   }
 
-  function applyRun(row: TaskRecord, commandId: string, generation: string, key: string, run: WorkerRunState) {
+  function applyRun(row: TaskRecord, commandId: string, generation: string, key: string, run: WorkerRunState,
+    nativeSessionId?: string) {
     const { execution } = row
     const evidence = 'evidence' in run ? run.evidence : undefined
     const finalMessage = evidence?.outcome === 'normal' && evidence.candidate_text.trim()
@@ -85,7 +97,8 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
         transition = { ...base, state: 'Failed', phase: 'delivery', errorCode: 'candidate_persistence_failed' }
       }
     }
-    transaction(({ tasks }) => {
+    transaction(tx => {
+      const { tasks } = tx
       const current = tasks.execution(execution.id)
       if (current?.execution.revision !== execution.revision) return
       const saved = tasks.recordReceipt({
@@ -94,6 +107,19 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
         ...(evidence?.outcome === 'interrupted' ? { confirmedStopped: true } : {}),
       })
       if (!saved) return
+      if (nativeSessionId) {
+        // Native identity (Codex thread id or Pi sessionId) is provenance for binding history,
+        // keyed by the task's runtime; it never rewrites platform task/session/execution ids.
+        // Same-execution repeats are idempotent and a changed native id ends the previous binding.
+        try {
+          bindExecutionSession(tx, {
+            executionId: execution.id, runtime: runtimeOf(row), nativeSessionId, now, newId,
+          })
+        } catch {
+          // A binding conflict (e.g. another live execution already owns the native id) must not
+          // discard recorded evidence or block the state transition in the same transaction.
+        }
+      }
       if (transition) tasks.change(current, transition)
       if (finalMessage !== undefined) {
         tasks.recordAssistantMessage({
@@ -150,7 +176,7 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
     if (!source) return
     const { row, command } = source
     if (report.success) {
-      applyRun(row, command.id, peer.generation, report.data.source_key, report.data.run)
+      applyRun(row, command.id, peer.generation, report.data.source_key, report.data.run, report.data.native_session_id)
     } else if (reply.success && (reply.data.command === 'start' && command.id === row.start.id ||
         reply.data.command === 'interrupt' && command.id !== row.start.id)) {
       const response = reply.data

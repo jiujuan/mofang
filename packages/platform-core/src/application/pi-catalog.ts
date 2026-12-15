@@ -1,8 +1,9 @@
-import type { PiCatalogProbe, ModelSelectionPolicy } from '@mofang/contracts/internal'
+import type { PiCatalogProbe, ModelSelectionPolicy, RuntimeKind } from '@mofang/contracts/internal'
 import type { agentRunSummaryOperation, AgentRunSummary, listAgentsOperation, ModelAccess, ModelCandidate,
   OperationInput, OperationOutput } from '@mofang/contracts/public'
 import { parseStoredRelease } from '../agents/agent-release.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
+import { runtimeProbeFor, runtimeReadyForExecution } from '../catalog/runtime-compatibility.js'
 import { classifyModelFailure, restrictionForRoute, restrictionFromFailure,
   type ModelFailureEvidence } from '../catalog/model-access.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
@@ -22,7 +23,7 @@ interface BindingSelection {
 
 export interface ResolvedPiBinding extends BindingSelection {
   model_binding_id: string
-  runtime: 'pi'
+  runtime: RuntimeKind
   runtime_profile_id: string
   model_policy_id: string
   provider: string
@@ -94,11 +95,14 @@ export function createPiCatalog(deps: {
     }
   }
 
-  function routeAccess(route: string, environment: PiCatalogProbe, now: number, restriction?: ModelAccess): ModelAccess {
+  function routeAccess(runtime: RuntimeKind, route: string, environment: PiCatalogProbe, now: number,
+    restriction?: ModelAccess): ModelAccess {
     if (environment.gateway.status !== 'ready') return unavailable('gateway_unavailable', 'gateway')
     const visible = environment.gateway.routes.find(entry => entry.route === route)
     if (!visible) return unavailable('model_unavailable')
-    if (environment.runtime.status !== 'ready') return unavailable('runtime_incompatible')
+    if (!runtimeReadyForExecution(runtime, runtimeProbeFor(environment, runtime))) {
+      return unavailable('runtime_incompatible')
+    }
     if (visible.routing !== 'exact') return unavailable(visible.routing === 'unsafe' ? 'routing_unsafe' : 'routing_unverified')
     return restriction ?? {
       state: 'available', verification: (verifiedRoutes.get(route) ?? 0) > now ? 'inference_verified' : 'catalog_only',
@@ -129,11 +133,11 @@ export function createPiCatalog(deps: {
     }
   }
 
-  function assertAvailable(tx: LocalTransaction, route: string, environment: PiCatalogProbe) {
+  function assertAvailable(tx: LocalTransaction, runtime: RuntimeKind, route: string, environment: PiCatalogProbe) {
     const now = deps.clock()
     // A failed catalog probe cannot erase a known access restriction or its deadline.
     const restriction = restrictionForRoute(route, tx.modelRestrictions.active(now))
-    const access = restriction ?? routeAccess(route, environment, now)
+    const access = restriction ?? routeAccess(runtime, route, environment, now)
     if (access.state !== 'available') throw new ModelAccessError(access)
     return access
   }
@@ -161,7 +165,7 @@ export function createPiCatalog(deps: {
     return (tx: LocalTransaction) => {
       const configured = resolve(tx)
       if (deps.clock() >= checkedAt + 60_000) throw new PlatformError('PLATFORM_UNAVAILABLE')
-      const access = assertAvailable(tx, configured.resolved.route, snapshot)
+      const access = assertAvailable(tx, configured.resolved.runtime, configured.resolved.route, snapshot)
       return { ...configured,
         environment: { runtime: snapshot.runtime, gateway: snapshot.gateway.status, verification: access.verification } }
     }
@@ -196,10 +200,13 @@ export function createPiCatalog(deps: {
         const parsed = parseStoredRelease(release)
         const { candidates, defaultId } = describe(release.id, parsed.modelPolicy)
         const now = deps.clock()
+        const profile = parsed.profile
+        const runtimeProbe = runtimeProbeFor(snapshot, profile.runtime)
         const restrictions = tx.modelRestrictions.active(now)
         const visible = new Set(snapshot.gateway.status === 'ready' ? snapshot.gateway.routes.map(entry => entry.route) : [])
         const models: ModelCandidate[] = candidates.filter(entry => visible.has(entry.selection.route)).map(entry => ({
-          ...entry, access: routeAccess(entry.selection.route, snapshot, now, restrictionForRoute(entry.selection.route, restrictions)),
+          ...entry, access: routeAccess(profile.runtime, entry.selection.route, snapshot, now,
+            restrictionForRoute(entry.selection.route, restrictions)),
         }))
         const providers = new Map<string, { provider: string; label: string; model_binding_ids: string[] }>()
         for (const { model_binding_id, selection: { provider, provider_label } } of models) {
@@ -207,7 +214,6 @@ export function createPiCatalog(deps: {
           group.model_binding_ids.push(model_binding_id)
           providers.set(provider, group)
         }
-        const profile = parsed.profile
         return {
           agent_id: release.agentId, agent_version_id: release.id, label: release.name, runtime: profile.runtime,
           capabilities: {
@@ -217,7 +223,7 @@ export function createPiCatalog(deps: {
           model_candidates: models, providers: [...providers.values()],
           default_model_binding_id: models.some(entry => entry.model_binding_id === defaultId && entry.access.state === 'available') ? defaultId : null,
           required_deliveries: parsed.deliveries.map(({ key, name }) => ({ key, name })),
-          environment: { runtime: snapshot.runtime.status, gateway: snapshot.gateway.status,
+          environment: { runtime: runtimeProbe.status, gateway: snapshot.gateway.status,
             ...('reason' in snapshot.gateway ? { gateway_reason: snapshot.gateway.reason } : {}) },
         }
       })

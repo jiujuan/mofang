@@ -109,6 +109,13 @@ export function assembleTurnContext(
   }, hash)
 }
 
+/**
+ * Records the runtime-native conversation id observed for an execution. Both Pi (in-memory
+ * `get_state.sessionId`) and Codex (thread id) use the same table: one live binding per
+ * execution, same-native-id conflicts are rejected by storage, and rebinding closes the
+ * previous row instead of deleting history. This is provenance only; task/session ids are
+ * allocated by the platform and never derived from the native id.
+ */
 export function bindExecutionSession(
   tx: LocalTransaction,
   input: { executionId: string; runtime: 'pi' | 'codex'; nativeSessionId: string; now: number; newId: () => string },

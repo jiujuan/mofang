@@ -1,6 +1,6 @@
 import {
-  modelSelectionPolicySchema, piDeliverySpecSchema, piProfileSchema,
-  type ModelSelectionPolicy, type PiDeliverySpec, type PiProfile,
+  modelSelectionPolicySchema, piDeliverySpecSchema, runtimeProfileSchema,
+  type ModelSelectionPolicy, type PiDeliverySpec, type RuntimeProfile,
 } from '@mofang/contracts/internal'
 import type { AgentDeliverySpecItem, PublishAgentInput } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
@@ -9,7 +9,7 @@ import { PlatformError, type PlatformFieldError } from '../application/platform-
 export const maxExecutionTimeoutMs = 86_400_000
 
 export interface ParsedReleaseConfig {
-  profile: PiProfile
+  profile: RuntimeProfile
   modelPolicy: ModelSelectionPolicy
   deliveries: PiDeliverySpec
 }
@@ -51,7 +51,7 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
     if (!errors.some(error => error.field === field && error.code === code)) errors.push({ field, code })
   }
 
-  let profile: PiProfile | undefined
+  let profile: RuntimeProfile | undefined
   const profileRecord = tx.agents.findCatalogVersion(input.profile_version_id)
   if (!profileRecord) add('profile_version_id', 'profile_not_found')
   else if (profileRecord.kind !== 'profile') add('profile_version_id', 'profile_kind_mismatch')
@@ -60,7 +60,7 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
     const raw = parseJson(profileRecord.specJson)
     if (!isRecord(raw)) add('profile', 'invalid_profile_json')
     else {
-      if (raw.runtime !== 'pi') add('profile.runtime', 'unsupported_runtime')
+      if (raw.runtime !== 'pi' && raw.runtime !== 'codex') add('profile.runtime', 'unsupported_runtime')
       if (raw.supports_interrupt !== true) add('profile.supports_interrupt', 'supports_interrupt_required')
       if (raw.approval_mode !== 'none') add('profile.approval_mode', 'unsupported_approval_mode')
       if (raw.network !== 'gateway_only') add('profile.network', 'gateway_only_required')
@@ -70,7 +70,7 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
       } else if (timeout > maxExecutionTimeoutMs) {
         add('profile.execution_timeout_ms', 'execution_timeout_out_of_range')
       }
-      const parsed = piProfileSchema.safeParse(raw)
+      const parsed = runtimeProfileSchema.safeParse(raw)
       if (!parsed.success) issueErrors('profile', 'invalid_profile', parsed.error.issues, errors)
       else profile = parsed.data
     }
@@ -152,7 +152,7 @@ export function parseStoredRelease(release: {
   deliverySpecJson: string
 }): ParsedReleaseConfig {
   const errors: PlatformFieldError[] = []
-  let profile: PiProfile | undefined
+  let profile: RuntimeProfile | undefined
   let modelPolicy: ModelSelectionPolicy | undefined
   let deliveries: PiDeliverySpec | undefined
 
@@ -160,7 +160,7 @@ export function parseStoredRelease(release: {
   if (!isRecord(rawProfile)) {
     errors.push({ field: 'profile', code: 'invalid_profile_json' })
   } else {
-    const parsed = piProfileSchema.safeParse(rawProfile)
+    const parsed = runtimeProfileSchema.safeParse(rawProfile)
     if (!parsed.success) issueErrors('profile', 'invalid_profile', parsed.error.issues, errors)
     else profile = parsed.data
   }

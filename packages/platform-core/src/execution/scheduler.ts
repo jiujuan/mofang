@@ -4,6 +4,7 @@ import { ModelAccessError, type PiCatalog } from '../application/pi-catalog.js'
 import { PlatformError } from '../application/platform-error.js'
 import type { WorkspaceDependencies } from '../application/workspaces.js'
 import { authorizeTaskContext } from '../context/context-authorization.js'
+import { loadTurnContextView } from '../context/context-repo.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import { acquireSlots, defaultLeaseTtlMs, type SlotLimits } from './lease.js'
@@ -101,6 +102,7 @@ export function createScheduler({
             if (!checked.ok) throw checked.error
             const { resolved, profile } = checked.verify(tx)
             timeoutMs = profile.execution_timeout_ms
+            const context = loadTurnContextView(tx, row.execution.id, hash)
             const parsed = workerCommandSchema.parse({
               version: 1, generation: receiver.generation, kind: 'worker.command',
               command: 'start', command_id: row.start.id, execution_id: row.execution.id, revision: row.execution.revision + 1,
@@ -108,6 +110,7 @@ export function createScheduler({
                 runtime: resolved.runtime, runtime_profile_id: resolved.runtime_profile_id,
                 route: resolved.route, model_binding_id: resolved.model_binding_id, goal: row.task.goal,
                 ...(row.task.instructions === null ? {} : { instructions: row.task.instructions }),
+                ...(context ? { context } : {}),
               },
             })
             if (parsed.command !== 'start') throw new Error('Expected a start command')
