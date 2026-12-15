@@ -68,19 +68,15 @@ export function taskSmokeFixture(hostInvoke: ReturnType<typeof startServices>['i
 
 type Ui = ReturnType<typeof renderer>
 
-async function selectModel(ui: Ui, provider: string, model: string) {
-  const choose = async (label: string, value: string, textMatch = false) => {
-    const selector = JSON.stringify('select[aria-label="' + label + '"]')
-    await ui.waitFor(`[...document.querySelector(${selector}).options].some(option => ${textMatch ? 'option.textContent' : 'option.value'} === ${JSON.stringify(value)})`, value)
-    await ui.evaluate(`(() => {
-      const select = document.querySelector(${selector})
-      const option = [...select.options].find(option => ${textMatch ? 'option.textContent' : 'option.value'} === ${JSON.stringify(value)})
-      select.value = option.value
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })()`)
-  }
-  await choose('Provider', provider)
-  await choose('模型', model, true)
+async function selectModel(ui: Ui, model: string) {
+  const trigger = '[data-model-picker-trigger]'
+  await ui.click(trigger)
+  await ui.waitFor(`[...document.querySelectorAll('[role="option"]')].some(option => option.textContent.includes(${JSON.stringify(model)}))`, model)
+  await ui.evaluate(`(() => {
+    const option = [...document.querySelectorAll('[role="option"]')].find(option => option.textContent.includes(${JSON.stringify(model)}))
+    option.click()
+  })()`)
+  await ui.waitFor(`document.querySelector(${JSON.stringify(trigger)})?.textContent.includes(${JSON.stringify(model)})`, model + ' selected')
 }
 
 async function openTask(ui: Ui, goal: string, stage?: string) {
@@ -99,15 +95,15 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   const send = ".workbench-composer button[type=submit]"
   const evidence = process.env.MOFANG_TASK_EVIDENCE_DIR
 
-  await selectModel(ui, 'agnes-cn', 'Agnes 2.5 Flash')
+  await selectModel(ui, 'Agnes 2.5 Flash')
   await ui.type(draft, '   ')
   assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(send)}).disabled`), true)
   await ui.type(draft, goals.first)
   await ui.evaluate(`document.querySelector('${draft}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))`)
-  assert.equal(await ui.evaluate(ui.text('提交中…')), false)
+  assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(send)}).getAttribute('aria-label') === '提交中…'`), false)
   gateway.next('hold')
   await ui.evaluate("(() => { const form = document.querySelector('.workbench-composer form'); form.requestSubmit(); form.requestSubmit() })()")
-  await ui.waitFor(ui.text('提交中…'), 'submit in flight')
+  await ui.waitFor(`document.querySelector(${JSON.stringify(send)}).getAttribute('aria-label') === '提交中…'`, 'submit in flight')
 
   await ui.click(ui.button('新建工作空间'))
   await ui.type(ui.field, '回环验收空间')
@@ -115,7 +111,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(ui.text('回环验收空间') + ' && !document.querySelector("dialog[open]")', 'new workspace')
   const customSpace = await ui.current()
   assert.notEqual(customSpace, initialSpace)
-  await selectModel(ui, 'agnes', 'Agnes 3.0 Flash')
+  await selectModel(ui, 'Agnes 3.0 Flash')
   await ui.type(draft, goals.other)
   fixture.releaseSubmit()
   assert.equal(await ui.evaluate(`document.querySelector('${draft}').value`), goals.other)
@@ -143,7 +139,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await openTask(ui, goals.other, '已交付')
   assert.equal(await ui.evaluate(`document.querySelector('[aria-label="当前空间的任务"]').textContent.includes('暂无任务')`), false)
   assert.deepEqual(gateway.requests, routes)
-  await selectModel(ui, 'agnes-cn', 'Agnes 2.5 Flash')
+  await selectModel(ui, 'Agnes 2.5 Flash')
   await ui.waitFor(ui.text('请求模型 agnes / Agnes 3.0 Flash'), 'immutable historical route')
   const sha = createHash('sha256').update(smokeMarkdown).digest('hex')
   await ui.waitFor(`document.querySelector('[data-artifact-sha]')?.textContent === ${JSON.stringify(sha)}`, 'delivery SHA-256')
@@ -186,8 +182,8 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     { response: 'limited', provider: 'agnes', model: 'Agnes 3.0 Flash', route: routes[1], hint: '预计恢复于',
       access: { state: 'cooldown', reason: 'rate_limited', scope: 'gateway', cooldown_until: new Date(Date.now() + 90_000).toISOString() } },
   ] as const
-  for (const { response, provider, model, route, hint, access } of modelFailures) {
-    await selectModel(ui, provider, model)
+  for (const { response, model, route, hint, access } of modelFailures) {
+    await selectModel(ui, model)
     gateway.next(response)
     await ui.type(draft, goals[response])
     await ui.key('Enter', 13)

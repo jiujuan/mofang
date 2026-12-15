@@ -15,7 +15,7 @@ interface ModelPickerProps {
   onEffort(effort: string): void
 }
 
-const triggerButton = 'flex items-center gap-1 px-2 py-1 hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 data-[popup-open]:bg-hover'
+const triggerButton = 'flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 data-[popup-open]:bg-hover data-[popup-open]:text-foreground'
 
 function accessTag(model: ModelCandidate) {
   if (model.access.state === 'available') return undefined
@@ -61,23 +61,27 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
     setOpen(false)
   }
 
+  const modelLabel = selected?.selection.model_label ?? '模型选择'
+
   return (
-    <div className={cn('inline-flex min-w-0 items-center rounded-md border border-border bg-background text-xs', disabled && 'opacity-60')}>
+    <div className={cn('inline-flex min-w-0 items-center text-sm', disabled && 'opacity-60')}>
       <Popover.Root open={open} onOpenChange={changeOpen}>
         <Popover.Trigger
           type="button"
           disabled={disabled}
-          className={cn(triggerButton, 'min-w-0 max-w-56 rounded-l-md')}
-          title={selected?.selection.model_label ?? '选择模型'}
+          data-model-picker-trigger
+          className={cn(triggerButton, 'max-w-64')}
+          title={modelLabel}
         >
-          <span className="truncate">{selected?.selection.model_label ?? '选择模型'}</span>
+          <span className="truncate">{modelLabel}</span>
+          {open ? <ChevronUp size={14} className="shrink-0" aria-hidden /> : <ChevronDown size={14} className="shrink-0" aria-hidden />}
         </Popover.Trigger>
         {effortOptions.length > 0 && (
           <Menu.Root>
             <Menu.Trigger
               type="button"
               aria-label={`推理档位：${effortLabel}`}
-              className="flex items-center gap-0.5 border-l border-border px-1.5 py-1 text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary data-[popup-open]:bg-hover"
+              className="ml-0.5 flex items-center gap-0.5 rounded-md px-1 py-1 text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary data-[popup-open]:bg-hover data-[popup-open]:text-foreground"
             >
               <span>{effortLabel}</span>
               <ChevronDown size={12} aria-hidden />
@@ -100,14 +104,6 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
             </Menu.Portal>
           </Menu.Root>
         )}
-        <Popover.Trigger
-          type="button"
-          disabled={disabled}
-          aria-label="展开模型列表"
-          className="rounded-r-md py-1 pr-1.5 pl-0.5 text-muted-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed"
-        >
-          {open ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
-        </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={8} className="z-50">
             <Popover.Popup

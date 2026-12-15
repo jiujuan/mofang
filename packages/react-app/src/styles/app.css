@@ -109,8 +109,7 @@ select:disabled {
 
 .workbench-composer {
   flex: none;
-  border-top: 1px solid var(--border);
-  background: var(--sidebar);
+  background: var(--background);
 }
 
 .workbench-drawer:not([open]) {

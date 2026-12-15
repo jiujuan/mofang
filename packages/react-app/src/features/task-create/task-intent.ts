@@ -4,13 +4,14 @@ import type { AgentRunSummary, ModelAccess, SubmitTaskInput } from '@mofang/cont
 export interface TaskDraft {
   goal: string
   revision: number
+  agent: string
   provider: string
   binding: string
   version: string
   effort: string
 }
 
-export const emptyDraft: TaskDraft = { goal: '', revision: 0, provider: '', binding: '', version: '', effort: '' }
+export const emptyDraft: TaskDraft = { goal: '', revision: 0, agent: '', provider: '', binding: '', version: '', effort: '' }
 
 export function describeAccess(access: ModelAccess) {
   if (access.state === 'available') return access.verification === 'catalog_only' ? '模型可选，推理权限尚未验证。' : '模型推理已验证。'
