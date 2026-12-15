@@ -1,3 +1,4 @@
+// Desktop main process: window lifecycle, safe IPC forwarding and smoke verification.
 import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
@@ -262,7 +263,8 @@ async function checkTaskBridge(window: BrowserWindow, acceptNew: boolean): Promi
           taskId = receipt.task_id
           if (receipt.execution_state !== 'Queued' || receipt.event_cursor.sequence !== 1 || !receipt.diagnostic_id ||
               receipt.delivery_items[0]?.key !== 'result' || !receipt.delivery_items[0].required) return null
-          const cancelled = await api.cancelTask({ task_id: taskId, expected_revision: receipt.revision },
+          const cancelled = await api.cancelTask({ task_id: taskId, execution_id: receipt.execution_id,
+            expected_revision: receipt.revision },
             { request_id: 'smoke-task-cancel', idempotency_key: 'smoke-task-cancel' })
           if (!cancelled.ok || cancelled.data.execution_id !== receipt.execution_id || !cancelled.data.confirmed_stopped) return null
         } else if (accepted.error.code !== 'MODEL_ACCESS_RESTRICTED') return null
@@ -274,7 +276,8 @@ async function checkTaskBridge(window: BrowserWindow, acceptNew: boolean): Promi
     if (!taskId) {
       const rejected = await submit(agent.agent_version_id, 'missing-binding', 'smoke-task-rejected')
       const missing = await api.getTask({ task_id: 'missing-task' })
-      const cannotCancel = await api.cancelTask({ task_id: 'missing-task', expected_revision: 1 },
+      const cannotCancel = await api.cancelTask({ task_id: 'missing-task', execution_id: 'missing-execution',
+        expected_revision: 1 },
         { request_id: 'smoke-task-missing', idempotency_key: 'smoke-task-missing' })
       const absent = await lookup()
       return !listed.data.items.length && !rejected.ok && rejected.error.code === 'INVALID_MODEL_BINDING' &&

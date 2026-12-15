@@ -18,6 +18,9 @@ export {
 } from './application/submit-task.js'
 export { createContinueTask } from './application/continue-task.js'
 export {
+  createExecutionReview, type ExecutionReview, type ExecutionReviewDeps,
+} from './application/execution-review.js'
+export {
   listSessionMessages, mapStoredEvent, normalizeReplayFloor, planReplay, replaySessionEvents, taskTimeline,
   type EventRepo, type ReplayGapPlan, type ReplayPlan, type SessionMessageQuery, type SessionMessageRecord,
   type StoredEventRecord, type TimelineTurnRecord,

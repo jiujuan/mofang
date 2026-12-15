@@ -57,6 +57,13 @@
       "when": 1797351563229,
       "tag": "0007_tighten_turn_inputs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797354891347,
+      "tag": "0008_reviews",
+      "breakpoints": true
     }
   ]
 }

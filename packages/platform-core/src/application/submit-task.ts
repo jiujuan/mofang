@@ -1,3 +1,4 @@
+// Task application operations: submission, listing, inspection, cancellation and review wiring.
 import {
   cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema, submitTaskOperation, taskReceiptSchema,
   type CommandMetadata, type getTaskOperation, type listTasksOperation, type recentTasksOperation,
@@ -14,11 +15,12 @@ import { cancelDecision } from '../tasks/task-policy.js'
 import { taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { acceptCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
+import { createExecutionReview } from './execution-review.js'
 import { PlatformError } from './platform-error.js'
 import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
 
 export interface TaskOperationsDeps extends TaskAcceptanceDeps {
-  execution?: Pick<ExecutionControl, 'inspect'>
+  execution?: Pick<ExecutionControl, 'inspect' | 'stageCandidate'>
 }
 
 export function createTaskOperations(deps: TaskOperationsDeps) {
@@ -26,6 +28,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
   const acceptance = createTaskAcceptance(deps)
   const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
   const { continueTask } = createContinueTask(deps)
+  const { createReview } = createExecutionReview(deps)
 
   async function submitTask(session: LocalSession, raw: SubmitTaskInput, metadata: CommandMetadata): Promise<TaskReceipt> {
     const parsed = mvpSubmitTaskSchema.safeParse(raw)
@@ -194,13 +197,40 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         })
       })
     },
+    createReview,
     cancelTask(session: LocalSession, input: OperationInput<typeof cancelTaskOperation>, metadata: CommandMetadata) {
       return forMember(session, (tx, actorId) => {
-        const row = ownedTask(tx, actorId, input.task_id)
+        const requestHash = hash(JSON.stringify([
+          input.task_id, input.execution_id, input.expected_revision, input.reason ?? null,
+        ]))
         return acceptCommand(tx.requests, {
-          actorId, operation: cancelTaskOperation.name, idempotencyKey: metadata.idempotency_key,
-          requestHash: hash(JSON.stringify([input.task_id, input.expected_revision, input.reason ?? null])),
-        }, clock, newId, id => cancelView(tx, ownedTask(tx, actorId, id)), now => {
+          actorId, operation: cancelTaskOperation.name, idempotencyKey: metadata.idempotency_key, requestHash,
+        }, clock, newId,
+        (_resourceId, previous) => {
+          const stored = cancelTaskOperation.output.parse(JSON.parse(previous.receiptJson))
+          const row = tx.tasks.findOwned(actorId, stored.task_id)
+          // Replays against the still-current execution reflect confirmed progress.
+          if (row?.execution.id === stored.execution_id) return cancelView(tx, row)
+          // An old turn's stop replay may only show that original execution, never the new turn.
+          const old = tx.tasks.execution(stored.execution_id)
+          if (!old || old.task.ownerId !== actorId || old.task.id !== stored.task_id) return stored
+          const state = old.execution.state as TaskView['execution_state']
+          return {
+            ...stored, execution_state: state,
+            command_id: tx.tasks.interrupt(old.execution.id)?.id ?? null,
+            confirmed_stopped: ['Cancelled', 'Interrupted', 'TimedOut'].includes(state) ? true
+              : ['Finalizing', 'Succeeded', 'Failed'].includes(state) ? false : null,
+          }
+        },
+        now => {
+          const row = ownedTask(tx, actorId, input.task_id)
+          if (row.execution.id !== input.execution_id) {
+            const target = tx.tasks.execution(input.execution_id)
+            if (target && target.task.id === row.task.id && target.task.ownerId === actorId) {
+              throw new PlatformError('EXECUTION_MISMATCH')
+            }
+            throw new PlatformError('RESOURCE_NOT_FOUND')
+          }
           if (row.task.revision !== input.expected_revision) throw new PlatformError('REVISION_CONFLICT')
           const decision = cancelDecision(row)
           if (decision === 'cancel_before_send') {
@@ -211,7 +241,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           } else if (decision === 'unsupported') {
             throw new PlatformError('CAPABILITY_REQUIRED')
           }
-          return { resourceId: row.task.id, result: cancelView(tx, ownedTask(tx, actorId, row.task.id)) }
+          return { resourceId: row.task.id, result: cancelView(tx, tx.tasks.findOwned(actorId, row.task.id) ?? row) }
         })
       })
     },

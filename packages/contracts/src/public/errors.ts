@@ -1,3 +1,4 @@
+// Public operation error codes and localized messages shared by every transport.
 import { z } from 'zod/v4'
 import { idSchema, textSchema } from '../shared/fields.js'
 
@@ -22,6 +23,10 @@ const operationMessages = {
   CAPABILITY_REQUIRED: '当前平台暂未开放此操作。',
   KEY_CONFLICT: '该请求键已用于另一项操作内容。',
   REVISION_CONFLICT: '资源已更新，请刷新后再试。',
+  EXECUTION_MISMATCH: '停止请求绑定的执行已不是当前轮执行，请刷新后重试。',
+  REVIEW_NOT_ALLOWED: '当前执行状态不能接受该核查结论。',
+  REVIEW_EVIDENCE_INVALID: '核查依据无效或与该执行无关。',
+  REVIEW_EVIDENCE_INSUFFICIENT: '缺少足以支持该结论的可信依据，执行仍待确认。',
   TURN_NOT_SETTLED: '上一轮尚未结束，请等待完成后再继续。',
   TURN_AWAITING_CONFIRMATION: '上一轮状态待确认，暂时不能继续。',
   CONTEXT_LIMIT_EXCEEDED: '上下文超过允许范围，请精简消息或附件后重试。',

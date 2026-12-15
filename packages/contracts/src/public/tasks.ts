@@ -1,3 +1,4 @@
+// Public task command/query contracts: submit, continue, cancel, inspect and receipts.
 import { z } from 'zod/v4'
 import { eventSequenceSchema, idSchema, revisionSchema, textSchema, timestampSchema } from '../shared/fields.js'
 import { modelBindingIdSchema, modelRouteSummarySchema } from './agents.js'
@@ -181,7 +182,10 @@ const cancellationSchema = taskReceiptSchema.pick({
 
 export const cancelTaskOperation = {
   name: 'tasks.cancel', kind: 'command', idempotency: 'required',
-  input: taskInputSchema.extend({ expected_revision: revisionSchema, reason: z.string().trim().min(1).max(1000).optional() }),
+  input: taskInputSchema.extend({
+    execution_id: idSchema, expected_revision: revisionSchema,
+    reason: z.string().trim().min(1).max(1000).optional(),
+  }),
   output: cancellationSchema,
   error: apiErrorSchema,
 } as const satisfies Operation

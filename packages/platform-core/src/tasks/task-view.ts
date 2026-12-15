@@ -1,3 +1,4 @@
+// Task read projection: receipts, list items and detail views derived from the latest turn.
 import { piTaskSpecSchema } from '@mofang/contracts/internal'
 import { queueWaitSchema, type TaskReceipt, type TaskView, type TurnSummary } from '@mofang/contracts/public'
 import type { TaskListItem, TaskRecord, TurnRecord } from './task-repo.js'
@@ -45,7 +46,7 @@ export function taskView(
     failure_phase: execution.failurePhase as TaskView['failure_phase'],
     last_trusted_at: execution.startedAt === null ? null : new Date(execution.runtimeEndedAt ?? execution.startedAt).toISOString(),
     review_summary: execution.state === 'Unknown' ? '执行状态待核查，当前名额仍被占用。'
-      : execution.state === 'Finalizing' && execution.stopRequestedAt !== null ? '执行已自然结束，本次停止未生效。'
+      : execution.runtimeOutcome === 'normal' && execution.stopRequestedAt !== null ? '执行已自然结束，本次停止未生效。'
         : execution.errorCode,
   }
 }

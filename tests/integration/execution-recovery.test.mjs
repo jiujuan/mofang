@@ -96,7 +96,10 @@ async function setup(t) {
       },
       advance: () => execution.tick(session),
       get: task => api.getTask(session, { task_id: task.task_id }),
-      stop: (task, intent) => api.cancelTask(session, { task_id: task.task_id, expected_revision: task.revision }, intent),
+      stop: (task, intent) => api.cancelTask(session, {
+        task_id: task.task_id, execution_id: task.execution_id, expected_revision: task.revision,
+      }, intent),
+      review: (input, intent) => api.createReview(session, input, intent),
       events: (task, options = {}) => api.listSessionEvents(session, { session_id: task.session_id, ...options }),
       messages: (task, options = {}) => api.listSessionMessages(session, { session_id: task.session_id, ...options }),
       timeline: (task, options = {}) => api.taskTimeline(session, { task_id: task.task_id, ...options }),
@@ -115,7 +118,7 @@ async function setup(t) {
       },
     }
   }
-  return { open, connect, outgoing, hash, dir, sql, elapse: ms => { now += ms },
+  return { open, connect, outgoing, hash, dir, sql, now: () => now, elapse: ms => { now += ms },
     disconnect() { peer = undefined },
     failStaging() { stageAvailable = false },
     inspection: state => { inspection = state } }
@@ -270,6 +273,7 @@ test('a natural finish during a stop stages one verified candidate and preserves
   assert.equal(view.execution_state, 'Finalizing')
   assert.equal(view.runtime_outcome, 'normal')
   assert.equal(view.task_result, 'pending')
+  assert.equal(view.review_summary, '执行已自然结束，本次停止未生效。')
   assert.equal(host.stop(active, intent).confirmed_stopped, false)
   assert.equal(await readFile(join(env.dir, 'candidates', task.execution_id + '-' + env.hash(text) + '.candidate'), 'utf8'), text)
   assert.equal(host.events(task).frames.filter(frame => frame.event.event_type === 'runtime.finished').length, 1)
@@ -616,4 +620,323 @@ test('multi-turn events replay by turn, gaps report trusted state, and per-turn 
   assert.equal(oldCursor.frames[0].kind, 'gap')
   assert.deepEqual([oldCursor.frames[0].from_sequence, oldCursor.frames[0].to_sequence], [2, 2])
   assert.equal(oldCursor.frames.find(frame => frame.kind === 'event').event.sequence, 3)
+})
+
+test('multi-turn stop requests bind the current execution and old replays stay isolated', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const first = await host.submit('第一轮目标')
+  await host.advance()
+  const firstStart = env.outgoing.find(command => command.command === 'start' && command.execution_id === first.execution_id)
+  assert.ok(firstStart)
+  host.report(firstStart, { state: 'running' })
+  const active1 = host.get(first)
+  const turn1StopKey = metadata('stop-turn-1')
+  const stopping1 = host.stop(active1, turn1StopKey)
+  assert.equal(stopping1.execution_id, first.execution_id)
+  assert.equal(stopping1.execution_state, 'Interrupting')
+  assert.equal(stopping1.confirmed_stopped, null)
+  await host.advance()
+  const interrupt1 = env.outgoing.find(command => command.command === 'interrupt' && command.execution_id === first.execution_id)
+  assert.ok(interrupt1)
+  assert.equal(interrupt1.command_id, stopping1.command_id)
+  host.report(interrupt1, { state: 'finished', evidence: {
+    evidence: 'settled_aborted', outcome: 'interrupted', interrupt_command_id: interrupt1.command_id,
+  } })
+  assert.equal(host.get(first).execution_state, 'Interrupted')
+
+  const second = await host.continueTask(host.get(first), '第二轮目标')
+  assert.equal(second.turn_no, 2)
+  await host.advance()
+  const secondStart = env.outgoing.filter(command => command.command === 'start').at(-1)
+  assert.equal(secondStart.execution_id, second.execution_id)
+  assert.equal(host.get(first).execution_state, 'Starting')
+
+  const before = env.sql(db => ({
+    events: db.prepare('SELECT count(*) AS n FROM events').get().n,
+    commands: db.prepare('SELECT count(*) AS n FROM commands').get().n,
+    requests: db.prepare('SELECT count(*) AS n FROM requests').get().n,
+  }))
+  const current = host.get(first)
+  for (const [input, expected] of [
+    [{ task_id: first.task_id, execution_id: first.execution_id, revision: current.revision }, 'EXECUTION_MISMATCH'],
+    [{ task_id: first.task_id, execution_id: first.execution_id, revision: active1.revision }, 'EXECUTION_MISMATCH'],
+    [{ task_id: first.task_id, execution_id: randomUUID(), revision: current.revision }, 'RESOURCE_NOT_FOUND'],
+  ]) {
+    assert.throws(() => host.stop(input, metadata('stop-old-or-forged')), { code: expected })
+  }
+  assert.deepEqual(env.sql(db => ({
+    events: db.prepare('SELECT count(*) AS n FROM events').get().n,
+    commands: db.prepare('SELECT count(*) AS n FROM commands').get().n,
+    requests: db.prepare('SELECT count(*) AS n FROM requests').get().n,
+  })), before)
+  assert.equal(host.get(first).execution_state, 'Starting')
+  const replayed = host.stop(active1, turn1StopKey)
+  assert.equal(replayed.execution_id, first.execution_id)
+  assert.equal(replayed.execution_state, 'Interrupted')
+  assert.equal(replayed.confirmed_stopped, true)
+  assert.notEqual(replayed.execution_id, second.execution_id)
+  assert.equal(host.get(first).execution_state, 'Starting')
+  assert.equal(env.sql(db => db.prepare(
+    "SELECT count(*) AS n FROM commands WHERE execution_id = ? AND kind = 'interrupt'").get(second.execution_id).n), 0)
+
+  host.report(secondStart, { state: 'running' })
+  const active2 = host.get(first)
+  const stop2 = host.stop(active2, metadata('stop-turn-2'))
+  assert.equal(stop2.execution_id, second.execution_id)
+  assert.equal(stop2.execution_state, 'Interrupting')
+  await host.advance()
+  const interrupt2 = env.outgoing.find(command => command.command === 'interrupt' && command.execution_id === second.execution_id)
+  assert.ok(interrupt2)
+  host.report(interrupt2, { state: 'finished', evidence: {
+    evidence: 'settled_aborted', outcome: 'interrupted', interrupt_command_id: interrupt2.command_id,
+  } })
+  assert.equal(host.get(first).execution_state, 'Interrupted')
+  assert.equal(host.get(first).execution_id, second.execution_id)
+})
+
+test('manual review requires valid evidence, respects revisions and blocks direct success', async t => {
+  const env = await setup(t)
+  const host = env.open(undefined, { system: 4, workspace: 4, engine: 4 })
+  const task = await host.submit('待核查任务')
+  await host.advance()
+  const start = env.outgoing.find(command => command.command === 'start' && command.execution_id === task.execution_id)
+  host.report(start, { state: 'running' })
+  host.report(start, { state: 'unknown', last_trusted_at: new Date(Date.UTC(2026, 11, 15)).toISOString(),
+    evidence: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'connection_lost' } })
+  const view = host.get(task)
+  assert.equal(view.execution_state, 'Unknown')
+  assert.deepEqual(view.allowed_actions, ['inspect', 'review'])
+  const refs = env.sql(db => db.prepare('SELECT id FROM events WHERE execution_id = ? ORDER BY sequence')
+    .all(task.execution_id).map(row => row.id))
+  assert.ok(refs.length >= 2)
+  const evidenceRef = refs.at(-1)
+  const base = {
+    execution_id: task.execution_id, expected_revision: view.revision, conclusion: 'unresolved',
+    reason: '需要继续核对中断回执。', evidence_refs: [evidenceRef],
+  }
+  const reviewCount = () => env.sql(db => db.prepare('SELECT count(*) AS n FROM reviews').get().n)
+  assert.throws(() => host.review({ ...base, evidence_refs: [randomUUID()] }, metadata('review-bad-evidence')),
+    { code: 'REVIEW_EVIDENCE_INVALID' })
+  assert.throws(() => host.review({ ...base, expected_revision: view.revision - 1 }, metadata('review-stale')),
+    { code: 'REVISION_CONFLICT' })
+  assert.throws(() => host.review({ ...base, conclusion: 'normal' }, metadata('review-normal-missing-candidate')),
+    { code: 'REVIEW_EVIDENCE_INSUFFICIENT' })
+  assert.throws(() => host.review({ ...base, conclusion: 'succeeded' }, metadata('review-bad-conclusion')),
+    { code: 'REVIEW_NOT_ALLOWED' })
+  assert.equal(reviewCount(), 0)
+  assert.equal(host.get(task).execution_state, 'Unknown')
+
+  const other = await host.submit('另一任务')
+  await host.advance()
+  const otherStart = env.outgoing.find(command => command.command === 'start' && command.execution_id === other.execution_id)
+  host.report(otherStart, { state: 'running' })
+  const otherEvent = env.sql(db => db.prepare(
+    'SELECT id FROM events WHERE execution_id = ? ORDER BY sequence DESC LIMIT 1').get(other.execution_id).id)
+  assert.throws(() => host.review({ ...base, evidence_refs: [otherEvent] }, metadata('review-foreign-evidence')),
+    { code: 'REVIEW_EVIDENCE_INVALID' })
+  assert.throws(() => host.review({
+    execution_id: other.execution_id, expected_revision: host.get(other).revision, conclusion: 'failed',
+    reason: '尝试核查仍在运行的任务。', evidence_refs: [otherEvent],
+  }, metadata('review-running')), { code: 'REVIEW_NOT_ALLOWED' })
+  assert.equal(reviewCount(), 0)
+
+  const key = metadata('review-unresolved')
+  const reviewed = host.review(base, key)
+  assert.deepEqual({
+    execution_id: reviewed.execution_id, task_id: reviewed.task_id, reviewer_id: reviewed.reviewer_id,
+    expected_revision: reviewed.expected_revision, conclusion: reviewed.conclusion, reason: reviewed.reason,
+    evidence_refs: reviewed.evidence_refs, created_at: reviewed.created_at, execution_state: reviewed.execution_state,
+    task_result: reviewed.task_result, revision: reviewed.revision,
+  }, {
+    execution_id: task.execution_id, task_id: task.task_id, reviewer_id: host.session.actorId,
+    expected_revision: view.revision, conclusion: 'unresolved', reason: base.reason,
+    evidence_refs: [evidenceRef], created_at: new Date(env.now()).toISOString(), execution_state: 'Unknown',
+    task_result: 'pending', revision: view.revision,
+  })
+  const stored = env.sql(db => db.prepare('SELECT * FROM reviews WHERE id = ?').get(reviewed.review_id))
+  assert.equal(stored.reviewer_id, host.session.actorId)
+  assert.equal(stored.execution_id, task.execution_id)
+  assert.equal(stored.expected_revision, view.revision)
+  assert.equal(stored.conclusion, 'unresolved')
+  assert.equal(stored.reason, base.reason)
+  assert.equal(stored.created_at, env.now())
+  const evidence = JSON.parse(stored.evidence_json)
+  assert.deepEqual(evidence.refs, [{ id: evidenceRef, kind: 'event' }])
+  assert.equal(evidence.facts.state, 'Unknown')
+  assert.equal(evidence.facts.candidate_sha256, null)
+  assert.equal(JSON.stringify(stored).includes('待核查任务'), false)
+  assert.deepEqual(host.review(base, key), reviewed)
+  assert.throws(() => host.review({ ...base, conclusion: 'failed' }, key), { code: 'KEY_CONFLICT' })
+  assert.equal(reviewCount(), 1)
+  assert.equal(host.get(task).revision, view.revision)
+})
+
+test('review conclusions drive evidence-backed transitions without bypassing delivery', async t => {
+  const env = await setup(t)
+  const host = env.open(undefined, { system: 4, workspace: 4, engine: 4 })
+  async function unknownTask(goal, { beforeRunning = false } = {}) {
+    const task = await host.submit(goal)
+    await host.advance()
+    const start = env.outgoing.find(command => command.command === 'start' && command.execution_id === task.execution_id)
+    if (!beforeRunning) host.report(start, { state: 'running' })
+    host.report(start, { state: 'unknown', last_trusted_at: new Date(Date.UTC(2026, 11, 15)).toISOString(),
+      evidence: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'connection_lost' } })
+    const view = host.get(task)
+    assert.equal(view.execution_state, 'Unknown')
+    const ref = env.sql(db => db.prepare(
+      'SELECT id FROM events WHERE execution_id = ? ORDER BY sequence DESC LIMIT 1').get(task.execution_id).id)
+    return { task, view, ref, start }
+  }
+  const review = (target, conclusion, overrides = {}, intent = metadata()) => host.review({
+    execution_id: target.task.execution_id, expected_revision: host.get(target.task).revision,
+    conclusion, reason: '依据已核验事件。', evidence_refs: [target.ref], ...overrides,
+  }, intent)
+
+  const normalTask = await unknownTask('恢复完整回复')
+  const text = '# 恢复的完整回复 🧪'
+  const normal = review(normalTask, 'normal', { candidate_text: text })
+  assert.equal(normal.execution_state, 'Finalizing')
+  assert.equal(normal.task_result, 'pending')
+  assert.notEqual(normal.execution_state, 'Succeeded')
+  const normalView = host.get(normalTask.task)
+  assert.equal(normalView.execution_state, 'Finalizing')
+  assert.equal(normalView.runtime_outcome, 'normal')
+  assert.equal(normalView.task_result, 'pending')
+  assert.equal(normalView.review_summary, null)
+  const digest = env.hash(text)
+  assert.equal(await readFile(join(env.dir, 'candidates', normalTask.task.execution_id + '-' + digest + '.candidate'), 'utf8'), text)
+  const candidateReceipt = env.sql(db => db.prepare(`SELECT evidence_json, source_key FROM receipts
+    WHERE execution_id = ? AND json_extract(evidence_json, '$.candidate_sha256') = ?`).get(normalTask.task.execution_id, digest))
+  const candidateEvidence = JSON.parse(candidateReceipt.evidence_json)
+  assert.equal(candidateEvidence.outcome, 'normal')
+  assert.equal(candidateEvidence.source_event_id, normalView.event_cursor.event_id)
+  assert.equal(candidateReceipt.source_key, normalView.event_cursor.event_id)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM artifacts').get().n), 0)
+
+  const runningTask = await unknownTask('仍在运行')
+  const running = review(runningTask, 'running')
+  assert.equal(running.execution_state, 'Running')
+  assert.equal(host.get(runningTask.task).execution_state, 'Running')
+  assert.throws(() => review(runningTask, 'failed'), { code: 'REVIEW_NOT_ALLOWED' })
+
+  const stoppedTask = await unknownTask('确认已停止')
+  const stopped = review(stoppedTask, 'stopped')
+  assert.equal(stopped.execution_state, 'Interrupted')
+  assert.equal(stopped.task_result, 'interrupted')
+
+  const startedTask = await unknownTask('已经开始')
+  assert.throws(() => review(startedTask, 'not_sent'), { code: 'REVIEW_NOT_ALLOWED' })
+
+  const queuedTask = await unknownTask('未开始即失联', { beforeRunning: true })
+  const notSent = review(queuedTask, 'not_sent')
+  assert.equal(notSent.execution_state, 'Cancelled')
+  assert.equal(notSent.task_result, 'cancelled')
+
+  const failedTask = await unknownTask('确认失败')
+  const failInput = {
+    execution_id: failedTask.task.execution_id, expected_revision: failedTask.view.revision,
+    conclusion: 'failed', reason: '进程已退出。', evidence_refs: [failedTask.ref],
+  }
+  const failKey = metadata('review-failed')
+  const failed = host.review(failInput, failKey)
+  assert.equal(failed.execution_state, 'Failed')
+  assert.equal(failed.task_result, 'execution_failed')
+  assert.equal(host.get(failedTask.task).failure_phase, 'execution')
+  assert.equal(host.get(failedTask.task).review_summary, 'review_confirmed_failure')
+  const next = await host.continueTask(host.get(failedTask.task), '失败后继续')
+  assert.equal(next.turn_no, 2)
+  assert.deepEqual(host.review(failInput, failKey), failed)
+})
+
+test('multi-turn timeout stops only its own execution and review resolves pending confirmation', async t => {
+  const env = await setup(t)
+  const host = env.open(undefined, { system: 1, workspace: 1, engine: 1 })
+  const first = await host.submit('第一轮完成')
+  await host.advance()
+  const start1 = env.outgoing.find(command => command.command === 'start' && command.execution_id === first.execution_id)
+  host.report(start1, { state: 'running' })
+  host.report(start1, { state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'owned_process_exited', exit_code: 1, signal: null,
+  } })
+  assert.equal(host.get(first).execution_state, 'Failed')
+
+  const second = await host.continueTask(host.get(first), '第二轮超时')
+  await host.advance()
+  const start2 = env.outgoing.find(command => command.command === 'start' && command.execution_id === second.execution_id)
+  assert.ok(start2)
+  host.report(start2, { state: 'running' })
+  const third = await host.submit('等待名额')
+  await host.advance()
+  assert.equal(host.get(third).execution_state, 'Queued')
+  env.elapse(120_001)
+  await host.advance()
+  await host.advance()
+  const interrupt = env.outgoing.find(command => command.command === 'interrupt' && command.execution_id === second.execution_id)
+  assert.ok(interrupt)
+  assert.equal(interrupt.reason, 'timeout')
+  assert.equal(host.get(first).execution_state, 'Interrupting')
+  env.inspection({ state: 'interrupting' })
+  env.elapse(8001)
+  await host.advance()
+  const pending = host.get(first)
+  assert.equal(pending.execution_state, 'Unknown')
+  assert.equal(pending.task_result, 'pending')
+  assert.equal(host.get(third).execution_state, 'Queued')
+  await assert.rejects(host.continueTask(pending, '再一轮'), { code: 'TURN_AWAITING_CONFIRMATION' })
+  assert.equal(env.outgoing.filter(command => command.command === 'start').length, 2)
+
+  const evidenceRef = env.sql(db => db.prepare(
+    'SELECT id FROM events WHERE execution_id = ? ORDER BY sequence DESC LIMIT 1').get(second.execution_id).id)
+  assert.throws(() => host.review({
+    execution_id: second.execution_id, expected_revision: pending.revision, conclusion: 'running',
+    reason: '仍可运行。', evidence_refs: [evidenceRef],
+  }, metadata('review-still-running')), { code: 'REVIEW_NOT_ALLOWED' })
+  const resolved = host.review({
+    execution_id: second.execution_id, expected_revision: pending.revision, conclusion: 'timed_out',
+    reason: '中断回执确认已终止。', evidence_refs: [evidenceRef],
+  }, metadata('review-timed-out'))
+  assert.equal(resolved.execution_state, 'TimedOut')
+  assert.equal(resolved.task_result, 'timed_out')
+  assert.equal(host.get(first).execution_state, 'TimedOut')
+  await host.advance()
+  assert.equal(host.get(third).execution_state, 'Starting')
+  assert.equal(env.outgoing.filter(command => command.command === 'start').length, 3)
+})
+
+test('restart recovery and inspect stay scoped to the current turn execution', async t => {
+  const env = await setup(t)
+  let host = env.open()
+  const first = await host.submit('第一轮完成')
+  await host.advance()
+  const start1 = env.outgoing.find(command => command.command === 'start' && command.execution_id === first.execution_id)
+  host.report(start1, { state: 'running' })
+  host.report(start1, { state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'owned_process_exited', exit_code: 1, signal: null,
+  } })
+  assert.equal(host.get(first).execution_state, 'Failed')
+  const second = await host.continueTask(host.get(first), '第二轮恢复')
+  await host.advance()
+  const start2 = env.outgoing.filter(command => command.command === 'start').at(-1)
+  assert.equal(start2.execution_id, second.execution_id)
+  host.report(start2, { state: 'running' })
+  host.execution.disconnect()
+  assert.equal(host.get(first).execution_state, 'Unknown')
+  const oldEvents = env.sql(db => db.prepare('SELECT count(*) AS n FROM events WHERE execution_id = ?').get(first.execution_id).n)
+  host.storage.close()
+  host = env.open()
+  env.inspection({ state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'owned_process_exited', exit_code: 2, signal: null,
+  } })
+  const inspected = await host.api.inspectTask(host.session, { task_id: first.task_id })
+  assert.equal(inspected.execution_state, 'Failed')
+  assert.equal(inspected.failure_phase, 'execution')
+  assert.equal(inspected.task_result, 'execution_failed')
+  assert.equal(inspected.turn_no, 2)
+  assert.equal(inspected.execution_id, second.execution_id)
+  assert.equal(env.outgoing.filter(command => command.command === 'start').length, 2)
+  assert.equal(env.outgoing.filter(command => command.command === 'inspect').length, 1)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM events WHERE execution_id = ?').get(first.execution_id).n), oldEvents)
+  assert.deepEqual(host.timeline(first).turns.map(turn => [turn.turn_no, turn.status, turn.execution_state]),
+    [[1, 'execution_failed', 'Failed'], [2, 'execution_failed', 'Failed']])
 })

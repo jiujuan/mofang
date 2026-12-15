@@ -1,3 +1,4 @@
+// Task state policy: continuation blockers, cancellation decisions and allowed actions.
 import type { TaskRecord } from './task-repo.js'
 
 // A turn is unsettled while its execution can still change the task outcome or needs reconciliation.
@@ -56,8 +57,9 @@ export function cancelDecision(row: Pick<TaskRecord, 'execution' | 'start'>): Ca
   return 'unsupported'
 }
 
+// Unknown and NeedsAttention expose both evidence inspection and an evidence-backed review entry.
 export function allowedTaskActions(row: Pick<TaskRecord, 'execution' | 'start'>): string[] {
   if (canRequestCancel(row)) return ['cancel']
-  if (isPendingConfirmationState(row.execution.state)) return ['inspect']
+  if (isPendingConfirmationState(row.execution.state)) return ['inspect', 'review']
   return []
 }

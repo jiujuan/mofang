@@ -315,7 +315,7 @@ test('multi-slot scheduler fills default and custom workspaces, queues overflow 
       { scope_kind: 'workspace', scope_id: right, slot_no: 2 },
     ])
   })
-  const cancel = { task_id: e.task_id, expected_revision: 1 }
+  const cancel = { task_id: e.task_id, execution_id: e.execution_id, expected_revision: 1 }
   const stopped = await host.call('tasks.cancel', cancel, metadata('cancel-E'))
   assert.equal(stopped.data.confirmed_stopped, true)
   assert.equal(stopped.data.execution_state, 'Cancelled')
@@ -402,10 +402,14 @@ test('a cancel during Preparing wins before durable send and a receiver failure 
   env.useProbe(() => new Promise(resolve => { release = resolve; entered() }))
   const pending = host.queue.dispatchNext(host.session, sink)
   await preparing
-  assert.equal((await host.call('tasks.cancel', { task_id: first.task_id, expected_revision: 1 }, metadata('stale'))).error.code, 'REVISION_CONFLICT')
+  assert.equal((await host.call('tasks.cancel', {
+    task_id: first.task_id, execution_id: first.execution_id, expected_revision: 1,
+  }, metadata('stale'))).error.code, 'REVISION_CONFLICT')
   const detail = host.task.getTask(host.session, { task_id: first.task_id })
   assert.equal(detail.execution_state, 'Preparing')
-  assert.equal((await host.call('tasks.cancel', { task_id: first.task_id, expected_revision: detail.revision }, metadata('won'))).ok, true)
+  assert.equal((await host.call('tasks.cancel', {
+    task_id: first.task_id, execution_id: first.execution_id, expected_revision: detail.revision,
+  }, metadata('won'))).ok, true)
   release(catalogReady)
   assert.equal(await pending, undefined)
   assert.equal(sink.sent.length, 0)
@@ -858,4 +862,48 @@ test('uploaded attachments enter accepted snapshots, reject duplicate or unavail
   assert.equal(expiredSubmit.error.code, 'INPUT_REF_UNAVAILABLE')
   assert.deepEqual(expiredSubmit.error.field_errors, [{ field: 'input_refs[0]', code: 'expired' }])
   assert.deepEqual(env.counts(), expired)
+})
+
+test('reviews.create is wired through desktop dispatch and applies evidence-backed transitions', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const base = await taskInput(host)
+  const task = await host.task.submitTask(host.session, base, metadata('review-submit'))
+  env.sql(db => db.prepare(`UPDATE executions SET state = 'Unknown', error_code = 'connection_lost'
+    WHERE id = ?`).run(task.execution_id))
+  const eventId = env.sql(db => db.prepare(
+    'SELECT id FROM events WHERE execution_id = ? ORDER BY sequence LIMIT 1').get(task.execution_id).id)
+  const input = {
+    execution_id: task.execution_id, expected_revision: task.revision, conclusion: 'failed',
+    reason: '确认执行未完成。', evidence_refs: [eventId],
+  }
+  const malformed = await host.call('reviews.create', { ...input, evidence_refs: [] }, metadata('review-bad'))
+  assert.equal(malformed.error.code, 'MALFORMED_REQUEST')
+  assert.ok(malformed.error.field_errors.some(entry => entry.field === 'evidence_refs'))
+  const forged = await host.call('reviews.create', { ...input, owner_id: 'other' }, metadata('review-forged'))
+  assert.equal(forged.error.code, 'MALFORMED_REQUEST')
+  const missing = await host.call('reviews.create', { ...input, evidence_refs: ['missing-event'] }, metadata('review-missing'))
+  assert.equal(missing.error.code, 'REVIEW_EVIDENCE_INVALID')
+  assert.deepEqual(missing.error.field_errors, [{ field: 'evidence_refs[0]', code: 'not_found' }])
+  assert.equal(host.task.getTask(host.session, { task_id: task.task_id }).execution_state, 'Unknown')
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM reviews').get().n), 0)
+
+  const reviewed = await host.call('reviews.create', input, metadata('review-ok'))
+  assert.equal(reviewed.ok, true, JSON.stringify(reviewed.error))
+  assert.equal(reviewed.data.execution_id, task.execution_id)
+  assert.equal(reviewed.data.task_id, task.task_id)
+  assert.equal(reviewed.data.reviewer_id, host.session.actorId)
+  assert.equal(reviewed.data.conclusion, 'failed')
+  assert.equal(reviewed.data.reason, input.reason)
+  assert.deepEqual(reviewed.data.evidence_refs, [eventId])
+  assert.equal(reviewed.data.execution_state, 'Failed')
+  assert.equal(reviewed.data.task_result, 'execution_failed')
+  const row = env.sql(db => db.prepare('SELECT * FROM reviews WHERE id = ?').get(reviewed.data.review_id))
+  assert.equal(row.reviewer_id, host.session.actorId)
+  assert.equal(row.execution_id, task.execution_id)
+  assert.equal(row.conclusion, 'failed')
+  assert.equal(row.reason, input.reason)
+  assert.equal(row.expected_revision, task.revision)
+  assert.equal(row.created_at, env.now())
+  assert.equal(JSON.parse(row.evidence_json).refs[0].id, eventId)
 })

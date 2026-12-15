@@ -1,3 +1,4 @@
+// Command idempotency helper: replays stored receipts or applies a new intent in the same transaction.
 import type { LocalTransaction } from '../dependencies.js'
 import { PlatformError } from './platform-error.js'
 
@@ -8,16 +9,20 @@ interface CommandIntent {
   requestHash: string
 }
 
+export interface StoredCommandIntent {
+  requestHash: string
+  receiptJson: string
+}
+
 export function acceptCommand<Result>(
   requests: LocalTransaction['requests'], intent: CommandIntent, clock: () => number, newId: () => string,
-  load: (resourceId: string) => Result,
+  load: (resourceId: string, previous: StoredCommandIntent) => Result,
   apply: (now: number) => { resourceId: string; result: Result },
 ) {
   const previous = requests.find(intent.actorId, intent.operation, intent.idempotencyKey)
   if (previous) {
-    const result = load(previous.resourceId)
     if (previous.requestHash !== intent.requestHash) throw new PlatformError('KEY_CONFLICT')
-    return result
+    return load(previous.resourceId, previous)
   }
   const acceptedAt = clock()
   const { resourceId, result } = apply(acceptedAt)

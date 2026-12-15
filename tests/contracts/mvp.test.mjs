@@ -10,7 +10,7 @@ test('workspace writes and cancellation require an attempt, intent key, and revi
   const cases = [
     [api.createWorkspaceOperation, api.createWorkspaceRequestSchema, { name: '研究' }],
     [api.renameWorkspaceOperation, api.renameWorkspaceRequestSchema, rename.input],
-    [api.cancelTaskOperation, api.cancelTaskRequestSchema, { task_id: 'T-17', expected_revision: 2 }],
+    [api.cancelTaskOperation, api.cancelTaskRequestSchema, { task_id: 'T-17', execution_id: 'E-17', expected_revision: 2 }],
   ]
   for (const [operation, schema, input] of cases) {
     const command = { ...rename, input, operation: operation.name }
@@ -22,7 +22,8 @@ test('workspace writes and cancellation require an attempt, intent key, and revi
     assert.equal(schema.safeParse({ ...command, input: { ...input, owner_id: 'other' } }).success, false)
   }
   assert.equal(api.renameWorkspaceOperation.input.safeParse({ ...rename.input, expected_revision: 0 }).success, false)
-  assert.equal(api.cancelTaskOperation.input.safeParse({ task_id: 'T-17' }).success, false)
+  assert.equal(api.cancelTaskOperation.input.safeParse({ task_id: 'T-17', execution_id: 'E-17' }).success, false)
+  assert.equal(api.cancelTaskOperation.input.safeParse({ task_id: 'T-17', execution_id: 'E-17', expected_revision: 1, owner_id: 'U-1' }).success, false)
   assert.equal(api.workspaceNameSchema.parse('  研究  '), '研究')
   assert.equal(api.workspaceNameSchema.safeParse(' '.repeat(65)).success, false)
   assert.equal(api.workspaceNameSchema.safeParse('a'.repeat(65)).success, false)
@@ -369,4 +370,32 @@ test('messages and per-turn timeline are strict read projections with optional r
   assert.equal(api.sessionEventsOperation.output.parse({
     frames: [], next_cursor: null, high_watermark: v1.unconfirmed.event_cursor,
   }).replay_floor, undefined)
+})
+
+test('reviews.create binds evidence and conclusion without allowing direct success', () => {
+  const { reviewInput, reviewRecord } = v1
+  assert.equal(api.createReviewOperation.name, 'reviews.create')
+  assert.equal(api.createReviewOperation.kind, 'command')
+  assert.equal(api.createReviewOperation.idempotency, 'required')
+  assert.deepEqual(api.createReviewOperation.input.parse(reviewInput), reviewInput)
+  assert.deepEqual(api.createReviewOperation.output.parse(reviewRecord), reviewRecord)
+  for (const conclusion of ['unresolved', 'running', 'not_sent', 'stopped', 'timed_out', 'failed', 'normal']) {
+    assert.equal(api.reviewConclusionSchema.safeParse(conclusion).success, true)
+  }
+  for (const conclusion of ['succeeded', 'delivered', 'pending', 'unknown', '']) {
+    assert.equal(api.reviewConclusionSchema.safeParse(conclusion).success, false)
+    assert.equal(api.createReviewOperation.input.safeParse({ ...reviewInput, conclusion }).success, false)
+  }
+  for (const bad of [
+    { ...reviewInput, evidence_refs: [] }, { ...reviewInput, evidence_refs: ['EV-1', { path: '/tmp/x' }] },
+    { ...reviewInput, reason: '   ' }, { ...reviewInput, expected_revision: 0 },
+    { ...reviewInput, reviewer_id: 'U-1' }, { ...reviewInput, created_at: 'now' },
+    { ...reviewInput, candidate_text: '   ' }, { ...reviewInput, candidate_text: 'x'.repeat(1024 * 1024 + 1) },
+  ]) assert.equal(api.createReviewOperation.input.safeParse(bad).success, false)
+  assert.deepEqual(api.createReviewOperation.input.parse({ ...reviewInput, conclusion: 'normal', candidate_text: '可信回答' }),
+    { ...reviewInput, conclusion: 'normal', candidate_text: '可信回答' })
+  for (const bad of [
+    { ...reviewRecord, conclusion: 'delivered' }, { ...reviewRecord, evidence_refs: [] },
+    { ...reviewRecord, reviewer_id: '' }, { ...reviewRecord, revision: 0 },
+  ]) assert.equal(api.createReviewOperation.output.safeParse(bad).success, false)
 })

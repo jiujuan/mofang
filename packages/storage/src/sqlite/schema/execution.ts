@@ -1,8 +1,10 @@
+// Drizzle schema for sessions, turns, executions, commands, receipts, leases and human reviews.
 import { sql } from 'drizzle-orm'
 import {
   check, foreignKey, index, integer, primaryKey, sqliteTable, text, unique, uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 import { requests, tasks } from './tasks.js'
+import { users } from './identity.js'
 import { inputRefs } from './workspaces.js'
 
 export const sessions = sqliteTable('sessions', {
@@ -219,4 +221,23 @@ export const runtimeSessionBindings = sqliteTable('runtime_session_bindings', {
   check('binding_runtime', sql`${t.runtime} in ('pi','codex')`),
   check('binding_native_session', sql`length(trim(${t.nativeSessionId})) between 1 and 512`),
   check('binding_interval', sql`${t.endedAt} is null or ${t.endedAt} >= ${t.boundAt}`),
+])
+
+// Append-only human review records. Reviewers submit conclusions with execution evidence references;
+// a review never grants a direct success transition or stores candidate body text.
+export const reviews = sqliteTable('reviews', {
+  id: text('id').primaryKey(),
+  executionId: text('execution_id').notNull().references(() => executions.id),
+  reviewerId: text('reviewer_id').notNull().references(() => users.id),
+  expectedRevision: integer('expected_revision').notNull(),
+  evidenceJson: text('evidence_json').notNull(),
+  conclusion: text('conclusion').notNull(),
+  reason: text('reason').notNull(),
+  createdAt: integer('created_at').notNull(),
+}, t => [
+  index('review_history').on(t.executionId, t.createdAt),
+  check('review_revision', sql`${t.expectedRevision} > 0`),
+  check('review_conclusion', sql`${t.conclusion} in ('unresolved','running','not_sent','stopped','timed_out','failed','normal')`),
+  check('review_evidence', sql`json_valid(${t.evidenceJson})`),
+  check('review_reason', sql`length(trim(${t.reason})) between 1 and 1000`),
 ])

@@ -24,7 +24,7 @@
 | V02-T05 | [最小 Agent 发布版本与固定绑定](tasks/05-minimal-agent-release.md) | T01 | 已完成 |
 | V02-T06 | [附件上传与受控输入引用](tasks/06-attachments-and-input-refs.md) | T01、T03 | 已完成 |
 | V02-T07 | [执行事件、时间线与按轮投影](tasks/07-events-and-timeline.md) | T02、T04 | 已完成 |
-| V02-T08 | [按执行号停止、超时与人工核查](tasks/08-stop-timeout-and-review.md) | T04、T07 | 待开始 |
+| V02-T08 | [按执行号停止、超时与人工核查](tasks/08-stop-timeout-and-review.md) | T04、T07 | 已完成 |
 | V02-T09 | [按轮交付清单、重传与来源链](tasks/09-per-turn-delivery-and-provenance.md) | T02、T07 | 待开始 |
 | V02-T10 | [Codex App Server 适配器与双引擎 Worker](tasks/10-codex-adapter-and-dual-engine.md) | T03、T04、T08 | 待开始 |
 | V02-T11 | [工作台多轮会话、附件与按轮交付](tasks/11-workbench-multiturn-and-attachments.md) | T06、T07、T09、T10 | 待开始 |

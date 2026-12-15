@@ -1,3 +1,4 @@
+// Public contract entry: exports v1 operations, schemas and public DTO types.
 export {
   platformStatusSchema, platformStatusSchema as platformStatus, healthResponseSchema,
   getCapabilitiesOperation, getStatusOperation, platformCapabilitiesSchema, supportsModelBinding,
@@ -49,6 +50,10 @@ export {
   type AgentRunSummary, type ModelAccess, type ModelCandidate, type ModelEffortOption,
 } from './agents.js'
 export { lookupRequestOperation } from './requests.js'
+export {
+  createReviewOperation, reviewConclusionSchema, reviewRecordSchema,
+  type ReviewConclusion, type ReviewRecord,
+} from './reviews.js'
 export {
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema,
   type ArtifactPreview, type ArtifactReference, type ArtifactSaveResult,

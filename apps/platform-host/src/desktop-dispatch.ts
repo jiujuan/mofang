@@ -1,9 +1,10 @@
+// Desktop IPC dispatcher: validates requests and maps public operations to platform services.
 import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation,
   continueTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
-  sessionMessagesOperation, taskTimelineOperation,
+  sessionMessagesOperation, taskTimelineOperation, createReviewOperation,
   publishAgentOperation, getAgentOperation, listAgentVersionsOperation, uploadInputsOperation,
   operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
@@ -72,6 +73,7 @@ export function createDesktopDispatch(
       register(listTasksOperation, tasks.listTasks),
       register(recentTasksOperation, tasks.listRecentTasks),
       register(getTaskOperation, tasks.getTask), register(cancelTaskOperation, tasks.cancelTask),
+      register(createReviewOperation, tasks.createReview),
       register(sessionMessagesOperation, tasks.listSessionMessages),
       register(taskTimelineOperation, tasks.taskTimeline),
       ...(executionEnabled ? [register(inspectTaskOperation, tasks.inspectTask),

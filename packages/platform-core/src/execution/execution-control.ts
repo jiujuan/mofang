@@ -1,3 +1,4 @@
+// Execution control: consumes worker evidence, drives state transitions, timeouts and reconciliation.
 import {
   parseWorkerResponse, workerProgressSchema, workerReportSchema, workerResponseSchema, type WorkerCommand,
   type WorkerProgress, type WorkerRunState,
@@ -261,6 +262,9 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
 
   return {
     receive, inspect,
+    stageCandidate(executionId: string, text: string, digest: string) {
+      stage(executionId, text, digest)
+    },
     tick(session: LocalSession) {
       pending ??= schedule(session).finally(() => { pending = undefined })
       return pending

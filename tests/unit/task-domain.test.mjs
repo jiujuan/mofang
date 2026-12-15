@@ -80,8 +80,8 @@ test('cancel policy separates pre-send cancellation, interrupt, idempotent stop 
   }
   assert.deepEqual(allowedTaskActions(row({ execution: { state: 'Queued' } })), ['cancel'])
   assert.deepEqual(allowedTaskActions(row({ execution: { state: 'Running' } })), ['cancel'])
-  assert.deepEqual(allowedTaskActions(row({ execution: { state: 'Unknown' } })), ['inspect'])
-  assert.deepEqual(allowedTaskActions(row({ execution: { state: 'NeedsAttention' } })), ['inspect'])
+  assert.deepEqual(allowedTaskActions(row({ execution: { state: 'Unknown' } })), ['inspect', 'review'])
+  assert.deepEqual(allowedTaskActions(row({ execution: { state: 'NeedsAttention' } })), ['inspect', 'review'])
   assert.deepEqual(allowedTaskActions(row({ execution: { state: 'Succeeded' } })), [])
 })
 
@@ -138,7 +138,7 @@ test('Task domain object owns receipt projection and continuation behavior', () 
   assert.equal(unknown.needsConfirmation, true)
   assert.equal(unknown.blocker, 'pending_confirmation')
   assert.equal(unknown.continuable, false)
-  assert.deepEqual(unknown.allowedActions, ['inspect'])
+  assert.deepEqual(unknown.allowedActions, ['inspect', 'review'])
   assert.equal(unknown.connectionState, 'disconnected')
 
   const delivered = taskOf(row({

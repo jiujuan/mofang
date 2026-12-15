@@ -1,3 +1,4 @@
+// Task domain repository interfaces and accepted-graph records used by application services.
 import type { RuntimeEvidence } from '@mofang/contracts/internal'
 import type { SessionFrame, TaskReceipt, TaskView } from '@mofang/contracts/public'
 import type { EventRepo } from '../events/event-repo.js'
@@ -185,6 +186,24 @@ export interface ContentEvent {
   now: number
 }
 
+export type ExecutionEvidenceKind = 'command' | 'receipt' | 'event' | 'lease' | 'review'
+
+export interface ExecutionEvidenceMatch {
+  id: string
+  kind: ExecutionEvidenceKind
+}
+
+export interface ReviewRecord {
+  id: string
+  executionId: string
+  reviewerId: string
+  expectedRevision: number
+  evidenceJson: string
+  conclusion: string
+  reason: string
+  createdAt: number
+}
+
 export interface AssistantMessageRecord {
   id: string
   sessionId: string
@@ -199,6 +218,8 @@ export interface TasksRepo extends EventRepo {
   addTurn(turn: AcceptedTurn): void
   acceptTurn(turn: AcceptedTurnGraph): void
   recordAssistantMessage(message: AssistantMessageRecord): boolean
+  addReview(review: ReviewRecord): void
+  executionEvidence(executionId: string, ids: readonly string[]): ExecutionEvidenceMatch[]
   turns(taskId: string): TurnRecord[]
   messages(sessionId: string, after?: number, limit?: number): MessageRecord[]
   findOwned(ownerId: string, taskId: string, turnId?: string): TaskRecord | undefined

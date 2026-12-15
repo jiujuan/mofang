@@ -121,10 +121,10 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 2)
-  assert.equal(count(db, '__drizzle_migrations'), 8)
+  assert.equal(count(db, '__drizzle_migrations'), 9)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 29)
+  assert.equal(tables.length, 30)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(db.pragma('foreign_key_check'), [])
 })
@@ -288,7 +288,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 8)
+  assert.equal(count(db, '__drizzle_migrations'), 9)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -363,11 +363,11 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 8)
+  assert.equal(count(upgraded, '__drizzle_migrations'), 9)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 29)
+  assert.equal(tables.length, 30)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(upgraded.prepare("SELECT * FROM tasks WHERE id = 'T-1'").get(), before.task)
   assert.deepEqual(upgraded.prepare("SELECT * FROM sessions WHERE id = 'S-1'").get(), before.session)
@@ -553,6 +553,22 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
   addExecution.run('execution-2', 'task-2', 'session-2', 'turn-2', 'Queued')
   // A task is no longer one-to-one with executions: each turn owns its own execution attempt.
   addExecution.run('execution-1b', 'task-1', 'session-1', 'turn-1b', 'Succeeded')
+  const addReview = db.prepare(`INSERT INTO reviews
+    (id, execution_id, reviewer_id, expected_revision, evidence_json, conclusion, reason, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1)`)
+  assert.throws(() => addReview.run('review-bad-exec', 'execution-missing', actorId, 1, '{"refs":[]}', 'failed', 'reason'), foreignKey)
+  assert.throws(() => addReview.run('review-bad-user', 'execution-1', 'missing-user', 1, '{"refs":[]}', 'failed', 'reason'), foreignKey)
+  assert.throws(() => addReview.run('review-bad-rev', 'execution-1', actorId, 0, '{"refs":[]}', 'failed', 'reason'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addReview.run('review-bad-conclusion', 'execution-1', actorId, 1, '{"refs":[]}', 'delivered', 'reason'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addReview.run('review-bad-json', 'execution-1', actorId, 1, 'not-json', 'failed', 'reason'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addReview.run('review-bad-reason', 'execution-1', actorId, 1, '{"refs":[]}', 'failed', '   '),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  addReview.run('review-1', 'execution-1', actorId, 1, '{"refs":[{"id":"event-1","kind":"event"}]}', 'failed', 'confirmed')
+  assert.throws(() => addReview.run('review-1', 'execution-1', actorId, 1, '{"refs":[]}', 'failed', 'confirmed'),
+    { code: 'SQLITE_CONSTRAINT_PRIMARYKEY' })
   // Multiple executions may occupy runtime capacity; slots are limited by leases instead of one global index.
   const occupy = db.prepare("UPDATE executions SET state = ? WHERE id = 'execution-2'")
   for (const state of ['Starting', 'Recovering', 'Unknown', 'NeedsAttention', 'Finalizing']) occupy.run(state)
