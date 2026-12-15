@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { clearTimeout, setTimeout } from 'node:timers'
 import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contracts/internal'
+import type { RuntimeAdapter } from '../adapter.js'
+import { piPromptForPlan } from '../context.js'
 import { locatePiGateway } from './magpie-probe.js'
 import { findPi, launchPi, piProvider, routes, supportedPiVersion } from './pi-probe-rpc.mjs'
 import { abortable, connectPiRpc } from './rpc-client.js'
@@ -10,6 +12,25 @@ type UnknownEvidence = Extract<RuntimeEvidence, { outcome: 'unknown' }>
 type Diagnostics = NonNullable<WorkerReport['diagnostics']>
 type Phase = 'starting' | 'running'
 export type ProgressChannel = 'thinking' | 'answer'
+
+export interface PiExecutionDependencies {
+  find?: typeof findPi
+  locateGateway?: typeof locatePiGateway
+  launch?: typeof launchPi
+  parent?: string
+  onProgress?: (channel: ProgressChannel, delta: string) => void
+  /**
+   * Receives Pi's native `get_state.sessionId` (UUIDv7) once session setup is verified.
+   * Pi 1.10.0 still creates and exposes this session id under `--no-session`; the session lives
+   * only in process memory and is not persisted to a Pi session file, so it identifies the
+   * execution's native conversation for provenance/binding without enabling resume.
+   */
+  onNativeSession?: (nativeSessionId: string) => void
+  setupMs?: number
+  executionMs?: number
+  stopMs?: number
+  exitGraceMs?: number
+}
 const maxAnswerBytes = 1024 * 1024
 const maxProgressDeltaBytes = 2048
 const maxThinkingBytes = 64 * 1024
@@ -38,19 +59,9 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 
 export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: Phase) => void, {
-  find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent, onProgress,
+  find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent, onProgress, onNativeSession,
   setupMs = 15_000, executionMs = 120_000, stopMs = 5_000, exitGraceMs = 1500,
-}: {
-  find?: typeof findPi
-  locateGateway?: typeof locatePiGateway
-  launch?: typeof launchPi
-  parent?: string
-  onProgress?: (channel: ProgressChannel, delta: string) => void
-  setupMs?: number
-  executionMs?: number
-  stopMs?: number
-  exitGraceMs?: number
-} = {}) {
+}: PiExecutionDependencies = {}) {
   const cancel = new AbortController()
   let rpc: ReturnType<typeof connectPiRpc> | undefined
   let cleanup: (() => Promise<void>) | undefined
@@ -177,12 +188,21 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     const model = object(state?.model)
     if (model?.provider !== piProvider || model.id !== plan.route) return notStarted('model_mismatch')
     if (state?.autoCompactionEnabled !== false || state.isStreaming === true) return notStarted('rpc_setup_failed')
+    // Pi creates a native session (UUIDv7) even with --no-session. We report it only after the
+    // model/compaction/streaming checks pass so setup failures are not bound to an unusable
+    // session. The id stays empty unless it fits the worker report contract (1..512 trimmed
+    // chars); Pi's own session-id grammar also excludes whitespace and path characters.
+    // Platform history keeps this as native session evidence (runtime='pi' in
+    // runtime_session_bindings); platform task/session ids are never derived from it.
+    const nativeSessionId = typeof state.sessionId === 'string' ? state.sessionId.trim() : ''
+    if (!nativeSessionId || nativeSessionId.length > 512) return notStarted('rpc_setup_failed')
     setup.throwIfAborted()
+    onNativeSession?.(nativeSessionId)
     const budget = AbortSignal.timeout(executionMs)
     const signal = AbortSignal.any([cancel.signal, budget])
     onPhase('starting')
     setup.throwIfAborted()
-    const message = plan.instructions ? plan.goal + '\n\n' + plan.instructions : plan.goal
+    const message = piPromptForPlan(plan)
     promptSent = true
     const ack = object(await rpc.request('prompt', { message }, signal))
     if (ack?.disposition === 'handled' && !nativeStarted && settled === undefined) return notStarted('prompt_handled')
@@ -262,6 +282,20 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     close() {
       if (!finalizing) cancel.abort()
       return done
+    },
+  }
+}
+
+export function createPiAdapter(deps: Omit<PiExecutionDependencies, 'onProgress'> = {}): RuntimeAdapter {
+  return {
+    runtime: 'pi',
+    open(command, hooks) {
+      return createPiExecution(command, hooks.onPhase, {
+        ...deps,
+        ...(hooks.onProgress ? { onProgress: hooks.onProgress } : {}),
+        // Forward the Pi session id so Worker reports and bindings behave like Codex threads.
+        ...(hooks.onNativeSession ? { onNativeSession: hooks.onNativeSession } : {}),
+      })
     },
   }
 }

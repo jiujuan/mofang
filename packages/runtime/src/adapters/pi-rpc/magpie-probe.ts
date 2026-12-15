@@ -1,21 +1,33 @@
 import { stripVTControlCharacters } from 'node:util'
-import { gatewayRouteSchema, type PiCatalogProbe } from '@mofang/contracts/internal'
+import { gatewayRouteSchema, runtimeMatrixByKind, type PiCatalogProbe, type RuntimeProbeContract } from '@mofang/contracts/internal'
+import { probeCodexSummary } from '../codex/codex-app-server.mjs'
 import { discoverMagpie, getJson, magpieCommand } from './magpie-discovery.mjs'
 import { findPi, routes, runPi, supportedPiVersion } from './pi-probe-rpc.mjs'
 
 const magpieVersion = '0.1.6378'
 const flashRoutes = new Set<string>(routes)
 const cliText = (value: string) => stripVTControlCharacters(value).trim()
+const piProbeMeta = {
+  engine: 'pi_rpc' as const, adapter_version: '1.0.0', protocol_version: '1',
+  capabilities: runtimeMatrixByKind.pi.capabilities,
+}
 
 async function probePi(find: typeof findPi, check: typeof runPi): Promise<PiCatalogProbe['runtime']> {
   const pi = await find()
-  if (!pi) return { status: 'missing' }
-  if (pi.version !== supportedPiVersion) return { status: 'incompatible' }
+  if (!pi) return {
+    status: 'missing', ...piProbeMeta, engine_version: supportedPiVersion, health: 'unavailable', compatible: false,
+  }
+  if (pi.version !== supportedPiVersion) return {
+    status: 'incompatible', ...piProbeMeta, engine_version: pi.version, health: 'degraded', compatible: false,
+  }
   await check(pi, {
     origin: 'http://127.0.0.1:1', route: routes[0], switchTo: routes[2], onRequest: undefined,
     localKey: 'mofang-loopback-probe', signal: AbortSignal.timeout(3000),
   })
-  return { status: 'ready', version: pi.version }
+  return {
+    status: 'ready', version: pi.version, ...piProbeMeta, engine_version: pi.version,
+    health: 'available', compatible: true,
+  }
 }
 
 type Gateway = PiCatalogProbe['gateway']
@@ -83,12 +95,25 @@ export async function locatePiGateway(route: string, signal: AbortSignal) {
 }
 
 export async function probePiCatalog({
-  run = magpieCommand, get = getJson, find = findPi, check = runPi,
+  run = magpieCommand, get = getJson, find = findPi, check = runPi, codex = probeCodexSummary,
 } = {}): Promise<PiCatalogProbe> {
-  const [runtime, gateway] = await Promise.all([
-    probePi(find, check).catch(() => ({ status: 'unavailable' as const })),
+  const [runtime, gateway, codexProbe] = await Promise.all([
+    probePi(find, check).catch(() => ({
+      status: 'unavailable' as const, ...piProbeMeta, engine_version: supportedPiVersion,
+      health: 'unavailable' as const, compatible: true,
+    })),
     probeGateway(run, get).catch(() => ({ status: 'unavailable' as const, reason: 'status_unavailable' as const })),
+    codex().catch(() => ({
+      status: 'unavailable' as const, engine: 'codex_app_server' as const, engine_version: '0.50.0',
+      adapter_version: '1.0.0', protocol_version: '1', capabilities: runtimeMatrixByKind.codex.capabilities,
+      health: 'unavailable' as const, compatible: true,
+    })),
   ])
-  return { runtime, gateway: gateway.status === 'ready'
-    ? { status: 'ready', routes: gateway.routes.map(({ route, routing }) => ({ route, routing })) } : gateway }
+  const engines: NonNullable<PiCatalogProbe['engines']> = { pi: runtime, codex: codexProbe as RuntimeProbeContract }
+  return {
+    runtime,
+    gateway: gateway.status === 'ready'
+      ? { status: 'ready', routes: gateway.routes.map(({ route, routing }) => ({ route, routing })) } : gateway,
+    engines,
+  }
 }
