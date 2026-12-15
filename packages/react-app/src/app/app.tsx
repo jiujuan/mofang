@@ -74,18 +74,6 @@ function Workbench({ client, files }: AppProps) {
     setOpenDocument(undefined)
   }, [task?.task_id])
 
-  function selectTask(id: string | undefined) {
-    if (!workspaceId) return
-    navigation.current++
-    setSelectedTasks(previous => ({ ...previous, [workspaceId]: id }))
-    setWorkspaceDrawer(false)
-  }
-
-  function focusDraft() {
-    selectTask(undefined)
-    requestAnimationFrame(() => input.current?.focus())
-  }
-
   function isExpanded(id: string) {
     return expanded[id] ?? id === workspaceId
   }
@@ -229,8 +217,8 @@ function Workbench({ client, files }: AppProps) {
                 }}
               />
             )
-          : <TaskCanvas workspace={workspace} hasTasks={!!list.data?.pages[0]?.items.length}
-              loading={!!workspace && list.isPending} failed={list.isError} onCreate={() => setEditor({ kind: 'create' })} onNewTask={focusDraft} />)}
+          : <TaskCanvas workspace={workspace}
+              loading={!!workspace && list.isPending} failed={list.isError} onCreate={() => setEditor({ kind: 'create' })} />)}
       </WorkbenchLayout>
       {editor && (
         <WorkspaceEditor
