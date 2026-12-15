@@ -159,6 +159,12 @@ select:disabled {
   }
 }
 
+@media (min-width: 1280px) {
+  .workbench[data-document-open="true"] {
+    --context-width: 420px;
+  }
+}
+
 @media (max-width: 768px) {
   .workbench, .workbench[data-context-visible="false"] {
     --rail-width: 48px;

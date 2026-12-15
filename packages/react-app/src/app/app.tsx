@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import type { HostFiles, PlatformClient } from '@mofang/client'
 import { WorkbenchLayout } from '../layouts/workbench-layout.js'
@@ -11,7 +11,10 @@ import { TaskComposer } from '../features/task-create/task-composer.js'
 import { emptyDraft } from '../features/task-create/task-intent.js'
 import { useTaskSubmission } from '../features/task-create/use-task-submission.js'
 import { DeliveryPanel } from '../features/deliveries/delivery-panel.js'
-import { ExecutionSummary, TaskHistory } from '../features/task-detail/task-details.js'
+import { DocumentViewer } from '../features/deliveries/document-viewer.js'
+import { useTaskDocument } from '../features/deliveries/use-task-document.js'
+import { ExecutionSummary, TaskProgress } from '../features/task-detail/task-details.js'
+import { TaskConversation } from '../features/task-detail/task-conversation.js'
 import { WorkspaceTasks } from '../features/task-detail/task-list.js'
 import { RecentTasks } from '../features/task-detail/recent-tasks.js'
 import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
@@ -39,6 +42,8 @@ function Workbench({ client, files }: AppProps) {
   const [selectedTasks, setSelectedTasks] = useState<Partial<Record<string, string>>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [workspacesCollapsed, setWorkspacesCollapsed] = useState(false)
+  const [openDocument, setOpenDocument] = useState<{ taskId: string; artifactId: string }>()
+  const [revealContext, setRevealContext] = useState(0)
   const navigation = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const workspace = status.localReady && !spaces.query.isError ? spaces.selected : undefined
@@ -58,8 +63,16 @@ function Workbench({ client, files }: AppProps) {
   }, refreshCatalog)
   const draft = (workspaceId ? submission.drafts[workspaceId] : undefined) ?? emptyDraft
   const task = detail.task
+  const document = useTaskDocument(client, files, task?.task_id)
   const command = task ? commands.states[task.task_id] : undefined
   const summary = status.workerReady && !status.agents.isError && !status.runtime.isError ? status.runtime.data : undefined
+  const openArtifactId = openDocument?.taskId === task?.task_id ? openDocument?.artifactId : undefined
+  const activeMarkdown = document.markdown && openArtifactId === document.markdown.artifact.artifact_id
+    ? document.markdown : undefined
+
+  useEffect(() => {
+    setOpenDocument(undefined)
+  }, [task?.task_id])
 
   function selectTask(id: string | undefined) {
     if (!workspaceId) return
@@ -167,33 +180,55 @@ function Workbench({ client, files }: AppProps) {
             onRefresh={refreshCatalog}
           />
         }
-        context={
-          <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
-            <ExecutionSummary task={task}>
-              {task && (
-                <div className="space-y-2">
-                  {command?.message && <p role="alert">{command.message}</p>}
-                  {command?.pending
-                    ? <Button type="button" className="px-2 py-1 text-xs" onClick={() => commands.run(task, 'reconcile')}>核对停止请求</Button>
-                    : task.allowed_actions.includes('cancel') && <Button type="button" className="px-2 py-1 text-xs" disabled={command?.busy}
-                        onClick={() => commands.run(task, 'stop')}>{['Queued', 'Preparing'].includes(task.execution_state) ? '取消排队' : '请求停止'}</Button>}
-                  {task.allowed_actions.includes('inspect') && <Button type="button" className="px-2 py-1 text-xs" disabled={command?.busy}
-                    onClick={() => commands.run(task, 'inspect')}>核查执行</Button>}
-                  {command?.busy && <p role="status">正在联系平台…</p>}
-                </div>
-              )}
-            </ExecutionSummary>
-            {task
-              ? <DeliveryPanel key={task.task_id} client={client} files={files} task={task} />
-              : <section className="space-y-2 rounded-lg border border-border p-3">
-                  <h3 className="text-sm font-semibold">交付物</h3>
-                  <p className="text-xs text-muted-foreground">请选择任务以查看交付物。</p>
-                </section>}
-          </div>
+        contextTitle={activeMarkdown ? '文档内容' : '任务详情'}
+        documentOpen={!!activeMarkdown}
+        revealContextSignal={revealContext}
+        context={activeMarkdown && task
+          ? (
+              <div className="min-h-0 flex-1 overflow-auto p-4">
+                <DocumentViewer markdown={activeMarkdown} document={document} onBack={() => setOpenDocument(undefined)} />
+              </div>
+            )
+          : (
+              <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
+                <ExecutionSummary task={task}>
+                  {task && (
+                    <div className="space-y-2">
+                      {command?.message && <p role="alert">{command.message}</p>}
+                      {command?.pending
+                        ? <Button type="button" className="px-2 py-1 text-xs" onClick={() => commands.run(task, 'reconcile')}>核对停止请求</Button>
+                        : task.allowed_actions.includes('cancel') && <Button type="button" className="px-2 py-1 text-xs" disabled={command?.busy}
+                            onClick={() => commands.run(task, 'stop')}>{['Queued', 'Preparing'].includes(task.execution_state) ? '取消排队' : '请求停止'}</Button>}
+                      {task.allowed_actions.includes('inspect') && <Button type="button" className="px-2 py-1 text-xs" disabled={command?.busy}
+                        onClick={() => commands.run(task, 'inspect')}>核查执行</Button>}
+                      {command?.busy && <p role="status">正在联系平台…</p>}
+                    </div>
+                  )}
+                </ExecutionSummary>
+                <TaskProgress detail={detail} />
+                {task
+                  ? <DeliveryPanel key={task.task_id} client={client} files={files} task={task} />
+                  : <section className="space-y-2 rounded-lg border border-border p-3">
+                      <h3 className="text-sm font-semibold">交付物</h3>
+                      <p className="text-xs text-muted-foreground">请选择任务以查看交付物。</p>
+                    </section>}
+              </div>
+            )
         }
       >
         {ready && (selectedTask
-          ? <TaskHistory detail={detail} />
+          ? (
+              <TaskConversation
+                detail={detail}
+                document={document}
+                openArtifactId={openArtifactId}
+                onOpenDocument={artifactId => {
+                  if (!task) return
+                  setOpenDocument({ taskId: task.task_id, artifactId })
+                  setRevealContext(value => value + 1)
+                }}
+              />
+            )
           : <TaskCanvas workspace={workspace} hasTasks={!!list.data?.pages[0]?.items.length}
               loading={!!workspace && list.isPending} failed={list.isError} onCreate={() => setEditor({ kind: 'create' })} onNewTask={focusDraft} />)}
       </WorkbenchLayout>

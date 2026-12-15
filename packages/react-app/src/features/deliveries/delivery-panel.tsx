@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Copy, Download, FileText } from 'lucide-react'
 import type { HostFiles, PlatformClient } from '@mofang/client'
 import { apiErrorSchema } from '@mofang/contracts/public'
 import type { ArtifactPreview, DeliveryList, TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
-import { deliveryKey } from '../task-detail/use-tasks.js'
+import { useTaskDeliveries } from './use-task-document.js'
 
 const deliveryStatus: Record<DeliveryList['items'][number]['status'], string> = {
   pending: '等待执行', checking: '正在核验', missing: '缺少成果', invalid: '成果未通过核验',
@@ -15,7 +14,7 @@ const deliveryStatus: Record<DeliveryList['items'][number]['status'], string> = 
 type FileAction = 'preview' | 'copy' | 'save'
 
 export function DeliveryPanel({ client, files, task }: { client: PlatformClient; files: HostFiles; task: TaskView }) {
-  const query = useQuery({ queryKey: deliveryKey(task.task_id), queryFn: () => client.listDeliveries({ task_id: task.task_id }), retry: false })
+  const query = useTaskDeliveries(client, task.task_id)
   const [preview, setPreview] = useState<ArtifactPreview>()
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>()
   const [busy, setBusy] = useState(false)

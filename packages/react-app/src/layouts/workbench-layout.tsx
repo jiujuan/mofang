@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { Box, ChevronDown, ChevronRight, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
@@ -35,11 +35,15 @@ interface WorkbenchLayoutProps {
   children: ReactNode
   composer: ReactNode
   context: ReactNode
+  contextTitle?: string
+  documentOpen?: boolean
+  revealContextSignal?: number
 }
 
 export function WorkbenchLayout({
   ready, workspace, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, workspacesCollapsed, onToggleWorkspaces,
-  workspaceCount, sidebar, children, status, composer, context,
+  workspaceCount, sidebar, children, status, composer, context, contextTitle = '任务详情', documentOpen = false,
+  revealContextSignal = 0,
 }: WorkbenchLayoutProps) {
   const sidebarCompact = useCompactPanel(sidebarMedia)
   const contextCompact = useCompactPanel(contextMedia)
@@ -48,8 +52,17 @@ export function WorkbenchLayout({
   const contextButton = useRef<HTMLButtonElement>(null)
   const contextCloseButton = useRef<HTMLButtonElement>(null)
   const sidebarTitle = useId()
-  const contextTitle = useId()
+  const contextTitleId = useId()
   const showContext = !contextCompact && !contextHidden
+
+  useEffect(() => {
+    if (!revealContextSignal) return
+    if (contextCompact) setContextDrawer(true)
+    else {
+      setContextHidden(false)
+      requestAnimationFrame(() => contextCloseButton.current?.focus())
+    }
+  }, [revealContextSignal, contextCompact])
 
   function closeContext() {
     if (contextCompact) setContextDrawer(false)
@@ -107,9 +120,9 @@ export function WorkbenchLayout({
   const contextPanel = (
     <>
       <header className="workbench-header px-4">
-        <h2 id={contextTitle} className="min-w-0 flex-1 text-sm font-semibold">任务详情</h2>
+        <h2 id={contextTitleId} className="min-w-0 flex-1 text-sm font-semibold">{contextTitle}</h2>
         <Button ref={contextCloseButton} type="button" className={compactIcon} data-initial-focus
-          aria-label="关闭任务详情" title="关闭任务详情" onClick={closeContext}>
+          aria-label={`关闭${contextTitle}`} title={`关闭${contextTitle}`} onClick={closeContext}>
           <X size={16} aria-hidden />
         </Button>
       </header>
@@ -118,7 +131,7 @@ export function WorkbenchLayout({
   )
 
   return (
-    <div className="workbench" data-ready={ready} data-context-visible={showContext}>
+    <div className="workbench" data-ready={ready} data-context-visible={showContext} data-document-open={documentOpen}>
       <nav aria-label="全局导航" className="workbench-rail">
         <span className="grid size-9 place-items-center rounded-lg bg-selected text-primary" aria-current="page" title="Mofang 工作台">
           <Box size={20} aria-hidden /><span className="sr-only">Mofang 工作台</span>
@@ -151,14 +164,14 @@ export function WorkbenchLayout({
         </div>
         {composer}
       </main>
-      {showContext && <aside className="workbench-context" aria-labelledby={contextTitle}>{contextPanel}</aside>}
+      {showContext && <aside className="workbench-context" aria-labelledby={contextTitleId}>{contextPanel}</aside>}
       {sidebarCompact && workspaceDrawer && (
         <Modal labelId={sidebarTitle} className="workbench-drawer workbench-sidebar" onClose={() => onWorkspaceDrawer(false)}>
           {sidebarPanel}
         </Modal>
       )}
       {contextCompact && contextDrawer && (
-        <Modal labelId={contextTitle} className="workbench-drawer workbench-context" onClose={closeContext}>
+        <Modal labelId={contextTitleId} className="workbench-drawer workbench-context" onClose={closeContext}>
           {contextPanel}
         </Modal>
       )}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { taskStatusTone } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
+import { assistantContent, taskStatusTone } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
+import { markdownArtifactOf } from '../../packages/react-app/dist/features/deliveries/markdown-artifact.js'
 
 test('task status tone maps delivery and execution states to dot tones', () => {
   assert.equal(taskStatusTone({ execution_state: 'Succeeded', task_result: 'delivered' }), 'success')
@@ -12,4 +13,28 @@ test('task status tone maps delivery and execution states to dot tones', () => {
   assert.equal(taskStatusTone({ execution_state: 'NeedsAttention', task_result: 'pending' }), 'danger')
   assert.equal(taskStatusTone({ execution_state: 'Cancelled', task_result: 'cancelled' }), 'neutral')
   assert.equal(taskStatusTone({ execution_state: 'Interrupted', task_result: 'interrupted' }), 'neutral')
+})
+
+test('assistant content reassembles thinking and answer deltas in session order', () => {
+  const frame = (event_type, payload) => ({ event: { event_type, payload } })
+  const events = [
+    frame('task.accepted', { execution_state: 'Queued' }),
+    frame('assistant.thinking', { delta: '先分析' }),
+    frame('assistant.thinking', { delta: '问题。' }),
+    frame('assistant.answer', { delta: '# 标题\n\n' }),
+    frame('assistant.answer', { delta: '正文' }),
+  ]
+  assert.deepEqual(assistantContent(events), { thinking: '先分析问题。', answer: '# 标题\n\n正文' })
+  assert.deepEqual(assistantContent([]), { thinking: '', answer: '' })
+})
+
+test('markdown documents are selected only from verified, available Markdown artifacts', () => {
+  const md = { artifact_id: 'a1', name: 'result.md', media_type: 'text/markdown', availability: 'available' }
+  const text = { artifact_id: 'a2', name: 'notes.txt', media_type: 'text/plain', availability: 'available' }
+  const pending = { status: 'pending', artifacts: [md] }
+  const verified = { status: 'verified', artifacts: [text, md] }
+  assert.equal(markdownArtifactOf({ items: [pending] }), undefined)
+  assert.equal(markdownArtifactOf({ items: [pending, { status: 'verified', artifacts: [{ ...md, availability: 'expired' }] }] }), undefined)
+  assert.equal(markdownArtifactOf({ items: [pending, verified] })?.artifact, md)
+  assert.equal(markdownArtifactOf(undefined), undefined)
 })

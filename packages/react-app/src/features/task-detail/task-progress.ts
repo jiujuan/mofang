@@ -45,5 +45,18 @@ export function eventTitle(frame: EventFrame) {
     case 'runtime.finished': return { normal: '执行引擎已完成', failed: '执行引擎报告失败', interrupted: '执行引擎已停止', unknown: '执行结束状态待核查' }[event.payload.outcome]
     case 'runtime.failed': return '执行失败 · ' + event.payload.code
     case 'delivery.updated': return event.payload.item.status === 'verified' ? '成果已通过核验' : '成果交付状态已更新'
+    case 'assistant.thinking': return 'AI 思考过程'
+    case 'assistant.answer': return 'AI 回答'
   }
+}
+
+// Reassembles streamed assistant output in session order. Content events never change the task revision.
+export function assistantContent(events: EventFrame[]) {
+  let thinking = ''
+  let answer = ''
+  for (const { event } of events) {
+    if (event.event_type === 'assistant.thinking') thinking += event.payload.delta
+    else if (event.event_type === 'assistant.answer') answer += event.payload.delta
+  }
+  return { thinking, answer }
 }

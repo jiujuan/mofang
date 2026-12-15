@@ -1,4 +1,4 @@
-import { Activity } from 'lucide-react'
+import { Activity, ListTree } from 'lucide-react'
 import type { TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { eventTitle, taskStatus } from './task-progress.js'
@@ -10,38 +10,26 @@ const connectionLabels: Record<TaskView['connection_state'], string> = {
   suspect: '执行进程连接待确认', disconnected: '执行进程连接已中断', closed: '执行进程连接已关闭',
 }
 
-export function TaskHistory({ detail }: { detail: Detail }) {
-  const { task, stream, query, revoked } = detail
-  if (!task) return (
-    <div className="space-y-2 p-6 text-sm">
-      <p role={revoked || query.isError ? 'alert' : 'status'}>
-        {revoked ?? (query.isError ? '无法读取任务。' : '正在读取任务…')}
-      </p>
-      {(revoked || query.isError) && <Button type="button" onClick={() => void detail.reconnect()}>重新读取</Button>}
-    </div>
-  )
+export function TaskProgress({ detail }: { detail: Detail }) {
+  const { task, stream, query } = detail
+  if (!task) return null
+  const timeline = detail.events.filter(frame => !frame.event.event_type.startsWith('assistant.'))
   return (
-    <article className="mx-auto w-full max-w-3xl space-y-5 px-4 py-5 sm:px-6" data-open-task={task.task_id}>
-      <section aria-labelledby="task-goal" className="space-y-2">
-        <h2 id="task-goal" className="text-sm font-semibold">原问题</h2>
-        <p className="rounded-lg border border-border bg-muted p-3 text-sm whitespace-pre-wrap wrap-anywhere">{task.goal}</p>
-      </section>
-      <section aria-labelledby="task-timeline" className="space-y-2 text-sm">
-        <h2 id="task-timeline" className="font-semibold">任务进度</h2>
-        <p role="status" className="font-medium text-primary">{taskStatus(task)}</p>
-        {(stream.error || query.isError) && <p role="status" className="text-xs text-muted-foreground wrap-anywhere">进度连接中断，显示最近记录。{stream.error}</p>}
-        {detail.historyIncomplete && <p className="text-xs text-muted-foreground">部分历史事件不可用，当前状态已通过任务快照核对。</p>}
-        {detail.historyError && <Button type="button" className="px-2 py-1 text-xs" onClick={detail.retryHistory}>重试读取历史进度</Button>}
-        <ol className="divide-y divide-border" aria-label="任务时间线">
-          {detail.events.map(frame => (
-            <li key={frame.event.sequence} data-event-id={frame.event.event_id} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 py-2 text-xs wrap-anywhere">
-              <span>{eventTitle(frame)}</span>
-              <time dateTime={frame.event.occurred_at} className="text-muted-foreground">{new Date(frame.event.occurred_at).toLocaleString()}</time>
-            </li>
-          ))}
-        </ol>
-      </section>
-    </article>
+    <section className="space-y-2 rounded-lg border border-border p-3 text-xs wrap-anywhere" aria-labelledby="task-timeline">
+      <h3 id="task-timeline" className="flex items-center gap-2 text-sm font-semibold"><ListTree size={16} aria-hidden />任务进度</h3>
+      <p role="status" className="font-medium text-primary">{taskStatus(task)}</p>
+      {(stream.error || query.isError) && <p role="status" className="text-muted-foreground wrap-anywhere">进度连接中断，显示最近记录。{stream.error}</p>}
+      {detail.historyIncomplete && <p className="text-muted-foreground">部分历史事件不可用，当前状态已通过任务快照核对。</p>}
+      {detail.historyError && <Button type="button" className="px-2 py-1 text-xs" onClick={detail.retryHistory}>重试读取历史进度</Button>}
+      <ol className="divide-y divide-border" aria-label="任务时间线">
+        {timeline.map(frame => (
+          <li key={frame.event.sequence} data-event-id={frame.event.event_id} className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 py-2 wrap-anywhere">
+            <span>{eventTitle(frame)}</span>
+            <time dateTime={frame.event.occurred_at} className="text-muted-foreground">{new Date(frame.event.occurred_at).toLocaleString()}</time>
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 
