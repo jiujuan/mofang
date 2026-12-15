@@ -330,3 +330,43 @@ test('task context v2 requires versioned history, inputs, artifacts and authoriz
   assert.equal(internal.taskContextSpecSchema.safeParse({ ...v2, input_refs: [{ ...input, size_bytes: 1_000_000_001 }] }).success, false)
   assert.equal(internal.taskContextSpecSchema.safeParse({ ...v2, history_messages: [{ ...message, sequence: 1_000_001 }] }).success, false)
 })
+
+test('messages and per-turn timeline are strict read projections with optional replay floor metadata', () => {
+  const { sessionMessages, taskTimeline } = v1
+  assert.equal(api.sessionMessagesOperation.name, 'sessions.messages')
+  assert.equal(api.sessionMessagesOperation.kind, 'query')
+  assert.equal(api.taskTimelineOperation.name, 'tasks.timeline')
+  assert.equal(api.taskTimelineOperation.kind, 'query')
+  assert.deepEqual(api.sessionMessagesOperation.output.parse(sessionMessages), sessionMessages)
+  assert.deepEqual(api.taskTimelineOperation.output.parse(taskTimeline), taskTimeline)
+  assert.deepEqual(api.sessionMessagesOperation.input.parse({ session_id: 'S-17', turn_id: 'U-2', cursor: 'M-1', limit: 10 }),
+    { session_id: 'S-17', turn_id: 'U-2', cursor: 'M-1', limit: 10 })
+  assert.deepEqual(api.taskTimelineOperation.input.parse({ task_id: 'T-17', turn_id: 'U-2' }), { task_id: 'T-17', turn_id: 'U-2' })
+  for (const bad of [
+    { session_id: 'S-17', owner_id: 'U-1' }, { session_id: 'S-17', actor_id: 'U-1' },
+    { session_id: 'S-17', limit: 101 }, { session_id: 'S-17', limit: 0 },
+  ]) assert.equal(api.sessionMessagesOperation.input.safeParse(bad).success, false)
+  for (const bad of [{ task_id: 'T-17', workspace_id: 'W-3' }, { task_id: 'T-17', owner_id: 'U-1' }]) {
+    assert.equal(api.taskTimelineOperation.input.safeParse(bad).success, false)
+  }
+  const message = sessionMessages.items[0]
+  assert.equal(api.sessionMessageSchema.safeParse({ ...message, role: 'system' }).success, false)
+  assert.equal(api.sessionMessageSchema.safeParse({ ...message, path: 'C:/secret.txt' }).success, false)
+  const turn = taskTimeline.turns[0]
+  assert.equal(api.turnTimelineSchema.safeParse({ ...turn, status: 'unknown' }).success, false)
+  assert.equal(api.turnTimelineSchema.safeParse({ ...turn, clarification: { awaiting_input: true } }).success, false)
+  assert.deepEqual(api.turnTimelineSchema.parse({
+    ...turn, clarification: { awaiting_input: true, message_id: 'M-2', text: '请补充时间范围。' },
+  }).clarification, { awaiting_input: true, message_id: 'M-2', text: '请补充时间范围。' })
+  assert.equal(api.turnTimelineSchema.safeParse({
+    ...turn, files: [{ event_id: 'EV-19', item: { key: 'result' }, artifact_ids: [], occurred_at: turn.created_at }],
+  }).success, false)
+  const sessionOutput = {
+    frames: [{ kind: 'gap', from_sequence: 1, to_sequence: 2, reason: 'retained', snapshot: v1.unconfirmed }],
+    next_cursor: null, high_watermark: v1.unconfirmed.event_cursor, replay_floor: 3,
+  }
+  assert.deepEqual(api.sessionEventsOperation.output.parse(sessionOutput), sessionOutput)
+  assert.equal(api.sessionEventsOperation.output.parse({
+    frames: [], next_cursor: null, high_watermark: v1.unconfirmed.event_cursor,
+  }).replay_floor, undefined)
+})

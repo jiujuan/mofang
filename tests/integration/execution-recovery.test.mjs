@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -14,6 +15,8 @@ import {
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 
 const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
+const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
+const Database = requireStorage('better-sqlite3')
 const route = 'agnes-cn/agnes-2.5-flash'
 const metadata = (idempotency_key = randomUUID()) => ({ request_id: randomUUID(), idempotency_key })
 
@@ -33,6 +36,11 @@ async function setup(t) {
     for (const close of stores) close()
     await rm(dir, { recursive: true, force: true })
   })
+  function sql(run) {
+    const db = new Database(filename)
+    db.pragma('foreign_keys = ON')
+    try { return run(db) } finally { db.close() }
+  }
   function connect() {
     const connection = {
       generation: randomUUID(), isCurrent: () => peer === connection,
@@ -90,6 +98,12 @@ async function setup(t) {
       get: task => api.getTask(session, { task_id: task.task_id }),
       stop: (task, intent) => api.cancelTask(session, { task_id: task.task_id, expected_revision: task.revision }, intent),
       events: (task, options = {}) => api.listSessionEvents(session, { session_id: task.session_id, ...options }),
+      messages: (task, options = {}) => api.listSessionMessages(session, { session_id: task.session_id, ...options }),
+      timeline: (task, options = {}) => api.taskTimeline(session, { task_id: task.task_id, ...options }),
+      continueTask: (task, message) => api.continueTask(session, {
+        task_id: task.task_id, session_id: task.session_id, expected_turn_id: task.turn_id,
+        message, input_refs: [],
+      }, metadata()),
       report(command, run, sourceKey = 'fixture-' + ++reportNumber) {
         const report = {
           kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,
@@ -101,7 +115,7 @@ async function setup(t) {
       },
     }
   }
-  return { open, connect, outgoing, hash, dir, elapse: ms => { now += ms },
+  return { open, connect, outgoing, hash, dir, sql, elapse: ms => { now += ms },
     disconnect() { peer = undefined },
     failStaging() { stageAvailable = false },
     inspection: state => { inspection = state } }
@@ -469,4 +483,137 @@ test('session change hints fire once per committed transaction and never for rol
   assert.equal(hints.length, afterStart + 2)
   host.execution.receive(progress)
   assert.equal(hints.length, afterStart + 2)
+})
+
+test('multi-turn events replay by turn, gaps report trusted state, and per-turn projections stay scoped', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const first = await host.submit('第一轮目标')
+  await host.advance()
+  const start1 = env.outgoing.find(command => command.command === 'start' && command.execution_id === first.execution_id)
+  assert.ok(start1)
+  host.report(start1, { state: 'running' })
+  host.report(start1, { state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer',
+  } })
+  assert.equal(host.get(first).execution_state, 'Failed')
+  env.elapse(10)
+  const second = await host.continueTask(host.get(first), '第二轮目标')
+  assert.equal(second.turn_no, 2)
+  await host.advance()
+  const start2 = env.outgoing.find(command => command.command === 'start' && command.execution_id === second.execution_id)
+  assert.ok(start2)
+  host.report(start2, { state: 'running' })
+  host.report(start2, { state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer',
+  } })
+
+  const all = host.events(first)
+  assert.equal(all.next_cursor, null)
+  assert.ok(all.frames.every(frame => frame.kind === 'event'))
+  const events = all.frames.map(frame => frame.event)
+  assert.deepEqual(events.map(event => event.sequence), Array.from({ length: events.length }, (_, index) => index + 1))
+  assert.ok(events.every(event => event.turn_id && event.task_id === first.task_id && event.session_id === first.session_id))
+  assert.deepEqual([...new Set(events.map(event => event.turn_id))], [first.turn_id, second.turn_id])
+  const firstTurnEvents = events.filter(event => event.turn_id === first.turn_id)
+  const secondTurnEvents = events.filter(event => event.turn_id === second.turn_id)
+  assert.ok(firstTurnEvents.length > 0 && secondTurnEvents.length > 0)
+  assert.ok(Math.max(...firstTurnEvents.map(event => event.sequence)) <
+    Math.min(...secondTurnEvents.map(event => event.sequence)))
+
+  const paged = []
+  let after
+  do {
+    const page = host.events(first, { limit: 2, ...(after ? { after_event_id: after } : {}) })
+    paged.push(...page.frames)
+    after = page.next_cursor?.event_id
+  } while (after)
+  assert.deepEqual(paged.map(frame => frame.event.sequence), events.map(event => event.sequence))
+
+  const messages = host.messages(first)
+  assert.deepEqual(messages.items.map(message => [message.turn_id, message.turn_no, message.role, message.content]), [
+    [first.turn_id, 1, 'user', '第一轮目标'], [second.turn_id, 2, 'user', '第二轮目标'],
+  ])
+  assert.equal(messages.next_cursor, null)
+  const firstPage = host.messages(first, { limit: 1 })
+  assert.equal(firstPage.items.length, 1)
+  assert.equal(firstPage.next_cursor, firstPage.items[0].message_id)
+  const secondPage = host.messages(first, { cursor: firstPage.next_cursor })
+  assert.deepEqual(secondPage.items.map(message => message.content), ['第二轮目标'])
+  assert.equal(secondPage.next_cursor, null)
+  assert.throws(() => host.messages(first, { cursor: randomUUID() }), { code: 'INVALID_CURSOR' })
+  assert.deepEqual(host.messages(first, { turn_id: second.turn_id }).items.map(message => message.content), ['第二轮目标'])
+  assert.throws(() => host.messages(first, { turn_id: randomUUID() }), { code: 'RESOURCE_NOT_FOUND' })
+
+  const projection = host.timeline(first)
+  assert.deepEqual(projection.turns.map(turn => [turn.turn_id, turn.turn_no, turn.status, turn.execution_state]), [
+    [first.turn_id, 1, 'execution_failed', 'Failed'], [second.turn_id, 2, 'execution_failed', 'Failed'],
+  ])
+  for (const [index, turn] of projection.turns.entries()) {
+    const turnId = index === 0 ? first.turn_id : second.turn_id
+    assert.deepEqual(turn.messages.map(message => [message.role, message.text]),
+      [['user', index === 0 ? '第一轮目标' : '第二轮目标']])
+    assert.equal(turn.clarification, null)
+    assert.ok(turn.progress.length > 0)
+    assert.ok(turn.progress.every(event => event.turn_id === turnId && !event.event_type.startsWith('assistant.')))
+    assert.deepEqual(turn.files, [])
+    assert.deepEqual(turn.errors, [])
+  }
+  const onlySecond = host.timeline(first, { turn_id: second.turn_id })
+  assert.deepEqual(onlySecond.turns.map(turn => turn.turn_id), [second.turn_id])
+  assert.throws(() => host.timeline(first, { turn_id: randomUUID() }), { code: 'RESOURCE_NOT_FOUND' })
+
+  // Missing retained events produce an explicit gap with the latest trusted snapshot.
+  const seq1 = events.find(event => event.sequence === 1)
+  const seq2 = events.find(event => event.sequence === 2)
+  const seq3 = events.find(event => event.sequence === 3)
+  env.sql(db => db.prepare('DELETE FROM events WHERE id = ?').run(seq2.event_id))
+  const afterDeletion = host.events(first, { after_event_id: seq1.event_id })
+  assert.equal(afterDeletion.frames[0].kind, 'gap')
+  assert.deepEqual([afterDeletion.frames[0].from_sequence, afterDeletion.frames[0].to_sequence], [2, 2])
+  assert.equal(afterDeletion.frames[0].snapshot.task_id, first.task_id)
+  assert.equal(afterDeletion.frames[0].snapshot.execution_state, 'Failed')
+  assert.equal(afterDeletion.frames.find(frame => frame.kind === 'event').event.sequence, 3)
+
+  // Extra persisted payload fields are trimmed from public event projections.
+  env.sql(db => db.prepare(`UPDATE events SET payload_json = json_set(payload_json, '$.private_field', 'PRIVATE-MARKER-17')
+    WHERE id = ?`).run(seq3.event_id))
+  const trimmed = host.events(first)
+  assert.equal(JSON.stringify(trimmed).includes('PRIVATE-MARKER-17'), false)
+
+  // Unknown event types surface a gap and never change the recorded outcome.
+  const current = host.get(first)
+  const unknownSequence = current.event_cursor.sequence + 1
+  env.sql(db => db.transaction(() => {
+    db.prepare(`INSERT INTO events
+      (id, session_id, execution_id, turn_id, sequence, task_revision, event_version, event_type, source, source_key,
+       payload_json, occurred_at, received_at)
+      VALUES ('EV-UNKNOWN', ?, ?, ?, ?, ?, 1, 'future.kind', 'adapter', 'future-key', '{"private_field":"PRIVATE-MARKER-17"}', 1, 1)`)
+      .run(first.session_id, current.execution_id, second.turn_id, unknownSequence, current.revision)
+    db.prepare('UPDATE sessions SET last_sequence = ? WHERE id = ?').run(unknownSequence, first.session_id)
+  })())
+  const unknownReplay = host.events(first)
+  assert.equal(unknownReplay.high_watermark.sequence, unknownSequence)
+  const unknownTail = unknownReplay.frames.at(-1)
+  assert.equal(unknownTail.kind, 'gap')
+  assert.deepEqual([unknownTail.from_sequence, unknownTail.to_sequence], [unknownSequence, unknownSequence])
+  assert.equal(JSON.stringify(unknownReplay).includes('future.kind'), false)
+  assert.equal(JSON.stringify(unknownReplay).includes('PRIVATE-MARKER-17'), false)
+  const unchanged = host.get(first)
+  assert.equal(unchanged.execution_state, 'Failed')
+  assert.equal(unchanged.task_result, 'execution_failed')
+  assert.ok(host.timeline(first).turns.every(turn => turn.progress.every(event => event.event_type !== 'future.kind')))
+
+  // Retention floor reports the lost range with a trusted snapshot and keeps replaying retained events.
+  env.sql(db => db.prepare('UPDATE sessions SET replay_floor = 3 WHERE id = ?').run(first.session_id))
+  const retained = host.events(first)
+  assert.equal(retained.replay_floor, 3)
+  assert.equal(retained.frames[0].kind, 'gap')
+  assert.deepEqual([retained.frames[0].from_sequence, retained.frames[0].to_sequence], [1, 2])
+  assert.equal(retained.frames[0].snapshot.task_id, first.task_id)
+  assert.equal(retained.frames.find(frame => frame.kind === 'event').event.sequence, 3)
+  const oldCursor = host.events(first, { after_event_id: seq1.event_id })
+  assert.equal(oldCursor.frames[0].kind, 'gap')
+  assert.deepEqual([oldCursor.frames[0].from_sequence, oldCursor.frames[0].to_sequence], [2, 2])
+  assert.equal(oldCursor.frames.find(frame => frame.kind === 'event').event.sequence, 3)
 })

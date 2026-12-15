@@ -141,6 +141,29 @@ test('two deliveries retain distinct bytes and provenance after reopening and th
     const timeline = host.tasks.listSessionEvents(host.session, { session_id: task.session_id })
     assert.equal(timeline.frames.at(-1).event.event_type, 'delivery.updated')
     assert.equal(timeline.frames.at(-1).event.payload.artifact_ids[0], artifact.artifact_id)
+    const messages = host.tasks.listSessionMessages(host.session, { session_id: task.session_id })
+    assert.deepEqual(messages.items.map(message => [message.role, message.content]), [
+      ['user', '写一段用于测试的回答'], ['assistant', texts[i]],
+    ])
+    const projection = host.tasks.taskTimeline(host.session, { task_id: task.task_id })
+    assert.equal(projection.turns.length, 1)
+    const [turnView] = projection.turns
+    assert.equal(turnView.turn_id, task.turn_id)
+    assert.equal(turnView.status, 'delivered')
+    assert.equal(turnView.execution_state, 'Succeeded')
+    assert.deepEqual(turnView.messages.map(message => [message.role, message.text]), [
+      ['user', '写一段用于测试的回答'], ['assistant', texts[i]],
+    ])
+    assert.equal(turnView.clarification, null)
+    assert.deepEqual(turnView.files.map(file => [file.item.key, file.item.status, file.artifact_ids]),
+      [['result', 'verified', [artifact.artifact_id]]])
+    assert.ok(turnView.progress.every(event => event.turn_id === task.turn_id))
+    assert.ok(turnView.progress.some(event => event.event_type === 'delivery.updated'))
+    assert.equal(turnView.progress.some(event => event.event_type.startsWith('assistant.')), false)
+    assert.deepEqual(turnView.errors, [])
+    assert.throws(() => host.tasks.taskTimeline({ ...host.session, actorId: randomUUID() }, { task_id: task.task_id }),
+      { code: 'SESSION_EXPIRED' })
+    assert.throws(() => host.tasks.taskTimeline(host.session, { task_id: randomUUID() }), { code: 'RESOURCE_NOT_FOUND' })
     assert.equal(artifact.sha256, hash(texts[i]))
     assert.equal(artifact.size_bytes, Buffer.byteLength(texts[i]))
     assert.equal(hash(await readFile(env.paths(task).file)), artifact.sha256)
@@ -266,4 +289,29 @@ test('export cancellation and failure leave the delivery intact, while tampering
   assert.deepEqual(after.items[0].allowed_actions, [])
   assert.equal((await access('saveArtifactAs', reference, context)).error.code, 'ARTIFACT_UNAVAILABLE')
   assert.equal(env.starts.length, 1)
+})
+
+test('timeline exposes awaiting_input clarification with the complete final assistant message', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const text = '# 需要补充时间范围吗？'
+  const task = await host.complete(text)
+  env.sql(db => db.transaction(() => {
+    db.prepare("UPDATE turns SET status = 'awaiting_input' WHERE id = ?").run(task.turn_id)
+    db.prepare("UPDATE tasks SET result = 'awaiting_input' WHERE id = ?").run(task.task_id)
+  })())
+  const projection = host.tasks.taskTimeline(host.session, { task_id: task.task_id })
+  assert.equal(projection.turns.length, 1)
+  const [turnView] = projection.turns
+  assert.equal(turnView.status, 'awaiting_input')
+  const assistant = turnView.messages.find(message => message.role === 'assistant')
+  assert.ok(assistant)
+  assert.equal(assistant.text, text)
+  assert.deepEqual(turnView.clarification,
+    { awaiting_input: true, message_id: assistant.message_id, text })
+  assert.deepEqual(turnView.messages.map(message => message.role), ['user', 'assistant'])
+  assert.deepEqual(host.tasks.taskTimeline(host.session, { task_id: task.task_id, turn_id: turnView.turn_id }),
+    projection)
+  assert.throws(() => host.tasks.taskTimeline(host.session, { task_id: task.task_id, turn_id: randomUUID() }),
+    { code: 'RESOURCE_NOT_FOUND' })
 })

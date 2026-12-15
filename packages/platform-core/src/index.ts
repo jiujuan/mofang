@@ -18,6 +18,11 @@ export {
 } from './application/submit-task.js'
 export { createContinueTask } from './application/continue-task.js'
 export {
+  listSessionMessages, mapStoredEvent, normalizeReplayFloor, planReplay, replaySessionEvents, taskTimeline,
+  type EventRepo, type ReplayGapPlan, type ReplayPlan, type SessionMessageQuery, type SessionMessageRecord,
+  type StoredEventRecord, type TimelineTurnRecord,
+} from './events/index.js'
+export {
   createInputOperations, inputRefView,
   type InputObjectStore, type InputOperations, type InputOperationsDeps,
 } from './application/upload-input.js'

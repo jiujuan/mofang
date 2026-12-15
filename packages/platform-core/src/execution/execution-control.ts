@@ -50,6 +50,8 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
   function applyRun(row: TaskRecord, commandId: string, generation: string, key: string, run: WorkerRunState) {
     const { execution } = row
     const evidence = 'evidence' in run ? run.evidence : undefined
+    const finalMessage = evidence?.outcome === 'normal' && evidence.candidate_text.trim()
+      ? evidence.candidate_text : undefined
     const now = clock()
     const eventId = newId()
     const base = { eventId, now }
@@ -92,6 +94,12 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
       })
       if (!saved) return
       if (transition) tasks.change(current, transition)
+      if (finalMessage !== undefined) {
+        tasks.recordAssistantMessage({
+          id: newId(), sessionId: current.session.id, turnId: current.turn.id,
+          turnNo: current.turn.turnNo, content: finalMessage, createdAt: now,
+        })
+      }
       if (run.state === 'finished') {
         tasks.markCommand(current.start.id, 'settled', current.start.phase)
         const interrupt = tasks.interrupt(execution.id)

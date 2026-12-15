@@ -731,6 +731,9 @@ test('continuation rejects forged scope, wrong session, cross-principal access a
   const cross = await host.call('tasks.continue', base, metadata('cross-principal'), secondSession)
   assert.equal(cross.ok, false)
   assert.equal(cross.error.code, 'RESOURCE_NOT_FOUND')
+  assert.equal((await host.call('tasks.timeline', { task_id: first.task_id }, {}, secondSession)).error.code, 'RESOURCE_NOT_FOUND')
+  assert.equal((await host.call('sessions.messages', { session_id: first.session_id }, {}, secondSession)).error.code,
+    'RESOURCE_NOT_FOUND')
   assert.equal((await host.call('tasks.continue', base, metadata('old-session'))).error.code, 'SESSION_EXPIRED')
   assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
 })

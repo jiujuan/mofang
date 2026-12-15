@@ -114,9 +114,97 @@ export const sessionEventsOperation = {
     frames: z.array(z.discriminatedUnion('kind', [eventFrame, gapFrame])),
     next_cursor: eventCursorSchema.nullable(),
     high_watermark: eventCursorSchema,
+    replay_floor: eventSequenceSchema.optional(),
+  }),
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const sessionMessageSchema = z.strictObject({
+  message_id: idSchema,
+  session_id: idSchema,
+  task_id: idSchema,
+  turn_id: idSchema,
+  turn_no: z.int().positive(),
+  role: z.enum(['user', 'assistant']),
+  sequence: eventSequenceSchema,
+  content: textSchema,
+  created_at: timestampSchema,
+})
+
+export const sessionMessagesOperation = {
+  name: 'sessions.messages', kind: 'query', idempotency: 'none',
+  input: z.strictObject({
+    session_id: idSchema,
+    turn_id: idSchema.optional(),
+    cursor: idSchema.optional(),
+    limit: pageLimitSchema.optional(),
+  }),
+  output: z.strictObject({
+    items: z.array(sessionMessageSchema),
+    next_cursor: idSchema.nullable(),
+  }),
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const timelineMessageSchema = z.strictObject({
+  message_id: idSchema,
+  role: z.enum(['user', 'assistant']),
+  text: textSchema,
+  sequence: eventSequenceSchema,
+  created_at: timestampSchema,
+})
+
+export const timelineClarificationSchema = z.strictObject({
+  awaiting_input: z.literal(true),
+  message_id: idSchema.nullable(),
+  text: textSchema.nullable(),
+})
+
+export const timelineFileSchema = z.strictObject({
+  event_id: idSchema,
+  item: deliverySummarySchema,
+  artifact_ids: z.array(idSchema),
+  occurred_at: timestampSchema,
+})
+
+export const timelineErrorSchema = z.strictObject({
+  event_id: idSchema,
+  code: apiErrorSchema.shape.code,
+  diagnostic_id: idSchema,
+  failure_phase: failurePhaseSchema,
+  occurred_at: timestampSchema,
+})
+
+export const turnTimelineSchema = z.strictObject({
+  turn_id: idSchema,
+  turn_no: z.int().positive(),
+  status: taskResultSchema,
+  execution_id: idSchema.nullable(),
+  execution_state: executionStateSchema.nullable(),
+  created_at: timestampSchema,
+  messages: z.array(timelineMessageSchema),
+  clarification: timelineClarificationSchema.nullable(),
+  progress: z.array(sessionEventSchema),
+  files: z.array(timelineFileSchema),
+  errors: z.array(timelineErrorSchema),
+})
+
+export const taskTimelineOperation = {
+  name: 'tasks.timeline', kind: 'query', idempotency: 'none',
+  input: z.strictObject({
+    task_id: idSchema,
+    turn_id: idSchema.optional(),
+  }),
+  output: z.strictObject({
+    task_id: idSchema,
+    turns: z.array(turnTimelineSchema),
   }),
   error: apiErrorSchema,
 } as const satisfies Operation
 
 export type SessionFrame = z.output<typeof sessionFrameSchema>
 export type SessionWatch = z.output<typeof sessionWatchSchema>
+export type SessionMessage = z.output<typeof sessionMessageSchema>
+export type SessionMessagesResult = z.output<typeof sessionMessagesOperation.output>
+export type TurnTimeline = z.output<typeof turnTimelineSchema>
+export type TaskTimelineResult = z.output<typeof taskTimelineOperation.output>

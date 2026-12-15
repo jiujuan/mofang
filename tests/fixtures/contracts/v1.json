@@ -529,5 +529,73 @@
         "expires_at": "2026-12-16T00:00:00.000Z"
       }
     ]
+  },
+  "sessionMessages": {
+    "items": [
+      {
+        "message_id": "M-1",
+        "session_id": "S-17",
+        "task_id": "T-17",
+        "turn_id": "U-2",
+        "turn_no": 2,
+        "role": "user",
+        "sequence": 3,
+        "content": "补充要求",
+        "created_at": "2026-12-15T00:00:00.000Z"
+      }
+    ],
+    "next_cursor": null
+  },
+  "taskTimeline": {
+    "task_id": "T-17",
+    "turns": [
+      {
+        "turn_id": "U-2",
+        "turn_no": 2,
+        "status": "execution_failed",
+        "execution_id": "E-17",
+        "execution_state": "Failed",
+        "created_at": "2026-12-15T00:00:00.000Z",
+        "messages": [
+          {
+            "message_id": "M-1",
+            "role": "user",
+            "text": "补充要求",
+            "sequence": 3,
+            "created_at": "2026-12-15T00:00:00.000Z"
+          }
+        ],
+        "clarification": null,
+        "progress": [
+          {
+            "event_id": "EV-17",
+            "event_version": 1,
+            "session_id": "S-17",
+            "task_id": "T-17",
+            "turn_id": "U-2",
+            "execution_id": "E-17",
+            "sequence": 5,
+            "source": "platform",
+            "occurred_at": "2026-12-15T00:00:00.000Z",
+            "received_at": "2026-12-15T00:00:00.000Z",
+            "event_type": "execution.state_changed",
+            "payload": {
+              "execution_state": "Failed",
+              "task_result": "execution_failed"
+            }
+          }
+        ],
+        "files": [],
+        "errors": [
+          {
+            "event_id": "EV-18",
+            "code": "INTERNAL_ERROR",
+            "diagnostic_id": "diag-17",
+            "failure_phase": "execution",
+            "occurred_at": "2026-12-15T00:00:00.000Z"
+          }
+        ]
+      }
+    ]
   }
 }

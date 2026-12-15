@@ -23,6 +23,8 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     cancelTask: (input, metadata) => unwrap(bridge.cancelTask(input, metadata)),
     inspectTask: input => unwrap(bridge.inspectTask(input)),
     listSessionEvents: readEvents,
+    listSessionMessages: input => unwrap(bridge.listSessionMessages(input)),
+    taskTimeline: input => unwrap(bridge.taskTimeline(input)),
     listDeliveries: input => unwrap(bridge.listDeliveries(input)),
     chooseAndUpload: workspaceId => unwrap(bridge.chooseAndUpload(workspaceId)),
     previewArtifact: input => unwrap(bridge.previewArtifact(input)),

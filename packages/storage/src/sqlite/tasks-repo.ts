@@ -195,6 +195,52 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       return database().select({ sequence: events.sequence }).from(events)
         .where(and(eq(events.sessionId, sessionId), eq(events.id, eventId))).get()?.sequence
     },
+    eventRecords(sessionId, afterSequence, limit) {
+      return database().select().from(events)
+        .where(and(eq(events.sessionId, sessionId), gt(events.sequence, afterSequence)))
+        .orderBy(asc(events.sequence)).limit(limit).all()
+    },
+    allEventRecords(sessionId) {
+      return database().select().from(events)
+        .where(eq(events.sessionId, sessionId)).orderBy(asc(events.sequence)).all()
+    },
+    messageSequence(sessionId, messageId) {
+      return database().select({ sequence: messages.sequence }).from(messages)
+        .where(and(eq(messages.sessionId, sessionId), eq(messages.id, messageId))).get()?.sequence
+    },
+    sessionMessages(sessionId, query) {
+      const conditions = [eq(messages.sessionId, sessionId)]
+      if (query.afterSequence !== undefined) conditions.push(gt(messages.sequence, query.afterSequence))
+      if (query.turnId !== undefined) conditions.push(eq(messages.turnId, query.turnId))
+      const ordered = database().select({
+        id: messages.id, sessionId: messages.sessionId, taskId: turns.taskId, turnId: messages.turnId,
+        turnNo: turns.turnNo, role: messages.role, content: messages.content,
+        sequence: messages.sequence, createdAt: messages.createdAt,
+      }).from(messages)
+        .innerJoin(turns, eq(turns.id, messages.turnId))
+        .where(and(...conditions)).orderBy(asc(messages.sequence))
+      const rows = query.limit !== undefined ? ordered.limit(query.limit).all() : ordered.all()
+      return rows.map(row => ({
+        messageId: row.id, sessionId: row.sessionId, taskId: row.taskId, turnId: row.turnId,
+        turnNo: row.turnNo, role: row.role as 'user' | 'assistant', sequence: row.sequence,
+        content: row.content, createdAt: row.createdAt,
+      }))
+    },
+    timelineTurns(taskId) {
+      return database().select({
+        id: turns.id, turnNo: turns.turnNo, status: turns.status, createdAt: turns.createdAt,
+        executionId: executions.id, executionState: executions.state,
+      }).from(turns)
+        .leftJoin(executions, and(eq(executions.turnId, turns.id), eq(executions.attemptNo, 1)))
+        .where(eq(turns.taskId, taskId)).orderBy(asc(turns.turnNo)).all()
+    },
+    recordAssistantMessage(message) {
+      const inserted = database().insert(messages).values({
+        id: message.id, sessionId: message.sessionId, turnId: message.turnId, role: 'assistant',
+        content: message.content, sequence: message.turnNo * 2, createdAt: message.createdAt,
+      }).onConflictDoNothing().run()
+      return inserted.changes === 1
+    },
     events(row, after, limit) {
       return database().select().from(events).where(and(eq(events.sessionId, row.session.id), gt(events.sequence, after)))
         .orderBy(asc(events.sequence)).limit(limit).all().map(event => ({

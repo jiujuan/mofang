@@ -47,13 +47,28 @@ export function createSessionWatcher(
       if (closed) return
       if (errorCode) onFrame({ kind: 'heartbeat' })
       errorCode = undefined
+      let pendingGapCursor: { event_id: string; sequence: number } | undefined
       for (const frame of data.frames) {
         if (closed) return
-        const next = frame.kind === 'event' ? frame.event : frame.snapshot.event_cursor
-        if (next.sequence < sequence || (frame.kind === 'event' && next.sequence === sequence)) continue
-        sequence = next.sequence
-        cursor = next.event_id
-        onFrame(frame)
+        if (frame.kind === 'event') {
+          const next = { event_id: frame.event.event_id, sequence: frame.event.sequence }
+          if (next.sequence <= sequence) continue
+          sequence = next.sequence
+          cursor = next.event_id
+          pendingGapCursor = undefined
+          onFrame(frame)
+        } else {
+          if (frame.to_sequence < sequence) continue
+          sequence = Math.max(sequence, frame.to_sequence)
+          pendingGapCursor = frame.snapshot.event_cursor
+          onFrame(frame)
+        }
+      }
+      // A gap-only response carries the trusted snapshot cursor; continue from that high watermark
+      // so the same missing range is not requested forever.
+      if (pendingGapCursor) {
+        cursor = pendingGapCursor.event_id
+        sequence = Math.max(sequence, pendingGapCursor.sequence)
       }
       schedule(data.next_cursor ? 0 : fallbackMs)
     }

@@ -29,6 +29,9 @@ const samples = [
   [contracts.inputRefSchema, fixtures.inputRef],
   [contracts.uploadInputsOperation.input, fixtures.uploadInput],
   [contracts.uploadInputsOperation.output, fixtures.uploadResult],
+  [contracts.sessionMessageSchema, fixtures.sessionMessages.items[0]],
+  [contracts.sessionMessagesOperation.output, fixtures.sessionMessages],
+  [contracts.taskTimelineOperation.output, fixtures.taskTimeline],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {

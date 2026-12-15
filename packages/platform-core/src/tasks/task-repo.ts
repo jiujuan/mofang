@@ -1,5 +1,6 @@
 import type { RuntimeEvidence } from '@mofang/contracts/internal'
 import type { SessionFrame, TaskReceipt, TaskView } from '@mofang/contracts/public'
+import type { EventRepo } from '../events/event-repo.js'
 
 export interface TaskRecord {
   task: {
@@ -14,7 +15,7 @@ export interface TaskRecord {
     revision: number
     updatedAt: number
   }
-  session: { id: string; lastSequence: number }
+  session: { id: string; lastSequence: number; replayFloor?: number }
   turn: {
     id: string
     turnNo: number
@@ -184,10 +185,20 @@ export interface ContentEvent {
   now: number
 }
 
-export interface TasksRepo {
+export interface AssistantMessageRecord {
+  id: string
+  sessionId: string
+  turnId: string
+  turnNo: number
+  content: string
+  createdAt: number
+}
+
+export interface TasksRepo extends EventRepo {
   add(task: AcceptedTask): void
   addTurn(turn: AcceptedTurn): void
   acceptTurn(turn: AcceptedTurnGraph): void
+  recordAssistantMessage(message: AssistantMessageRecord): boolean
   turns(taskId: string): TurnRecord[]
   messages(sessionId: string, after?: number, limit?: number): MessageRecord[]
   findOwned(ownerId: string, taskId: string, turnId?: string): TaskRecord | undefined

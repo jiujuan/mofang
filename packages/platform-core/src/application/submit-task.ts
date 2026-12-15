@@ -2,8 +2,11 @@ import {
   cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema, submitTaskOperation, taskReceiptSchema,
   type CommandMetadata, type getTaskOperation, type listTasksOperation, type recentTasksOperation,
   type lookupRequestOperation, type OperationInput, type OperationOutput, type SubmitTaskInput,
-  type TaskReceipt, type sessionEventsOperation, type TaskView,
+  type TaskReceipt, type sessionEventsOperation, type sessionMessagesOperation, type taskTimelineOperation, type TaskView,
 } from '@mofang/contracts/public'
+import {
+  listSessionMessages as querySessionMessages, replaySessionEvents, taskTimeline as queryTaskTimeline,
+} from '../events/index.js'
 import type { LocalTransaction } from '../dependencies.js'
 import type { ExecutionControl } from '../execution/execution-control.js'
 import type { LocalSession } from '../identity/local-identity.js'
@@ -159,28 +162,36 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const row = tx.tasks.findSession(actorId, input.session_id)
         if (!row) throw new PlatformError('RESOURCE_NOT_FOUND')
         ownedSpace(tx, actorId, row.task.workspaceId)
-        const high_watermark = { event_id: row.eventId, sequence: row.session.lastSequence }
-        const after = input.after_event_id ? tx.tasks.eventSequence(row.session.id, input.after_event_id) : 0
-        const gap = (from: number, to: number): OperationOutput<typeof sessionEventsOperation> => {
-          const snapshot = taskView(row, tx.tasks.deliveries(row.task.id), clock(),
-            turnSummaries(tx.tasks.turns(row.task.id)))
-          return { frames: [{ kind: 'gap', from_sequence: from, to_sequence: to,
-            reason: '游标无法恢复，请使用任务快照。', snapshot }], high_watermark, next_cursor: null }
-        }
-        if (after === undefined) return gap(1, high_watermark.sequence)
-        const limit = input.limit ?? 50
-        const frames = tx.tasks.events(row, after, limit)
-        let expectedSequence = after + 1
-        for (const { event } of frames) {
-          if (event.sequence > expectedSequence) return gap(expectedSequence, event.sequence - 1)
-          expectedSequence++
-        }
-        if (frames.length < limit && expectedSequence <= high_watermark.sequence) {
-          return gap(expectedSequence, high_watermark.sequence)
-        }
-        const last = frames.at(-1)?.event
-        return { frames, high_watermark, next_cursor: last && last.sequence < high_watermark.sequence
-          ? { event_id: last.event_id, sequence: last.sequence } : null }
+        return replaySessionEvents(tx.tasks, {
+          row,
+          ...(input.after_event_id !== undefined ? { after_event_id: input.after_event_id } : {}),
+          ...(input.limit !== undefined ? { limit: input.limit } : {}),
+          snapshot: () => taskView(row, tx.tasks.deliveries(row.task.id), clock(),
+            turnSummaries(tx.tasks.turns(row.task.id))),
+        })
+      })
+    },
+    listSessionMessages(session: LocalSession, input: OperationInput<typeof sessionMessagesOperation>):
+      OperationOutput<typeof sessionMessagesOperation> {
+      return forMember(session, (tx, actorId) => {
+        const row = tx.tasks.findSession(actorId, input.session_id)
+        if (!row) throw new PlatformError('RESOURCE_NOT_FOUND')
+        ownedSpace(tx, actorId, row.task.workspaceId)
+        return querySessionMessages(tx.tasks, {
+          row,
+          ...(input.turn_id !== undefined ? { turn_id: input.turn_id } : {}),
+          ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
+          ...(input.limit !== undefined ? { limit: input.limit } : {}),
+        })
+      })
+    },
+    taskTimeline(session: LocalSession, input: OperationInput<typeof taskTimelineOperation>):
+      OperationOutput<typeof taskTimelineOperation> {
+      return forMember(session, (tx, actorId) => {
+        const row = ownedTask(tx, actorId, input.task_id)
+        return queryTaskTimeline(tx.tasks, {
+          row, ...(input.turn_id !== undefined ? { turn_id: input.turn_id } : {}),
+        })
       })
     },
     cancelTask(session: LocalSession, input: OperationInput<typeof cancelTaskOperation>, metadata: CommandMetadata) {

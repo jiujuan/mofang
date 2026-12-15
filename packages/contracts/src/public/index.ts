@@ -17,9 +17,12 @@ export {
   type SubmitTaskRequest, type SubmitTaskResponse, type ContinueTaskRequest, type ContinueTaskResponse,
 } from './tasks.js'
 export {
-  readSessionFrame, sessionEventSchema, sessionEventsOperation, sessionFrameSchema,
-  sessionWatchSchema, sessionSubscriptionSchema, sessionUnwatchResultSchema,
-  unwatchSessionSubscription, watchSessionSubscription, type SessionFrame, type SessionWatch,
+  readSessionFrame, sessionEventSchema, sessionEventsOperation, sessionMessagesOperation,
+  sessionMessageSchema, sessionFrameSchema, sessionWatchSchema, sessionSubscriptionSchema,
+  sessionUnwatchResultSchema, taskTimelineOperation, turnTimelineSchema,
+  unwatchSessionSubscription, watchSessionSubscription,
+  type SessionFrame, type SessionMessage, type SessionMessagesResult, type SessionWatch,
+  type TaskTimelineResult, type TurnTimeline,
 } from './events.js'
 export {
   approveSchema, rejectSchema, approvalDecisionSchema, type Approve, type Reject, type ApprovalDecision,
