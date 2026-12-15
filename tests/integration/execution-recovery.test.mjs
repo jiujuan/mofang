@@ -107,11 +107,11 @@ async function setup(t) {
         task_id: task.task_id, session_id: task.session_id, expected_turn_id: task.turn_id,
         message, input_refs: [],
       }, metadata()),
-      report(command, run, sourceKey = 'fixture-' + ++reportNumber) {
+      report(command, run, sourceKey = 'fixture-' + ++reportNumber, extra = {}) {
         const report = {
           kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,
           execution_id: command.execution_id, revision: command.revision, source_key: sourceKey,
-          occurred_at: new Date(now).toISOString(), run,
+          occurred_at: new Date(now).toISOString(), run, ...extra,
         }
         execution.receive(report)
         return report
@@ -939,4 +939,31 @@ test('restart recovery and inspect stay scoped to the current turn execution', a
   assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM events WHERE execution_id = ?').get(first.execution_id).n), oldEvents)
   assert.deepEqual(host.timeline(first).turns.map(turn => [turn.turn_no, turn.status, turn.execution_state]),
     [[1, 'execution_failed', 'Failed'], [2, 'execution_failed', 'Failed']])
+})
+
+test('Pi runtime reports persist native session bindings without changing task IDs', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const task = await host.submit('Pi 原生会话绑定')
+  await host.advance()
+  const start = env.outgoing.find(command => command.command === 'start' && command.execution_id === task.execution_id)
+  host.report(start, { state: 'running' }, 'pi-running-1', { native_session_id: 'pi-session-native-1' })
+  const runningBindings = host.storage.transaction(tx => tx.context.bindings(start.execution_id))
+  assert.equal(runningBindings.length, 1)
+  assert.deepEqual([runningBindings[0].runtime, runningBindings[0].nativeSessionId, runningBindings[0].endedAt],
+    ['pi', 'pi-session-native-1', null])
+  host.report(start, { state: 'finished', evidence: {
+    outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: 'Pi 回复',
+  } }, 'pi-finished-1', { native_session_id: 'pi-session-native-1' })
+  const settled = host.get(task)
+  assert.equal(settled.task_id, task.task_id)
+  assert.equal(settled.session_id, task.session_id)
+  assert.equal(settled.execution_id, task.execution_id)
+  assert.equal(settled.turn_id, task.turn_id)
+  assert.equal(settled.execution_state, 'Finalizing')
+  const bindings = host.storage.transaction(tx => tx.context.bindings(start.execution_id))
+  assert.equal(bindings.length, 1)
+  assert.deepEqual([bindings[0].runtime, bindings[0].nativeSessionId, bindings[0].endedAt], ['pi', 'pi-session-native-1', null])
+  assert.equal(host.storage.transaction(tx => tx.context.bindingByNative('pi', 'pi-session-native-1').executionId),
+    start.execution_id)
 })

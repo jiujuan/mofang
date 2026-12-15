@@ -37,8 +37,11 @@ lines.on('line', line => {
       send({ type: 'response', id, command: 'set_model', success: true })
       return
     }
+    // Mirrors Pi 1.10.0 get_state: a native sessionId exists even in --no-session mode. Use the
+    // PID so concurrent fixture processes (and their persisted bindings) never collide.
     respond({ model: { provider: 'mofang-magpie', id: scenario === 'wrong_model' ? 'other' : route },
-      autoCompactionEnabled: scenario === 'compaction' })
+      autoCompactionEnabled: scenario === 'compaction', sessionId: 'pi-session-' + process.pid,
+      sessionFile: join(cwd, 'agent', 'session.jsonl') })
   } else if (type === 'prompt') {
     if (scenario === 'handled') {
       respond({ disposition: 'handled' })

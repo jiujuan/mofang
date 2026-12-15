@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
-import { createPiWorker } from '../../packages/runtime/dist/runner/index.js'
+import { createRuntimeWorker } from '../../packages/runtime/dist/runner/index.js'
 import { createRpcDecoder } from '../../packages/runtime/dist/adapters/pi-rpc/rpc-client.js'
 import { findPi, launchPi, routes } from '../../tooling/probes/pi-rpc.mjs'
 import { parseWorkerReport, parseWorkerResponse, workerProgressSchema } from '../../packages/contracts/dist/internal/index.js'
@@ -23,7 +23,7 @@ async function fixture(t, scenario, options = {}, onProgress) {
   const generation = randomUUID()
   const reports = []
   const listeners = new Set()
-  const worker = createPiWorker(generation, report => {
+  const worker = createRuntimeWorker(generation, report => {
     reports.push(report)
     for (const listener of listeners) listener(report)
   }, { execution: {
@@ -81,7 +81,7 @@ test('start deduplicates once per execution, resolves early events and uses a fr
   assert.deepEqual(await f.worker.handle(a), first)
   assert.equal((await f.worker.handle({ ...a, plan: { ...a.plan, goal: 'different' } })).code, 'invalid_state')
   assert.equal((await f.worker.handle({ ...a, command_id: randomUUID() })).code, 'invalid_state')
-  assert.equal((await f.worker.handle(f.start())).code, 'invalid_state')
+  assert.equal((await f.worker.handle({ ...a, command_id: randomUUID(), revision: 4 })).code, 'invalid_state')
   const final = await f.waitReport(a)
   assert.ok(parseWorkerReport(final, a))
   assert.deepEqual(final.run, { state: 'finished', evidence: {
@@ -90,19 +90,25 @@ test('start deduplicates once per execution, resolves early events and uses a fr
   assert.deepEqual(final.diagnostics, ['stderr_truncated'])
   assert.doesNotMatch(JSON.stringify(f.reports), /opaque private|not a result|示例正文/)
   assert.deepEqual(f.reports.map(report => report.run.state), ['preparing', 'starting', 'running', 'finished'])
+  assert.equal(f.reports[0].native_session_id, undefined)
+  assert.match(final.native_session_id, /^pi-session-\d+$/)
+  assert.ok(f.reports.slice(1).every(report => report.native_session_id === final.native_session_id))
   assert.equal(new Set(f.reports.map(report => report.source_key)).size, f.reports.length)
   assert.deepEqual((await f.worker.handle(f.followup(a, 'inspect'))).run, final.run)
   await f.clean()
 
   const b = f.start({ route: routes[1], goal: '不同正文' })
   assert.equal((await f.worker.handle(b)).ok, true)
-  await f.waitReport(b)
+  const bFinal = await f.waitReport(b)
   assert.deepEqual(await f.worker.handle(a), first)
   const observed = await f.observed()
   const launches = observed.filter(value => value.cwd)
   assert.equal(launches.length, 2)
   assert.notEqual(launches[0].cwd, launches[1].cwd)
   assert.notEqual(launches[0].pid, launches[1].pid)
+  assert.equal(final.native_session_id, 'pi-session-' + launches[0].pid)
+  assert.equal(bFinal.native_session_id, 'pi-session-' + launches[1].pid)
+  assert.notEqual(final.native_session_id, bFinal.native_session_id)
   for (const [index, run] of launches.entries()) {
     assert.equal(run.agentDir, join(run.cwd, 'agent'))
     assert.ok(['--no-session', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files']
@@ -242,6 +248,28 @@ test('stop before prompt, stop timeout, close and cleanup failures retain distin
     assert.deepEqual(result.diagnostics, ['cleanup_failed', 'stderr_truncated'])
     assert.doesNotMatch(JSON.stringify(result), /opaque filesystem error/)
   })
+})
+
+test('Pi consumes the engine-independent turn context view for multi-turn prompts', async t => {
+  const f = await fixture(t, 'normal')
+  const context = {
+    schema_version: 1, turn_id: 'T-1', turn_no: 2,
+    snapshot: { actor_id: 'U-1', instance_id: 'I-1', workspace_id: 'W-1', auth_version: 1, security_epoch: 1, input_refs: [] },
+    snapshot_digest: 'a'.repeat(64),
+    messages: [
+      { message_id: 'M-1', turn_id: 'T-1', role: 'user', sequence: 1, content: '第一轮问题' },
+      { message_id: 'M-2', turn_id: 'T-1', role: 'assistant', sequence: 2, content: '第一轮回答' },
+      { message_id: 'M-3', turn_id: 'T-1', role: 'user', sequence: 3, content: '第二轮问题' },
+    ],
+    current_message_id: 'M-3', input_refs: [], artifact_refs: [], authorization: null,
+  }
+  const start = f.start({ goal: '旧目标', instructions: '旧说明', context })
+  assert.equal((await f.worker.handle(start)).ok, true)
+  const final = await f.waitReport(start)
+  assert.equal(final.run.state, 'finished')
+  const prompts = (await f.observed()).filter(item => item.type === 'prompt').map(item => item.message)
+  assert.deepEqual(prompts, ['[user]\n第一轮问题\n\n[assistant]\n第一轮回答\n\n第二轮问题'])
+  await f.clean()
 })
 
 const pi = await findPi()

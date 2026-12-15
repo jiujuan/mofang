@@ -13,7 +13,7 @@ lines.on('line', line => {
       send({ type: 'response', id, command: 'set_model', success: true })
       return
     }
-    respond({ model: { provider: 'mofang-magpie', id: route }, autoCompactionEnabled: false })
+    respond({ model: { provider: 'mofang-magpie', id: route }, autoCompactionEnabled: false, sessionId: 'pi-session-probe' })
   } else if (type === 'set_auto_retry') {
     respond()
   } else if (type === 'prompt') {
