@@ -15,6 +15,7 @@ import {
   createTaskOperations, createTaskQueue, initializePiPreset,
 } from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { artifactProvenanceOperation, publishAgentOperation, retryDeliveryOperation } from '../../packages/contracts/dist/public/index.js'
 
 // The app source is bundled by Electron builds. Resolve its original TypeScript peers here.
 const source = registerHooks({ resolve(specifier, context, nextResolve) {
@@ -47,11 +48,19 @@ async function setup(t) {
   const starts = []
   const closes = []
   const files = createResultFiles(dbRoot, objectRoot)
+  let publishFailures = 0
+  const flakyFiles = { ...files, publish(source) {
+    if (publishFailures > 0) {
+      publishFailures -= 1
+      throw new Error('Fixture disk full')
+    }
+    return files.publish(source)
+  } }
   t.after(async () => {
     for (const close of closes) close()
     await rm(root, { force: true, recursive: true })
   })
-  function open(fileStore = files) {
+  function open(fileStore = flakyFiles) {
     const storage = openStorage(filename, migrations)
     closes.push(storage.close)
     const clock = () => time
@@ -75,30 +84,48 @@ async function setup(t) {
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
     const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true, { delivery, tickets })
     const generation = randomUUID()
+    function reportFor(command, text, key = 'worker-finish') {
+      return { kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,
+        execution_id: command.execution_id, revision: command.revision, source_key: key,
+        occurred_at: new Date(time).toISOString(), run: { state: 'finished', evidence: text.trim() ? {
+          outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: text,
+        } : { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' } } }
+    }
+    async function completeWith(agentId, goal, text, { staged = true } = {}) {
+      const summary = await catalog.getAgentRunSummary(session, { agent_id: agentId })
+      const receipt = await tasks.submitTask(session, {
+        workspace_id: storage.workspaces.findDefault(session.actorId).id, agent_id: agentId,
+        expected_agent_version_id: summary.agent_version_id, model_binding_id: summary.model_candidates[0].model_binding_id,
+        goal, input_refs: [],
+      }, metadata())
+      await execution.tick(session)
+      const command = starts.at(-1)
+      assert.equal(command.execution_id, receipt.execution_id)
+      const report = reportFor(command, text)
+      execution.receive(report)
+      execution.receive(report)
+      const result = tasks.getTask(session, { task_id: receipt.task_id })
+      assert.equal(result.execution_state, staged ? 'Finalizing' : 'Failed')
+      return result
+    }
     return {
-      session, storage, delivery, tickets, tasks,
-      async dispatch(operation, input) {
+      session, storage, delivery, tickets, tasks, execution, catalog,
+      async dispatch(operation, input, extra = {}) {
         return (await dispatch({ kind: 'desktop.request', version: 1, id: randomUUID(), generation,
-          request_id: randomUUID(), operation: operation.name, input }, session, generation)).response
+          request_id: randomUUID(), operation: operation.name, input, ...extra }, session, generation)).response
       },
-      list(task) { return delivery.listDeliveries(session, { task_id: task.task_id }) },
-      async complete(text, { staged = true } = {}) {
-        const summary = await catalog.getAgentRunSummary(session, { agent_id: 'pi' })
-        const receipt = await tasks.submitTask(session, {
-          workspace_id: storage.workspaces.findDefault(session.actorId).id, agent_id: 'pi',
-          expected_agent_version_id: summary.agent_version_id, model_binding_id: summary.model_candidates[0].model_binding_id,
-          goal: '写一段用于测试的回答', input_refs: [],
+      list(task, execution_id) { return delivery.listDeliveries(session, { task_id: task.task_id, ...(execution_id ? { execution_id } : {}) }) },
+      complete(text, options) { return completeWith('pi', '写一段用于测试的回答', text, options) },
+      async continueComplete(previous, text, { staged = true } = {}) {
+        const current = tasks.getTask(session, { task_id: previous.task_id })
+        const receipt = await tasks.continueTask(session, {
+          task_id: current.task_id, session_id: current.session_id, expected_turn_id: current.turn_id,
+          message: '继续写一段回答', input_refs: [],
         }, metadata())
         await execution.tick(session)
         const command = starts.at(-1)
         assert.equal(command.execution_id, receipt.execution_id)
-        const report = { kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,
-          execution_id: command.execution_id, revision: command.revision, source_key: 'worker-finish',
-          occurred_at: new Date(time).toISOString(), run: { state: 'finished', evidence: text.trim() ? {
-            outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: text,
-          } : { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' } } }
-        execution.receive(report)
-        execution.receive(report)
+        execution.receive(reportFor(command, text))
         const result = tasks.getTask(session, { task_id: receipt.task_id })
         assert.equal(result.execution_state, staged ? 'Finalizing' : 'Failed')
         return result
@@ -113,7 +140,8 @@ async function setup(t) {
     file: join(objectRoot, task.execution_id, 'result.md'),
     candidate: digest => join(dbRoot, 'candidates', task.execution_id + '-' + digest + '.candidate'),
   })
-  return { open, sql, paths, root, profile, objectRoot, starts, files, advance: delta => { time += delta } }
+  return { open, sql, paths, root, profile, objectRoot, starts, files, now: () => time,
+    advance: delta => { time += delta }, failNextPublish: count => { publishFailures = count } }
 }
 
 test('two deliveries retain distinct bytes and provenance after reopening and through Main export', async t => {
@@ -228,6 +256,11 @@ test('missing, oversized, sensitive, linked, and unwritable candidates never pro
       assert.equal(listed.task_result, empty ? 'execution_failed' : 'delivery_failed')
       assert.deepEqual(listed.items[0].artifacts, [])
       if (!empty) assert.ok(listed.items[0].reason_code)
+      if (scenario === 'oversized') {
+        assert.equal(listed.items[0].status, 'invalid')
+        assert.equal(listed.items[0].reason_code, 'candidate_persistence_failed')
+        assert.deepEqual(listed.items[0].allowed_actions, [])
+      }
       assert.equal(env.starts.length, 1)
       if (scenario === 'linked') assert.deepEqual(await readdir(join(env.root, 'external')), [])
       if (scenario === 'sensitive') assert.deepEqual(await readdir(join(env.profile, 'db', 'candidates')), [])
@@ -314,4 +347,327 @@ test('timeline exposes awaiting_input clarification with the complete final assi
     projection)
   assert.throws(() => host.tasks.taskTimeline(host.session, { task_id: task.task_id, turn_id: randomUUID() }),
     { code: 'RESOURCE_NOT_FOUND' })
+})
+
+async function publishManifest(host, env, deliverySpec) {
+  const ids = env.sql(db => db.prepare(`SELECT c.entry_id, c.id FROM catalog_versions c
+    WHERE c.entry_id IN ('pi-rpc', 'pi-model-selection') ORDER BY c.version_no DESC`).all())
+  const byEntry = Object.fromEntries(ids.map(row => [row.entry_id, row.id]))
+  const agentId = 'manifest-' + randomUUID()
+  const response = await host.dispatch(publishAgentOperation, {
+    agent_id: agentId, name: '清单助手', profile_version_id: byEntry['pi-rpc'],
+    model_policy_version_id: byEntry['pi-model-selection'], delivery_spec: deliverySpec,
+  }, { idempotency_key: randomUUID() })
+  assert.equal(response.ok, true, JSON.stringify(response.error))
+  return agentId
+}
+
+test('two turns deliver same-named files with independent artifacts, per-turn downloads and provenance', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const firstText = '# 第一版结果\n'
+  const secondText = '# 第二版结果\n'
+  const first = await host.complete(firstText)
+  host.delivery.finishPending()
+  await host.continueComplete(first, secondText)
+  host.delivery.finishPending()
+  const final = host.tasks.getTask(host.session, { task_id: first.task_id })
+  assert.equal(final.task_result, 'delivered')
+  assert.equal(final.turn_no, 2)
+
+  const listing = host.list(first)
+  assert.equal(listing.turns.length, 2)
+  assert.deepEqual(listing.turns.map(turn => [turn.turn_no, turn.task_result, turn.execution_state]), [
+    [1, 'delivered', 'Succeeded'], [2, 'delivered', 'Succeeded'],
+  ])
+  const [turn1, turn2] = listing.turns
+  for (const turn of listing.turns) {
+    assert.equal(turn.items.length, 1)
+    assert.equal(turn.items[0].status, 'verified')
+    assert.equal(turn.items[0].artifacts.length, 1)
+    assert.equal(turn.items[0].artifacts[0].name, 'result.md')
+    assert.ok(turn.items[0].artifacts[0].context_snapshot_id)
+    assert.ok(turn.items[0].artifacts[0].source_message_id)
+  }
+  assert.notEqual(turn1.items[0].item_id, turn2.items[0].item_id)
+  const [artifact1] = turn1.items[0].artifacts
+  const [artifact2] = turn2.items[0].artifacts
+  assert.equal(artifact1.name, artifact2.name)
+  for (const [label, leftValue, rightValue] of [
+    ['artifact_id', artifact1.artifact_id, artifact2.artifact_id],
+    ['sha256', artifact1.sha256, artifact2.sha256],
+    ['execution_id', artifact1.execution_id, artifact2.execution_id],
+    ['turn_id', artifact1.turn_id, artifact2.turn_id],
+    ['source_event_id', artifact1.source_event_id, artifact2.source_event_id],
+    ['source_message_id', artifact1.source_message_id, artifact2.source_message_id],
+    ['context_snapshot_id', artifact1.context_snapshot_id, artifact2.context_snapshot_id],
+  ]) assert.notEqual(leftValue, rightValue, String(label))
+  assert.equal(artifact1.sha256, hash(firstText))
+  assert.equal(artifact2.sha256, hash(secondText))
+  assert.equal(artifact1.turn_id, turn1.turn_id)
+  assert.equal(artifact2.turn_id, turn2.turn_id)
+  const filtered = host.list(first, first.execution_id)
+  assert.equal(filtered.turn_id, first.turn_id)
+  assert.equal(filtered.items[0].artifacts[0].artifact_id, artifact1.artifact_id)
+  assert.equal(filtered.turns.length, 2)
+
+  assert.equal(host.delivery.readArtifact(host.session, artifact1.artifact_id).text, firstText)
+  assert.equal(host.delivery.readArtifact(host.session, artifact2.artifact_id).text, secondText)
+  for (const [artifact, turnNo, text] of [[artifact1, 1, firstText], [artifact2, 2, secondText]]) {
+    const windowId = randomUUID()
+    const issued = host.tickets.issue(host.session, {
+      artifact_id: artifact.artifact_id, action: 'preview', window_id: windowId,
+    })
+    assert.equal(host.tickets.consume(host.session, {
+      artifact_id: artifact.artifact_id, action: 'preview', window_id: windowId, ticket: issued.ticket,
+    }).text, text)
+    const provenance = await host.dispatch(artifactProvenanceOperation, { artifact_id: artifact.artifact_id })
+    assert.equal(provenance.ok, true, JSON.stringify(provenance.error))
+    assert.deepEqual({
+      task_id: provenance.data.task_id, session_id: provenance.data.session_id, turn_no: provenance.data.turn_no,
+      execution_id: provenance.data.execution_id, agent_version_id: provenance.data.agent_version_id,
+      context_snapshot_id: provenance.data.context_snapshot_id, source_event_id: provenance.data.source_event_id,
+      source_event_type: provenance.data.source_event_type, source_message_id: provenance.data.source_message_id,
+      attempt_id: provenance.data.attempt_id, sha256: provenance.data.sha256, input_ref_ids: provenance.data.input_ref_ids,
+    }, {
+      task_id: final.task_id, session_id: final.session_id, turn_no: turnNo,
+      execution_id: artifact.execution_id, agent_version_id: final.agent_version_id,
+      context_snapshot_id: artifact.context_snapshot_id, source_event_id: artifact.source_event_id,
+      source_event_type: 'runtime.finished', source_message_id: artifact.source_message_id,
+      attempt_id: provenance.data.attempt_id, sha256: hash(text), input_ref_ids: [],
+    })
+    assert.match(provenance.data.attempt_id, /^[a-f0-9-]{36}$/)
+    assert.match(provenance.data.context_snapshot_digest, /^[a-f0-9]{64}$/)
+  }
+  assert.throws(() => host.delivery.provenance(
+    { ...host.session, actorId: randomUUID() }, { artifact_id: artifact1.artifact_id }), { code: 'SESSION_EXPIRED' })
+  assert.equal(env.starts.length, 2)
+})
+
+test('third-turn transfer failure keeps old downloads and retry reuses the sealed file without model calls', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const texts = ['# 旧版一\n', '# 旧版二\n', '# 第三版\n']
+  const first = await host.complete(texts[0])
+  host.delivery.finishPending()
+  const second = await host.continueComplete(first, texts[1])
+  host.delivery.finishPending()
+  const third = await host.continueComplete(second, texts[2])
+
+  env.failNextPublish(1)
+  host.delivery.finishPending()
+  const failedView = host.tasks.getTask(host.session, { task_id: first.task_id })
+  assert.equal(failedView.task_result, 'delivery_failed')
+  assert.equal(failedView.execution_state, 'Failed')
+  assert.equal(failedView.failure_phase, 'delivery')
+  const failedListing = host.list(third)
+  assert.equal(failedListing.turn_id, third.turn_id)
+  assert.equal(failedListing.execution_id, third.execution_id)
+  const failedTurn = failedListing.turns[2]
+  const failedItem = failedTurn.items[0]
+  assert.equal(failedItem.status, 'transfer_failed')
+  assert.equal(failedItem.reason_code, 'publish_failed')
+  assert.deepEqual(failedItem.artifacts, [])
+  assert.deepEqual(failedItem.allowed_actions, ['retry_delivery'])
+  assert.ok(failedItem.last_attempt_id)
+
+  const oldArtifacts = failedListing.turns.slice(0, 2).map(turn => turn.items[0].artifacts[0])
+  assert.equal(host.delivery.readArtifact(host.session, oldArtifacts[0].artifact_id).text, texts[0])
+  assert.equal(host.delivery.readArtifact(host.session, oldArtifacts[1].artifact_id).text, texts[1])
+  const windowId = randomUUID()
+  const issued = host.tickets.issue(host.session, {
+    artifact_id: oldArtifacts[0].artifact_id, action: 'preview', window_id: windowId,
+  })
+  assert.equal(host.tickets.consume(host.session, {
+    artifact_id: oldArtifacts[0].artifact_id, action: 'preview', window_id: windowId, ticket: issued.ticket,
+  }).text, texts[0])
+
+  const candidate = env.paths(third).candidate(hash(texts[2]))
+  const original = await readFile(candidate)
+  await writeFile(candidate, '篡改候选文件')
+  const attemptsOf = executionId => env.sql(db => db.prepare(
+    'SELECT count(*) AS n FROM delivery_attempts WHERE execution_id = ?').get(executionId).n)
+  const startsBefore = env.starts.length
+  const retryInput = {
+    execution_id: third.execution_id, item_id: failedItem.item_id, failed_attempt_id: failedItem.last_attempt_id,
+  }
+  const tampered = await host.dispatch(retryDeliveryOperation, retryInput, { idempotency_key: randomUUID() })
+  assert.equal(tampered.error.code, 'SOURCE_UNAVAILABLE')
+  assert.equal(attemptsOf(third.execution_id), 1)
+  assert.equal(env.starts.length, startsBefore)
+  await writeFile(candidate, original)
+
+  const key = randomUUID()
+  const retried = await host.dispatch(retryDeliveryOperation, retryInput, { idempotency_key: key })
+  assert.equal(retried.ok, true, JSON.stringify(retried.error))
+  assert.deepEqual({
+    execution_id: retried.data.execution_id, item_id: retried.data.item_id,
+    retry_of: retried.data.retry_of, status: retried.data.status,
+  }, {
+    execution_id: third.execution_id, item_id: failedItem.item_id,
+    retry_of: failedItem.last_attempt_id, status: 'verified',
+  })
+  assert.notEqual(retried.data.attempt_id, failedItem.last_attempt_id)
+  assert.equal(env.starts.length, startsBefore)
+  assert.deepEqual((await host.dispatch(retryDeliveryOperation, retryInput, { idempotency_key: key })).data, retried.data)
+  const attempts = env.sql(db => db.prepare(`SELECT id, attempt_no, retry_of, trigger_kind, status, error_code, sha256,
+    source_file_id, source_event_id FROM delivery_attempts WHERE execution_id = ? ORDER BY attempt_no`).all(third.execution_id))
+  assert.equal(attempts.length, 2)
+  assert.equal(attempts[0].status, 'failed')
+  assert.equal(attempts[0].error_code, 'publish_failed')
+  assert.deepEqual({
+    id: attempts[1].id, attempt_no: attempts[1].attempt_no, retry_of: attempts[1].retry_of,
+    trigger_kind: attempts[1].trigger_kind, status: attempts[1].status, error_code: attempts[1].error_code,
+    sha256: attempts[1].sha256, source_file_id: attempts[1].source_file_id, source_event_id: attempts[1].source_event_id,
+  }, {
+    id: retried.data.attempt_id, attempt_no: 2, retry_of: failedItem.last_attempt_id,
+    trigger_kind: 'manual', status: 'verified', error_code: null, sha256: hash(texts[2]),
+    source_file_id: attempts[0].source_file_id, source_event_id: attempts[0].source_event_id,
+  })
+  assert.equal(attemptsOf(third.execution_id), 2)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM artifacts WHERE execution_id = ?')
+    .get(third.execution_id).n), 1)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM artifacts').get().n), 3)
+
+  const deliveredListing = host.list(third)
+  assert.equal(deliveredListing.task_result, 'delivered')
+  assert.equal(deliveredListing.execution_state, 'Failed')
+  assert.equal(deliveredListing.failure_phase, 'delivery')
+  assert.equal(deliveredListing.turns[2].task_result, 'delivered')
+  const deliveredItem = deliveredListing.turns[2].items[0]
+  assert.equal(deliveredItem.status, 'verified')
+  assert.equal(deliveredItem.reason_code, null)
+  const [retriedArtifact] = deliveredItem.artifacts
+  assert.equal(retriedArtifact.name, 'result.md')
+  assert.equal(retriedArtifact.sha256, hash(texts[2]))
+  assert.equal(retriedArtifact.turn_id, third.turn_id)
+  assert.equal(host.delivery.readArtifact(host.session, retriedArtifact.artifact_id).text, texts[2])
+  const view = host.tasks.getTask(host.session, { task_id: first.task_id })
+  assert.equal(view.task_result, 'delivered')
+  assert.equal(view.execution_state, 'Failed')
+  assert.equal(view.failure_phase, 'delivery')
+  const provenance = await host.dispatch(artifactProvenanceOperation, { artifact_id: retriedArtifact.artifact_id })
+  assert.equal(provenance.ok, true, JSON.stringify(provenance.error))
+  assert.equal(provenance.data.attempt_id, retried.data.attempt_id)
+  assert.equal(provenance.data.execution_id, third.execution_id)
+  assert.equal(provenance.data.source_event_id, attempts[0].source_event_id)
+  assert.equal(provenance.data.turn_no, 3)
+  assert.equal(env.starts.length, startsBefore)
+
+  const rejected = await host.dispatch(retryDeliveryOperation, retryInput, { idempotency_key: randomUUID() })
+  assert.equal(rejected.error.code, 'RETRY_NOT_ALLOWED')
+})
+
+test('delivery manifests report optional items, missing required items and format errors per item', async t => {
+  const env = await setup(t)
+  const host = env.open()
+
+  const optionalAgent = await publishManifest(host, env, [
+    { key: 'result', name: 'result.md', required: true },
+    { key: 'summary', name: 'summary.csv', required: false },
+  ])
+  const optionalTask = await (async () => {
+    const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: optionalAgent })
+    const receipt = await host.tasks.submitTask(host.session, {
+      workspace_id: env.sql(db => db.prepare('SELECT id FROM workspaces LIMIT 1').get().id),
+      agent_id: optionalAgent, expected_agent_version_id: summary.agent_version_id,
+      model_binding_id: summary.model_candidates[0].model_binding_id, goal: '可选清单', input_refs: [],
+    }, metadata())
+    await host.execution.tick(host.session)
+    const command = env.starts.at(-1)
+    assert.equal(command.execution_id, receipt.execution_id)
+    host.execution.receive({ kind: 'worker.report', version: 1, generation: command.generation,
+      command_id: command.command_id, execution_id: command.execution_id, revision: command.revision,
+      source_key: 'optional-finish', occurred_at: new Date(env.now()).toISOString(), run: { state: 'finished', evidence: {
+        outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: '# 主报告\n',
+      } } })
+    return host.tasks.getTask(host.session, { task_id: receipt.task_id })
+  })()
+  host.delivery.finishPending()
+  const optionalList = host.list(optionalTask)
+  assert.equal(optionalList.task_result, 'delivered')
+  assert.equal(optionalList.execution_state, 'Succeeded')
+  assert.deepEqual(optionalList.items.map(item => [item.key, item.required, item.status, item.reason_code]), [
+    ['result', true, 'verified', null],
+    ['summary', false, 'missing', 'not_produced'],
+  ])
+  assert.equal(optionalList.items[0].artifacts.length, 1)
+  assert.deepEqual(optionalList.items[1].artifacts, [])
+
+  const requiredAgent = await publishManifest(host, env, [
+    { key: 'result', name: 'result.md', required: true },
+    { key: 'summary', name: 'summary.csv', required: true },
+  ])
+  const requiredTask = await (async () => {
+    const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: requiredAgent })
+    const receipt = await host.tasks.submitTask(host.session, {
+      workspace_id: env.sql(db => db.prepare('SELECT id FROM workspaces LIMIT 1').get().id),
+      agent_id: requiredAgent, expected_agent_version_id: summary.agent_version_id,
+      model_binding_id: summary.model_candidates[0].model_binding_id, goal: '必交缺项', input_refs: [],
+    }, metadata())
+    await host.execution.tick(host.session)
+    const command = env.starts.at(-1)
+    host.execution.receive({ kind: 'worker.report', version: 1, generation: command.generation,
+      command_id: command.command_id, execution_id: command.execution_id, revision: command.revision,
+      source_key: 'required-finish', occurred_at: new Date(env.now()).toISOString(), run: { state: 'finished', evidence: {
+        outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: '# 只有主报告\n',
+      } } })
+    return host.tasks.getTask(host.session, { task_id: receipt.task_id })
+  })()
+  host.delivery.finishPending()
+  const requiredList = host.list(requiredTask)
+  assert.equal(requiredList.task_result, 'delivery_failed')
+  assert.equal(requiredList.execution_state, 'Failed')
+  assert.equal(requiredList.failure_phase, 'delivery')
+  assert.deepEqual(requiredList.items.map(item => [item.key, item.required, item.status, item.reason_code]), [
+    ['result', true, 'missing', 'required_delivery_missing'],
+    ['summary', true, 'missing', 'not_produced'],
+  ])
+  assert.ok(requiredList.items.every(item => item.artifacts.length === 0))
+  assert.ok(requiredList.items.every(item => item.allowed_actions.length === 0))
+
+  const jsonAgent = await publishManifest(host, env, [{ key: 'data', name: 'result.json', required: true }])
+  const jsonTask = await (async () => {
+    const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: jsonAgent })
+    const receipt = await host.tasks.submitTask(host.session, {
+      workspace_id: env.sql(db => db.prepare('SELECT id FROM workspaces LIMIT 1').get().id),
+      agent_id: jsonAgent, expected_agent_version_id: summary.agent_version_id,
+      model_binding_id: summary.model_candidates[0].model_binding_id, goal: '格式错误', input_refs: [],
+    }, metadata())
+    await host.execution.tick(host.session)
+    const command = env.starts.at(-1)
+    host.execution.receive({ kind: 'worker.report', version: 1, generation: command.generation,
+      command_id: command.command_id, execution_id: command.execution_id, revision: command.revision,
+      source_key: 'json-finish', occurred_at: new Date(env.now()).toISOString(), run: { state: 'finished', evidence: {
+        outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: '{not json',
+      } } })
+    return host.tasks.getTask(host.session, { task_id: receipt.task_id })
+  })()
+  host.delivery.finishPending()
+  const jsonList = host.list(jsonTask)
+  assert.equal(jsonList.task_result, 'delivery_failed')
+  assert.equal(jsonList.items[0].status, 'invalid')
+  assert.equal(jsonList.items[0].reason_code, 'invalid_json')
+  assert.deepEqual(jsonList.items[0].artifacts, [])
+})
+
+test('path-escaping object references are rejected and never expose stored bytes', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const task = await host.complete('# 安全内容\n')
+  host.delivery.finishPending()
+  const [artifact] = host.list(task).items[0].artifacts
+  env.sql(db => db.prepare('UPDATE artifacts SET object_ref = ? WHERE id = ?')
+    .run(task.execution_id + '/../escape.md', artifact.artifact_id))
+  const windowId = randomUUID()
+  const ticket = host.tickets.issue(host.session, {
+    artifact_id: artifact.artifact_id, action: 'preview', window_id: windowId,
+  })
+  assert.throws(() => host.tickets.consume(host.session, {
+    artifact_id: artifact.artifact_id, action: 'preview', window_id: windowId, ticket: ticket.ticket,
+  }), { code: 'ARTIFACT_UNAVAILABLE' })
+  const listed = host.list(task)
+  assert.equal(listed.items[0].artifacts[0].availability, 'unavailable')
+  assert.equal(listed.task_result, 'delivered')
+  assert.throws(() => host.delivery.readArtifact(host.session, artifact.artifact_id), { code: 'ARTIFACT_UNAVAILABLE' })
 })

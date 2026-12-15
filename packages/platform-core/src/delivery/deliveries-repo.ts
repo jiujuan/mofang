@@ -1,5 +1,8 @@
-import type { DeliveryList } from '@mofang/contracts/public'
+// Delivery repository contracts: per-turn manifests, attempts, artifacts and provenance reads.
+import type { ArtifactProvenance, DeliveryList } from '@mofang/contracts/public'
 import type { TaskRecord } from '../tasks/task-repo.js'
+
+export type DeliveryStatus = DeliveryList['items'][number]['status']
 
 export interface ResultSource {
   executionId: string
@@ -7,11 +10,58 @@ export interface ResultSource {
   sourceEventId: string
 }
 
-export interface ResultAttempt extends ResultSource {
+export interface DeliveryItemRecord {
+  id: string
+  taskId: string
+  executionId: string
+  itemKey: string
+  name: string
+  required: boolean
+  status: DeliveryStatus
+  reasonCode: string | null
+  ruleJson: string
+}
+
+export interface DeliveryAttemptRecord {
   id: string
   taskId: string
   itemId: string
+  executionId: string
+  sourceEventId: string
+  sourceFileId: string
+  sourceRef: string
+  sha256: string
+  attemptNo: number
+  retryOf: string | null
+  triggerKind: 'initial' | 'automatic' | 'manual'
+  status: 'queued' | 'uploading' | 'failed' | 'verified'
+  errorCode: string | null
   createdAt: number
+  finishedAt: number | null
+}
+
+export interface NewAttempt {
+  id: string
+  taskId: string
+  itemId: string
+  executionId: string
+  sourceEventId: string
+  sourceFileId: string
+  sourceRef: string
+  sha256: string
+  attemptNo: number
+  retryOf: string | null
+  triggerKind: 'initial' | 'automatic' | 'manual'
+  status: 'queued' | 'uploading' | 'failed' | 'verified'
+  createdAt: number
+}
+
+export interface RegisteredArtifact {
+  id: string
+  sizeBytes: number
+  name: string
+  mediaType: string
+  now: number
 }
 
 export interface RegisteredResult extends ResultSource {
@@ -19,6 +69,7 @@ export interface RegisteredResult extends ResultSource {
   workspaceId: string
   sizeBytes: number
   objectRef: string
+  name: string
   availability: string
   expiresAt: number | null
 }
@@ -28,15 +79,51 @@ export type ResultFailure = {
   reason: string
 }
 
-export const resultName = 'result.md'
+export interface DeliveryTurnRecord {
+  turnId: string
+  turnNo: number
+  taskId: string
+  taskOwnerId: string
+  agentVersionId: string
+  executionId: string
+  taskResult: DeliveryList['task_result']
+  runtimeOutcome: DeliveryList['runtime_outcome']
+  executionState: DeliveryList['execution_state']
+  failurePhase: DeliveryList['failure_phase']
+}
+
+export interface RetryTargetRecord {
+  taskId: string
+  ownerId: string
+  workspaceId: string
+  sessionId: string
+  turnId: string
+  taskResult: DeliveryList['task_result']
+  executionId: string
+  executionState: DeliveryList['execution_state']
+  failurePhase: DeliveryList['failure_phase']
+}
+
 export interface DeliveriesRepo {
   items(row: TaskRecord): DeliveryList['items']
+  itemsForExecution(executionId: string): DeliveryList['items']
+  deliveryTurns(taskId: string): DeliveryTurnRecord[]
+  manifest(executionId: string): DeliveryItemRecord[]
   source(row: TaskRecord): ResultSource | undefined
-  attempt(executionId: string): ResultAttempt | undefined
-  begin(attempt: ResultAttempt): void
-  verify(attempt: ResultAttempt, artifact: { id: string; sizeBytes: number; now: number }): void
-  fail(attempt: ResultAttempt, failure: ResultFailure, now: number): void
-  failUnstaged(taskId: string, failure: ResultFailure): void
+  item(executionId: string, itemId: string): DeliveryItemRecord | undefined
+  attempt(executionId: string, itemId: string): DeliveryAttemptRecord | undefined
+  activeAttempt(executionId: string, itemId: string): DeliveryAttemptRecord | undefined
+  findAttempt(executionId: string, attemptId: string): DeliveryAttemptRecord | undefined
+  addAttempt(attempt: NewAttempt): void
+  setItem(itemId: string, status: DeliveryStatus, reasonCode: string | null): void
+  verify(
+    attempt: Pick<NewAttempt, 'id' | 'taskId' | 'itemId' | 'executionId' | 'sourceFileId' | 'sourceEventId' | 'sha256'>,
+    artifact: RegisteredArtifact,
+  ): void
+  fail(attempt: Pick<NewAttempt, 'id' | 'itemId'>, failure: ResultFailure, now: number): void
+  failItem(itemId: string, failure: ResultFailure): void
   findOwned(actorId: string, artifactId: string): RegisteredResult | undefined
+  provenance(actorId: string, artifactId: string): ArtifactProvenance | undefined
   markUnavailable(artifactId: string): void
+  executionContext(actorId: string, executionId: string): RetryTargetRecord | undefined
 }

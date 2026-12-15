@@ -5,8 +5,8 @@ export {
 export { issueArtifactTicketOperation, desktopIssueArtifactTicket, desktopConsumeArtifactTicket } from './artifact-ticket.js'
 export { desktopRequest, desktopReply, type DesktopRequest, type DesktopReply } from './desktop.js'
 export {
-  modelSelectionPolicySchema, piProfileSchema, piDeliverySpecSchema,
-  type ModelSelectionPolicy, type PiProfile, type PiDeliverySpec,
+  modelSelectionPolicySchema, piProfileSchema, piDeliverySpecSchema, piDeliverySpecItemSchema,
+  type ModelSelectionPolicy, type PiProfile, type PiDeliverySpec, type PiDeliverySpecItem,
 } from './model-policy.js'
 export { gatewayRouteSchema } from '../shared/fields.js'
 export {

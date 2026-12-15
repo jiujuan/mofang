@@ -3,7 +3,7 @@ import type {
   getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation, recentTasksOperation,
   listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
   renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch,
-  submitTaskOperation, taskTimelineOperation, uploadInputsOperation,
+  artifactProvenanceOperation, retryDeliveryOperation, submitTaskOperation, taskTimelineOperation, uploadInputsOperation,
 } from '@mofang/contracts/public'
 
 type Query<T extends Operation> = (input: OperationInput<T>) => Promise<OperationOutput<T>>
@@ -31,6 +31,8 @@ export interface PlatformClient {
   taskTimeline: Query<typeof taskTimelineOperation>
   watchSession(input: SessionWatch, onFrame: (frame: SessionFrame) => void): () => void
   listDeliveries: Query<typeof listDeliveriesOperation>
+  retryDelivery: Command<typeof retryDeliveryOperation>
+  artifactProvenance: Query<typeof artifactProvenanceOperation>
 }
 
 export type { HostFiles } from './host-files.js'

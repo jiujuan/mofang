@@ -47,6 +47,8 @@ const operationMessages = {
   ARTIFACT_TICKET_INVALID: '本次文件读取已失效，请重新打开或另存。',
   ARTIFACT_SAVE_FAILED: '无法写入所选位置，请选择其他位置后重试。',
   ARTIFACT_COPY_FAILED: '无法将成果复制到剪贴板，请重试。',
+  RETRY_NOT_ALLOWED: '当前交付状态不允许重传，或原执行尚未确认结束。',
+  SOURCE_UNAVAILABLE: '原交付源文件已失效或完整性核验失败，无法重传。',
   INTERNAL_ERROR: '本机平台暂时无法完成请求。',
 } as const
 

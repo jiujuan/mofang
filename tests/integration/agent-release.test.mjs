@@ -180,7 +180,8 @@ test('publish validation locates invalid profile, model reference, capability an
     [{ model_policy_version_id: 'bad-default-v1' }, [['model_policy.default_binding_id', 'unknown_default_binding']]],
     [{ delivery_spec: [] }, [['delivery_spec', 'required_delivery_missing']]],
     [{ delivery_spec: [{ key: 'result', name: 'result.md', required: false }] }, [['delivery_spec', 'invalid_delivery_spec']]],
-    [{ delivery_spec: [{ key: 'result', name: 'other.md', required: true }] }, [['delivery_spec', 'invalid_delivery_spec']]],
+    [{ delivery_spec: [{ key: 'result', name: '../other.md', required: true }] }, [['delivery_spec', 'invalid_delivery_spec']]],
+    [{ delivery_spec: [{ key: 'result', name: 'result.md', required: true }, { key: 'result', name: 'other.md', required: true }] }, [['delivery_spec', 'duplicate_delivery_key']]],
   ]
   for (const [index, [overrides, expected]] of cases.entries()) {
     const response = await host.call('agents.publish',

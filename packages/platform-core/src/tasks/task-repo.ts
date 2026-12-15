@@ -118,6 +118,7 @@ export interface AcceptedTurnGraph {
   sequence: number
   snapshots: AcceptedTask['snapshots']
   inputs?: AcceptedTurnInput[]
+  deliveries?: { id: string; itemKey: string; required: boolean; ruleJson: string }[]
 }
 
 export interface ExecutionCommandRecord {
@@ -159,7 +160,7 @@ export interface AcceptedTask {
   snapshots: {
     id: string; kind: 'spec' | 'context' | 'policy' | 'environment'; schemaVersion?: number; contentJson: string; digest: string
   }[]
-  deliveries: { id: string; itemKey: string; required: true; ruleJson: string }[]
+  deliveries: { id: string; itemKey: string; required: boolean; ruleJson: string }[]
   inputs?: AcceptedTurnInput[]
 }
 
@@ -220,6 +221,16 @@ export interface TasksRepo extends EventRepo {
   recordAssistantMessage(message: AssistantMessageRecord): boolean
   addReview(review: ReviewRecord): void
   executionEvidence(executionId: string, ids: readonly string[]): ExecutionEvidenceMatch[]
+  markDeliveryDelivered(input: {
+    taskId: string
+    executionId: string
+    turnId: string
+    sessionId: string
+    item: TaskReceipt['delivery_items'][number]
+    artifactId: string
+    now: number
+    eventId: string
+  }): void
   turns(taskId: string): TurnRecord[]
   messages(sessionId: string, after?: number, limit?: number): MessageRecord[]
   findOwned(ownerId: string, taskId: string, turnId?: string): TaskRecord | undefined

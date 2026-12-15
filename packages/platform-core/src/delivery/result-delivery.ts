@@ -1,15 +1,25 @@
-import type { ArtifactPreview, DeliveryList, OperationInput, listDeliveriesOperation } from '@mofang/contracts/public'
+// Result delivery service: per-turn manifests, immutable artifacts, retry and provenance-aware downloads.
+import {
+  deliveryListSchema, retryDeliveryOperation,
+  type artifactProvenanceOperation, type listDeliveriesOperation, type ArtifactPreview, type ArtifactProvenance,
+  type CommandMetadata, type DeliveryAttempt, type DeliveryList, type DeliveryTurn, type OperationInput, type OperationOutput,
+} from '@mofang/contracts/public'
 import { PlatformError } from '../application/platform-error.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
-import { resultName, type RegisteredResult, type ResultFailure, type ResultSource } from './deliveries-repo.js'
+import type {
+  DeliveryItemRecord, NewAttempt, RegisteredResult, ResultFailure, ResultSource,
+} from './deliveries-repo.js'
 
 export class ResultFileError extends Error {
   constructor(readonly failure: ResultFailure) { super(failure.reason) }
 }
 
+type DeliverySource = ResultSource & { objectRef: string }
+
 interface ResultFiles {
-  publish(source: ResultSource): number
+  verify(source: DeliverySource): void
+  publish(source: DeliverySource): number
   read(result: RegisteredResult): string
   discard(source: ResultSource): void
 }
@@ -20,10 +30,27 @@ function member(tx: LocalTransaction, session: LocalSession) {
   return actor.actorId
 }
 
-export function createResultDelivery({ transaction, newId, clock, files }: {
+function mediaTypeFor(name: string) {
+  const lower = name.toLowerCase()
+  if (lower.endsWith('.md')) return 'text/markdown'
+  if (lower.endsWith('.csv')) return 'text/csv'
+  if (lower.endsWith('.tsv')) return 'text/tab-separated-values'
+  if (lower.endsWith('.json')) return 'application/json'
+  if (lower.endsWith('.pdf')) return 'application/pdf'
+  return 'text/plain'
+}
+
+function sourceFor(executionId: string, sha256: string, sourceEventId: string, objectRef: string): DeliverySource {
+  return { executionId, sha256, sourceEventId, objectRef }
+}
+
+const retryableFailure = 'publish_failed'
+
+export function createResultDelivery({ transaction, newId, clock, hash, files }: {
   transaction: RunTransaction
   newId(): string
   clock(): number
+  hash(content: string): string
   files: ResultFiles
 }) {
   function available(tx: LocalTransaction, session: LocalSession, artifactId: string) {
@@ -36,60 +63,119 @@ export function createResultDelivery({ transaction, newId, clock, files }: {
     return file
   }
 
+  function attemptOutput(attempt: Pick<NewAttempt, 'id' | 'executionId' | 'itemId' | 'retryOf'>, status: string): DeliveryAttempt {
+    return {
+      execution_id: attempt.executionId, item_id: attempt.itemId,
+      attempt_id: attempt.id, retry_of: attempt.retryOf ?? '', status,
+    }
+  }
+
   return {
     finishPending() {
-      const attempts = transaction(({ tasks, deliveries }) => {
-        const started = []
-        for (const row of tasks.occupied()) {
-          if (row.execution.state !== 'Finalizing') continue
-          const source = deliveries.source(row)
-          const [item, extra] = deliveries.items(row)
-          const existing = deliveries.attempt(row.execution.id)
-          if (!source || !item?.required || item.key !== 'result' || extra ||
-              (existing && (existing.itemId !== item.item_id || existing.taskId !== row.task.id ||
-                existing.sourceEventId !== source.sourceEventId || existing.sha256 !== source.sha256))) {
-            const failure = { status: 'invalid', reason: 'invalid_delivery_source' } as const
-            const now = clock()
-            if (existing) deliveries.fail(existing, failure, now)
-            else deliveries.failUnstaged(row.task.id, failure)
-            tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: failure.reason, now, eventId: newId() })
-            continue
+      const planned = transaction(({ tasks, deliveries }) => {
+        const actions: {
+          row: NonNullable<ReturnType<LocalTransaction['tasks']['execution']>>
+          item: DeliveryItemRecord
+          attempt: NewAttempt
+          source: DeliverySource
+        }[] = []
+        for (const occupied of tasks.occupied()) {
+          const row = tasks.execution(occupied.execution.id)
+          if (!row || row.execution.state !== 'Finalizing') continue
+          const manifest = deliveries.manifest(row.execution.id)
+          const origin = deliveries.source(row)
+          const target = manifest.find(item => item.itemKey === 'result')
+            ?? (manifest.length === 1 ? manifest[0] : undefined)
+          let started = false
+          for (const item of manifest) {
+            if (target?.id !== item.id || !origin) {
+              deliveries.failItem(item.id, {
+                status: 'missing', reason: item.required && target?.id === item.id ? 'result_missing' : 'not_produced',
+              })
+              continue
+            }
+            const objectRef = row.execution.id + '/' + item.name
+            let attempt = deliveries.activeAttempt(row.execution.id, item.id)
+            if (!attempt) {
+              if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(item.name)) {
+                deliveries.failItem(item.id, { status: 'invalid', reason: 'invalid_delivery_name' })
+                continue
+              }
+              const nextNo = (deliveries.attempt(row.execution.id, item.id)?.attemptNo ?? 0) + 1
+              const created: NewAttempt = {
+                id: newId(), taskId: row.task.id, itemId: item.id, executionId: row.execution.id,
+                sourceEventId: origin.sourceEventId, sourceFileId: item.id, sourceRef: objectRef,
+                sha256: origin.sha256, attemptNo: nextNo, retryOf: null, triggerKind: 'initial',
+                status: 'uploading', createdAt: clock(),
+              }
+              deliveries.addAttempt(created)
+              deliveries.setItem(item.id, 'transferring', null)
+              attempt = { ...created, createdAt: created.createdAt, finishedAt: null, errorCode: null }
+            }
+            if (attempt.sourceEventId !== origin.sourceEventId || attempt.sha256 !== origin.sha256) {
+              deliveries.fail(attempt, { status: 'invalid', reason: 'invalid_delivery_source' }, clock())
+              continue
+            }
+            const chosen: NewAttempt = {
+              id: attempt.id, taskId: attempt.taskId, itemId: attempt.itemId, executionId: attempt.executionId,
+              sourceEventId: attempt.sourceEventId, sourceFileId: attempt.sourceFileId, sourceRef: attempt.sourceRef,
+              sha256: attempt.sha256, attemptNo: attempt.attemptNo, retryOf: attempt.retryOf,
+              triggerKind: attempt.triggerKind, status: attempt.status, createdAt: attempt.createdAt,
+            }
+            actions.push({
+              row, item, attempt: chosen,
+              source: sourceFor(row.execution.id, chosen.sha256, chosen.sourceEventId, chosen.sourceRef),
+            })
+            started = true
           }
-          if (existing) {
-            started.push(existing)
-            continue
+          if (!started) {
+            const reason = !origin ? 'result_missing' : manifest.some(item => item.required)
+              ? 'required_delivery_missing' : 'invalid_delivery_source'
+            // Missing required or non-deliverable manifest fails this turn's delivery without touching later turns.
+            tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: reason, now: clock(), eventId: newId() })
           }
-          const initial = { ...source, id: newId(), taskId: row.task.id, itemId: item.item_id, createdAt: clock() }
-          deliveries.begin(initial)
-          started.push(initial)
         }
-        return started
+        return actions
       })
-      for (const attempt of attempts) {
+      for (const action of planned) {
         let outcome: { sizeBytes: number } | { failure: ResultFailure }
         try {
-          outcome = { sizeBytes: files.publish(attempt) }
+          outcome = { sizeBytes: files.publish(action.source) }
         } catch (error) {
-          outcome = { failure: error instanceof ResultFileError ? error.failure : { status: 'transfer_failed', reason: 'publish_failed' } }
+          outcome = { failure: error instanceof ResultFileError ? error.failure
+            : { status: 'transfer_failed', reason: retryableFailure } }
         }
+        const artifactId = newId()
         const committed = transaction(({ tasks, deliveries }) => {
-          const row = tasks.execution(attempt.executionId)
-          if (!row || row.execution.state !== 'Finalizing' ||
-              deliveries.attempt(attempt.executionId)?.id !== attempt.id) return false
+          const row = tasks.execution(action.attempt.executionId)
+          const active = deliveries.activeAttempt(action.attempt.executionId, action.attempt.itemId)
+          if (!row || row.execution.state !== 'Finalizing' || active?.id !== action.attempt.id) return undefined
           const now = clock()
-          const eventId = newId()
-          if ('failure' in outcome) {
-            deliveries.fail(attempt, outcome.failure, now)
-            tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: outcome.failure.reason, now, eventId })
-          } else {
-            const id = newId()
-            deliveries.verify(attempt, { id, now, sizeBytes: outcome.sizeBytes })
-            tasks.change(row, { state: 'Succeeded', now, eventId, artifactId: id,
-              item: { key: 'result', required: true, status: 'verified' } })
+          const manifest = deliveries.manifest(action.attempt.executionId)
+          const otherRequiredMissing = manifest.some(item =>
+            item.id !== action.attempt.itemId && item.required && item.status !== 'verified')
+          const failure = 'failure' in outcome ? outcome.failure
+            : otherRequiredMissing ? { status: 'missing' as const, reason: 'required_delivery_missing' } : undefined
+          const verifiedSize = 'failure' in outcome ? 0 : outcome.sizeBytes
+          if (failure) {
+            deliveries.fail(action.attempt, failure, now)
+            tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: failure.reason, now, eventId: newId() })
+            return { failure }
           }
-          return true
+          deliveries.verify(action.attempt, {
+            id: artifactId, now, sizeBytes: verifiedSize,
+            name: action.item.name, mediaType: mediaTypeFor(action.item.name),
+          })
+          tasks.change(row, {
+            state: 'Succeeded', now, eventId: newId(), artifactId,
+            item: { key: action.item.itemKey, required: action.item.required, status: 'verified' },
+          })
+          return { failure: undefined }
         })
-        if (committed) files.discard(attempt)
+        if (committed) {
+          // Transfer failures retain the sealed candidate for an authorized retry; invalid and verified runs discard it.
+          if (!committed.failure || committed.failure.status !== 'transfer_failed') files.discard(action.source)
+        }
       }
     },
 
@@ -98,15 +184,159 @@ export function createResultDelivery({ transaction, newId, clock, files }: {
         const actorId = member(tx, session)
         const row = tx.tasks.findOwned(actorId, input.task_id)
         if (!row || !tx.workspaces.findOwned(actorId, row.task.workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
-        return {
-          task_id: row.task.id, execution_id: row.execution.id,
-          execution_state: row.execution.state as DeliveryList['execution_state'],
-          task_result: row.task.result as DeliveryList['task_result'],
-          runtime_outcome: row.execution.runtimeOutcome as DeliveryList['runtime_outcome'],
-          failure_phase: row.execution.failurePhase as DeliveryList['failure_phase'],
-          items: tx.deliveries.items(row),
-        }
+        const turns = tx.deliveries.deliveryTurns(input.task_id)
+        const rendered: (DeliveryTurn & { agentVersionId: string })[] = turns.map(turn => ({
+          turn_id: turn.turnId, turn_no: turn.turnNo, execution_id: turn.executionId,
+          task_result: turn.taskResult, runtime_outcome: turn.runtimeOutcome,
+          execution_state: turn.executionState, failure_phase: turn.failurePhase,
+          items: tx.deliveries.itemsForExecution(turn.executionId),
+          agentVersionId: turn.agentVersionId,
+        }))
+        const selected = input.execution_id
+          ? rendered.find(turn => turn.execution_id === input.execution_id)
+          : rendered.at(-1)
+        if (!selected) throw new PlatformError('RESOURCE_NOT_FOUND')
+        return deliveryListSchema.parse({
+          task_id: row.task.id, turn_id: selected.turn_id, turn_no: selected.turn_no,
+          execution_id: selected.execution_id, task_result: selected.task_result,
+          runtime_outcome: selected.runtime_outcome, execution_state: selected.execution_state,
+          failure_phase: selected.failure_phase, items: selected.items,
+          turns: rendered.map(({ agentVersionId: _agentVersionId, ...turn }) => turn),
+        })
       })
+    },
+
+    provenance(session: LocalSession, input: OperationInput<typeof artifactProvenanceOperation>): ArtifactProvenance {
+      return transaction(tx => {
+        const actorId = member(tx, session)
+        const record = tx.deliveries.provenance(actorId, input.artifact_id)
+        if (!record) throw new PlatformError('RESOURCE_NOT_FOUND')
+        const row = tx.tasks.findOwned(actorId, record.task_id)
+        if (!row || !tx.workspaces.findOwned(actorId, row.task.workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
+        return record
+      })
+    },
+
+    async retryDelivery(
+      session: LocalSession, input: OperationInput<typeof retryDeliveryOperation>, metadata: CommandMetadata,
+    ): Promise<OperationOutput<typeof retryDeliveryOperation>> {
+      const requestHash = hash(JSON.stringify([input.execution_id, input.item_id, input.failed_attempt_id]))
+      const prepared = transaction(tx => {
+        const actorId = member(tx, session)
+        const prior = tx.requests.find(actorId, retryDeliveryOperation.name, metadata.idempotency_key)
+        if (prior) {
+          if (prior.requestHash !== requestHash) throw new PlatformError('KEY_CONFLICT')
+          return { kind: 'replay' as const, data: retryDeliveryOperation.output.parse(JSON.parse(prior.receiptJson)) }
+        }
+        const target = tx.deliveries.executionContext(actorId, input.execution_id)
+        if (!target || !tx.workspaces.findOwned(actorId, target.workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
+        if (target.executionState !== 'Failed' || target.failurePhase !== 'delivery') {
+          throw new PlatformError('RETRY_NOT_ALLOWED')
+        }
+        const item = tx.deliveries.item(input.execution_id, input.item_id)
+        if (!item) throw new PlatformError('RESOURCE_NOT_FOUND')
+        const failed = tx.deliveries.findAttempt(input.execution_id, input.failed_attempt_id)
+        if (!failed) throw new PlatformError('RESOURCE_NOT_FOUND')
+        const latest = tx.deliveries.attempt(input.execution_id, item.id)
+        if (failed.itemId !== item.id || failed.status !== 'failed' || failed.errorCode !== retryableFailure ||
+            item.status !== 'transfer_failed' || item.reasonCode !== failed.errorCode || latest?.id !== failed.id) {
+          throw new PlatformError('RETRY_NOT_ALLOWED')
+        }
+        const active = tx.deliveries.activeAttempt(input.execution_id, item.id)
+        if (active) {
+          return { kind: 'existing' as const, data: {
+            execution_id: input.execution_id, item_id: item.id, attempt_id: active.id,
+            retry_of: active.retryOf ?? failed.id, status: active.status,
+          } }
+        }
+        return { kind: 'new' as const, target, item, failed }
+      })
+      if (prepared.kind === 'replay' || prepared.kind === 'existing') return prepared.data
+
+      const source = sourceFor(input.execution_id, prepared.failed.sha256, prepared.failed.sourceEventId, prepared.failed.sourceRef)
+      try {
+        files.verify(source)
+      } catch {
+        throw new PlatformError('SOURCE_UNAVAILABLE')
+      }
+
+      const started = transaction(tx => {
+        const actorId = member(tx, session)
+        if (!tx.workspaces.findOwned(actorId, prepared.target.workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
+        const active = tx.deliveries.activeAttempt(input.execution_id, prepared.item.id)
+        if (active) {
+          return { kind: 'existing' as const, data: {
+            execution_id: input.execution_id, item_id: prepared.item.id, attempt_id: active.id,
+            retry_of: active.retryOf ?? prepared.failed.id, status: active.status,
+          } }
+        }
+        const latest = tx.deliveries.attempt(input.execution_id, prepared.item.id)
+        const currentItem = tx.deliveries.item(input.execution_id, prepared.item.id)
+        if (!currentItem || currentItem.status !== 'transfer_failed' || latest?.id !== prepared.failed.id) {
+          throw new PlatformError('RETRY_NOT_ALLOWED')
+        }
+        const attempt: NewAttempt = {
+          id: newId(), taskId: prepared.target.taskId, itemId: prepared.item.id, executionId: input.execution_id,
+          sourceEventId: prepared.failed.sourceEventId, sourceFileId: prepared.failed.sourceFileId,
+          sourceRef: prepared.failed.sourceRef, sha256: prepared.failed.sha256,
+          attemptNo: latest.attemptNo + 1, retryOf: latest.id, triggerKind: 'manual',
+          status: 'uploading', createdAt: clock(),
+        }
+        tx.deliveries.addAttempt(attempt)
+        tx.deliveries.setItem(prepared.item.id, 'transferring', null)
+        return { kind: 'started' as const, attempt }
+      })
+      if (started.kind === 'existing') return started.data
+      const attempt = started.attempt
+
+      let outcome: { sizeBytes: number } | { failure: ResultFailure }
+      try {
+        outcome = { sizeBytes: files.publish(source) }
+      } catch (error) {
+        outcome = { failure: error instanceof ResultFileError ? error.failure : { status: 'transfer_failed', reason: retryableFailure } }
+      }
+      const artifactId = newId()
+      const finished = transaction(tx => {
+        const actorId = member(tx, session)
+        const now = clock()
+        const current = tx.deliveries.findAttempt(input.execution_id, attempt.id)
+        if (!current || current.status !== 'uploading') throw new PlatformError('RETRY_NOT_ALLOWED')
+        if ('failure' in outcome) {
+          tx.deliveries.fail(attempt, outcome.failure, now)
+          if (outcome.failure.status !== 'transfer_failed') return { kind: 'source_unavailable' as const }
+          const output = attemptOutput(attempt, 'failed')
+          tx.requests.add({
+            id: newId(), actorId, operation: retryDeliveryOperation.name,
+            idempotencyKey: metadata.idempotency_key, requestHash, resourceId: prepared.target.taskId,
+            acceptedAt: now, receiptJson: JSON.stringify(output),
+          })
+          return { kind: 'done' as const, output }
+        }
+        tx.deliveries.verify(attempt, {
+          id: artifactId, now, sizeBytes: outcome.sizeBytes,
+          name: prepared.item.name, mediaType: mediaTypeFor(prepared.item.name),
+        })
+        tx.tasks.markDeliveryDelivered({
+          taskId: prepared.target.taskId, executionId: input.execution_id, turnId: prepared.target.turnId,
+          sessionId: prepared.target.sessionId, item: {
+            key: prepared.item.itemKey, required: prepared.item.required, status: 'verified',
+          },
+          artifactId, now, eventId: newId(),
+        })
+        const output = attemptOutput(attempt, 'verified')
+        tx.requests.add({
+          id: newId(), actorId, operation: retryDeliveryOperation.name,
+          idempotencyKey: metadata.idempotency_key, requestHash, resourceId: prepared.target.taskId,
+          acceptedAt: now, receiptJson: JSON.stringify(output),
+        })
+        return { kind: 'done' as const, output }
+      })
+      if (finished.kind === 'source_unavailable') {
+        files.discard(source)
+        throw new PlatformError('SOURCE_UNAVAILABLE')
+      }
+      if (!('failure' in outcome)) files.discard(source)
+      return finished.output
     },
 
     authorizeArtifact(session: LocalSession, artifactId: string) {
@@ -117,7 +347,7 @@ export function createResultDelivery({ transaction, newId, clock, files }: {
       const file = transaction(tx => available(tx, session, artifactId))
       try {
         const text = files.read(file)
-        return { name: resultName, size_bytes: file.sizeBytes, text }
+        return { name: file.name, size_bytes: file.sizeBytes, text }
       } catch {
         transaction(({ deliveries }) => { deliveries.markUnavailable(artifactId) })
         throw new PlatformError('ARTIFACT_UNAVAILABLE')

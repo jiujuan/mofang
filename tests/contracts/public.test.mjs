@@ -34,6 +34,8 @@ const samples = [
   [contracts.taskTimelineOperation.output, fixtures.taskTimeline],
   [contracts.createReviewOperation.input, fixtures.reviewInput],
   [contracts.createReviewOperation.output, fixtures.reviewRecord],
+  [contracts.retryDeliveryOperation.input, fixtures.retryInput],
+  [contracts.artifactProvenanceOperation.output, fixtures.provenance],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -250,4 +252,34 @@ test('agent releases expose locked profile, model policy and delivery list with 
   assert.equal(contracts.getAgentOperation.output, contracts.agentReleaseSchema)
   assert.equal(contracts.listAgentVersionsOperation.input.safeParse({ agent_id: 'researcher', limit: 2, cursor: 'research-v2' }).success, true)
   assert.equal(contracts.listAgentVersionsOperation.input.safeParse({ agent_id: 'researcher', limit: 0 }).success, false)
+})
+
+test('delivery manifests, provenance and retry keep per-turn isolation and strict inputs', () => {
+  const list = contracts.deliveryListSchema.parse(delivered)
+  assert.equal(list.turn_id, 'U-17')
+  assert.equal(list.turns.length, 1)
+  assert.equal(list.turns[0].items[0].artifacts[0].context_snapshot_id, 'SN-CTX-17')
+  const artifact = list.items[0].artifacts[0]
+  for (const missing of ['turn_id', 'execution_id', 'context_snapshot_id', 'source_message_id']) {
+    const incomplete = { ...artifact }
+    delete incomplete[missing]
+    assert.equal(contracts.artifactSchema.safeParse(incomplete).success, false)
+  }
+  assert.equal(contracts.artifactSchema.safeParse({ ...artifact, object_ref: 'private' }).object_ref, undefined)
+  assert.equal(contracts.retryDeliveryOperation.name, 'deliveries.retry')
+  assert.equal(contracts.retryDeliveryOperation.kind, 'command')
+  assert.equal(contracts.retryDeliveryOperation.idempotency, 'required')
+  const retry = contracts.retryDeliveryOperation.input
+  assert.deepEqual(retry.parse(fixtures.retryInput), fixtures.retryInput)
+  for (const bad of [
+    { ...fixtures.retryInput, failed_attempt_id: undefined }, { ...fixtures.retryInput, path: 'C:/source.txt' },
+    { ...fixtures.retryInput, owner_id: 'U-1' },
+  ]) assert.equal(retry.safeParse(bad).success, false)
+  assert.equal(contracts.artifactProvenanceOperation.name, 'deliveries.provenance')
+  assert.equal(contracts.artifactProvenanceOperation.kind, 'query')
+  assert.equal(contracts.artifactProvenanceOperation.input.safeParse({ artifact_id: 'AR-17', path: '/host' }).success, false)
+  assert.deepEqual(contracts.artifactProvenanceOperation.output.parse(fixtures.provenance), fixtures.provenance)
+  assert.equal(contracts.artifactProvenanceOperation.output.safeParse({
+    ...fixtures.provenance, source_event_type: '', input_ref_ids: ['a/b'],
+  }).success, false)
 })

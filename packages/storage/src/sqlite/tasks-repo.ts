@@ -93,7 +93,9 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       db.insert(snapshots).values(fixedSnapshots.map(snapshot => ({
         ...snapshot, schemaVersion: snapshot.schemaVersion ?? 1, executionId, sequence: 1, capturedAt: now,
       }))).run()
-      db.insert(deliveryItems).values(deliveries.map(item => ({ ...item, taskId: task.id, minCount: 1, maxCount: 1 }))).run()
+      db.insert(deliveryItems).values(deliveries.map(item => ({
+        ...item, taskId: task.id, executionId, minCount: 1, maxCount: 1,
+      }))).run()
       db.insert(events).values({
         id: eventId, sessionId, executionId, turnId, sequence: 1, taskRevision: 1, eventType: 'task.accepted', source: 'platform',
         sourceKey: eventId, payloadJson: JSON.stringify({ execution_state: 'Queued' }), occurredAt: now, receivedAt: now,
@@ -156,6 +158,11 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       }).run()
       if (turn.inputs?.length) {
         db.insert(turnInputs).values(turn.inputs.map(input => ({ ...input, turnId: turn.turn.id }))).run()
+      }
+      if (turn.deliveries?.length) {
+        db.insert(deliveryItems).values(turn.deliveries.map(item => ({
+          ...item, taskId: turn.taskId, executionId: turn.execution.id, minCount: 1, maxCount: 1,
+        }))).run()
       }
       markSessionEvent?.(turn.sessionId)
     },
@@ -323,9 +330,39 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       )).orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
     },
     deliveries(taskId) {
-      const rows = database().select({ key: deliveryItems.itemKey, required: deliveryItems.required, status: deliveryItems.status })
-        .from(deliveryItems).where(eq(deliveryItems.taskId, taskId)).orderBy(asc(deliveryItems.itemKey)).all()
+      const db = database()
+      const latest = db.select({ executionId: executions.id }).from(executions)
+        .innerJoin(turns, eq(turns.id, executions.turnId))
+        .where(eq(executions.taskId, taskId))
+        .orderBy(desc(turns.turnNo), desc(executions.createdAt)).limit(1).get()
+      if (!latest) return []
+      const rows = db.select({ key: deliveryItems.itemKey, required: deliveryItems.required, status: deliveryItems.status })
+        .from(deliveryItems).where(and(eq(deliveryItems.taskId, taskId), eq(deliveryItems.executionId, latest.executionId)))
+        .orderBy(asc(deliveryItems.itemKey)).all()
       return rows.map(row => deliverySummarySchema.parse(row))
+    },
+    markDeliveryDelivered({ taskId, executionId, turnId, sessionId, item, artifactId, now, eventId }) {
+      const db = database()
+      const currentTask = db.select().from(tasks).where(eq(tasks.id, taskId)).get()
+      const currentSession = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()
+      if (!currentTask || !currentSession) throw new Error('Missing delivery task')
+      const revision = currentTask.revision + 1
+      const sequence = currentSession.lastSequence + 1
+      const taskWrite = db.update(tasks).set({ result: 'delivered', revision, updatedAt: now })
+        .where(and(eq(tasks.id, taskId), eq(tasks.revision, currentTask.revision))).run()
+      const turnWrite = db.update(turns).set({ status: 'delivered' })
+        .where(and(eq(turns.id, turnId), eq(turns.taskId, taskId))).run()
+      const sessionWrite = db.update(sessions).set({ lastSequence: sequence })
+        .where(and(eq(sessions.id, sessionId), eq(sessions.lastSequence, currentSession.lastSequence))).run()
+      if (taskWrite.changes !== 1 || turnWrite.changes !== 1 || sessionWrite.changes !== 1) {
+        throw new Error('Stale delivery completion')
+      }
+      db.insert(events).values({
+        id: eventId, sessionId, executionId, turnId, sequence, taskRevision: revision, eventVersion: 1,
+        eventType: 'delivery.updated', source: 'collector', sourceKey: eventId,
+        payloadJson: JSON.stringify({ item, artifact_ids: [artifactId] }), occurredAt: now, receivedAt: now,
+      }).run()
+      markSessionEvent?.(sessionId)
     },
     nextQueued(after, now) {
       const boundary = after && or(gt(executions.createdAt, after.execution.createdAt),

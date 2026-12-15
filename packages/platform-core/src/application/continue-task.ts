@@ -97,6 +97,9 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
         turnId, turnNo, message, now, inputRefs: input.input_refs, artifactRefs: input.artifact_refs ?? [],
       })
       const inputs = turnInputsFor(context, row.task.id, row.task.workspaceId)
+      const turnDeliveries = deliveries.map(item => ({
+        id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item),
+      }))
       const snapshots = snapshotsFor({
         spec: { binding: resolved, selection }, context, policy: {
           profile_version_id: resolved.runtime_profile_id, model_policy_version_id: resolved.model_policy_id,
@@ -121,7 +124,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
         turn: { id: turnId, turnNo, createdAt: now },
         message,
         execution: { id: executionId, createdAt: now },
-        commandId, eventId, revision, sequence, snapshots, inputs,
+        commandId, eventId, revision, sequence, snapshots, inputs, deliveries: turnDeliveries,
       })
       return receipt
     })

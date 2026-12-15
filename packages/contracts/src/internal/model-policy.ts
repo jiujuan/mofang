@@ -30,9 +30,14 @@ export const piProfileSchema = z.strictObject({
   execution_timeout_ms: z.int().positive(),
 })
 
-export const piDeliverySpecSchema = z.tuple([
-  z.strictObject({ key: z.literal('result'), name: z.literal('result.md'), required: z.literal(true) }),
-])
+export const piDeliverySpecItemSchema = z.strictObject({
+  key: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/),
+  name: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+  required: z.boolean(),
+})
+
+export const piDeliverySpecSchema = z.array(piDeliverySpecItemSchema).min(1).max(32)
 
 export type PiProfile = z.output<typeof piProfileSchema>
 export type PiDeliverySpec = z.output<typeof piDeliverySpecSchema>
+export type PiDeliverySpecItem = z.output<typeof piDeliverySpecItemSchema>

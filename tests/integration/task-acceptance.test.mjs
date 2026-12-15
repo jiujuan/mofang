@@ -502,7 +502,7 @@ test('continuation appends one turn atomically, replays the original turn and bl
   assert.deepEqual(second.delivery_items, [{ key: 'result', required: true, status: 'pending' }])
   assert.equal(second.diagnostic_id, first.diagnostic_id)
   assert.equal(second.event_cursor.sequence, 2)
-  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
 
   env.sql(db => {
     assert.deepEqual(db.prepare('SELECT turn_no, status FROM turns ORDER BY turn_no').all(), [
@@ -564,7 +564,7 @@ test('continuation appends one turn atomically, replays the original turn and bl
   assert.deepEqual((await host.call('tasks.continue', continueInput(first, '补充要求'), metadata('continue-1'))).data, second)
   assert.equal((await host.call('tasks.continue', continueInput(first, '不同内容'), metadata('continue-1'))).error.code, 'KEY_CONFLICT')
   assert.equal(env.lookups(), probeCount)
-  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
 
   assert.equal((await host.call('tasks.continue', {
     ...continueInput(second, '再次续聊'), expected_turn_id: first.turn_id,
@@ -572,7 +572,7 @@ test('continuation appends one turn atomically, replays the original turn and bl
   assert.equal((await host.call('tasks.continue', continueInput(second, '再次续聊'), metadata('unsettled'))).error.code,
     'TURN_NOT_SETTLED')
   assert.equal(env.lookups(), probeCount)
-  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
 
   env.useProbe(async () => catalogReady)
   fakeFinish(env.sql, second)
@@ -583,7 +583,7 @@ test('continuation appends one turn atomically, replays the original turn and bl
   assert.equal(third.event_cursor.sequence, 3)
   assert.equal(third.task_result, 'pending')
   assert.equal(third.execution_state, 'Queued')
-  assert.deepEqual(env.counts(), [3, 1, 1, 3, 12, 3, 3, 1])
+  assert.deepEqual(env.counts(), [3, 1, 1, 3, 12, 3, 3, 3])
 
   env.useProbe(async () => { assert.fail('Replays must not probe') })
   assert.deepEqual((await host.call('tasks.continue', continueInput(first, '补充要求'), metadata('continue-1'))).data, second)
@@ -611,7 +611,7 @@ test('concurrent different continuations accept only one turn and same-key retri
   assert.equal(accepted.length, 1)
   assert.equal(rejected.length, 1)
   assert.equal(rejected[0].error.code, 'REVISION_CONFLICT')
-  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
   const winner = accepted[0].data
   assert.equal(winner.turn_no, 2)
   const turns = env.sql(db => db.prepare('SELECT turn_no, request_id FROM turns ORDER BY turn_no').all())
@@ -632,7 +632,7 @@ test('concurrent different continuations accept only one turn and same-key retri
   assert.deepEqual(c.data, d.data)
   assert.notEqual(c.request_id, d.request_id)
   assert.equal(c.data.turn_no, 3)
-  assert.deepEqual(env.counts(), [3, 1, 1, 3, 12, 3, 3, 1])
+  assert.deepEqual(env.counts(), [3, 1, 1, 3, 12, 3, 3, 3])
 })
 
 test('pending-confirmation and unsettled turns reject new turns without executions or start commands', async t => {
@@ -683,7 +683,7 @@ test('agent version change rejects a new continuation with VERSION_CHANGED while
   assert.equal((await host.call('tasks.continue', continueInput(second, '版本变化后'), metadata('turn-3'))).error.code,
     'VERSION_CHANGED')
   assert.equal(env.lookups(), probes)
-  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
 })
 
 test('continuation rejects forged scope, wrong session, cross-principal access and expired sessions without writes', async t => {
@@ -761,7 +761,7 @@ test('a continuation storage failure rolls back the entire turn graph and the or
   const retried = await host.call('tasks.continue', continueInput(first, '失败重试'), metadata('continue-rollback'))
   assert.equal(retried.ok, true, JSON.stringify(retried.error))
   assert.equal(retried.data.turn_no, 2)
-  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
 })
 
 test('uploaded attachments enter accepted snapshots, reject duplicate or unavailable references, and are kept while referenced', async t => {

@@ -29,9 +29,10 @@ export {
   approveSchema, rejectSchema, approvalDecisionSchema, type Approve, type Reject, type ApprovalDecision,
 } from './approvals.js'
 export {
-  deliveryListSchema, deliverySummarySchema, artifactSchema, retryDeliverySchema, deliveryAttemptSchema,
-  listDeliveriesOperation,
-  type DeliveryList, type RetryDelivery, type DeliveryAttempt,
+  deliveryListSchema, deliveryTurnSchema, deliverySummarySchema, artifactSchema, retryDeliverySchema,
+  retryDeliveryInputSchema, deliveryAttemptSchema, artifactProvenanceSchema, listDeliveriesOperation,
+  retryDeliveryOperation, artifactProvenanceOperation,
+  type DeliveryList, type DeliveryTurn, type RetryDelivery, type DeliveryAttempt, type ArtifactProvenance,
 } from './deliveries.js'
 export {
   createWorkspaceOperation, createWorkspaceRequestSchema, listWorkspacesOperation, renameWorkspaceOperation,

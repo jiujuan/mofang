@@ -6,6 +6,7 @@ import {
   continueTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
   sessionMessagesOperation, taskTimelineOperation, createReviewOperation,
   publishAgentOperation, getAgentOperation, listAgentVersionsOperation, uploadInputsOperation,
+  retryDeliveryOperation, artifactProvenanceOperation,
   operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
 import {
@@ -65,6 +66,8 @@ export function createDesktopDispatch(
       register(listAgentVersionsOperation, catalog.listAgentVersions)] : []),
     ...(artifacts ? [
       register(listDeliveriesOperation, artifacts.delivery.listDeliveries),
+      register(retryDeliveryOperation, artifacts.delivery.retryDelivery),
+      register(artifactProvenanceOperation, artifacts.delivery.provenance),
       register(desktopIssueArtifactTicket, artifacts.tickets.issue),
       register(desktopConsumeArtifactTicket, artifacts.tickets.consume),
     ] : []),

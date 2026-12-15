@@ -8,6 +8,7 @@ import { tasks } from './tasks.js'
 export const deliveryItems = sqliteTable('delivery_items', {
   id: text('id').primaryKey(),
   taskId: text('task_id').notNull().references(() => tasks.id),
+  executionId: text('execution_id').notNull().references(() => executions.id),
   itemKey: text('item_key').notNull(),
   required: integer('required', { mode: 'boolean' }).notNull(),
   minCount: integer('min_count').notNull(),
@@ -17,8 +18,10 @@ export const deliveryItems = sqliteTable('delivery_items', {
   reasonCode: text('reason_code'),
   revision: integer('revision').notNull().default(1),
 }, t => [
-  unique().on(t.taskId, t.itemKey),
+  unique().on(t.executionId, t.itemKey),
   unique().on(t.id, t.taskId),
+  unique().on(t.id, t.executionId),
+  index('delivery_items_by_execution').on(t.executionId, t.itemKey),
   check('delivery_item_status', sql`${t.status} in ('pending','checking','missing','invalid','transferring',
     'transfer_failed','verified')`),
   check('delivery_item_rule', sql`${t.required} in (0,1) and ${t.minCount} >= ${t.required}

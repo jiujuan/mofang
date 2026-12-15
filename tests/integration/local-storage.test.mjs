@@ -121,7 +121,7 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 2)
-  assert.equal(count(db, '__drizzle_migrations'), 9)
+  assert.equal(count(db, '__drizzle_migrations'), 10)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
   assert.equal(tables.length, 30)
@@ -288,7 +288,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 9)
+  assert.equal(count(db, '__drizzle_migrations'), 10)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -363,7 +363,7 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 9)
+  assert.equal(count(upgraded, '__drizzle_migrations'), 10)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
@@ -373,6 +373,7 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   assert.deepEqual(upgraded.prepare("SELECT * FROM sessions WHERE id = 'S-1'").get(), before.session)
   assert.deepEqual(upgraded.prepare("SELECT * FROM artifacts WHERE id = 'AR-1'").get(), before.artifact)
   assert.deepEqual(upgraded.prepare("SELECT * FROM delivery_attempts WHERE id = 'DA-1'").get(), before.attempt)
+  assert.equal(upgraded.prepare("SELECT execution_id FROM delivery_items WHERE id = 'DI-1'").get().execution_id, 'E-1')
   assert.deepEqual(upgraded.prepare("SELECT * FROM snapshots WHERE execution_id = 'E-1' ORDER BY id").all(), before.snapshots)
   const execution = upgraded.prepare("SELECT * FROM executions WHERE id = 'E-1'").get()
   const { turn_id: migratedTurnId, ...migratedExecution } = execution
@@ -622,8 +623,8 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
   assert.throws(() => addReceipt.run('duplicate', 'execution-1'), unique)
   assert.throws(() => addReceipt.run('invalid', 'execution-2'), foreignKey)
 
-  db.exec(`INSERT INTO delivery_items (id, task_id, item_key, required, min_count, max_count, rule_json)
-    VALUES ('item', 'task-1', 'result', 1, 1, 1, '{}')`)
+  db.exec(`INSERT INTO delivery_items (id, task_id, execution_id, item_key, required, min_count, max_count, rule_json)
+    VALUES ('item', 'task-1', 'execution-1', 'result', 1, 1, 1, '{}')`)
   const addAttempt = db.prepare(`INSERT INTO delivery_attempts (id, task_id, item_id, execution_id, source_event_id,
     source_file_id, source_ref, sha256, attempt_no, retry_of, trigger_kind, status, created_at)
     VALUES (?, 'task-1', 'item', 'execution-1', ?, 'file-1', 'source', ?, ?, ?, ?, ?, 1)`)

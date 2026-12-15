@@ -369,6 +369,33 @@
           "retry_delivery"
         ]
       }
+    ],
+    "turn_id": "U-17",
+    "turn_no": 2,
+    "turns": [
+      {
+        "turn_id": "U-17",
+        "turn_no": 2,
+        "execution_id": "E-17",
+        "task_result": "delivery_failed",
+        "runtime_outcome": "normal",
+        "execution_state": "Failed",
+        "failure_phase": "delivery",
+        "items": [
+          {
+            "item_id": "DI-17",
+            "key": "summary",
+            "required": true,
+            "status": "transfer_failed",
+            "last_attempt_id": "DA-1",
+            "reason_code": "TRANSFER_INTERRUPTED",
+            "artifacts": [],
+            "allowed_actions": [
+              "retry_delivery"
+            ]
+          }
+        ]
+      }
     ]
   },
   "retry": {
@@ -403,11 +430,58 @@
             "availability": "available",
             "expires_at": "2026-12-21T02:30:00Z",
             "source_event_id": "EV-43",
-            "agent_version_id": "table-v3"
+            "agent_version_id": "table-v3",
+            "turn_id": "U-17",
+            "execution_id": "E-17",
+            "context_snapshot_id": "SN-CTX-17",
+            "source_message_id": "M-17"
           }
         ],
         "allowed_actions": [
           "download"
+        ]
+      }
+    ],
+    "turn_id": "U-17",
+    "turn_no": 2,
+    "turns": [
+      {
+        "turn_id": "U-17",
+        "turn_no": 2,
+        "execution_id": "E-17",
+        "task_result": "delivered",
+        "runtime_outcome": "normal",
+        "execution_state": "Failed",
+        "failure_phase": "delivery",
+        "items": [
+          {
+            "item_id": "DI-17",
+            "key": "summary",
+            "required": true,
+            "status": "verified",
+            "last_attempt_id": "DA-2",
+            "reason_code": null,
+            "artifacts": [
+              {
+                "artifact_id": "AR-17",
+                "name": "summary.csv",
+                "media_type": "text/csv",
+                "size_bytes": 240,
+                "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+                "availability": "available",
+                "expires_at": "2026-12-21T02:30:00Z",
+                "source_event_id": "EV-43",
+                "agent_version_id": "table-v3",
+                "turn_id": "U-17",
+                "execution_id": "E-17",
+                "context_snapshot_id": "SN-CTX-17",
+                "source_message_id": "M-17"
+              }
+            ],
+            "allowed_actions": [
+              "download"
+            ]
+          }
         ]
       }
     ]
@@ -625,5 +699,35 @@
     "task_result": "interrupted",
     "revision": 11,
     "execution_revision": 5
+  },
+  "retryInput": {
+    "execution_id": "E-17",
+    "item_id": "DI-17",
+    "failed_attempt_id": "DA-1"
+  },
+  "provenance": {
+    "artifact_id": "AR-17",
+    "name": "summary.csv",
+    "media_type": "text/csv",
+    "size_bytes": 240,
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "availability": "available",
+    "expires_at": "2026-12-21T02:30:00Z",
+    "task_id": "T-17",
+    "session_id": "S-17",
+    "turn_id": "U-17",
+    "turn_no": 2,
+    "execution_id": "E-17",
+    "agent_version_id": "table-v3",
+    "context_snapshot_id": "SN-CTX-17",
+    "context_snapshot_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "input_ref_ids": [
+      "IN-1"
+    ],
+    "item_id": "DI-17",
+    "attempt_id": "DA-2",
+    "source_event_id": "EV-43",
+    "source_event_type": "runtime.finished",
+    "source_message_id": "M-17"
   }
 }
