@@ -1,34 +1,26 @@
-// Middle-column conversation: per-turn user messages, clarifications, progress, streamed answers and continuation input.
-import { useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, FileText, Loader2, Plus, Sparkles } from 'lucide-react'
-import type { HostFiles, PlatformClient } from '@mofang/client'
+// Middle-column conversation: per-turn user messages, clarifications, progress, streamed answers and delivery cards.
+import { useState } from 'react'
+import { ChevronDown, ChevronRight, FileText, Sparkles } from 'lucide-react'
+import type { PlatformClient } from '@mofang/client'
 import type { ArtifactPreview, TurnTimeline } from '@mofang/contracts/public'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
-import { Composer } from '../../ui/composer.js'
 import { MarkdownContent } from '../../ui/markdown.js'
 import type { MarkdownArtifact } from '../deliveries/markdown-artifact.js'
 import type { TaskDocument } from '../deliveries/use-task-document.js'
-import { AttachmentList } from '../task-create/attachment-list.js'
-import { emptyContinueDraft, prepareContinuation, shouldSendOnEnter } from '../task-create/task-intent.js'
-import { useAttachmentField } from '../task-create/use-attachment-field.js'
 import {
-  assistantContent, continuationGate, isActiveExecutionState, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel,
+  assistantContent, isActiveExecutionState, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel,
 } from './task-progress.js'
 import { useTaskTimeline } from './use-task-timeline.js'
-import type { ContinueSubmission } from './use-continue-submission.js'
 import type { useTaskDetail } from './use-tasks.js'
 
 type Detail = ReturnType<typeof useTaskDetail>
 
 interface TaskConversationProps {
   client: PlatformClient
-  files: HostFiles
-  workspaceId: string
   detail: Detail
   document: TaskDocument
   openArtifactId: string | undefined
-  continueSubmission: ContinueSubmission
   onOpenDocument(artifactId: string): void
 }
 
@@ -123,18 +115,11 @@ function turnPlaceholder(turn: TurnTimeline, executionState: string | null | und
 }
 
 export function TaskConversation({
-  client, files, workspaceId, detail, document, openArtifactId, continueSubmission, onOpenDocument,
+  client, detail, document, openArtifactId, onOpenDocument,
 }: TaskConversationProps) {
   const [thinkingOverrides, setThinkingOverrides] = useState<Record<string, boolean>>({})
-  const continueInput = useRef<HTMLTextAreaElement>(null)
   const { task, query, revoked } = detail
   const timeline = useTaskTimeline(client, task)
-  const taskId = task?.task_id
-  const draft = taskId ? continueSubmission.drafts[taskId] ?? emptyContinueDraft : emptyContinueDraft
-  const submission = taskId ? continueSubmission.submissions[taskId] : undefined
-  const attachments = useAttachmentField(files, workspaceId, draft.inputRefs, refs => {
-    if (taskId) continueSubmission.edit(taskId, { inputRefs: refs })
-  })
 
   if (!task) {
     return (
@@ -167,14 +152,6 @@ export function TaskConversation({
     : []
   const latestNo = turns.at(-1)?.turn_no
   const modelLabel = task.selected_model?.requested_route.model_label
-  const gate = continuationGate(task)
-  const prepared = prepareContinuation(task, draft)
-  const sending = submission?.state === 'sending'
-  const uncertain = submission?.state === 'uncertain'
-  const uploading = attachments.uploading
-  const canSend = gate.canSend && !!prepared.input && !sending && !uncertain && !uploading
-  const gateReason = gate.canSend ? undefined : gate.reason
-  const hint = gateReason ?? (draft.message.trim() ? ('reason' in prepared ? prepared.reason : undefined) : undefined)
 
   return (
     <article className="mx-auto w-full max-w-3xl space-y-5 px-4 py-5 sm:px-6" data-open-task={task.task_id}>
@@ -309,67 +286,6 @@ export function TaskConversation({
           </article>
         )
       })}
-
-      <section aria-label="继续对话" className="space-y-2 border-t border-border pt-4" data-continue-composer>
-        <h2 className="text-sm font-semibold">继续对话</h2>
-        {gateReason && (
-          <p role="status" className="rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground wrap-anywhere">
-            {gateReason}
-          </p>
-        )}
-        <Composer
-          id="task-continue"
-          ariaLabel="续聊输入区"
-          className="bg-transparent px-0 py-0 sm:px-0"
-          inputRef={continueInput}
-          value={draft.message}
-          placeholder="继续向助手提问或补充需求..."
-          describedBy="task-continue-hint"
-          canSubmit={canSend}
-          sending={sending}
-          onValueChange={message => continueSubmission.edit(task.task_id, { message })}
-          onSubmit={() => continueSubmission.submit(task)}
-          onKeyDown={event => {
-            if (!shouldSendOnEnter(event.nativeEvent)) return
-            event.preventDefault()
-            event.currentTarget.form?.requestSubmit()
-          }}
-          toolbar={(
-            <>
-              <button
-                type="button"
-                aria-label="添加续聊附件"
-                title={uploading ? '正在上传附件…' : '添加受控资料（csv、tsv、txt、md、json、pdf）'}
-                disabled={!gate.canSend || uploading || sending || uncertain}
-                onClick={() => void attachments.choose()}
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-foreground/70 hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {uploading ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Plus size={16} aria-hidden />}
-              </button>
-              <span className="text-xs text-muted-foreground">续聊沿用当前 Agent 与模型</span>
-            </>
-          )}
-          footer={(
-            <div className="mt-2 space-y-1 px-1">
-              <AttachmentList refs={draft.inputRefs} disabled={sending} onRemove={attachments.remove} />
-              <p id="task-continue-hint" className="text-xs text-muted-foreground wrap-anywhere">
-                {hint ?? '输入将作为下一轮发送，可追加受控资料。'}
-              </p>
-              {uploading && <p role="status" className="text-xs text-muted-foreground">正在上传附件…</p>}
-              {attachments.problem && <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">{attachments.problem.message}</p>}
-              {submission?.state === 'error' && <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">{submission.message}</p>}
-              {uncertain && (
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <p role="alert" className="wrap-anywhere">续聊受理待确认。{submission.message}</p>
-                  <Button type="button" className="px-2 py-1 text-xs" onClick={() => continueSubmission.reconcile(task.task_id)}>
-                    核对并重试原请求
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-        />
-      </section>
     </article>
   )
 }

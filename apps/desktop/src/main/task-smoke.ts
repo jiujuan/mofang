@@ -89,9 +89,17 @@ async function selectModel(ui: Ui, model: string, provider: string) {
 async function openTask(ui: Ui, goal: string, stage?: string) {
   const selectors = '[data-task-id]'
   const row = `[...document.querySelectorAll('${selectors}')].find(button => button.title === ${JSON.stringify(goal)})`
-  await ui.waitFor(stage ? `${row}?.textContent.includes(${JSON.stringify(stage)})` : row, goal + ' ' + (stage ?? ''))
+  const status = `(${row})?.querySelector('[aria-label^="状态："]')?.getAttribute('aria-label').includes(${JSON.stringify(stage)})`
+  await ui.waitFor(stage ? status : row, goal + ' ' + (stage ?? ''))
   await ui.evaluate(`${row}.click()`)
   await ui.waitFor(`document.querySelector('[data-open-task]')?.textContent.includes(${JSON.stringify(goal)})`, 'opened ' + goal)
+}
+
+// Creating another task in the current workspace swaps the shared bottom composer back from continuation to new-task mode.
+async function newTask(ui: Ui) {
+  const space = await ui.current()
+  await ui.evaluate(`document.querySelector('[data-workspace-id="${space}"]').closest('li').querySelector('button[aria-label$=" 新建任务"]').click()`)
+  await ui.waitFor("document.querySelector('#task-draft') && !document.querySelector('[data-open-task]')", 'new task composer')
 }
 
 export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnType<typeof taskSmokeFixture>, gateway: Awaited<ReturnType<typeof startTaskSmokeGateway>>) {
@@ -130,10 +138,12 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(ui.text('任务受理待确认'), 'first receipt recovery')
   await ui.clickText('核对并重试原请求')
   await openTask(ui, goals.first, '执行中')
+  await newTask(ui)
   gateway.next('hold')
   await ui.type(draft, goals.concurrent)
   await ui.key('Enter', 13)
   await openTask(ui, goals.concurrent, '执行中')
+  await newTask(ui)
   await ui.type(draft, goals.queued)
   await ui.key('Enter', 13)
   await openTask(ui, goals.queued, '排队中')
@@ -152,7 +162,6 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await openTask(ui, goals.other, '已交付')
   assert.equal(await ui.evaluate(`document.querySelector('[aria-label="回环验收空间 的任务"]').textContent.includes('自建空间任务')`), true)
   assert.deepEqual(gateway.requests, [routes[0], routes[1], routes[0]])
-  await selectModel(ui, 'Agnes 2.5 Flash', 'agnes-cn')
   await ui.waitFor(ui.text('请求模型 agnes / Agnes 3.0 Flash'), 'immutable historical route')
   const sha = createHash('sha256').update(smokeMarkdown).digest('hex')
   await ui.waitFor(`document.querySelector('[data-artifact-sha]')?.textContent === ${JSON.stringify(sha)}`, 'delivery SHA-256')
@@ -174,6 +183,8 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(ui.text('成果已另存'), 'successful export')
   assert.equal(createHash('sha256').update(await readFile(fixture.output)).digest('hex'), sha)
 
+  await newTask(ui)
+  await selectModel(ui, 'Agnes 2.5 Flash', 'agnes-cn')
   gateway.next('hold')
   await ui.type(draft, goals.stop)
   await ui.key('Enter', 13)
@@ -182,6 +193,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(ui.text('已停止'), 'confirmed runtime interrupt')
   assert.deepEqual(gateway.requests, [routes[0], routes[1], routes[0], routes[0]])
 
+  await newTask(ui)
   gateway.next('disconnect')
   await ui.type(draft, goals.disconnect)
   await ui.key('Enter', 13)
@@ -196,6 +208,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
       access: { state: 'cooldown', reason: 'rate_limited', scope: 'gateway', cooldown_until: new Date(Date.now() + 90_000).toISOString() } },
   ] as const
   for (const { response, provider, model, route, hint, access } of modelFailures) {
+    await newTask(ui)
     await selectModel(ui, model, provider)
     gateway.next(response)
     await ui.type(draft, goals[response])
@@ -203,6 +216,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     await openTask(ui, goals[response], '执行失败')
     await ui.waitFor(ui.text('模型请求失败，具体原因未确认'), 'unstructured Pi failure')
     fixture.restrictModel(route, access)
+    await newTask(ui)
     await ui.click('button[aria-label="刷新模型目录"]')
     await ui.waitFor(`document.querySelector('#task-draft-hint')?.textContent.includes(${JSON.stringify(hint)})`, response + ' model restriction')
     await ui.type(draft, '受限模型上的新问题')
@@ -306,7 +320,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   gateway.finish()
   await ui.waitFor(deliveredTurns(3, 3, 'delivered'), 'third turn delivered')
   await ui.waitFor(`!${continueSection}.textContent.includes('上一轮尚未结束')`, 'continuation gate cleared')
-  await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.textContent.includes('第 3 轮（共 3 轮）')", 'task list turn summary')
+  await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.getAttribute('data-turn-count') === '3'", 'task list turn count')
 
   window.setContentSize(956, 620)
   await ui.waitFor("innerWidth >= 952 && innerWidth <= 960 && document.querySelector('[aria-label=\"打开任务详情\"]')", 'compact task window')
@@ -327,7 +341,7 @@ export async function checkTaskWorkbenchRestart(window: BrowserWindow) {
   await ui.waitFor(ui.text('成果已通过核验'), 'reopened timeline')
   await ui.waitFor("document.querySelectorAll('[data-turn-no]').length === 3 && document.querySelector('[data-turn-no=\"2\"]')?.textContent.includes(" + JSON.stringify(followUps.attached) + ") && document.querySelector('[data-turn-no=\"3\"]')?.textContent.includes(" + JSON.stringify(followUps.gated) + ")", 'restored multi-turn conversation')
   await ui.waitFor("document.querySelectorAll('[data-delivery-turn]').length === 3 && document.querySelectorAll('[data-artifact-sha]').length === 3", 'restored per-turn deliveries')
-  await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.textContent.includes('第 3 轮（共 3 轮）')", 'restored turn summary')
+  await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.getAttribute('data-turn-count') === '3'", 'restored turn count')
   await ui.evaluate(`(() => {
     const turn = document.querySelector('[data-delivery-turn="3"]')
     const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '预览')

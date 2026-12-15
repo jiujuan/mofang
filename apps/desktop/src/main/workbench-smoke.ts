@@ -257,7 +257,7 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   assert.equal(await evaluate("localStorage.getItem('mofang:last-workspace')"), await current())
   const task = '[data-task-id][title="合成交付冒烟"]'
   await waitFor(text('未检测到 Pi，未检测到 Magpie 网关'), 'missing Pi and Magpie')
-  await waitFor(`document.querySelector(${JSON.stringify(task)})?.textContent.includes('已交付')`, 'stored delivery without Pi')
+  await waitFor(`document.querySelector(${JSON.stringify(task)})?.querySelector('[aria-label^="状态："]')?.getAttribute('aria-label').includes('已交付')`, 'stored delivery without Pi')
   await click(task)
   await waitFor(text('成果已通过核验') + " && !!document.querySelector('[data-artifact-sha]')", 'offline history and delivery evidence')
   await clickText('预览')

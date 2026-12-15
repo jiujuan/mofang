@@ -15,6 +15,7 @@ import { DocumentViewer } from '../features/deliveries/document-viewer.js'
 import { useTaskDocument } from '../features/deliveries/use-task-document.js'
 import { ExecutionSummary, TaskProgress } from '../features/task-detail/task-details.js'
 import { TaskConversation } from '../features/task-detail/task-conversation.js'
+import { TaskContinueComposer } from '../features/task-detail/task-continue-composer.js'
 import { WorkspaceTasks } from '../features/task-detail/task-list.js'
 import { RecentTasks } from '../features/task-detail/recent-tasks.js'
 import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
@@ -165,21 +166,31 @@ function Workbench({ client, files }: AppProps) {
           />
         }
         status={<WorkbenchStatus status={status} workspaces={spaces.query} onRetry={retry} />}
-        composer={
-          <TaskComposer
-            inputRef={input}
-            workspace={workspace}
-            draft={draft}
-            agents={agentStates}
-            files={files}
-            refreshing={status.connection.isFetching || status.agents.isFetching || status.runtime.isFetching || status.summarizing}
-            submission={workspaceId ? submission.submissions[workspaceId] : undefined}
-            onChange={patch => { if (workspaceId) submission.edit(workspaceId, patch) }}
-            onSubmit={data => submission.submit(data, draft.revision, navigation.current)}
-            onReconcile={() => { if (workspaceId) submission.reconcile(workspaceId) }}
-            onRefresh={refreshCatalog}
-          />
-        }
+        composer={selectedTask && workspaceId
+          ? task && (
+              <TaskContinueComposer
+                key={task.task_id}
+                files={files}
+                workspaceId={workspaceId}
+                task={task}
+                continueSubmission={continueSubmission}
+              />
+            )
+          : (
+              <TaskComposer
+                inputRef={input}
+                workspace={workspace}
+                draft={draft}
+                agents={agentStates}
+                files={files}
+                refreshing={status.connection.isFetching || status.agents.isFetching || status.runtime.isFetching || status.summarizing}
+                submission={workspaceId ? submission.submissions[workspaceId] : undefined}
+                onChange={patch => { if (workspaceId) submission.edit(workspaceId, patch) }}
+                onSubmit={data => submission.submit(data, draft.revision, navigation.current)}
+                onReconcile={() => { if (workspaceId) submission.reconcile(workspaceId) }}
+                onRefresh={refreshCatalog}
+              />
+            )}
         contextTitle={activeMarkdown ? '文档内容' : '任务详情'}
         documentOpen={!!activeMarkdown}
         revealContextSignal={revealContext}
@@ -220,11 +231,8 @@ function Workbench({ client, files }: AppProps) {
           ? (
               <TaskConversation
                 client={client}
-                files={files}
-                workspaceId={workspaceId}
                 detail={detail}
                 document={document}
-                continueSubmission={continueSubmission}
                 openArtifactId={openArtifactId}
                 onOpenDocument={artifactId => {
                   if (!task) return
