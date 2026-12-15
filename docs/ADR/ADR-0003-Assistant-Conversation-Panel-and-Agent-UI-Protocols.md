@@ -112,7 +112,7 @@ Pi RPC message_update (thinking_delta / text_delta)
 | `packages/contracts/src/internal/worker.ts`、`internal/index.ts` | 新增 `workerProgressSchema` 与 `WorkerProgress` |
 | `packages/contracts/src/public/events.ts` | 新增 `assistant.thinking`、`assistant.answer` 事件分支 |
 | `packages/runtime/src/adapters/pi-rpc/pi-execution.ts` | 捕获 `message_update` 思考/文本增量，缓冲、限流、UTF-8 切片，`message_end` 补全缺省增量，结束前 flush |
-| `packages/runtime/src/runner/pi-worker.ts`、`apps/worker/src/start-worker.ts` | 新增 `onProgress` 回调，发送带关联字段与递增 `source_key` 的 `worker.progress` |
+| `packages/runtime/src/runner/runtime-worker.ts`（原 `pi-worker.ts`）、`apps/worker/src/start-worker.ts` | 新增 `onProgress` 回调，发送带关联字段与递增 `source_key` 的 `worker.progress` |
 | `packages/platform-core/src/tasks/task-repo.ts`、`execution/execution-control.ts` | 新增 `appendContent`；`receive` 识别进度并校验后写入事件 |
 | `packages/storage/src/sqlite/tasks-repo.ts` | 实现 `appendContent`（唯一键去重、推进会话序列、不改任务修订号） |
 | `packages/react-app/src/ui/markdown.tsx` | 安全 Markdown 渲染组件 |
