@@ -15,8 +15,14 @@ export interface TaskRecord {
     updatedAt: number
   }
   session: { id: string; lastSequence: number }
+  turn: {
+    id: string
+    turnNo: number
+    status: string
+  }
   execution: {
     id: string
+    turnId: string
     state: string
     revision: number
     createdAt: number
@@ -34,6 +40,56 @@ export interface TaskRecord {
   specJson: string
   contextJson: string
   environmentJson: string
+}
+
+export interface TurnRecord {
+  id: string
+  taskId: string
+  sessionId: string
+  turnNo: number
+  requestId: string
+  status: string
+  createdAt: number
+  executionId: string | null
+}
+
+export interface MessageRecord {
+  id: string
+  sessionId: string
+  turnId: string
+  role: 'user' | 'assistant'
+  content: string
+  sequence: number
+  createdAt: number
+}
+
+export interface TurnInputRecord {
+  turnId: string
+  taskId: string
+  workspaceId: string
+  inputId: string
+  position: number
+  nameKey: string | null
+  sha256: string | null
+}
+
+export interface AcceptedTurn {
+  id: string
+  taskId: string
+  sessionId: string
+  turnNo: number
+  requestId: string
+  status?: string
+  createdAt: number
+  messages: { id: string; role: 'user' | 'assistant'; content: string; sequence: number; createdAt: number }[]
+  inputs?: {
+    taskId: string
+    workspaceId: string
+    inputId: string
+    position: number
+    nameKey?: string | null
+    sha256?: string | null
+  }[]
 }
 
 export interface ExecutionCommandRecord {
@@ -67,10 +123,14 @@ export interface AcceptedTask {
   diagnosticId: string
   acceptedAt: number
   sessionId: string
+  turnId: string
+  messageId: string
   executionId: string
   commandId: string
   eventId: string
-  snapshots: { id: string; kind: 'spec' | 'context' | 'policy' | 'environment'; contentJson: string; digest: string }[]
+  snapshots: {
+    id: string; kind: 'spec' | 'context' | 'policy' | 'environment'; schemaVersion?: number; contentJson: string; digest: string
+  }[]
   deliveries: { id: string; itemKey: string; required: true; ruleJson: string }[]
 }
 
@@ -99,7 +159,10 @@ export interface ContentEvent {
 
 export interface TasksRepo {
   add(task: AcceptedTask): void
-  findOwned(ownerId: string, taskId: string): TaskRecord | undefined
+  addTurn(turn: AcceptedTurn): void
+  turns(taskId: string): TurnRecord[]
+  messages(sessionId: string, after?: number, limit?: number): MessageRecord[]
+  findOwned(ownerId: string, taskId: string, turnId?: string): TaskRecord | undefined
   findSession(ownerId: string, sessionId: string): TaskRecord | undefined
   occupied(): TaskRecord | undefined
   eventSequence(sessionId: string, eventId: string): number | undefined

@@ -1,6 +1,6 @@
 # V02-T01 首发/续聊契约、轮次数据模型与上下文快照 v2
 
-> 计划日期 2026-12-15 · 状态 待开始 · [v0.2.0 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-15 · 状态 已实现并验证 · [v0.2.0 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 本任务可独立开始，无前置任务。
 > 追踪需求 WB-008、EX-001、EX-003、EX-015、CT-001。对应 MVP-21、MVP-22、C11。
@@ -43,9 +43,9 @@ v0.1 中 `tasks` 与 `executions` 一对一（`executions.task_id` 唯一），`
 
 ## 7. 完成标准(DoD)
 
-- [ ] 续聊契约、轮次表与迁移完成，旧单轮数据成为首轮且标识不变。
-- [ ] 上下文快照 v2 schema 与样本通过，旧 v1 样本兼容。
-- [ ] 迁移幂等，外键、`STRICT` 与索引保留。
+- [x] 续聊契约、轮次表与迁移完成，旧单轮数据成为首轮且标识不变。
+- [x] 上下文快照 v2 schema 与样本通过，旧 v1 样本兼容。
+- [x] 迁移幂等，外键、`STRICT` 与索引保留。
 
 ## 8. 验收方式
 
@@ -60,4 +60,11 @@ pnpm check
 
 ## 9. 实现记录
 
-待实施。完成后按实际结果填写实施日期、分支与提交、实际修改与关键决策、验证命令与结果、偏差与未验证项。
+| 记录项 | 实施结果 |
+|---|---|
+| 实施日期、分支和提交 | 2026-12-15，`main`，基线 `7203bfa`；按约定未自动提交。 |
+| 实际修改与关键决策 | 公共契约新增 `tasks.continue`（`task_id`、`session_id`、`expected_turn_id`、`message`、`input_refs`、可选 `artifact_refs`）与 `POST /api/v1/tasks/:task_id/turns` 的 202 映射；回执增加可选 `turn_id`/`turn_no`，任务详情增加可选 `turn_summaries`，事件增加可选 `turn_id`，运行时均填充新字段而旧 v1 样本保持可读。`taskResultSchema` 与数据库 `tasks.result`/`turns.status` 增加 `awaiting_input`。上下文快照 v2 以严格对象定义 `schema_version: 2`、历史消息引用、`input_refs`、历史产物引用与授权依据，并与 v1 组成联合读取 schema；`tasks.submit` 写入 context v2（`schema_version=2`，`authorization.basis=local_session`）。 |
+| 数据库与迁移 | 新增 `turns`、`messages`、`turn_inputs`；`executions` 增加非空 `turn_id` 及 `(turn_id,session_id,task_id)` 复合外键，移除 `task_id` 唯一约束，保留 `(turn_id,attempt_no)` 唯一与全局占用名额部分唯一索引；`events` 增加非空 `turn_id`。新增 `0003_turns_and_context_v2.sql` 重建 `tasks`/`executions`/`events` 并回填第 1 轮（`<task_id>-turn-1`）、首轮用户消息（`<turn_id>-user`，合并目标与补充说明）及 v1 context 的 `input_refs`；保留 task/session/execution/artifact 标识与交付来源。SQLite 事务内 `PRAGMA foreign_keys` 不生效，因此在 `openStorage` 迁移事务外关闭外键、结束后恢复并再次执行 `foreign_key_check`。迁移回填使用 `INSERT OR IGNORE` 与 `WHERE NOT EXISTS`，重复执行不产生重复行。 |
+| 仓储与视图 | `TasksRepo` 增加 `addTurn`、`turns`、`messages` 与按 `turnId` 查询；`findOwned`/`findSession`/列表/调度查询继续投影最新轮（`max(turn_no)`），轮次状态随执行状态投影更新；`turnSummaries` 输出 `turn_id`、`turn_no`、`status`、`execution_id`、`created_at`。 |
+| 验证命令、结果与证据 | `pnpm db:generate` 输出无待生成变更。`pnpm test:contracts` 31 项通过，覆盖 `tasks.continue` 正反例、旧 v1 样本兼容、轮次字段与 context v2 缺字段/未知字段/越界拒绝。`node --test tests/integration/local-storage.test.mjs` 9 项通过，覆盖 v0.1 库升级前后标识与来源对照、回填重放不重复、25 张表全部 `STRICT`、外键/唯一约束/索引生效、每执行一份 context 快照与轮次/消息读写。`pnpm check` 通过（lint、边界、typecheck、构建、单测 19、契约 31、集成 94）。`pnpm api:export` 生成的 OpenAPI 仅包含已显式注册的 `/health`。 |
+| 偏差、未验证项及后续处理 | `turns.status` 与 `messages.content` 采用任务书命名（数据设计文档示例为 `turns.result`/`messages.body`），后续任务通过仓储映射访问；`turn_inputs.name_key`/`sha256` 暂可空且未建 `input_refs` 外键，待 T06 引入附件表后收紧。`tasks.continue` 本任务只落契约与仓储基础，未接入应用受理、`requests.lookup`、桌面分发与 HTTP 路由（T02 范围），因此续聊幂等受理测试延后；`tasks.submit` 同键同内容/异内容行为由现有受理集成测试覆盖。桌面/IPC 流程未改动，未运行 `pnpm test:e2e:desktop`。 |

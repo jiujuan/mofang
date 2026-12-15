@@ -5,7 +5,9 @@ import { deliverySummarySchema, sessionEventSchema } from '@mofang/contracts/pub
 import type { LocalTransaction } from '@mofang/platform-core/dependencies'
 import { deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
-import { commands, executions, receipts, sessions, snapshots } from './schema/execution.js'
+import {
+  commands, executions, messages, receipts, sessions, snapshots, turnInputs, turns,
+} from './schema/execution.js'
 import { tasks } from './schema/tasks.js'
 
 const spec = alias(snapshots, 'fixed_spec')
@@ -13,6 +15,7 @@ const context = alias(snapshots, 'fixed_context')
 const environment = alias(snapshots, 'last_environment')
 const history = alias(snapshots, 'environment_history')
 const occupied = alias(executions, 'occupied')
+const latestTurn = alias(turns, 'latest_turn')
 
 const occupiedStates = sql`('Preparing','Starting','Running','WaitingApproval','Interrupting','Recovering','Unknown','NeedsAttention','Finalizing')`
 const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const
@@ -32,15 +35,18 @@ const validOrigins: Record<Parameters<LocalTransaction['tasks']['change']>[1]['s
   Succeeded: ['Finalizing'],
   Failed: ['Preparing', 'Finalizing', ...dispatched],
 }
+const currentTurnNo = sql<number>`(select max(${latestTurn.turnNo}) from ${turns} as ${sql.identifier('latest_turn')}
+  where ${latestTurn.taskId} = ${tasks.id})`
 
 export function createTasksRepo(database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void): LocalTransaction['tasks'] {
   function query() {
     return database().select({
-      task: tasks, session: sessions, execution: executions, start: commands, eventId: events.id,
+      task: tasks, session: sessions, turn: turns, execution: executions, start: commands, eventId: events.id,
       specJson: spec.contentJson, contextJson: context.contentJson, environmentJson: environment.contentJson,
     }).from(tasks)
       .innerJoin(sessions, eq(sessions.taskId, tasks.id))
-      .innerJoin(executions, eq(executions.taskId, tasks.id))
+      .innerJoin(turns, eq(turns.sessionId, sessions.id))
+      .innerJoin(executions, eq(executions.turnId, turns.id))
       .innerJoin(commands, and(eq(commands.executionId, executions.id), eq(commands.kind, 'start')))
       .innerJoin(events, and(eq(events.sessionId, sessions.id), eq(events.sequence, sessions.lastSequence)))
       .innerJoin(spec, and(eq(spec.executionId, executions.id), eq(spec.kind, 'spec'), eq(spec.sequence, 1)))
@@ -51,16 +57,25 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
   }
 
   return {
-    add({ sessionId, executionId, commandId, eventId, snapshots: fixedSnapshots, deliveries, ...task }) {
+    add({ sessionId, turnId, messageId, executionId, commandId, eventId, snapshots: fixedSnapshots, deliveries, ...task }) {
       const db = database()
       const now = task.acceptedAt
       db.insert(tasks).values({ ...task, updatedAt: now }).run()
       db.insert(sessions).values({ id: sessionId, taskId: task.id, lastSequence: 1, createdAt: now }).run()
-      db.insert(executions).values({ id: executionId, taskId: task.id, sessionId, createdAt: now }).run()
-      db.insert(snapshots).values(fixedSnapshots.map(snapshot => ({ ...snapshot, executionId, sequence: 1, capturedAt: now }))).run()
+      db.insert(turns).values({
+        id: turnId, taskId: task.id, sessionId, turnNo: 1, requestId: task.requestId, status: 'pending', createdAt: now,
+      }).run()
+      db.insert(messages).values({
+        id: messageId, sessionId, turnId, role: 'user', sequence: 1, createdAt: now,
+        content: task.instructions ? `${task.goal}\n${task.instructions}` : task.goal,
+      }).run()
+      db.insert(executions).values({ id: executionId, taskId: task.id, sessionId, turnId, createdAt: now }).run()
+      db.insert(snapshots).values(fixedSnapshots.map(snapshot => ({
+        ...snapshot, schemaVersion: snapshot.schemaVersion ?? 1, executionId, sequence: 1, capturedAt: now,
+      }))).run()
       db.insert(deliveryItems).values(deliveries.map(item => ({ ...item, taskId: task.id, minCount: 1, maxCount: 1 }))).run()
       db.insert(events).values({
-        id: eventId, sessionId, executionId, sequence: 1, taskRevision: 1, eventType: 'task.accepted', source: 'platform',
+        id: eventId, sessionId, executionId, turnId, sequence: 1, taskRevision: 1, eventType: 'task.accepted', source: 'platform',
         sourceKey: eventId, payloadJson: JSON.stringify({ execution_state: 'Queued' }), occurredAt: now, receivedAt: now,
       }).run()
       db.insert(commands).values({
@@ -68,11 +83,51 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       }).run()
       markSessionEvent?.(sessionId)
     },
-    findOwned(ownerId, taskId) {
-      return query().where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId))).get()
+    addTurn(accepted) {
+      const db = database()
+      db.insert(turns).values({
+        id: accepted.id, taskId: accepted.taskId, sessionId: accepted.sessionId, turnNo: accepted.turnNo,
+        requestId: accepted.requestId, status: accepted.status ?? 'pending', createdAt: accepted.createdAt,
+      }).run()
+      if (accepted.messages.length) {
+        db.insert(messages).values(accepted.messages.map(message => ({
+          ...message, sessionId: accepted.sessionId, turnId: accepted.id,
+        }))).run()
+      }
+      if (accepted.inputs?.length) {
+        db.insert(turnInputs).values(accepted.inputs.map(input => ({
+          turnId: accepted.id, taskId: input.taskId, workspaceId: input.workspaceId, inputId: input.inputId,
+          position: input.position, nameKey: input.nameKey ?? null, sha256: input.sha256 ?? null,
+        }))).run()
+      }
+    },
+    turns(taskId) {
+      return database().select({
+        id: turns.id, taskId: turns.taskId, sessionId: turns.sessionId, turnNo: turns.turnNo,
+        requestId: turns.requestId, status: turns.status, createdAt: turns.createdAt, executionId: executions.id,
+      }).from(turns)
+        .leftJoin(executions, and(eq(executions.turnId, turns.id), eq(executions.attemptNo, 1)))
+        .where(eq(turns.taskId, taskId)).orderBy(asc(turns.turnNo)).all()
+    },
+    messages(sessionId, after = 0, limit = 100) {
+      return database().select({
+        id: messages.id, sessionId: messages.sessionId, turnId: messages.turnId, role: messages.role,
+        content: messages.content, sequence: messages.sequence, createdAt: messages.createdAt,
+      }).from(messages)
+        .where(and(eq(messages.sessionId, sessionId), gt(messages.sequence, after)))
+        .orderBy(asc(messages.sequence)).limit(limit).all()
+        .map(message => ({ ...message, role: message.role as 'user' | 'assistant' }))
+    },
+    findOwned(ownerId, taskId, turnId) {
+      return query().where(and(
+        eq(tasks.ownerId, ownerId), eq(tasks.id, taskId),
+        turnId ? eq(turns.id, turnId) : eq(turns.turnNo, currentTurnNo),
+      )).get()
     },
     findSession(ownerId, sessionId) {
-      return query().where(and(eq(tasks.ownerId, ownerId), eq(sessions.id, sessionId))).get()
+      return query().where(and(
+        eq(tasks.ownerId, ownerId), eq(sessions.id, sessionId), eq(turns.turnNo, currentTurnNo),
+      )).get()
     },
     occupied() {
       return query().where(sql`${executions.state} in ${occupiedStates}`).get()
@@ -87,7 +142,8 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
           kind: 'event', task_revision: event.taskRevision,
           event: sessionEventSchema.parse({
             event_id: event.id, session_id: event.sessionId, execution_id: event.executionId, task_id: row.task.id,
-            sequence: event.sequence, event_version: event.eventVersion, event_type: event.eventType, source: event.source,
+            turn_id: event.turnId, sequence: event.sequence, event_version: event.eventVersion,
+            event_type: event.eventType, source: event.source,
             payload: JSON.parse(event.payloadJson), occurred_at: new Date(event.occurredAt).toISOString(),
             received_at: new Date(event.receivedAt).toISOString(),
           }),
@@ -97,8 +153,8 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       const db = database()
       const sequence = row.session.lastSequence + 1
       const inserted = db.insert(events).values({
-        id: event.id, sessionId: row.session.id, executionId: row.execution.id, sequence,
-        taskRevision: row.task.revision, eventVersion: 1, eventType: event.type, source: 'adapter',
+        id: event.id, sessionId: row.session.id, executionId: row.execution.id, turnId: row.execution.turnId,
+        sequence, taskRevision: row.task.revision, eventVersion: 1, eventType: event.type, source: 'adapter',
         sourceKey: event.sourceKey, payloadJson: event.payloadJson, occurredAt: event.occurredAt, receivedAt: event.now,
       }).onConflictDoNothing({ target: [events.sessionId, events.source, events.sourceKey] }).run()
       if (inserted.changes !== 1) return false
@@ -124,14 +180,16 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
     listOwned(ownerId, workspaceId, after, limit) {
       const boundary = after && or(lt(tasks.updatedAt, after.task.updatedAt),
         and(eq(tasks.updatedAt, after.task.updatedAt), lt(tasks.id, after.task.id)))
-      return query().where(and(eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), boundary))
-        .orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
+      return query().where(and(
+        eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), eq(turns.turnNo, currentTurnNo), boundary,
+      )).orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
     },
     listRecentOwned(ownerId, after, limit) {
       const boundary = after && or(lt(tasks.updatedAt, after.task.updatedAt),
         and(eq(tasks.updatedAt, after.task.updatedAt), lt(tasks.id, after.task.id)))
-      return query().where(and(eq(tasks.ownerId, ownerId), boundary))
-        .orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
+      return query().where(and(
+        eq(tasks.ownerId, ownerId), eq(turns.turnNo, currentTurnNo), boundary,
+      )).orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
     },
     deliveries(taskId) {
       const rows = database().select({ key: deliveryItems.itemKey, required: deliveryItems.required, status: deliveryItems.status })
@@ -185,15 +243,20 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       }
       const projection = db.update(tasks).set({ revision, result, updatedAt: now })
         .where(and(eq(tasks.id, task.id), eq(tasks.revision, task.revision))).run()
+      const turnProjection = db.update(turns).set({ status: result })
+        .where(eq(turns.id, execution.turnId)).run()
       const cursor = db.update(sessions).set({ lastSequence: sequence })
         .where(and(eq(sessions.id, session.id), eq(sessions.lastSequence, session.lastSequence))).run()
-      if ([changed, projection, cursor].some(write => write.changes !== 1)) throw new Error('Stale task transition')
+      if ([changed, projection, turnProjection, cursor].some(write => write.changes !== 1)) {
+        throw new Error('Stale task transition')
+      }
       if (state === 'Queued' && change.snapshot) {
         db.insert(snapshots).values({ ...change.snapshot, executionId: execution.id, kind: 'environment',
           sequence, capturedAt: now }).run()
       }
       db.insert(events).values({
-        id: eventId, sessionId: session.id, executionId: execution.id, sequence, taskRevision: revision,
+        id: eventId, sessionId: session.id, executionId: execution.id, turnId: execution.turnId, sequence,
+        taskRevision: revision,
         eventType: state === 'Finalizing' ? 'runtime.finished' : state === 'Succeeded' ? 'delivery.updated' : 'execution.state_changed',
         source: state === 'Finalizing' ? 'adapter' : state === 'Succeeded' ? 'collector' : 'platform', sourceKey: eventId,
         payloadJson: JSON.stringify(state === 'Finalizing' ? { outcome: change.evidence.outcome }

@@ -6,7 +6,9 @@ export { issueArtifactTicketOperation, desktopIssueArtifactTicket, desktopConsum
 export { desktopRequest, desktopReply, type DesktopRequest, type DesktopReply } from './desktop.js'
 export { modelSelectionPolicySchema, piProfileSchema, piDeliverySpecSchema, type ModelSelectionPolicy } from './model-policy.js'
 export { gatewayRouteSchema } from '../shared/fields.js'
-export { piTaskSpecSchema, taskContextSpecSchema } from './task-snapshots.js'
+export {
+  piTaskSpecSchema, taskContextSpecSchema, taskContextSpecV1Schema, taskContextSpecV2Schema,
+} from './task-snapshots.js'
 export {
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
   runtimeEvidenceSchema, workerCommandSchema, workerProgressSchema, workerReportSchema, workerResponseSchema, workerRunStateSchema,

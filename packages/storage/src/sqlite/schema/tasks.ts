@@ -36,9 +36,10 @@ export const tasks = sqliteTable('tasks', {
 }, t => [
   foreignKey({ columns: [t.requestId, t.ownerId], foreignColumns: [requests.id, requests.actorId] }),
   foreignKey({ columns: [t.workspaceId, t.ownerId], foreignColumns: [workspaces.id, workspaces.ownerId] }),
+  unique().on(t.id, t.workspaceId),
   index('tasks_recent').on(t.ownerId, t.workspaceId, t.updatedAt, t.id),
   check('task_goal', sql`length(trim(${t.goal})) between 1 and 8000`),
-  check('task_result', sql`${t.result} in ('pending','cancelled','interrupted','timed_out',
+  check('task_result', sql`${t.result} in ('pending','awaiting_input','cancelled','interrupted','timed_out',
     'execution_failed','delivery_failed','delivered')`),
   check('task_revision', sql`${t.revision} > 0`),
 ])

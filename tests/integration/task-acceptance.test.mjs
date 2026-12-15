@@ -110,26 +110,48 @@ test('parallel same-key requests share one graph and reconcile a lost receipt af
   const receipt = first.data
   assert.equal(receipt.execution_state, 'Queued')
   assert.equal(receipt.event_cursor.sequence, 1)
+  assert.equal(receipt.turn_no, 1)
+  assert.ok(receipt.turn_id)
   assert.deepEqual(receipt.delivery_items, [{ key: 'result', required: true, status: 'pending' }])
   const view = (await host.call('tasks.get', { task_id: receipt.task_id })).data
   assert.equal(view.workspace_id, host.workspace)
   assert.equal(view.session_id, receipt.session_id)
   assert.equal(view.execution_id, receipt.execution_id)
   assert.equal(view.diagnostic_id, receipt.diagnostic_id)
+  assert.equal(view.turn_id, receipt.turn_id)
+  assert.equal(view.turn_no, 1)
+  assert.equal(view.turn_summaries.length, 1)
+  assert.deepEqual({
+    turn_id: view.turn_summaries[0].turn_id, turn_no: view.turn_summaries[0].turn_no,
+    status: view.turn_summaries[0].status, execution_id: view.turn_summaries[0].execution_id,
+  }, { turn_id: receipt.turn_id, turn_no: 1, status: 'pending', execution_id: receipt.execution_id })
   assert.equal(view.selected_model.requested_route.route, cn25)
   assert.equal(view.selected_model.actual_route, null)
   assert.equal(view.goal, '原始目标')
   env.sql(db => {
-    const fixed = Object.fromEntries(db.prepare('SELECT kind, content_json, digest FROM snapshots').all().map(row => {
+    const rows = db.prepare('SELECT kind, schema_version, content_json, digest FROM snapshots').all()
+    const fixed = Object.fromEntries(rows.map(row => {
       assert.equal(row.digest, hash(row.content_json))
       return [row.kind, JSON.parse(row.content_json)]
     }))
+    assert.equal(rows.find(row => row.kind === 'context').schema_version, 2)
     assert.deepEqual(fixed.policy.profile.allowed_tools, [])
     assert.equal(fixed.policy.profile.execution_timeout_ms, 120_000)
     assert.equal(fixed.policy.deliveries[0].name, 'result.md')
+    assert.equal(fixed.context.schema_version, 2)
     assert.equal(fixed.context.actor_id, host.session.actorId)
+    assert.equal(fixed.context.authorization.basis, 'local_session')
+    assert.equal(fixed.context.authorization.actor_id, host.session.actorId)
+    assert.deepEqual(fixed.context.history_messages, [])
+    assert.deepEqual(fixed.context.input_refs, [])
+    assert.deepEqual(fixed.context.artifact_refs, [])
     assert.equal(Object.hasOwn(fixed.context, 'credentialRef'), false)
-    assert.equal(db.prepare('SELECT event_type FROM events WHERE id = ?').get(receipt.event_cursor.event_id).event_type, 'task.accepted')
+    assert.equal(db.prepare('SELECT event_type, turn_id FROM events WHERE id = ?').get(receipt.event_cursor.event_id).event_type, 'task.accepted')
+    assert.equal(db.prepare('SELECT turn_id FROM events WHERE id = ?').get(receipt.event_cursor.event_id).turn_id, receipt.turn_id)
+    assert.deepEqual(db.prepare('SELECT id, turn_no, status FROM turns').all(),
+      [{ id: receipt.turn_id, turn_no: 1, status: 'pending' }])
+    assert.deepEqual(db.prepare('SELECT turn_id, role, content, sequence FROM messages').all(),
+      [{ turn_id: receipt.turn_id, role: 'user', content: '原始目标', sequence: 1 }])
     assert.deepEqual(db.pragma('foreign_key_check'), [])
   })
   assert.equal((await host.call('tasks.submit', { ...input, goal: '不同目标' }, metadata('intent'))).error.code, 'KEY_CONFLICT')

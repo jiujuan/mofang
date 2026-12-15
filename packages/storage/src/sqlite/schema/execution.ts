@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm'
-import { check, foreignKey, index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core'
-import { tasks } from './tasks.js'
+import {
+  check, foreignKey, index, integer, primaryKey, sqliteTable, text, unique, uniqueIndex,
+} from 'drizzle-orm/sqlite-core'
+import { requests, tasks } from './tasks.js'
 
 export const sessions = sqliteTable('sessions', {
   id: text('id').primaryKey(),
@@ -13,10 +15,71 @@ export const sessions = sqliteTable('sessions', {
   check('session_sequence', sql`${t.lastSequence} >= 0 and ${t.replayFloor} between 1 and (${t.lastSequence} + 1)`),
 ])
 
+const turnStatusValues = `('pending','awaiting_input','cancelled','interrupted','timed_out',
+  'execution_failed','delivery_failed','delivered')`
+
+export const turns = sqliteTable('turns', {
+  id: text('id').primaryKey(),
+  taskId: text('task_id').notNull(),
+  sessionId: text('session_id').notNull(),
+  turnNo: integer('turn_no').notNull(),
+  requestId: text('request_id').notNull().unique().references(() => requests.id),
+  status: text('status').notNull().default('pending'),
+  createdAt: integer('created_at').notNull(),
+}, t => [
+  foreignKey({ columns: [t.sessionId, t.taskId], foreignColumns: [sessions.id, sessions.taskId] }),
+  unique().on(t.sessionId, t.turnNo),
+  unique().on(t.id, t.taskId),
+  unique().on(t.id, t.sessionId),
+  unique().on(t.id, t.sessionId, t.taskId),
+  index('turns_by_task').on(t.taskId, t.turnNo),
+  check('turn_no', sql`${t.turnNo} >= 1`),
+  check('turn_status', sql`${t.status} in ${sql.raw(turnStatusValues)}`),
+])
+
+export const messages = sqliteTable('messages', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  turnId: text('turn_id').notNull(),
+  role: text('role').notNull(),
+  content: text('content').notNull(),
+  sequence: integer('sequence').notNull(),
+  createdAt: integer('created_at').notNull(),
+}, t => [
+  foreignKey({ columns: [t.turnId, t.sessionId], foreignColumns: [turns.id, turns.sessionId] }),
+  unique().on(t.turnId, t.role),
+  unique().on(t.sessionId, t.sequence),
+  index('messages_by_session').on(t.sessionId, t.sequence),
+  check('message_role', sql`${t.role} in ('user','assistant')`),
+  check('message_sequence', sql`${t.sequence} > 0`),
+])
+
+export const turnInputs = sqliteTable('turn_inputs', {
+  turnId: text('turn_id').notNull(),
+  taskId: text('task_id').notNull(),
+  workspaceId: text('workspace_id').notNull(),
+  inputId: text('input_id').notNull(),
+  position: integer('position').notNull(),
+  nameKey: text('name_key'),
+  sha256: text('sha256'),
+}, t => [
+  primaryKey({ columns: [t.turnId, t.inputId] }),
+  unique().on(t.turnId, t.position),
+  unique().on(t.turnId, t.nameKey),
+  foreignKey({ columns: [t.turnId, t.taskId], foreignColumns: [turns.id, turns.taskId] }),
+  foreignKey({ columns: [t.taskId, t.workspaceId], foreignColumns: [tasks.id, tasks.workspaceId] }),
+  index('input_usage').on(t.inputId),
+  check('turn_input_position', sql`${t.position} >= 0`),
+  check('turn_input_name', sql`${t.nameKey} is null or length(trim(${t.nameKey})) between 1 and 255`),
+  check('turn_input_digest', sql`${t.sha256} is null or (length(${t.sha256}) = 64
+    and lower(${t.sha256}) not glob '*[^0-9a-f]*')`),
+])
+
 export const executions = sqliteTable('executions', {
   id: text('id').primaryKey(),
-  taskId: text('task_id').notNull().unique().references(() => tasks.id),
+  taskId: text('task_id').notNull().references(() => tasks.id),
   sessionId: text('session_id').notNull(),
+  turnId: text('turn_id').notNull(),
   attemptNo: integer('attempt_no').notNull().default(1),
   state: text('state').notNull().default('Queued'),
   runtimeOutcome: text('runtime_outcome'),
@@ -31,9 +94,11 @@ export const executions = sqliteTable('executions', {
   runtimeEndedAt: integer('runtime_ended_at'),
   finishedAt: integer('finished_at'),
 }, t => [
-  foreignKey({ columns: [t.sessionId, t.taskId], foreignColumns: [sessions.id, sessions.taskId] }),
+  foreignKey({ columns: [t.turnId, t.sessionId, t.taskId], foreignColumns: [turns.id, turns.sessionId, turns.taskId] }),
+  unique().on(t.turnId, t.attemptNo),
   unique().on(t.id, t.sessionId),
   unique().on(t.id, t.taskId),
+  unique().on(t.id, t.turnId),
   index('execution_queue').on(t.state, t.createdAt, t.id),
   uniqueIndex('one_occupied_execution_slot').on(sql`(1)`).where(sql`${t.state} in (
     'Preparing','Starting','Running','WaitingApproval','Interrupting','Recovering','Unknown','NeedsAttention','Finalizing')`),

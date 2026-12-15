@@ -223,3 +223,72 @@ test('Worker reports preserve source deduplication and require positive evidence
   const unknown = { state: 'unknown', last_trusted_at: null, evidence }
   assert.deepEqual(internal.workerRunStateSchema.parse(unknown), unknown)
 })
+
+test('task context v2 requires versioned history, inputs, artifacts and authorization while v1 stays readable', () => {
+  const v1 = {
+    actor_id: 'U-1', instance_id: 'I-1', workspace_id: 'W-3', auth_version: 1, security_epoch: 1, input_refs: [],
+  }
+  assert.deepEqual(internal.taskContextSpecSchema.parse(v1), v1)
+  assert.deepEqual(internal.taskContextSpecV1Schema.parse(v1), v1)
+
+  const authorization = {
+    basis: 'local_session', actor_id: 'U-1', workspace_id: 'W-3', auth_version: 1, security_epoch: 1,
+    checked_at: '2026-12-15T00:00:00Z',
+  }
+  const message = { message_id: 'M-1', turn_id: 'U-1', role: 'user', sequence: 1 }
+  const input = {
+    input_id: 'input-1', version: 1, name: 'report.csv', media_type: 'text/csv', size_bytes: 120,
+    sha256: 'a'.repeat(64), expires_at: '2026-12-20T00:00:00Z',
+  }
+  const artifact = {
+    artifact_id: 'AR-17', turn_id: 'U-1', execution_id: 'E-17', name: 'result.md', sha256: 'b'.repeat(64),
+    availability: 'available',
+  }
+  const v2 = {
+    schema_version: 2, actor_id: 'U-1', instance_id: 'I-1', workspace_id: 'W-3',
+    auth_version: 1, security_epoch: 1, history_messages: [message], input_refs: [input],
+    artifact_refs: [artifact], authorization,
+  }
+  assert.deepEqual(internal.taskContextSpecSchema.parse(v2), v2)
+  assert.deepEqual(internal.taskContextSpecV2Schema.parse(v2), v2)
+  const empty = { ...v2, history_messages: [], input_refs: [], artifact_refs: [] }
+  assert.deepEqual(internal.taskContextSpecSchema.parse(empty), empty)
+  assert.deepEqual(internal.taskContextSpecSchema.parse({
+    ...v2, input_refs: [{ ...input, sha256: 'A'.repeat(64) }],
+  }).input_refs[0].sha256, 'A'.repeat(64))
+
+  const invalid = [
+    { ...v2, schema_version: 1 }, { ...v2, schema_version: 3 }, { ...v2, schema_version: undefined },
+    { ...v2, actor_id: undefined }, { ...v2, instance_id: undefined }, { ...v2, workspace_id: undefined },
+    { ...v2, auth_version: 0 }, { ...v2, security_epoch: 0 }, { ...v2, history_messages: undefined },
+    { ...v2, input_refs: undefined }, { ...v2, artifact_refs: undefined }, { ...v2, authorization: undefined },
+    { ...v2, unknown: true }, { ...v2, authorization: { ...authorization, basis: 'client_claimed' } },
+    { ...v2, authorization: { ...authorization, actor_id: undefined } },
+    { ...v2, authorization: { ...authorization, unknown: true } },
+    { ...v2, history_messages: [{ ...message, role: 'system' }] },
+    { ...v2, history_messages: [{ ...message, sequence: 0 }] },
+    { ...v2, history_messages: [{ ...message, turn_id: undefined }] },
+    { ...v2, history_messages: [{ ...message, unknown: true }] },
+    { ...v2, input_refs: [{ ...input, version: 0 }] },
+    { ...v2, input_refs: [{ ...input, name: ' ' }] },
+    { ...v2, input_refs: [{ ...input, media_type: '' }] },
+    { ...v2, input_refs: [{ ...input, size_bytes: -1 }] },
+    { ...v2, input_refs: [{ ...input, sha256: 'xyz' }] },
+    { ...v2, input_refs: [{ ...input, expires_at: 'tomorrow' }] },
+    { ...v2, input_refs: [{ ...input, unknown: true }] },
+    { ...v2, artifact_refs: [{ ...artifact, availability: 'unknown' }] },
+    { ...v2, artifact_refs: [{ ...artifact, execution_id: undefined }] },
+    { ...v2, artifact_refs: [{ ...artifact, unknown: true }] },
+    { ...v2, history_messages: Array.from({ length: 257 }, (_, index) => ({ ...message, message_id: 'M-' + index })) },
+    { ...v2, input_refs: Array.from({ length: 33 }, (_, index) => ({ ...input, input_id: 'input-' + index })) },
+    { ...v2, artifact_refs: Array.from({ length: 65 }, (_, index) => ({ ...artifact, artifact_id: 'AR-' + index })) },
+    { ...v1, input_refs: ['input-1'] }, { ...v1, schema_version: 2 }, { ...v1, unknown: true },
+  ]
+  for (const candidate of invalid) {
+    assert.equal(internal.taskContextSpecSchema.safeParse(candidate).success, false)
+  }
+  assert.equal(internal.taskContextSpecV2Schema.safeParse(v1).success, false)
+  assert.equal(internal.taskContextSpecV1Schema.safeParse(v2).success, false)
+  assert.equal(internal.taskContextSpecSchema.safeParse({ ...v2, input_refs: [{ ...input, size_bytes: 1_000_000_001 }] }).success, false)
+  assert.equal(internal.taskContextSpecSchema.safeParse({ ...v2, history_messages: [{ ...message, sequence: 1_000_001 }] }).success, false)
+})

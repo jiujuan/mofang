@@ -1,12 +1,12 @@
 import { piTaskSpecSchema } from '@mofang/contracts/internal'
-import { queueWaitSchema, type TaskReceipt, type TaskView } from '@mofang/contracts/public'
-import type { TaskListItem, TaskRecord } from './task-repo.js'
+import { queueWaitSchema, type TaskReceipt, type TaskView, type TurnSummary } from '@mofang/contracts/public'
+import type { TaskListItem, TaskRecord, TurnRecord } from './task-repo.js'
 
 export const canCancelBeforeSend = (row: TaskRecord) => (row.execution.state === 'Queued' && row.start.phase === 'pending') ||
   (row.execution.state === 'Preparing' && row.start.phase === 'claimed')
 
 export function taskReceipt(row: TaskRecord, delivery_items: TaskReceipt['delivery_items']): TaskReceipt {
-  const { task, session, execution } = row
+  const { task, session, turn, execution } = row
   const execution_state = execution.state as TaskReceipt['execution_state']
   const actions = canCancelBeforeSend(row) || execution_state === 'Starting' || execution_state === 'Running' ? ['cancel']
     : execution_state === 'Unknown' || execution_state === 'NeedsAttention' ? ['inspect'] : []
@@ -16,7 +16,8 @@ export function taskReceipt(row: TaskRecord, delivery_items: TaskReceipt['delive
     Failed: 'closed', Interrupted: 'closed', TimedOut: 'closed', Succeeded: 'closed',
   }
   return {
-    task_id: task.id, agent_version_id: task.agentVersionId, session_id: session.id, execution_id: execution.id,
+    task_id: task.id, agent_version_id: task.agentVersionId, session_id: session.id,
+    turn_id: turn.id, turn_no: turn.turnNo, execution_id: execution.id,
     revision: task.revision, execution_state,
     task_result: task.result as TaskReceipt['task_result'],
     connection_state: connection[execution_state] ?? 'not_started',
@@ -39,10 +40,23 @@ export function taskListItem(row: TaskRecord, now: number): TaskListItem {
   }
 }
 
-export function taskView(row: TaskRecord, deliveries: TaskReceipt['delivery_items'], now: number): TaskView {
+export function turnSummaries(turns: TurnRecord[]): TurnSummary[] {
+  return turns.map(turn => ({
+    turn_id: turn.id,
+    turn_no: turn.turnNo,
+    status: turn.status as TurnSummary['status'],
+    execution_id: turn.executionId,
+    created_at: new Date(turn.createdAt).toISOString(),
+  }))
+}
+
+export function taskView(
+  row: TaskRecord, deliveries: TaskReceipt['delivery_items'], now: number, turns: TurnSummary[] = [],
+): TaskView {
   const { execution } = row
   return {
     ...taskReceipt(row, deliveries), ...taskListItem(row, now),
+    turn_summaries: turns,
     run_summary: 'Pi RPC',
     runtime_outcome: execution.runtimeOutcome as TaskView['runtime_outcome'],
     failure_phase: execution.failurePhase as TaskView['failure_phase'],

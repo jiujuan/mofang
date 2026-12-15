@@ -19,6 +19,10 @@ const samples = [
   [contracts.apiErrorSchema, fixtures.versionConflict],
   [contracts.apiErrorSchema, fixtures.accessDenied],
   [contracts.agentRunSummarySchema, fixtures.piRunSummary],
+  [contracts.continueTaskRequestSchema, fixtures.continue],
+  [contracts.taskReceiptSchema, fixtures.continueReceipt],
+  [contracts.taskViewSchema, fixtures.multiTurn],
+  [contracts.sessionFrameSchema, fixtures.finishedWithTurn],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -66,6 +70,65 @@ test('IPC envelopes distinguish successful acceptance from a denied request', ()
   assert.equal(contracts.submitTaskResponseSchema.safeParse({ ...ok, error: denied.error }).success, false)
   assert.equal(contracts.apiErrorSchema.safeParse({ ...denied.error, code: '' }).success, false)
   assert.deepEqual(contracts.apiErrorSchema.parse({ ...denied.error, stack: 'private' }), denied.error)
+})
+
+test('tasks.continue keeps the original task and session, expected turn, and rejects client overrides', () => {
+  const sample = fixtures.continue
+  assert.equal(sample.operation, 'tasks.continue')
+  assert.deepEqual(contracts.continueTaskRequestSchema.parse(sample), sample)
+  assert.deepEqual(contracts.continueTaskSchema.parse(sample.input), sample.input)
+  const { artifact_refs: artifacts, ...minimal } = sample.input
+  assert.ok(Array.isArray(artifacts))
+  assert.deepEqual(contracts.continueTaskSchema.parse(minimal), minimal)
+  for (const extra of [
+    { actor_id: 'U-1' }, { owner_id: 'U-1' }, { workspace_id: 'W-3' }, { operation: 'tasks.submit' },
+    { schema_version: 2 }, { idempotency_key: '' }, { request_id: ' ' },
+  ]) {
+    assert.equal(contracts.continueTaskRequestSchema.safeParse({ ...sample, ...extra }).success, false)
+  }
+  for (const bad of [
+    { task_id: undefined }, { session_id: undefined }, { expected_turn_id: undefined }, { message: undefined },
+    { message: '   ' }, { message: '' }, { input_refs: undefined }, { input_refs: ['C:/report.csv'] },
+    { input_refs: ['a', 'b/../c'] }, { artifact_refs: ['/host/result.md'] }, { artifact_refs: ['a:b'] },
+    { actor_id: 'U-1' }, { owner_id: 'U-1' }, { workspace_id: 'W-3' }, { private_field: true },
+  ]) {
+    assert.equal(contracts.continueTaskSchema.safeParse({ ...sample.input, ...bad }).success, false)
+  }
+  assert.equal(contracts.submitTaskRequestSchema.safeParse(sample).success, false)
+  assert.equal(contracts.continueTaskRequestSchema.safeParse(fixtures.submit).success, false)
+})
+
+test('turn receipts, task summaries and events extend v1 while old samples stay readable', () => {
+  const { receipt, queued, finished, continueReceipt, multiTurn, finishedWithTurn } = fixtures
+  assert.equal(Object.hasOwn(receipt, 'turn_id'), false)
+  assert.deepEqual(contracts.taskReceiptSchema.parse(receipt), receipt)
+  assert.equal(Object.hasOwn(queued, 'turn_summaries'), false)
+  assert.deepEqual(contracts.taskViewSchema.parse(queued), queued)
+  assert.equal(Object.hasOwn(finished.event, 'turn_id'), false)
+  assert.deepEqual(contracts.sessionFrameSchema.parse(finished), finished)
+
+  assert.equal(continueReceipt.turn_id, 'U-2')
+  assert.equal(continueReceipt.turn_no, 2)
+  assert.deepEqual(contracts.taskReceiptSchema.parse(continueReceipt), continueReceipt)
+  assert.deepEqual(contracts.taskViewSchema.parse(multiTurn).turn_summaries, multiTurn.turn_summaries)
+  assert.deepEqual(contracts.sessionFrameSchema.parse(finishedWithTurn), finishedWithTurn)
+  const emptyTurn = { turn_id: 'U-3', turn_no: 3, status: 'pending', execution_id: null, created_at: '2026-12-14T02:30:00Z' }
+  assert.deepEqual(contracts.turnSummarySchema.parse(emptyTurn), emptyTurn)
+  for (const patch of [
+    { turn_id: undefined }, { turn_no: 0 }, { turn_no: 1.5 }, { status: 'unknown' },
+    { execution_id: undefined }, { created_at: 'tomorrow' },
+  ]) {
+    assert.equal(contracts.turnSummarySchema.safeParse({ ...emptyTurn, ...patch }).success, false)
+  }
+  for (const patch of [
+    { turn_id: '' }, { turn_no: 0 }, { turn_summaries: [{ ...emptyTurn, status: 'unknown' }] },
+    { turn_summaries: 'none' },
+  ]) {
+    assert.equal(contracts.taskViewSchema.safeParse({ ...multiTurn, ...patch }).success, false)
+  }
+  assert.equal(contracts.taskReceiptSchema.safeParse({ ...continueReceipt, turn_id: '' }).success, false)
+  assert.equal(contracts.taskReceiptSchema.safeParse({ ...continueReceipt, turn_no: 0 }).success, false)
+  assert.equal(contracts.sessionFrameSchema.safeParse({ ...finishedWithTurn, event: { ...finishedWithTurn.event, turn_id: '' } }).success, false)
 })
 
 test('a v1 reader drops extra fields but rejects missing or invalid snapshot data', () => {

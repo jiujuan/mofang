@@ -27,6 +27,23 @@ export const mvpSubmitTaskSchema = submitTaskSchema.extend({
   input_refs: submitTaskSchema.shape.input_refs.max(0),
 })
 
+export const continueTaskSchema = z.strictObject({
+  task_id: idSchema,
+  session_id: idSchema,
+  expected_turn_id: idSchema,
+  message: textSchema,
+  input_refs: z.array(idSchema.regex(/^[^/\\:]+$/)),
+  artifact_refs: z.array(idSchema.regex(/^[^/\\:]+$/)).optional(),
+})
+
+export const turnSummarySchema = z.object({
+  turn_id: idSchema,
+  turn_no: z.int().positive(),
+  status: taskResultSchema,
+  execution_id: idSchema.nullable(),
+  created_at: timestampSchema,
+})
+
 export const eventCursorSchema = z.object({ event_id: idSchema, sequence: eventSequenceSchema })
 export const queueWaitSchema = z.object({
   reason: z.enum(['rate_limited', 'quota_exhausted']),
@@ -36,6 +53,8 @@ export const queueWaitSchema = z.object({
 export const taskReceiptSchema = z.object({
   task_id: idSchema,
   session_id: idSchema,
+  turn_id: idSchema.optional(),
+  turn_no: z.int().positive().optional(),
   execution_id: idSchema,
   agent_version_id: idSchema,
   revision: revisionSchema,
@@ -59,6 +78,7 @@ export const taskViewSchema = taskReceiptSchema.extend({
   updated_at: timestampSchema,
   review_summary: textSchema.nullable(),
   queue_wait: queueWaitSchema.optional(),
+  turn_summaries: z.array(turnSummarySchema).optional(),
   selected_model: z.object({
     model_binding_id: modelBindingIdSchema,
     requested_route: modelRouteSummarySchema,
@@ -71,6 +91,15 @@ export const submitTaskOperation = {
   kind: 'command',
   idempotency: 'required',
   input: submitTaskSchema,
+  output: taskReceiptSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const continueTaskOperation = {
+  name: 'tasks.continue',
+  kind: 'command',
+  idempotency: 'required',
+  input: continueTaskSchema,
   output: taskReceiptSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
@@ -90,6 +119,21 @@ export const submitTaskHttp = {
 
 export const submitTaskRequestSchema = commandRequestSchema(submitTaskOperation)
 export const submitTaskResponseSchema = operationResponseSchema(submitTaskOperation)
+
+export const continueTaskHeadersSchema = z.object({
+  'x-request-id': idSchema,
+  'idempotency-key': idSchema,
+})
+export const continueTaskHttp = {
+  operation: continueTaskOperation,
+  method: 'POST',
+  path: '/api/v1/tasks/:task_id/turns',
+  headers: continueTaskHeadersSchema,
+  successStatus: 202,
+} as const
+
+export const continueTaskRequestSchema = commandRequestSchema(continueTaskOperation)
+export const continueTaskResponseSchema = operationResponseSchema(continueTaskOperation)
 
 const taskInputSchema = z.strictObject({ task_id: idSchema })
 const taskListItemPick = {
@@ -140,8 +184,13 @@ export const cancelTaskRequestSchema = commandRequestSchema(cancelTaskOperation)
 
 export type SubmitTaskInput = OperationInput<typeof submitTaskOperation>
 export type SubmitTask = z.output<typeof submitTaskSchema>
+export type ContinueTaskInput = OperationInput<typeof continueTaskOperation>
+export type ContinueTask = z.output<typeof continueTaskSchema>
+export type TurnSummary = z.output<typeof turnSummarySchema>
 export type TaskReceipt = OperationOutput<typeof submitTaskOperation>
 export type TaskView = z.output<typeof taskViewSchema>
 export type QueueWait = z.output<typeof queueWaitSchema>
 export type SubmitTaskRequest = z.output<typeof submitTaskRequestSchema>
 export type SubmitTaskResponse = z.output<typeof submitTaskResponseSchema>
+export type ContinueTaskRequest = z.output<typeof continueTaskRequestSchema>
+export type ContinueTaskResponse = z.output<typeof continueTaskResponseSchema>

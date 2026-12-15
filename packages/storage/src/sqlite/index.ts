@@ -31,7 +31,14 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
     const db = drizzle(connection)
     // Fail before running migrations against an inconsistent database.
     checkForeignKeys(connection)
-    migrate(db, { migrationsFolder })
+    // SQLite cannot drop and rebuild referenced tables with enforcement active inside the migration transaction.
+    // Re-enable immediately after the transaction and verify every stored reference again before serving reads.
+    connection.pragma('foreign_keys = OFF')
+    try {
+      migrate(db, { migrationsFolder })
+    } finally {
+      connection.pragma('foreign_keys = ON')
+    }
     checkForeignKeys(connection)
     const isInitialized: PlatformDependencies['isInitialized'] = () =>
       db.select({ id: platformState.singleton }).from(platformState).get() !== undefined

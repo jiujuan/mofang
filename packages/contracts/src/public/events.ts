@@ -12,6 +12,7 @@ const eventBaseSchema = z.object({
   event_version: z.literal(1),
   session_id: idSchema,
   task_id: idSchema,
+  turn_id: idSchema.optional(),
   execution_id: idSchema,
   sequence: eventSequenceSchema,
   source: z.enum(['adapter', 'platform', 'collector']),

@@ -6,7 +6,7 @@ import {
 import type { LocalTransaction } from '../dependencies.js'
 import type { ExecutionControl } from '../execution/execution-control.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
-import { canCancelBeforeSend, taskListItem, taskReceipt, taskView } from '../tasks/task-view.js'
+import { canCancelBeforeSend, taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { acceptCommand } from './accept-command.js'
 import type { PiCatalog } from './pi-catalog.js'
 import { PlatformError } from './platform-error.js'
@@ -70,21 +70,31 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
       const now = clock()
       const taskId = newId()
       const sessionId = newId()
+      const turnId = newId()
+      const messageId = newId()
       const executionId = newId()
       const requestId = newId()
       const eventId = newId()
       const diagnosticId = newId()
       const receipt: TaskReceipt = {
-        task_id: taskId, session_id: sessionId, execution_id: executionId, agent_version_id: resolved.agent_version_id,
+        task_id: taskId, session_id: sessionId, turn_id: turnId, turn_no: 1,
+        execution_id: executionId, agent_version_id: resolved.agent_version_id,
         diagnostic_id: diagnosticId, event_cursor: { sequence: 1, event_id: eventId },
         execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started', revision: 1,
         approval_summary: [], allowed_actions: ['cancel'],
         delivery_items: deliveries.map(({ key, required }) => ({ key, required, status: 'pending' })),
       }
+      const authorization = {
+        basis: 'local_session', actor_id: actorId, workspace_id: input.workspace_id,
+        auth_version: session.authVersion, security_epoch: session.securityEpoch, checked_at: new Date(now).toISOString(),
+      }
       const content = {
         spec: { binding: resolved, selection },
-        context: { actor_id: actorId, instance_id: session.instanceId, workspace_id: input.workspace_id,
-          auth_version: session.authVersion, security_epoch: session.securityEpoch, input_refs: input.input_refs },
+        context: {
+          schema_version: 2, actor_id: actorId, instance_id: session.instanceId, workspace_id: input.workspace_id,
+          auth_version: session.authVersion, security_epoch: session.securityEpoch,
+          history_messages: [], input_refs: [], artifact_refs: [], authorization,
+        },
         policy: { profile, deliveries },
         environment,
       }
@@ -95,11 +105,13 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
       })
       tx.tasks.add({
         id: taskId, requestId, ownerId: actorId, workspaceId: input.workspace_id, agentVersionId: resolved.agent_version_id,
-        goal: input.goal, instructions: input.instructions ?? null, diagnosticId, acceptedAt: now, sessionId, executionId,
-        commandId: newId(), eventId,
+        goal: input.goal, instructions: input.instructions ?? null, diagnosticId, acceptedAt: now,
+        sessionId, turnId, messageId, executionId, commandId: newId(), eventId,
         snapshots: kinds.map(kind => {
           const contentJson = JSON.stringify(content[kind])
-          return { id: newId(), kind, contentJson, digest: hash(contentJson) }
+          return {
+            id: newId(), kind, schemaVersion: kind === 'context' ? 2 : 1, contentJson, digest: hash(contentJson),
+          }
         }),
         deliveries: deliveries.map(item => ({ id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item) })),
       })
@@ -120,7 +132,7 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
   const getTask = (session: LocalSession, input: OperationInput<typeof getTaskOperation>) =>
     forMember(session, (tx, actorId) => {
       const row = ownedTask(tx, actorId, input.task_id)
-      return taskView(row, tx.tasks.deliveries(row.task.id), clock())
+      return taskView(row, tx.tasks.deliveries(row.task.id), clock(), turnSummaries(tx.tasks.turns(row.task.id)))
     })
 
   return {
@@ -163,7 +175,8 @@ export function createTaskOperations(deps: WorkspaceDependencies & {
         const high_watermark = { event_id: row.eventId, sequence: row.session.lastSequence }
         const after = input.after_event_id ? tx.tasks.eventSequence(row.session.id, input.after_event_id) : 0
         const gap = (from: number, to: number): OperationOutput<typeof sessionEventsOperation> => {
-          const snapshot = taskView(row, tx.tasks.deliveries(row.task.id), clock())
+          const snapshot = taskView(row, tx.tasks.deliveries(row.task.id), clock(),
+            turnSummaries(tx.tasks.turns(row.task.id)))
           return { frames: [{ kind: 'gap', from_sequence: from, to_sequence: to,
             reason: '游标无法恢复，请使用任务快照。', snapshot }], high_watermark, next_cursor: null }
         }

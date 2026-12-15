@@ -1,11 +1,12 @@
 import { sql } from 'drizzle-orm'
 import { check, foreignKey, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core'
-import { executions } from './execution.js'
+import { executions, turns } from './execution.js'
 
 export const events = sqliteTable('events', {
   id: text('id').primaryKey(),
   sessionId: text('session_id').notNull(),
   executionId: text('execution_id').notNull(),
+  turnId: text('turn_id').notNull(),
   sequence: integer('sequence').notNull(),
   taskRevision: integer('task_revision').notNull(),
   eventVersion: integer('event_version').notNull().default(1),
@@ -17,6 +18,7 @@ export const events = sqliteTable('events', {
   receivedAt: integer('received_at').notNull(),
 }, t => [
   foreignKey({ columns: [t.executionId, t.sessionId], foreignColumns: [executions.id, executions.sessionId] }),
+  foreignKey({ columns: [t.turnId, t.sessionId], foreignColumns: [turns.id, turns.sessionId] }),
   unique().on(t.sessionId, t.sequence),
   unique().on(t.sessionId, t.source, t.sourceKey),
   unique().on(t.id, t.executionId),

@@ -121,10 +121,10 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 2)
-  assert.equal(count(db, '__drizzle_migrations'), 3)
+  assert.equal(count(db, '__drizzle_migrations'), 4)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 22)
+  assert.equal(tables.length, 25)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(db.pragma('foreign_key_check'), [])
 })
@@ -288,9 +288,159 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 3)
+  assert.equal(count(db, '__drizzle_migrations'), 4)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
+})
+
+test('migrates a v0.1 single-turn database into turn 1 while preserving identifiers, provenance and constraints', async t => {
+  const { folder, filename, setup, connect } = await profile(t)
+  const legacyMigrations = join(folder, 'legacy-v01')
+  await mkdir(join(legacyMigrations, 'meta'), { recursive: true })
+  const journal = JSON.parse(await readFile(join(migrations, 'meta', '_journal.json'), 'utf8'))
+  const legacyEntries = journal.entries.slice(0, 3)
+  await writeFile(join(legacyMigrations, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: legacyEntries }))
+  for (const { tag } of legacyEntries) {
+    await copyFile(join(migrations, tag + '.sql'), join(legacyMigrations, tag + '.sql'))
+  }
+  openStorage(filename, legacyMigrations).close()
+
+  const digest = 'a'.repeat(64)
+  const db = connect()
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U-1', 'owner', 'Owner', 'cred-1', 'active', 100);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W-1', 'U-1', '默认空间', 1, 100, 100);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A-1', 'U-1', 'draft', 100);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV-1', 'A-1', 1, 'Pi', '{}', '{}', 'digest-1', 'U-1', 100);
+    UPDATE agents SET status = 'active', current_version_id = 'AV-1' WHERE id = 'A-1';
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ-1', 'U-1', 'tasks.submit', 'key-1', 'hash-1', 'T-1', '{}', 1000);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, instructions, result,
+      diagnostic_id, revision, accepted_at, updated_at)
+      VALUES ('T-1', 'REQ-1', 'U-1', 'W-1', 'AV-1', '目标', '说明', 'delivered', 'DIAG-1', 3, 1000, 2000);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at)
+      VALUES ('S-1', 'T-1', 2, 1, 1000);
+    INSERT INTO executions (id, task_id, session_id, attempt_no, state, runtime_outcome, failure_phase,
+      revision, created_at, started_at, runtime_ended_at, finished_at)
+      VALUES ('E-1', 'T-1', 'S-1', 1, 'Succeeded', 'normal', NULL, 4, 1000, 1100, 1500, 2000);
+    INSERT INTO commands (id, execution_id, kind, dedupe_key, phase, payload_json, revision, created_at)
+      VALUES ('CMD-1', 'E-1', 'start', 'initial', 'accepted', '{}', 1, 1000);
+    INSERT INTO snapshots (id, execution_id, kind, sequence, schema_version, content_json, digest, captured_at)
+      VALUES ('SN-SPEC', 'E-1', 'spec', 1, 1, '{"binding":{},"selection":{}}', 'd1', 1000),
+        ('SN-CTX', 'E-1', 'context', 1, 1,
+          '{"actor_id":"U-1","instance_id":"I-1","workspace_id":"W-1","auth_version":1,"security_epoch":1,"input_refs":[]}',
+          'd2', 1000),
+        ('SN-ENV', 'E-1', 'environment', 1, 1, '{"runtime":"pi"}', 'd3', 1100);
+    INSERT INTO events (id, session_id, execution_id, sequence, task_revision, event_version, event_type,
+      source, source_key, payload_json, occurred_at, received_at)
+      VALUES ('EV-1', 'S-1', 'E-1', 1, 1, 1, 'task.accepted', 'platform', 'EV-1', '{"execution_state":"Queued"}', 1000, 1000),
+        ('EV-2', 'S-1', 'E-1', 2, 3, 1, 'delivery.updated', 'collector', 'EV-2',
+          '{"item":{},"artifact_ids":["AR-1"]}', 2000, 2000);
+    INSERT INTO delivery_items (id, task_id, item_key, required, min_count, max_count, rule_json, status, revision)
+      VALUES ('DI-1', 'T-1', 'result', 1, 1, 1, '{}', 'verified', 1);
+    INSERT INTO delivery_attempts (id, task_id, item_id, execution_id, source_event_id, source_file_id,
+      source_ref, sha256, attempt_no, trigger_kind, status, created_at)
+      VALUES ('DA-1', 'T-1', 'DI-1', 'E-1', 'EV-2', 'FILE-1', 'source-ref', '${digest}', 1, 'initial', 'verified', 2000);
+    INSERT INTO artifacts (id, attempt_id, execution_id, item_id, source_file_id, source_event_id, sha256,
+      name, media_type, size_bytes, object_ref, validation_json, availability, registered_at)
+      VALUES ('AR-1', 'DA-1', 'E-1', 'DI-1', 'FILE-1', 'EV-2', '${digest}', 'result.md', 'text/markdown', 12,
+        'object-1', '{}', 'available', 2000);
+  `)
+  const before = {
+    task: db.prepare("SELECT * FROM tasks WHERE id = 'T-1'").get(),
+    session: db.prepare("SELECT * FROM sessions WHERE id = 'S-1'").get(),
+    execution: db.prepare("SELECT * FROM executions WHERE id = 'E-1'").get(),
+    artifact: db.prepare("SELECT * FROM artifacts WHERE id = 'AR-1'").get(),
+    attempt: db.prepare("SELECT * FROM delivery_attempts WHERE id = 'DA-1'").get(),
+    snapshots: db.prepare("SELECT * FROM snapshots WHERE execution_id = 'E-1' ORDER BY id").all(),
+  }
+  db.close()
+
+  openStorage(filename, migrations).close()
+  openStorage(filename, migrations).close()
+
+  const upgraded = connect()
+  assert.equal(count(upgraded, '__drizzle_migrations'), 4)
+  assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
+  const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
+    table.name !== '__drizzle_migrations')
+  assert.equal(tables.length, 25)
+  assert.ok(tables.every(table => table.strict === 1))
+  assert.deepEqual(upgraded.prepare("SELECT * FROM tasks WHERE id = 'T-1'").get(), before.task)
+  assert.deepEqual(upgraded.prepare("SELECT * FROM sessions WHERE id = 'S-1'").get(), before.session)
+  assert.deepEqual(upgraded.prepare("SELECT * FROM artifacts WHERE id = 'AR-1'").get(), before.artifact)
+  assert.deepEqual(upgraded.prepare("SELECT * FROM delivery_attempts WHERE id = 'DA-1'").get(), before.attempt)
+  assert.deepEqual(upgraded.prepare("SELECT * FROM snapshots WHERE execution_id = 'E-1' ORDER BY id").all(), before.snapshots)
+  const execution = upgraded.prepare("SELECT * FROM executions WHERE id = 'E-1'").get()
+  const { turn_id: migratedTurnId, ...migratedExecution } = execution
+  assert.deepEqual(migratedExecution, before.execution)
+  assert.equal(migratedTurnId, 'T-1-turn-1')
+  assert.deepEqual(upgraded.prepare('SELECT * FROM turns ORDER BY id').all(), [{
+    id: 'T-1-turn-1', task_id: 'T-1', session_id: 'S-1', turn_no: 1, request_id: 'REQ-1',
+    status: 'delivered', created_at: 1000,
+  }])
+  assert.deepEqual(upgraded.prepare('SELECT * FROM messages ORDER BY id').all(), [{
+    id: 'T-1-turn-1-user', session_id: 'S-1', turn_id: 'T-1-turn-1', role: 'user',
+    content: '目标\n说明', sequence: 1, created_at: 1000,
+  }])
+  assert.equal(count(upgraded, 'turn_inputs'), 0)
+  assert.deepEqual(upgraded.prepare('SELECT id, turn_id, sequence, payload_json FROM events ORDER BY sequence').all(), [
+    { id: 'EV-1', turn_id: 'T-1-turn-1', sequence: 1, payload_json: '{"execution_state":"Queued"}' },
+    { id: 'EV-2', turn_id: 'T-1-turn-1', sequence: 2, payload_json: '{"item":{},"artifact_ids":["AR-1"]}' },
+  ])
+  const indexes = new Set(upgraded.prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+    .all().map(row => row.name))
+  for (const name of [
+    'turns_by_task', 'turns_session_id_turn_no_unique', 'messages_by_session', 'input_usage',
+    'one_occupied_execution_slot', 'execution_queue', 'executions_turn_id_attempt_no_unique',
+    'one_fixed_snapshot', 'tasks_recent', 'events_session_id_sequence_unique',
+  ]) assert.equal(indexes.has(name), true, name)
+
+  // Replaying the migration backfills must not duplicate turns, messages or inputs.
+  const migrationSql = await readFile(
+    fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/0003_turns_and_context_v2.sql', import.meta.url)), 'utf8')
+  const backfills = migrationSql.split('--> statement-breakpoint')
+    .map(statement => statement.trim())
+    .filter(statement => /^INSERT OR IGNORE INTO `(turns|messages|turn_inputs)`/.test(statement))
+  assert.equal(backfills.length, 3)
+  for (const statement of backfills) upgraded.exec(statement)
+  assert.equal(count(upgraded, 'turns'), 1)
+  assert.equal(count(upgraded, 'messages'), 1)
+  assert.equal(count(upgraded, 'turn_inputs'), 0)
+
+  const unique = { code: 'SQLITE_CONSTRAINT_UNIQUE' }
+  const foreignKey = { code: 'SQLITE_CONSTRAINT_FOREIGNKEY' }
+  assert.throws(() => upgraded.prepare(`INSERT INTO turns (id, task_id, session_id, turn_no, request_id, created_at)
+    VALUES ('turn-dup', 'T-1', 'S-1', 1, 'REQ-1', 1)`).run(), unique)
+  assert.throws(() => upgraded.prepare(`INSERT INTO messages (id, session_id, turn_id, role, content, sequence, created_at)
+    VALUES ('message-dup', 'S-1', 'T-1-turn-1', 'user', 'x', 3, 1)`).run(), unique)
+  assert.throws(() => upgraded.prepare(`INSERT INTO executions (id, task_id, session_id, turn_id, state, created_at)
+    VALUES ('E-2', 'T-1', 'S-1', 'T-1-turn-1', 'Queued', 1)`).run(), unique)
+  assert.throws(() => upgraded.prepare(`INSERT INTO events (id, session_id, execution_id, turn_id, sequence, task_revision,
+    event_type, source, source_key, payload_json, occurred_at, received_at)
+    VALUES ('EV-3', 'S-1', 'E-1', 'missing-turn', 3, 1, 'file', 'collector', 'file-1', '{}', 1, 1)`).run(), foreignKey)
+  upgraded.close()
+
+  const host = setup()
+  const read = host.storage.transaction(tx => {
+    const row = tx.tasks.findOwned('U-1', 'T-1')
+    return {
+      turnId: row.turn.id,
+      turnNo: row.turn.turnNo,
+      executionId: row.execution.id,
+      turns: tx.tasks.turns('T-1').map(turn => [turn.id, turn.turnNo, turn.executionId]),
+      messages: tx.tasks.messages('S-1').map(message => [message.id, message.role, message.content]),
+    }
+  })
+  assert.deepEqual(read, {
+    turnId: 'T-1-turn-1', turnNo: 1, executionId: 'E-1',
+    turns: [['T-1-turn-1', 1, 'E-1']],
+    messages: [['T-1-turn-1-user', 'user', '目标\n说明']],
+  })
+  host.storage.close()
 })
 
 test('business tables enforce ownership, scheduling, deduplication, and delivery provenance', async t => {
@@ -336,11 +486,58 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
   addTask.run('task-2', 'request-2', actorId, workspaceId, 'diag-2')
   db.exec(`INSERT INTO sessions (id, task_id, created_at) VALUES ('session-1', 'task-1', 1), ('session-2', 'task-2', 1)`)
 
-  const addExecution = db.prepare('INSERT INTO executions (id, task_id, session_id, state, created_at) VALUES (?, ?, ?, ?, 1)')
-  addExecution.run('execution-1', 'task-1', 'session-1', 'Running')
-  assert.throws(() => addExecution.run('duplicate', 'task-1', 'session-1', 'Queued'), unique)
-  assert.throws(() => addExecution.run('invalid', 'task-2', 'session-1', 'Queued'), foreignKey)
-  addExecution.run('execution-2', 'task-2', 'session-2', 'Queued')
+  addRequest.run('request-3', actorId, 'intent-3', 'task-1')
+  addRequest.run('request-4', actorId, 'intent-4', 'task-1')
+  const addTurn = db.prepare(`INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, 1)`)
+  assert.throws(() => addTurn.run('turn-invalid', 'task-2', 'session-1', 1, 'request-2', 'pending'), foreignKey)
+  assert.throws(() => addTurn.run('turn-invalid', 'task-1', 'session-1', 1, 'missing-request', 'pending'), foreignKey)
+  assert.throws(() => addTurn.run('turn-invalid', 'task-1', 'session-1', 0, 'request-1', 'pending'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addTurn.run('turn-invalid', 'task-1', 'session-1', 1, 'request-1', 'unknown'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  addTurn.run('turn-1', 'task-1', 'session-1', 1, 'request-1', 'pending')
+  addTurn.run('turn-2', 'task-2', 'session-2', 1, 'request-2', 'pending')
+  addTurn.run('turn-1b', 'task-1', 'session-1', 2, 'request-3', 'pending')
+  assert.throws(() => addTurn.run('turn-duplicate', 'task-1', 'session-1', 1, 'other-request', 'pending'), unique)
+  assert.throws(() => addTurn.run('turn-duplicate', 'task-1', 'session-1', 2, 'other-request', 'pending'), unique)
+
+  const addMessage = db.prepare(`INSERT INTO messages (id, session_id, turn_id, role, content, sequence, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, 1)`)
+  assert.throws(() => addMessage.run('message-invalid', 'session-1', 'turn-2', 'user', 'x', 1), foreignKey)
+  assert.throws(() => addMessage.run('message-invalid', 'session-1', 'turn-1', 'system', 'x', 1),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addMessage.run('message-invalid', 'session-1', 'turn-1', 'user', 'x', 0),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  addMessage.run('message-1', 'session-1', 'turn-1', 'user', 'Goal', 1)
+  addMessage.run('message-2', 'session-1', 'turn-1', 'assistant', 'Answer', 2)
+  addMessage.run('message-3', 'session-1', 'turn-1b', 'user', 'Follow up', 3)
+  assert.throws(() => addMessage.run('message-dup', 'session-1', 'turn-1', 'user', 'x', 4), unique)
+  assert.throws(() => addMessage.run('message-dup', 'session-1', 'turn-1b', 'user', 'x', 1), unique)
+
+  const digest = 'a'.repeat(64)
+  const addInput = db.prepare(`INSERT INTO turn_inputs (turn_id, task_id, workspace_id, input_id, position, name_key, sha256)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`)
+  assert.throws(() => addInput.run('turn-2', 'task-1', workspaceId, 'input-1', 0, null, null), foreignKey)
+  assert.throws(() => addInput.run('turn-1', 'task-1', 'other-space', 'input-1', 0, null, null), foreignKey)
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-1', -1, null, null),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-1', 0, null, 'not-a-digest'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  addInput.run('turn-1', 'task-1', workspaceId, 'input-1', 0, 'report.csv', digest)
+  addInput.run('turn-1', 'task-1', workspaceId, 'input-2', 1, 'other.csv', digest)
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-3', 0, null, null), unique)
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-3', 2, 'report.csv', null), unique)
+
+  const addExecution = db.prepare(`INSERT INTO executions (id, task_id, session_id, turn_id, state, created_at)
+    VALUES (?, ?, ?, ?, ?, 1)`)
+  addExecution.run('execution-1', 'task-1', 'session-1', 'turn-1', 'Running')
+  assert.throws(() => addExecution.run('duplicate', 'task-1', 'session-1', 'turn-1', 'Queued'), unique)
+  assert.throws(() => addExecution.run('invalid', 'task-2', 'session-1', 'turn-2', 'Queued'), foreignKey)
+  assert.throws(() => addExecution.run('invalid', 'task-1', 'session-1', 'turn-2', 'Queued'), foreignKey)
+  addExecution.run('execution-2', 'task-2', 'session-2', 'turn-2', 'Queued')
+  // A task is no longer one-to-one with executions: each turn owns its own execution attempt.
+  addExecution.run('execution-1b', 'task-1', 'session-1', 'turn-1b', 'Succeeded')
   const occupy = db.prepare("UPDATE executions SET state = ? WHERE id = 'execution-2'")
   for (const state of ['Starting', 'Recovering', 'Unknown', 'NeedsAttention', 'Finalizing']) {
     assert.throws(() => occupy.run(state), unique)
@@ -348,13 +545,22 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
   db.exec("UPDATE executions SET state = 'Succeeded' WHERE id = 'execution-1'")
   occupy.run('Recovering')
 
-  const addEvent = db.prepare(`INSERT INTO events (id, session_id, execution_id, sequence, task_revision, event_type,
-    source, source_key, payload_json, occurred_at, received_at) VALUES (?, ?, ?, ?, 1, 'file', 'collector', ?, '{}', 1, 1)`)
-  addEvent.run('event-1', 'session-1', 'execution-1', 1, 'file-1')
-  addEvent.run('event-2', 'session-2', 'execution-2', 1, 'file-1')
-  assert.throws(() => addEvent.run('duplicate', 'session-1', 'execution-1', 1, 'another'), unique)
-  assert.throws(() => addEvent.run('duplicate', 'session-1', 'execution-1', 2, 'file-1'), unique)
-  assert.throws(() => addEvent.run('invalid', 'session-1', 'execution-2', 2, 'another'), foreignKey)
+  const addSnapshot = db.prepare(`INSERT INTO snapshots (id, execution_id, kind, sequence, schema_version, content_json, digest, captured_at)
+    VALUES (?, ?, ?, 1, ?, '{}', 'digest', 1)`)
+  addSnapshot.run('snapshot-spec-1', 'execution-1', 'spec', 1)
+  addSnapshot.run('snapshot-context-1', 'execution-1', 'context', 2)
+  addSnapshot.run('snapshot-context-1b', 'execution-1b', 'context', 2)
+  assert.throws(() => addSnapshot.run('snapshot-context-dup', 'execution-1', 'context', 2), unique)
+  addSnapshot.run('snapshot-context-2', 'execution-2', 'context', 2)
+
+  const addEvent = db.prepare(`INSERT INTO events (id, session_id, execution_id, turn_id, sequence, task_revision, event_type,
+    source, source_key, payload_json, occurred_at, received_at) VALUES (?, ?, ?, ?, ?, 1, 'file', 'collector', ?, '{}', 1, 1)`)
+  addEvent.run('event-1', 'session-1', 'execution-1', 'turn-1', 1, 'file-1')
+  addEvent.run('event-2', 'session-2', 'execution-2', 'turn-2', 1, 'file-1')
+  assert.throws(() => addEvent.run('duplicate', 'session-1', 'execution-1', 'turn-1', 1, 'another'), unique)
+  assert.throws(() => addEvent.run('duplicate', 'session-1', 'execution-1', 'turn-1', 2, 'file-1'), unique)
+  assert.throws(() => addEvent.run('invalid', 'session-1', 'execution-2', 'turn-2', 2, 'another'), foreignKey)
+  assert.throws(() => addEvent.run('invalid', 'session-1', 'execution-1', 'turn-2', 2, 'another'), foreignKey)
 
   const addCommand = db.prepare(`INSERT INTO commands (id, execution_id, kind, dedupe_key, payload_json, created_at)
     VALUES (?, 'execution-1', 'start', ?, '{}', 1)`)
@@ -368,7 +574,6 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
 
   db.exec(`INSERT INTO delivery_items (id, task_id, item_key, required, min_count, max_count, rule_json)
     VALUES ('item', 'task-1', 'result', 1, 1, 1, '{}')`)
-  const digest = 'a'.repeat(64)
   const addAttempt = db.prepare(`INSERT INTO delivery_attempts (id, task_id, item_id, execution_id, source_event_id,
     source_file_id, source_ref, sha256, attempt_no, retry_of, trigger_kind, status, created_at)
     VALUES (?, 'task-1', 'item', 'execution-1', ?, 'file-1', 'source', ?, ?, ?, ?, ?, 1)`)
@@ -383,5 +588,18 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
   assert.throws(() => addArtifact.run('invalid', 'retry', 'b'.repeat(64), 'object-1'), foreignKey)
   addArtifact.run('artifact', 'retry', digest, 'object-1')
   assert.throws(() => addArtifact.run('duplicate', 'initial', digest, 'object-2'), unique)
+
+  storage.transaction(tx => {
+    tx.tasks.addTurn({
+      id: 'turn-3', taskId: 'task-1', sessionId: 'session-1', turnNo: 3, requestId: 'request-4', createdAt: 2,
+      messages: [{ id: 'message-4', role: 'user', content: 'Third turn', sequence: 4, createdAt: 2 }],
+      inputs: [{ taskId: 'task-1', workspaceId, inputId: 'input-4', position: 0, nameKey: 'third.csv', sha256: digest }],
+    })
+  })
+  assert.deepEqual(storage.transaction(tx => tx.tasks.turns('task-1').map(turn => [turn.turnNo, turn.executionId])),
+    [[1, 'execution-1'], [2, 'execution-1b'], [3, null]])
+  assert.deepEqual(storage.transaction(tx => tx.tasks.messages('session-1', 3).map(message => [message.id, message.sequence])),
+    [['message-4', 4]])
+  assert.equal(count(db, 'turn_inputs'), 3)
   assert.deepEqual(db.pragma('foreign_key_check'), [])
 })
