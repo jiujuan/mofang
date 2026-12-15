@@ -30,6 +30,19 @@ export const piProfileSchema = z.strictObject({
   execution_timeout_ms: z.int().positive(),
 })
 
+export const codexProfileSchema = z.strictObject({
+  schema_version: z.literal(1),
+  runtime: z.literal('codex'),
+  gateway: z.literal('magpie'),
+  supports_interrupt: z.literal(true),
+  approval_mode: z.literal('none'),
+  allowed_tools: z.tuple([]),
+  network: z.literal('gateway_only'),
+  execution_timeout_ms: z.int().positive(),
+})
+
+export const runtimeProfileSchema = z.discriminatedUnion('runtime', [piProfileSchema, codexProfileSchema])
+
 export const piDeliverySpecItemSchema = z.strictObject({
   key: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/),
   name: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
@@ -39,5 +52,7 @@ export const piDeliverySpecItemSchema = z.strictObject({
 export const piDeliverySpecSchema = z.array(piDeliverySpecItemSchema).min(1).max(32)
 
 export type PiProfile = z.output<typeof piProfileSchema>
+export type CodexProfile = z.output<typeof codexProfileSchema>
+export type RuntimeProfile = z.output<typeof runtimeProfileSchema>
 export type PiDeliverySpec = z.output<typeof piDeliverySpecSchema>
 export type PiDeliverySpecItem = z.output<typeof piDeliverySpecItemSchema>

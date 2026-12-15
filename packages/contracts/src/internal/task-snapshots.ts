@@ -1,11 +1,12 @@
 import { z } from 'zod/v4'
 import { gatewayRouteSchema, idSchema, modelIdSchema, revisionSchema, sha256Schema, stableIdSchema, timestampSchema } from '../shared/fields.js'
 import { modelRouteSummarySchema } from '../public/agents.js'
+import { runtimeKindSchema } from './runtime.js'
 
 export const piTaskSpecSchema = z.strictObject({
   binding: z.strictObject({
     agent_id: idSchema, agent_version_id: idSchema, model_binding_id: stableIdSchema,
-    runtime: z.literal('pi'), runtime_profile_id: stableIdSchema, model_policy_id: stableIdSchema,
+    runtime: runtimeKindSchema, runtime_profile_id: stableIdSchema, model_policy_id: stableIdSchema,
     provider: stableIdSchema, model: modelIdSchema, route: gatewayRouteSchema,
   }),
   selection: modelRouteSummarySchema,
@@ -72,9 +73,34 @@ export const taskContextSpecV2Schema = z.strictObject({
 
 export const taskContextSpecSchema = z.union([taskContextSpecV2Schema, taskContextSpecV1Schema])
 
+// Engine-independent, immutable view consumed by adapters (T03 -> T10). Bodies are already filtered;
+// snapshots carry only references and metadata, never credentials or host paths.
+const contextViewMessageSchema = z.strictObject({
+  message_id: idSchema,
+  turn_id: idSchema,
+  role: z.enum(['user', 'assistant']),
+  sequence: z.int().positive().max(1_000_000),
+  content: z.string().max(1024 * 1024),
+})
+
+export const turnContextViewSchema = z.strictObject({
+  schema_version: z.union([z.literal(1), z.literal(2)]),
+  turn_id: idSchema,
+  turn_no: z.int().positive(),
+  snapshot: taskContextSpecSchema,
+  snapshot_digest: sha256Schema,
+  messages: z.array(contextViewMessageSchema).max(512),
+  current_message_id: idSchema,
+  input_refs: z.array(contextInputRefSchema).max(taskContextLimits.inputRefs),
+  artifact_refs: z.array(contextArtifactRefSchema).max(taskContextLimits.artifactRefs),
+  authorization: contextAuthorizationSchema.nullable(),
+})
+
 export type TaskContextMessageRef = z.output<typeof contextMessageRefSchema>
 export type TaskContextInputRef = z.output<typeof contextInputRefSchema>
 export type TaskContextArtifactRef = z.output<typeof contextArtifactRefSchema>
 export type TaskContextAuthorization = z.output<typeof contextAuthorizationSchema>
 export type TaskContextSpecV2 = z.output<typeof taskContextSpecV2Schema>
 export type TaskContextSpec = z.output<typeof taskContextSpecSchema>
+export type TurnContextView = z.output<typeof turnContextViewSchema>
+export type ContextViewMessage = z.output<typeof contextViewMessageSchema>

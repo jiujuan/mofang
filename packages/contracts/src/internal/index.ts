@@ -5,18 +5,29 @@ export {
 export { issueArtifactTicketOperation, desktopIssueArtifactTicket, desktopConsumeArtifactTicket } from './artifact-ticket.js'
 export { desktopRequest, desktopReply, type DesktopRequest, type DesktopReply } from './desktop.js'
 export {
-  modelSelectionPolicySchema, piProfileSchema, piDeliverySpecSchema, piDeliverySpecItemSchema,
-  type ModelSelectionPolicy, type PiProfile, type PiDeliverySpec, type PiDeliverySpecItem,
+  modelSelectionPolicySchema, piProfileSchema, codexProfileSchema, runtimeProfileSchema, piDeliverySpecSchema,
+  piDeliverySpecItemSchema,
+  type CodexProfile, type ModelSelectionPolicy, type PiProfile, type RuntimeProfile, type PiDeliverySpec,
+  type PiDeliverySpecItem,
 } from './model-policy.js'
+export {
+  capabilityStateSchema, healthStateSchema, requiredRuntimeCapabilities, runtimeCapabilitiesSchema,
+  runtimeCompatibilityMatrix, runtimeEngineSchema, runtimeKindSchema, runtimeMatrixByKind, runtimeProbeInfoSchema,
+  versionTextSchema,
+  type CapabilityState, type HealthState, type RequiredRuntimeCapability, type RuntimeCapabilities, type RuntimeEngine,
+  type RuntimeKind, type RuntimeProbeInfo,
+} from './runtime.js'
 export { gatewayRouteSchema } from '../shared/fields.js'
 export {
   piTaskSpecSchema, taskContextSpecSchema, taskContextSpecV1Schema, taskContextSpecV2Schema,
-  TASK_CONTEXT_SCHEMA_VERSION, taskContextLimits,
-  type TaskContextArtifactRef, type TaskContextAuthorization, type TaskContextInputRef,
-  type TaskContextMessageRef, type TaskContextSpec, type TaskContextSpecV2,
+  turnContextViewSchema, TASK_CONTEXT_SCHEMA_VERSION, taskContextLimits,
+  type ContextViewMessage, type TaskContextArtifactRef, type TaskContextAuthorization, type TaskContextInputRef,
+  type TaskContextMessageRef, type TaskContextSpec, type TaskContextSpecV2, type TurnContextView,
 } from './task-snapshots.js'
 export {
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
-  runtimeEvidenceSchema, workerCommandSchema, workerProgressSchema, workerReportSchema, workerResponseSchema, workerRunStateSchema,
-  type PiCatalogProbe, type RuntimeEvidence, type WorkerCommand, type WorkerProgress, type WorkerReport, type WorkerResponse, type WorkerRunState,
+  runtimeEnginesProbeSchema, runtimeEvidenceSchema, runtimeProbeSchema, workerCommandSchema, workerProgressSchema,
+  workerReportSchema, workerResponseSchema, workerRunStateSchema,
+  type PiCatalogProbe, type RuntimeCatalogProbe, type RuntimeEvidence, type RuntimeProbeContract, type WorkerCommand, type WorkerProgress,
+  type WorkerReport, type WorkerResponse, type WorkerRunState,
 } from './worker.js'

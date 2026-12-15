@@ -1,5 +1,7 @@
 import { z } from 'zod/v4'
 import { gatewayRouteSchema, revisionSchema, stableIdSchema, textSchema, timestampSchema } from '../shared/fields.js'
+import { runtimeKindSchema, runtimeProbeInfoFields } from './runtime.js'
+import { turnContextViewSchema } from './task-snapshots.js'
 
 const correlation = {
   version: z.literal(1),
@@ -9,12 +11,13 @@ const correlation = {
 const execution = { execution_id: stableIdSchema, revision: revisionSchema }
 const executionRef = { ...correlation, ...execution }
 const startPlanSchema = z.strictObject({
-  runtime: z.literal('pi'),
+  runtime: runtimeKindSchema,
   runtime_profile_id: stableIdSchema,
   model_binding_id: stableIdSchema,
   route: gatewayRouteSchema,
   goal: z.string().trim().min(1).max(8000),
   instructions: z.string().optional(),
+  context: turnContextViewSchema.optional(),
 })
 
 export const workerCommandSchema = z.discriminatedUnion('command', [
@@ -33,8 +36,8 @@ export const workerCommandSchema = z.discriminatedUnion('command', [
 
 const responseFields = { ...correlation, kind: z.literal('worker.response') }
 export const runtimeProbeSchema = z.discriminatedUnion('status', [
-  z.strictObject({ status: z.literal('ready'), version: z.string().regex(/^\d+\.\d+\.\d+$/) }),
-  z.strictObject({ status: z.literal(['missing', 'incompatible', 'unavailable']) }),
+  z.strictObject({ status: z.literal('ready'), version: z.string().regex(/^\d+\.\d+\.\d+$/), ...runtimeProbeInfoFields }),
+  z.strictObject({ status: z.literal(['missing', 'incompatible', 'unavailable']), ...runtimeProbeInfoFields }),
 ])
 export const gatewayProbeSchema = z.discriminatedUnion('status', [
   z.strictObject({
@@ -49,10 +52,16 @@ export const gatewayProbeSchema = z.discriminatedUnion('status', [
       'catalog_unavailable', 'unsupported_version', 'worker_unavailable']),
   }),
 ])
-export type PiCatalogProbe = {
+export const runtimeEnginesProbeSchema = z.strictObject({
+  pi: runtimeProbeSchema.optional(),
+  codex: runtimeProbeSchema.optional(),
+})
+export type RuntimeCatalogProbe = {
   runtime: z.output<typeof runtimeProbeSchema>
   gateway: z.output<typeof gatewayProbeSchema>
+  engines?: z.output<typeof runtimeEnginesProbeSchema>
 }
+export type PiCatalogProbe = RuntimeCatalogProbe
 const responseFailure = {
   ok: z.literal(false),
   code: z.enum(['not_available', 'invalid_state', 'stale_revision', 'execution_mismatch', 'runtime_error']),
@@ -129,7 +138,7 @@ export const workerResponseSchema = z.union([
   failureWithRun,
   z.strictObject({
     ...responseFields, ok: z.literal(true), command: z.literal('probe'),
-    runtime: runtimeProbeSchema, gateway: gatewayProbeSchema.optional(),
+    runtime: runtimeProbeSchema, gateway: gatewayProbeSchema.optional(), engines: runtimeEnginesProbeSchema.optional(),
   }),
   z.strictObject({
     ...responseFields, ...execution, ok: z.literal(true),
@@ -150,11 +159,13 @@ export const workerReportSchema = z.strictObject({
   occurred_at: timestampSchema,
   run: workerRunStateSchema,
   diagnostics: workerDiagnostics,
+  native_session_id: z.string().trim().min(1).max(512).optional(),
 })
 
 export type WorkerCommand = z.output<typeof workerCommandSchema>
 export type WorkerResponse = z.output<typeof workerResponseSchema>
 export type WorkerReport = z.output<typeof workerReportSchema>
+export type RuntimeProbeContract = z.output<typeof runtimeProbeSchema>
 export type WorkerProgress = z.output<typeof workerProgressSchema>
 export type RuntimeEvidence = z.output<typeof runtimeEvidenceSchema>
 export type WorkerRunState = z.output<typeof workerRunStateSchema>
