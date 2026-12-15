@@ -24,12 +24,14 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     inspectTask: input => unwrap(bridge.inspectTask(input)),
     listSessionEvents: readEvents,
     listDeliveries: input => unwrap(bridge.listDeliveries(input)),
+    chooseAndUpload: workspaceId => unwrap(bridge.chooseAndUpload(workspaceId)),
     previewArtifact: input => unwrap(bridge.previewArtifact(input)),
     copyArtifact: input => unwrap(bridge.copyArtifact(input)),
     saveArtifactAs: input => unwrap(bridge.saveArtifactAs(input)),
     watchSession: createSessionWatcher(readEvents, bridge.onSessionChanged),
     createWorkspace: (input, metadata) => unwrap(bridge.createWorkspace(input, metadata)),
     renameWorkspace: (input, metadata) => unwrap(bridge.renameWorkspace(input, metadata)),
+    uploadInputs: (input, metadata) => unwrap(bridge.uploadInputs(input, metadata)),
     lookupRequest: input => unwrap(bridge.lookupRequest(input)),
   }
 }

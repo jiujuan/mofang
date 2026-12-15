@@ -4,7 +4,7 @@ import {
   listWorkspacesOperation, lookupRequestOperation,
   cancelTaskOperation, continueTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, recentTasksOperation, sessionEventsOperation, submitTaskOperation,
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
-  renameWorkspaceOperation, type ApiError,
+  inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation, type ApiError,
 } from '@mofang/contracts/public'
 
 export const desktopOperations = {
@@ -24,6 +24,7 @@ export const desktopOperations = {
   listDeliveries: listDeliveriesOperation,
   createWorkspace: createWorkspaceOperation,
   renameWorkspace: renameWorkspaceOperation,
+  uploadInputs: uploadInputsOperation,
   lookupRequest: lookupRequestOperation,
 } as const
 
@@ -34,6 +35,13 @@ export const desktopFileOperations = {
     input: artifactReferenceSchema, output: artifactPreviewSchema.pick({ name: true }), error: apiErrorSchema },
   saveArtifactAs: { name: 'artifacts.saveAs', kind: 'command', idempotency: 'none',
     input: artifactReferenceSchema, output: artifactSaveResultSchema, error: apiErrorSchema },
+} as const
+
+export const desktopUploadOperation = {
+  name: 'inputs.chooseAndUpload', kind: 'command', idempotency: 'none',
+  input: uploadInputsOperation.input.pick({ workspace_id: true }),
+  output: inputRefListSchema,
+  error: apiErrorSchema,
 } as const
 
 export const operationChannel = (name: string) => 'mofang:' + name

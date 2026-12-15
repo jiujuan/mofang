@@ -5,8 +5,9 @@ import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { commandMetadataSchema, operationFailure } from '@mofang/contracts/public'
-import { desktopFileOperations, desktopOperations, operationChannel, sessionChangedChannel } from '../bridge/public-api.js'
+import { desktopFileOperations, desktopOperations, desktopUploadOperation, operationChannel, sessionChangedChannel } from '../bridge/public-api.js'
 import { createArtifactAccess } from './artifact-access.js'
+import { createInputUploadAccess } from './input-upload.js'
 import { startServices } from './processes.js'
 import { isTrustedFrame } from './trusted-frame.js'
 import { checkWorkbench, checkWorkbenchRestart, workbenchSmokeFixture } from './workbench-smoke.js'
@@ -90,6 +91,26 @@ async function openWindow({ invoke, terminateHostForSmoke, subscribeSessionChang
       })
       return selection.canceled ? undefined : selection.filePath
     },
+  })
+  const uploadAccess = createInputUploadAccess({
+    invoke: fixture?.invoke ?? taskFixture?.invoke ?? invoke,
+    async chooseFiles() {
+      const selection = await dialog.showOpenDialog(window, {
+        title: '选择附件',
+        properties: ['openFile', 'multiSelections', 'dontAddToRecent'],
+        filters: [{ name: '受控资料', extensions: ['csv', 'tsv', 'txt', 'md', 'json', 'pdf'] }],
+      })
+      return selection.canceled ? [] : selection.filePaths
+    },
+  })
+  const uploadChannel = operationChannel(desktopUploadOperation.name)
+  channels.push(uploadChannel)
+  ipcMain.handle(uploadChannel, (event, input: unknown) => {
+    const windowId = documentId
+    return uploadAccess(input, {
+      signal: windowLifetime.signal,
+      isCurrent: () => documentId === windowId && isTrustedFrame(event, contents, page),
+    })
   })
   for (const key of Object.keys(desktopFileOperations) as Array<keyof typeof desktopFileOperations>) {
     const channel = operationChannel(desktopFileOperations[key].name)

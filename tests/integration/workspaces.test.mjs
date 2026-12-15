@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { readdirSync, rmSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,10 +11,15 @@ import { test } from 'node:test'
 import { createHostRpc } from '../../apps/desktop/src/main/host-rpc.ts'
 import { isTrustedFrame } from '../../apps/desktop/src/main/trusted-frame.ts'
 import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
-import { createLocalIdentity, createPlatform } from '../../packages/platform-core/dist/index.js'
+import { createInputObjects } from '../../apps/platform-host/src/input-objects.ts'
+import { createInputUploadAccess } from '../../apps/desktop/src/main/input-upload.ts'
+import {
+  createInputOperations, createLocalIdentity, createPlatform, defaultInputRefTtlMs,
+} from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 import {
   createWorkspaceOperation, getCapabilitiesOperation, listWorkspacesOperation, lookupRequestOperation, renameWorkspaceOperation,
+  uploadInputsOperation,
 } from '../../packages/contracts/dist/public/index.js'
 
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
@@ -36,11 +43,19 @@ async function fixture(t) {
     const identity = createLocalIdentity({
       read: storage.identity, transaction: storage.transaction, clock, newId: randomUUID, verify: () => true,
     })
-    const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, {
+    const deps = {
       transaction: storage.transaction, clock, newId: randomUUID,
       hash: content => createHash('sha256').update(content).digest('hex'),
+    }
+    const objects = createInputObjects(join(folder, 'inputs'))
+    const inputs = createInputOperations({
+      ...deps, objects, hashBytes: bytes => createHash('sha256').update(bytes).digest('hex'),
     })
-    return { storage, identity, platform, dispatch: createDesktopDispatch(platform, identity.authorize, randomUUID) }
+    const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
+    return {
+      storage, identity, platform, inputs, objects,
+      dispatch: createDesktopDispatch(platform, identity.authorize, randomUUID, undefined, undefined, false, undefined, inputs),
+    }
   }
   function inspect() {
     const db = new Database(filename)
@@ -54,7 +69,7 @@ async function fixture(t) {
     publicKey: 'P'.repeat(60), signature: '', pending: true }
   const session = host.identity.authenticate(randomUUID(), proof)
   assert.ok(session)
-  return { open, inspect, session, proof, ...host }
+  return { open, inspect, session, proof, folder, ...host }
 }
 
 function connect(dispatch, session, onReply = (rpc, reply) => rpc.receive(reply), timeout) {
@@ -234,4 +249,256 @@ test('Main gates registered operations to the allowed URL in its own live main f
   assert.equal(isTrustedFrame(event, contents, page + '#other'), false)
   contents.isDestroyed = () => true
   assert.equal(isTrustedFrame(event, contents, page), false)
+})
+
+const b64 = value => Buffer.from(value).toString('base64')
+const shaOf = value => createHash('sha256').update(value).digest('hex')
+
+test('inputs.upload stores immutable private objects, binds owner and workspace, and replays by key', async t => {
+  const host = await fixture(t)
+  const { call } = connect(host.dispatch, host.session)
+  const ws = (await call(createWorkspaceOperation, { name: '附件空间' }, command('ws'))).data.workspace_id
+  const csv = 'name,score\n甲,90\nMARKER-UNIQUE-91\n'
+  const markdown = '# 访谈提纲\n'
+  const request = {
+    workspace_id: ws,
+    files: [
+      { name: '  报价单.CSV  ', content_base64: b64(csv) },
+      { name: '访谈提纲.md', content_base64: b64(markdown) },
+    ],
+  }
+  const key = command('upload-one')
+  const uploaded = await call(uploadInputsOperation, request, key)
+  assert.equal(uploaded.ok, true, JSON.stringify(uploaded.error))
+  const refs = uploaded.data.input_refs
+  assert.equal(refs.length, 2)
+  assert.deepEqual(refs.map(ref => [ref.workspace_id, ref.version, ref.name, ref.media_type, ref.size_bytes, ref.sha256]), [
+    [ws, 1, '报价单.CSV', 'text/csv', Buffer.byteLength(csv), shaOf(csv)],
+    [ws, 1, '访谈提纲.md', 'text/markdown', Buffer.byteLength(markdown), shaOf(markdown)],
+  ])
+  for (const ref of refs) {
+    assert.match(ref.input_id, /^[a-f0-9-]{36}$/)
+    assert.equal(ref.expires_at, new Date(clock() + defaultInputRefTtlMs).toISOString())
+    assert.equal(Object.hasOwn(ref, 'object_ref'), false)
+    assert.equal(Object.hasOwn(ref, 'path'), false)
+  }
+  // The receipt and persisted metadata never carry attachment bytes or contents.
+  assert.doesNotMatch(JSON.stringify(uploaded), /MARKER-UNIQUE-91|name,score|访谈提纲\n/)
+
+  const db = host.inspect()
+  const rows = db.prepare('SELECT * FROM input_refs').all()
+  assert.equal(rows.length, 2)
+  for (const [index, ref] of refs.entries()) {
+    const row = rows.find(entry => entry.id === ref.input_id)
+    assert.ok(row)
+    assert.equal(row.workspace_id, ws)
+    assert.equal(row.owner_id, host.session.actorId)
+    assert.match(row.object_ref, /^input-[a-f0-9-]{36}$/)
+    assert.equal(row.purged_at, null)
+    const body = index === 0 ? Buffer.from(csv) : Buffer.from(markdown)
+    assert.deepEqual(Buffer.from(host.objects.read(row.object_ref, row.sha256, row.size_bytes)), body)
+    assert.throws(() => host.objects.read(row.object_ref, 'b'.repeat(64), row.size_bytes))
+  }
+  assert.equal(readdirSync(join(host.folder, 'inputs')).length, 2)
+
+  const replay = await call(uploadInputsOperation, request, key)
+  assert.equal(replay.ok, true)
+  assert.deepEqual(replay.data, uploaded.data)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM input_refs').get().n, 2)
+  assert.equal(readdirSync(join(host.folder, 'inputs')).length, 2)
+  assert.deepEqual((await call(lookupRequestOperation, { operation: 'inputs.upload', idempotency_key: 'upload-one' })).data,
+    { status: 'found', resource: { operation: 'inputs.upload', workspace_id: ws } })
+
+  const conflict = await call(uploadInputsOperation, {
+    workspace_id: ws, files: [{ name: '另一个.txt', content_base64: b64('other') }],
+  }, key)
+  assert.equal(conflict.error.code, 'KEY_CONFLICT')
+
+  const duplicate = await call(uploadInputsOperation, {
+    workspace_id: ws, files: [{ name: '报价单.csv', content_base64: b64('x') }],
+  }, command('upload-duplicate'))
+  assert.equal(duplicate.error.code, 'INPUT_NAME_CONFLICT')
+  assert.deepEqual(duplicate.error.field_errors, [{ field: 'files[0].name', code: 'duplicate_name' }])
+
+  const foreign = await call(uploadInputsOperation, {
+    workspace_id: randomUUID(), files: [{ name: 'foreign.txt', content_base64: b64('x') }],
+  }, command('upload-foreign'))
+  assert.equal(foreign.error.code, 'RESOURCE_NOT_FOUND')
+  assert.equal(db.prepare('SELECT count(*) AS n FROM input_refs').get().n, 2)
+  assert.equal(readdirSync(join(host.folder, 'inputs')).length, 2)
+
+  const forged = await call(uploadInputsOperation, {
+    workspace_id: ws, files: [{ name: 'ok.txt', content_base64: b64('x'), path: 'C:/secret/host.txt' }],
+  }, command('upload-forged'))
+  assert.equal(forged.error.code, 'MALFORMED_REQUEST')
+  assert.doesNotMatch(JSON.stringify(forged), /secret|host\.txt/)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM input_refs').get().n, 2)
+})
+
+test('inputs.upload enforces count, byte, type, duplicate and content limits as an atomic batch', async t => {
+  const host = await fixture(t)
+  const { call } = connect(host.dispatch, host.session)
+  const ws = (await call(createWorkspaceOperation, { name: '限制空间' }, command('ws'))).data.workspace_id
+  const db = host.inspect()
+  const upload = (files, key) => call(uploadInputsOperation, { workspace_id: ws, files }, command(key))
+  const assertRejected = async (result, code, fieldErrors) => {
+    assert.equal(result.ok, false)
+    assert.equal(result.error.code, code)
+    if (fieldErrors) assert.deepEqual(result.error.field_errors, fieldErrors)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM input_refs').get().n, 0)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM requests').get().n, 0)
+  }
+
+  const four = Array.from({ length: 4 }, (_, index) => ({ name: `doc-${index}.txt`, content_base64: b64('ok') }))
+  const exactlyFour = await upload(four, 'four')
+  assert.equal(exactlyFour.ok, true, JSON.stringify(exactlyFour.error))
+  assert.equal(exactlyFour.data.input_refs.length, 4)
+  db.exec('DELETE FROM input_refs; DELETE FROM requests;')
+  for (const entry of readdirSync(join(host.folder, 'inputs'))) rmSync(join(host.folder, 'inputs', entry))
+  assert.deepEqual(host.inputs.cleanupInputs(), { purged: [] })
+
+  await assertRejected(await upload(fiveNames('a'), 'too-many'), 'INPUT_TOO_MANY',
+    [{ field: 'files', code: 'too_many_files' }])
+  await assertRejected(await upload([{ name: 'script.exe', content_base64: b64('MZ') }], 'type'),
+    'INPUT_UNSUPPORTED_TYPE', [{ field: 'files[0].name', code: 'unsupported_type' }])
+  await assertRejected(await upload([{ name: 'broken.txt', content_base64: '!!!' }], 'base64'),
+    'INPUT_INVALID', [{ field: 'files[0].content_base64', code: 'invalid_base64' }])
+  await assertRejected(await upload([{ name: '../secret.txt', content_base64: b64('x') }], 'name-path'),
+    'INPUT_INVALID', [{ field: 'files[0].name', code: 'invalid_name' }])
+  await assertRejected(await upload([{ name: 'C:/secret.txt', content_base64: b64('x') }], 'name-drive'),
+    'INPUT_INVALID', [{ field: 'files[0].name', code: 'invalid_name' }])
+  await assertRejected(await upload([{ name: 'sk-abcdefgh1234.txt', content_base64: b64('x') }], 'name-secret'),
+    'INPUT_INVALID', [{ field: 'files[0].name', code: 'invalid_name' }])
+  await assertRejected(await upload([{ name: 'fake.pdf', content_base64: b64('not a pdf') }], 'pdf'),
+    'INPUT_INVALID', [{ field: 'files[0].content_base64', code: 'invalid_content' }])
+  await assertRejected(await upload([{ name: 'bad.json', content_base64: b64('{not json') }], 'json'),
+    'INPUT_INVALID', [{ field: 'files[0].content_base64', code: 'invalid_content' }])
+
+  await assertRejected(await upload([{ name: 'a.txt', content_base64: '' }], 'empty'),
+    'INPUT_INVALID', [{ field: 'files[0].content_base64', code: 'empty_file' }])
+  assert.deepEqual(readdirSync(join(host.folder, 'inputs')), [])
+
+  const duplicateBatch = await upload([
+    { name: 'same.txt', content_base64: b64('a') },
+    { name: 'SAME.txt', content_base64: b64('b') },
+  ], 'duplicate-batch')
+  assert.equal(duplicateBatch.error.code, 'INPUT_NAME_CONFLICT')
+  assert.deepEqual(duplicateBatch.error.field_errors, [{ field: 'files[1].name', code: 'duplicate_name' }])
+  assert.equal(db.prepare('SELECT count(*) AS n FROM input_refs').get().n, 0)
+  assert.deepEqual(readdirSync(join(host.folder, 'inputs')), [])
+
+  const tooLarge = await upload([{ name: 'big.txt', content_base64: Buffer.alloc(1024 * 1024 + 1, 0x61).toString('base64') }], 'big')
+  assert.equal(tooLarge.error.code, 'INPUT_TOO_LARGE')
+  assert.deepEqual(tooLarge.error.field_errors, [{ field: 'files[0]', code: 'file_too_large' }])
+  assert.equal(db.prepare('SELECT count(*) AS n FROM input_refs').get().n, 0)
+  assert.deepEqual(readdirSync(join(host.folder, 'inputs')), [])
+
+  const totalLarge = await upload(['t1', 't2', 't3'].map(name =>
+    ({ name: name + '.txt', content_base64: Buffer.alloc(700 * 1024, 0x61).toString('base64') })), 'total')
+  assert.equal(totalLarge.error.code, 'INPUT_TOO_LARGE')
+  assert.deepEqual(totalLarge.error.field_errors, [{ field: 'files', code: 'total_size_exceeded' }])
+  assert.equal(db.prepare('SELECT count(*) AS n FROM input_refs').get().n, 0)
+  assert.deepEqual(readdirSync(join(host.folder, 'inputs')), [])
+
+  const exact = await upload([{ name: 'exact.txt', content_base64: Buffer.alloc(1024 * 1024, 0x61).toString('base64') }], 'exact')
+  assert.equal(exact.ok, true, JSON.stringify(exact.error))
+  assert.equal(exact.data.input_refs[0].size_bytes, 1024 * 1024)
+  assert.equal(exact.data.input_refs[0].sha256, shaOf(Buffer.alloc(1024 * 1024, 0x61)))
+})
+
+test('expired unreferenced input objects are purged while active uploads stay available', async t => {
+  const host = await fixture(t)
+  const { call } = connect(host.dispatch, host.session)
+  const ws = (await call(createWorkspaceOperation, { name: '清理空间' }, command('ws'))).data.workspace_id
+  const uploaded = await call(uploadInputsOperation, {
+    workspace_id: ws,
+    files: [
+      { name: 'expiring.txt', content_base64: b64('expire me') },
+      { name: 'active.txt', content_base64: b64('keep me') },
+    ],
+  }, command('cleanup-upload'))
+  assert.equal(uploaded.ok, true, JSON.stringify(uploaded.error))
+  const [expiring, active] = uploaded.data.input_refs
+  const db = host.inspect()
+  const objectRefs = Object.fromEntries(db.prepare('SELECT id, object_ref FROM input_refs').all().map(row => [row.id, row.object_ref]))
+  db.prepare('UPDATE input_refs SET created_at = ?, expires_at = ? WHERE id = ?')
+    .run(clock() - 2000, clock() - 1, expiring.input_id)
+
+  assert.deepEqual(host.inputs.cleanupInputs(), { purged: [expiring.input_id] })
+  const rows = db.prepare('SELECT id, purged_at FROM input_refs ORDER BY id').all()
+  assert.equal(rows.find(row => row.id === expiring.input_id).purged_at, clock())
+  assert.equal(rows.find(row => row.id === active.input_id).purged_at, null)
+  const stored = readdirSync(join(host.folder, 'inputs'))
+  assert.equal(stored.includes(objectRefs[expiring.input_id]), false)
+  assert.equal(stored.includes(objectRefs[active.input_id]), true)
+  assert.deepEqual(Buffer.from(host.objects.read(objectRefs[active.input_id], active.sha256, active.size_bytes)),
+    Buffer.from('keep me'))
+  assert.deepEqual(host.inputs.cleanupInputs(), { purged: [] })
+  assert.equal(db.prepare('SELECT count(*) AS n FROM input_refs WHERE purged_at IS NOT NULL').get().n, 1)
+})
+
+function fiveNames(content) {
+  return Array.from({ length: 5 }, (_, index) => ({ name: `extra-${index}.txt`, content_base64: b64(content + index) }))
+}
+
+test('desktop file picker sends bounded bytes without leaking host paths or bypassing upload limits', async t => {
+  const host = await fixture(t)
+  const { rpc, call } = connect(host.dispatch, host.session)
+  const ws = (await call(createWorkspaceOperation, { name: '选择附件空间' }, command('ws'))).data.workspace_id
+  const picked = join(host.folder, 'picked')
+  await mkdir(picked, { recursive: true })
+  const smallPath = join(picked, 'sales.csv')
+  await writeFile(smallPath, 'a,b\n1,2\n')
+  const bigPath = join(picked, 'big.txt')
+  await writeFile(bigPath, Buffer.alloc(1024 * 1024 + 1, 0x61))
+  const access = createInputUploadAccess({
+    invoke: (operation, input, metadata, signal) => rpc.invoke(operation, input, metadata, signal),
+    chooseFiles: async () => [smallPath],
+  })
+  const current = () => ({ signal: signal(), isCurrent: () => true })
+
+  const uploaded = await access({ workspace_id: ws }, current())
+  assert.equal(uploaded.ok, true, JSON.stringify(uploaded))
+  assert.equal(uploaded.data.length, 1)
+  assert.deepEqual({
+    name: uploaded.data[0].name, media_type: uploaded.data[0].media_type,
+    size_bytes: uploaded.data[0].size_bytes, sha256: uploaded.data[0].sha256, version: uploaded.data[0].version,
+  }, { name: 'sales.csv', media_type: 'text/csv', size_bytes: 8, sha256: shaOf('a,b\n1,2\n'), version: 1 })
+  assert.equal(JSON.stringify(uploaded).includes(picked), false)
+
+  const cancelled = createInputUploadAccess({
+    invoke: (operation, input, metadata, signal) => rpc.invoke(operation, input, metadata, signal),
+    chooseFiles: async () => [],
+  })
+  const cancelledResult = await cancelled({ workspace_id: ws }, current())
+  assert.equal(cancelledResult.ok, true)
+  assert.deepEqual(cancelledResult.data, [])
+
+  const bigAccess = createInputUploadAccess({
+    invoke: (operation, input, metadata, signal) => rpc.invoke(operation, input, metadata, signal),
+    chooseFiles: async () => [bigPath],
+  })
+  const bigResult = await bigAccess({ workspace_id: ws }, current())
+  assert.equal(bigResult.ok, false)
+  assert.equal(bigResult.error.code, 'INPUT_TOO_LARGE')
+  assert.deepEqual(bigResult.error.field_errors, [{ field: 'files[0]', code: 'file_too_large' }])
+
+  const manyAccess = createInputUploadAccess({
+    invoke: (operation, input, metadata, signal) => rpc.invoke(operation, input, metadata, signal),
+    chooseFiles: async () => Array.from({ length: 5 }, () => smallPath),
+  })
+  assert.equal((await manyAccess({ workspace_id: ws }, current())).error.code, 'INPUT_TOO_MANY')
+
+  const forged = await access({ workspace_id: ws, path: smallPath }, current())
+  assert.equal(forged.error.code, 'MALFORMED_REQUEST')
+  assert.equal(JSON.stringify(forged).includes(picked), false)
+  const stale = await access({ workspace_id: ws }, { signal: signal(), isCurrent: () => false })
+  assert.equal(stale.error.code, 'ACCESS_DENIED')
+  let dialogs = 0
+  const staleDialog = createInputUploadAccess({
+    invoke: (operation, input, metadata, signal) => rpc.invoke(operation, input, metadata, signal),
+    chooseFiles: async () => { dialogs++; return [smallPath] },
+  })
+  assert.equal((await staleDialog({ workspace_id: ws }, { signal: signal(), isCurrent: () => false })).error.code, 'ACCESS_DENIED')
+  assert.equal(dialogs, 0)
 })

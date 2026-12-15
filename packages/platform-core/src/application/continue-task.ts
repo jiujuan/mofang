@@ -10,7 +10,7 @@ import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance
 
 export function createContinueTask(deps: TaskAcceptanceDeps) {
   const { clock, newId, hash } = deps
-  const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding } = createTaskAcceptance(deps)
+  const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = createTaskAcceptance(deps)
 
   async function continueTask(session: LocalSession, raw: ContinueTaskInput, metadata: CommandMetadata): Promise<TaskReceipt> {
     const parsed = mvpContinueTaskSchema.safeParse(raw)
@@ -49,12 +49,14 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
       const current = target(tx, actorId)
       return {
         kind: 'new' as const,
+        workspace_id: current.row.task.workspaceId,
         agent_id: current.spec.binding.agent_id,
         agent_version_id: current.row.task.agentVersionId,
         model_binding_id: current.spec.binding.model_binding_id,
       }
     })
     if (prepared.kind === 'replayed') return prepared.receipt
+    preflightInputRefs(session, prepared.workspace_id, input.input_refs)
 
     const checked = await probeActiveBinding(session, {
       agent_id: prepared.agent_id, agent_version_id: prepared.agent_version_id,
@@ -94,6 +96,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
         actorId, session, sessionId: row.session.id, workspaceId: row.task.workspaceId, taskId: row.task.id,
         turnId, turnNo, message, now, inputRefs: input.input_refs, artifactRefs: input.artifact_refs ?? [],
       })
+      const inputs = turnInputsFor(context, row.task.id, row.task.workspaceId)
       const snapshots = snapshotsFor({
         spec: { binding: resolved, selection }, context, policy: {
           profile_version_id: resolved.runtime_profile_id, model_policy_version_id: resolved.model_policy_id,
@@ -118,7 +121,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
         turn: { id: turnId, turnNo, createdAt: now },
         message,
         execution: { id: executionId, createdAt: now },
-        commandId, eventId, revision, sequence, snapshots,
+        commandId, eventId, revision, sequence, snapshots, inputs,
       })
       return receipt
     })

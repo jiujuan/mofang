@@ -54,7 +54,12 @@ test('binding is additive in v1 and guarded by negotiated capabilities and a str
     { model_binding_id: ['binding-2'] }, { api_key: 'opaque' }, { base_url: 'http://127.0.0.1' },
     { env: {} }, { cwd: '/tmp/foreign' }, { runtime: 'other' }, { args: ['--tools'] },
   ]) assert.equal(api.submitTaskOperation.input.safeParse({ ...input, ...foreign }).success, false)
-  assert.equal(api.mvpSubmitTaskSchema.safeParse({ ...input, input_refs: ['input-1'] }).success, false)
+  assert.deepEqual(api.mvpSubmitTaskSchema.parse({ ...input, input_refs: ['input-1'] }).input_refs, ['input-1'])
+  for (const bad of [{ input_refs: ['/host/file'] }, { input_refs: ['C:/report.csv'] }, { input_refs: ['a\\b'] },
+    { input_refs: Array.from({ length: 33 }, (_, index) => 'input-' + index) }]) {
+    assert.equal(api.mvpSubmitTaskSchema.safeParse({ ...input, ...bad }).success, false)
+  }
+  assert.equal(api.mvpSubmitTaskSchema.safeParse({ ...input, input_refs: ['a b'] }).success, false)
   assert.equal(api.mvpSubmitTaskSchema.safeParse({ ...input, goal: 'x'.repeat(8001) }).success, false)
   assert.equal(api.platformStatusSchema.safeParse({
     database: 'ready', initialized: false, worker: 'ready', ...mvp.capabilities,
@@ -143,8 +148,10 @@ test('continuation MVP input trims the message and rejects unvalidated reference
   assert.deepEqual(api.mvpContinueTaskSchema.parse({ ...input, artifact_refs: [] }), {
     ...input, message: '补充要求', artifact_refs: [],
   })
+  assert.deepEqual(api.mvpContinueTaskSchema.parse({ ...input, input_refs: ['input-1'] }).input_refs, ['input-1'])
   for (const bad of [
-    { message: '   ' }, { message: 'x'.repeat(8001) }, { input_refs: ['input-1'] }, { artifact_refs: ['artifact-1'] },
+    { message: '   ' }, { message: 'x'.repeat(8001) }, { input_refs: ['/host/file'] }, { input_refs: ['C:/report.csv'] },
+    { input_refs: ['a:b'] }, { artifact_refs: ['artifact-1'] },
     { workspace_id: 'W-3' }, { owner_id: 'other' }, { actor_id: 'other' }, { expected_turn_id: undefined },
   ]) {
     assert.equal(api.mvpContinueTaskSchema.safeParse({ ...input, ...bad }).success, false)

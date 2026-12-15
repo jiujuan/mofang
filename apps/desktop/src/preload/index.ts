@@ -4,7 +4,7 @@ import {
   type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
 import {
-  desktopFileOperations, desktopOperations, operationChannel, sessionChangedChannel, type DesktopBridge, type DesktopResult,
+  desktopFileOperations, desktopOperations, desktopUploadOperation, operationChannel, sessionChangedChannel, type DesktopBridge, type DesktopResult,
 } from '../bridge/public-api.js'
 
 async function invoke<T extends Operation>(operation: T, input: OperationInput<T>, metadata?: CommandMetadata): Promise<DesktopResult<OperationOutput<T>>> {
@@ -41,11 +41,13 @@ const desktop: DesktopBridge = {
   inspectTask: input => invoke(desktopOperations.inspectTask, input),
   listSessionEvents: input => invoke(desktopOperations.listSessionEvents, input),
   listDeliveries: input => invoke(desktopOperations.listDeliveries, input),
+  chooseAndUpload: workspaceId => invoke(desktopUploadOperation, { workspace_id: workspaceId }),
   previewArtifact: input => invoke(desktopFileOperations.previewArtifact, input),
   copyArtifact: input => invoke(desktopFileOperations.copyArtifact, input),
   saveArtifactAs: input => invoke(desktopFileOperations.saveArtifactAs, input),
   createWorkspace: (input, metadata) => invoke(desktopOperations.createWorkspace, input, metadata),
   renameWorkspace: (input, metadata) => invoke(desktopOperations.renameWorkspace, input, metadata),
+  uploadInputs: (input, metadata) => invoke(desktopOperations.uploadInputs, input, metadata),
   lookupRequest: input => invoke(desktopOperations.lookupRequest, input),
   onSessionChanged(listener) {
     const handler = (_event: unknown, payload: unknown) => {

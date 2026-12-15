@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   continueTaskHttp, continueTaskOperation, continueTaskRequestSchema, continueTaskResponseSchema,
-  submitTaskHttp, submitTaskOperation, submitTaskRequestSchema,
+  inputRefSchema, submitTaskHttp, submitTaskOperation, submitTaskRequestSchema, uploadInputsOperation,
 } from '../../packages/contracts/dist/public/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
@@ -63,6 +63,31 @@ test('tasks.continue maps the continue command, headers and 202 acceptance to th
   ]) {
     assert.equal(continueTaskRequestSchema.safeParse({ ...sample, input }).success, false)
   }
+})
+
+test('inputs.upload validates bounded files and returns immutable input references', () => {
+  const { uploadInput, uploadResult, inputRef } = fixtures
+  const operation = uploadInputsOperation
+  assert.equal(operation.name, 'inputs.upload')
+  assert.equal(operation.kind, 'command')
+  assert.equal(operation.idempotency, 'required')
+  assert.deepEqual(operation.input.parse(uploadInput), uploadInput)
+  assert.deepEqual(operation.output.parse(uploadResult), uploadResult)
+  assert.deepEqual(inputRefSchema.parse(inputRef), inputRef)
+  assert.equal(inputRefSchema.safeParse({ ...inputRef, name: '  ' }).success, false)
+  assert.equal(inputRefSchema.safeParse({ ...inputRef, version: 0 }).success, false)
+  assert.equal(inputRefSchema.safeParse({ ...inputRef, media_type: '' }).success, false)
+  assert.equal(inputRefSchema.safeParse({ ...inputRef, size_bytes: 1_000_000_001 }).success, false)
+  assert.equal(inputRefSchema.safeParse({ ...inputRef, sha256: 'xyz' }).success, false)
+  assert.equal(inputRefSchema.safeParse({ ...inputRef, expires_at: 'tomorrow' }).success, false)
+  assert.equal(inputRefSchema.safeParse({ ...inputRef, path: 'C:/secret.txt' }).success, false)
+  for (const bad of [
+    { ...uploadInput, workspace_id: 'W 3' }, { ...uploadInput, files: [] },
+    { ...uploadInput, files: Array.from({ length: 33 }, () => ({ name: 'a.txt', content_base64: 'aGVsbG8=' })) },
+    { ...uploadInput, files: [{ name: '', content_base64: 'aGVsbG8=' }] },
+    { ...uploadInput, files: [{ name: 'a.txt', content_base64: 'aGVsbG8=', path: 'C:/a.txt' }] },
+    { ...uploadInput, owner_id: 'U-1' }, { ...uploadInput, object_ref: 'host/path' },
+  ]) assert.equal(operation.input.safeParse(bad).success, false)
 })
 
 test('both transports require an attempt ID and an idempotency key', () => {

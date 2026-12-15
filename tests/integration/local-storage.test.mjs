@@ -121,7 +121,7 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 2)
-  assert.equal(count(db, '__drizzle_migrations'), 7)
+  assert.equal(count(db, '__drizzle_migrations'), 8)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
   assert.equal(tables.length, 29)
@@ -288,7 +288,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 7)
+  assert.equal(count(db, '__drizzle_migrations'), 8)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -363,7 +363,7 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 7)
+  assert.equal(count(upgraded, '__drizzle_migrations'), 8)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
@@ -517,18 +517,32 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
   assert.throws(() => addMessage.run('message-dup', 'session-1', 'turn-1b', 'user', 'x', 1), unique)
 
   const digest = 'a'.repeat(64)
+  const addInputRef = db.prepare(`INSERT INTO input_refs
+    (id, workspace_id, owner_id, version, name, object_ref, media_type, size_bytes, sha256, created_at, expires_at)
+    VALUES (?, ?, ?, 1, ?, ?, 'text/csv', 5, ?, 1, 100)`)
+  for (const id of ['input-1', 'input-2', 'input-3', 'input-4']) addInputRef.run(id, workspaceId, actorId, id + '.csv', 'object-' + id, digest)
+  addInputRef.run('input-other', 'other-space', 'other', 'other.csv', 'object-other', digest)
+  assert.throws(() => addInputRef.run('input-bad-digest', workspaceId, actorId, 'bad.csv', 'object-bad', 'not-a-digest'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addInputRef.run('input-dup-object', workspaceId, actorId, 'dup.csv', 'object-input-1', digest), unique)
   const addInput = db.prepare(`INSERT INTO turn_inputs (turn_id, task_id, workspace_id, input_id, position, name_key, sha256)
     VALUES (?, ?, ?, ?, ?, ?, ?)`)
-  assert.throws(() => addInput.run('turn-2', 'task-1', workspaceId, 'input-1', 0, null, null), foreignKey)
-  assert.throws(() => addInput.run('turn-1', 'task-1', 'other-space', 'input-1', 0, null, null), foreignKey)
-  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-1', -1, null, null),
+  assert.throws(() => addInput.run('turn-2', 'task-1', workspaceId, 'input-1', 0, 'report.csv', digest), foreignKey)
+  assert.throws(() => addInput.run('turn-1', 'task-1', 'other-space', 'input-1', 0, 'report.csv', digest), foreignKey)
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-other', 0, 'report.csv', digest), foreignKey)
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-missing', 0, 'report.csv', digest), foreignKey)
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-1', -1, 'report.csv', digest),
     { code: 'SQLITE_CONSTRAINT_CHECK' })
-  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-1', 0, null, 'not-a-digest'),
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-1', 0, 'report.csv', 'not-a-digest'),
     { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-1', 0, null, digest),
+    { code: 'SQLITE_CONSTRAINT_NOTNULL' })
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-1', 0, 'report.csv', null),
+    { code: 'SQLITE_CONSTRAINT_NOTNULL' })
   addInput.run('turn-1', 'task-1', workspaceId, 'input-1', 0, 'report.csv', digest)
   addInput.run('turn-1', 'task-1', workspaceId, 'input-2', 1, 'other.csv', digest)
-  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-3', 0, null, null), unique)
-  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-3', 2, 'report.csv', null), unique)
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-3', 0, 'third.csv', digest), unique)
+  assert.throws(() => addInput.run('turn-1', 'task-1', workspaceId, 'input-3', 2, 'report.csv', digest), unique)
 
   const addExecution = db.prepare(`INSERT INTO executions (id, task_id, session_id, turn_id, state, created_at)
     VALUES (?, ?, ?, ?, ?, 1)`)

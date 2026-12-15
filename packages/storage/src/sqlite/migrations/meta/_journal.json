@@ -50,6 +50,13 @@
       "when": 1797349396362,
       "tag": "0006_agent_release_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797351563229,
+      "tag": "0007_tighten_turn_inputs",
+      "breakpoints": true
     }
   ]
 }

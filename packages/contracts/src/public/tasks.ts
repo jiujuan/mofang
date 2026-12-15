@@ -24,7 +24,7 @@ export const submitTaskSchema = z.strictObject({
 // Host can apply these Desktop MVP constraints after decoding the compatible v1 request.
 export const mvpSubmitTaskSchema = submitTaskSchema.extend({
   goal: z.string().trim().min(1).max(8000),
-  input_refs: submitTaskSchema.shape.input_refs.max(0),
+  input_refs: submitTaskSchema.shape.input_refs.max(32),
 })
 
 export const continueTaskSchema = z.strictObject({
@@ -38,7 +38,7 @@ export const continueTaskSchema = z.strictObject({
 
 export const mvpContinueTaskSchema = continueTaskSchema.extend({
   message: z.string().trim().min(1).max(8000),
-  input_refs: continueTaskSchema.shape.input_refs.max(0),
+  input_refs: continueTaskSchema.shape.input_refs.max(32),
   artifact_refs: z.array(idSchema.regex(/^[^/\\:]+$/)).max(0).optional(),
 })
 

@@ -71,7 +71,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
   }
 
   return {
-    add({ sessionId, turnId, messageId, executionId, commandId, eventId, snapshots: fixedSnapshots, deliveries, ...task }) {
+    add({ inputs, sessionId, turnId, messageId, executionId, commandId, eventId, snapshots: fixedSnapshots, deliveries, ...task }) {
       const db = database()
       const now = task.acceptedAt
       db.insert(tasks).values({ ...task, updatedAt: now }).run()
@@ -83,6 +83,9 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
         id: messageId, sessionId, turnId, role: 'user', sequence: 1, createdAt: now,
         content: task.instructions ? `${task.goal}\n${task.instructions}` : task.goal,
       }).run()
+      if (inputs?.length) {
+        db.insert(turnInputs).values(inputs.map(input => ({ ...input, turnId }))).run()
+      }
       db.insert(executions).values({ id: executionId, taskId: task.id, sessionId, turnId, createdAt: now }).run()
       db.insert(snapshots).values(fixedSnapshots.map(snapshot => ({
         ...snapshot, schemaVersion: snapshot.schemaVersion ?? 1, executionId, sequence: 1, capturedAt: now,
@@ -111,7 +114,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       if (accepted.inputs?.length) {
         db.insert(turnInputs).values(accepted.inputs.map(input => ({
           turnId: accepted.id, taskId: input.taskId, workspaceId: input.workspaceId, inputId: input.inputId,
-          position: input.position, nameKey: input.nameKey ?? null, sha256: input.sha256 ?? null,
+          position: input.position, nameKey: input.nameKey, sha256: input.sha256,
         }))).run()
       }
     },
@@ -148,6 +151,9 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
         id: turn.commandId, executionId: turn.execution.id, kind: 'start', dedupeKey: 'initial', payloadJson: '{}',
         createdAt: now,
       }).run()
+      if (turn.inputs?.length) {
+        db.insert(turnInputs).values(turn.inputs.map(input => ({ ...input, turnId: turn.turn.id }))).run()
+      }
       markSessionEvent?.(turn.sessionId)
     },
     turns(taskId) {

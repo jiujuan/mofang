@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, gt, lt, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, isNull, lt, lte, notExists, or, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { LocalTransaction } from '@mofang/platform-core/dependencies'
-import { workspaces } from './schema/workspaces.js'
+import { inputRefs, workspaces } from './schema/workspaces.js'
 import { tasks } from './schema/tasks.js'
+import { turnInputs } from './schema/execution.js'
 
 const workspaceTasks = sql`from ${tasks} where ${tasks.workspaceId} = ${workspaces.id} and ${tasks.ownerId} = ${workspaces.ownerId}`
 
@@ -39,6 +40,32 @@ export function createWorkspacesRepo(database: () => BetterSQLite3Database): Loc
       return database().update(workspaces).set({ name, updatedAt, revision: sql`${workspaces.revision} + 1` })
         .where(and(eq(workspaces.ownerId, ownerId), eq(workspaces.id, id), eq(workspaces.revision, expectedRevision)))
         .returning().get()
+    },
+    findInputRef(id) {
+      return database().select().from(inputRefs).where(eq(inputRefs.id, id)).get()
+    },
+    insertInputRef(record) {
+      database().insert(inputRefs).values(record).run()
+    },
+    listActiveInputRefs(ownerId, workspaceId, now) {
+      return database().select({ id: inputRefs.id, name: inputRefs.name }).from(inputRefs)
+        .where(and(
+          eq(inputRefs.ownerId, ownerId), eq(inputRefs.workspaceId, workspaceId),
+          isNull(inputRefs.purgedAt), gt(inputRefs.expiresAt, now),
+        ))
+        .all()
+    },
+    listExpiredUnreferencedInputs(now, limit) {
+      return database().select().from(inputRefs)
+        .where(and(
+          isNull(inputRefs.purgedAt), lte(inputRefs.expiresAt, now),
+          notExists(database().select({ one: sql`1` }).from(turnInputs).where(eq(turnInputs.inputId, inputRefs.id))),
+        ))
+        .orderBy(asc(inputRefs.expiresAt), asc(inputRefs.id)).limit(limit).all()
+    },
+    markInputPurged(id, now) {
+      database().update(inputRefs).set({ purgedAt: now })
+        .where(and(eq(inputRefs.id, id), isNull(inputRefs.purgedAt))).run()
     },
   }
 }

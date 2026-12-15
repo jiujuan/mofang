@@ -31,7 +31,9 @@ export {
 } from './deliveries.js'
 export {
   createWorkspaceOperation, createWorkspaceRequestSchema, listWorkspacesOperation, renameWorkspaceOperation,
-  renameWorkspaceRequestSchema, workspaceNameSchema, workspaceSchema, type Workspace,
+  renameWorkspaceRequestSchema, workspaceNameSchema, workspaceSchema,
+  inputRefSchema, inputRefListSchema, inputUploadFileSchema, uploadInputsOperation,
+  type InputRef, type UploadInputsInput, type UploadInputsResult, type Workspace,
 } from './workspaces.js'
 export {
   agentRunSummaryOperation, agentRunSummarySchema, listAgentsOperation, modelAccessSchema,

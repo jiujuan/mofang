@@ -2,8 +2,8 @@ import type {} from 'electron'
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { createExecutionControl, createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
-  initializePiPreset, workerUnavailable,
+import { createExecutionControl, createInputOperations, createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery,
+  createTaskOperations, createTaskQueue, initializePiPreset, workerUnavailable,
   type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
 import { attachPort, hostMessage, hostSessionEvent, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
@@ -14,6 +14,7 @@ import { probeWorker, requestWorker } from './worker-probe.js'
 import { stageCandidate } from './stage-candidate.js'
 import { createResultFiles } from './result-files.js'
 import { createArtifactTickets } from './artifact-tickets.js'
+import { createInputObjects } from './input-objects.js'
 
 function verifyProof(challengeId: string, proof: LocalProof) {
   try {
@@ -72,15 +73,25 @@ function start() {
   })
   const tasks = createTaskOperations({ ...services, catalog, execution })
   const delivery = createResultDelivery({ ...services, files: createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')) })
+  const inputs = createInputOperations({
+    ...services,
+    objects: createInputObjects(join(dataRoot, 'inputs')),
+    hashBytes: bytes => createHash('sha256').update(bytes).digest('hex'),
+  })
   const tickets = createArtifactTickets(delivery, Date.now, randomUUID)
-  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true, { delivery, tickets })
+  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true, { delivery, tickets }, inputs)
   const installation = identity.prepare()
   const generation = randomUUID()
   let challengeId: string | undefined = generation
   let shutdownDeadline: number | undefined
+  let nextInputCleanup = 0
   const timer = setInterval(() => {
     if (session) {
       try { delivery.finishPending() } catch { console.error('Platform could not commit the file delivery') }
+      if (Date.now() >= nextInputCleanup) {
+        nextInputCleanup = Date.now() + 60_000
+        try { inputs.cleanupInputs() } catch { console.error('Platform could not purge expired inputs') }
+      }
       if (dispatchEnabled) void execution.tick(session).catch(() => console.error('Platform execution tick failed'))
     }
     if (shutdownDeadline !== undefined && (!execution.hasActiveRun || Date.now() >= shutdownDeadline)) {

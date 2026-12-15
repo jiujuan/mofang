@@ -87,9 +87,18 @@ export interface AcceptedTurn {
     workspaceId: string
     inputId: string
     position: number
-    nameKey?: string | null
-    sha256?: string | null
+    nameKey: string
+    sha256: string
   }[]
+}
+
+export interface AcceptedTurnInput {
+  taskId: string
+  workspaceId: string
+  inputId: string
+  position: number
+  nameKey: string
+  sha256: string
 }
 
 export interface AcceptedTurnGraph {
@@ -106,6 +115,7 @@ export interface AcceptedTurnGraph {
   revision: number
   sequence: number
   snapshots: AcceptedTask['snapshots']
+  inputs?: AcceptedTurnInput[]
 }
 
 export interface ExecutionCommandRecord {
@@ -148,6 +158,7 @@ export interface AcceptedTask {
     id: string; kind: 'spec' | 'context' | 'policy' | 'environment'; schemaVersion?: number; contentJson: string; digest: string
   }[]
   deliveries: { id: string; itemKey: string; required: true; ruleJson: string }[]
+  inputs?: AcceptedTurnInput[]
 }
 
 export type TaskTransition = { eventId: string; now: number } & (

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -7,9 +8,10 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createInputObjects } from '../../apps/platform-host/src/input-objects.ts'
 import {
-  acquireSlots, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, createTaskQueue,
-  initializePiPreset, reclaimOrphanedSlots, releaseSlots,
+  acquireSlots, createInputOperations, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, createTaskQueue,
+  defaultInputRefTtlMs, initializePiPreset, reclaimOrphanedSlots, releaseSlots,
 } from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 
@@ -56,13 +58,17 @@ async function fixture(t) {
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
     const task = createTaskOperations({ ...deps, catalog })
     const queue = createTaskQueue({ ...deps, catalog })
-    const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, task)
+    const objects = createInputObjects(join(folder, 'inputs'))
+    const inputs = createInputOperations({
+      ...deps, objects, hashBytes: bytes => createHash('sha256').update(bytes).digest('hex'),
+    })
+    const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, task, false, undefined, inputs)
     const generation = randomUUID()
     const call = async (operation, input, attempt, actor = session) => (await dispatch({
       kind: 'desktop.request', version: 1, id: randomUUID(), generation,
       request_id: randomUUID(), operation, input, ...attempt,
     }, actor, generation)).response
-    return { storage, session, catalog, task, queue, call, publish, authenticate,
+    return { storage, session, catalog, task, queue, call, publish, authenticate, inputs, objects,
       workspace: storage.workspaces.findDefault(session.actorId).id }
   }
   function sql(run) {
@@ -253,9 +259,12 @@ test('task selectors are workspace-scoped and invalid requests never reach the p
   assert.equal((await host.call('tasks.get', { task_id: 'guessed' })).error.code, 'RESOURCE_NOT_FOUND')
   assert.equal((await host.call('tasks.submit', { ...own, workspace_id: 'foreign' }, metadata('first'))).error.code, 'RESOURCE_NOT_FOUND')
   const probes = env.lookups()
-  for (const forged of [{ route: cn30 }, { owner_id: 'other' }, { input_refs: ['attachment'] }, { goal: '  ' }]) {
+  for (const forged of [{ route: cn30 }, { owner_id: 'other' }, { input_refs: ['C:/secret.txt'] }, { goal: '  ' }]) {
     assert.equal((await host.call('tasks.submit', { ...own, ...forged }, metadata('invalid'))).error.code, 'MALFORMED_REQUEST')
   }
+  const missingInput = await host.call('tasks.submit', { ...own, input_refs: ['input-missing'] }, metadata('invalid'))
+  assert.equal(missingInput.error.code, 'INPUT_REF_UNAVAILABLE')
+  assert.deepEqual(missingInput.error.field_errors, [{ field: 'input_refs[0]', code: 'not_found' }])
   for (const id of ['bogus', undefined]) {
     assert.equal((await host.call('tasks.submit', { ...own, model_binding_id: id }, metadata('forged'))).error.code, 'INVALID_MODEL_BINDING')
   }
@@ -684,12 +693,15 @@ test('continuation rejects forged scope, wrong session, cross-principal access a
   const probes = env.lookups()
   for (const forged of [
     { ...base, workspace_id: host.workspace }, { ...base, actor_id: host.session.actorId },
-    { ...base, owner_id: host.session.actorId }, { ...base, input_refs: ['input-1'] },
+    { ...base, owner_id: host.session.actorId }, { ...base, input_refs: ['../secret'] },
     { ...base, artifact_refs: ['artifact-1'] }, { ...base, message: '   ' },
     { ...base, message: 'x'.repeat(8001) },
   ]) {
     assert.equal((await host.call('tasks.continue', forged, metadata('forged'))).error.code, 'MALFORMED_REQUEST')
   }
+  const missingInput = await host.call('tasks.continue', { ...base, input_refs: ['input-missing'] }, metadata('missing-input'))
+  assert.equal(missingInput.error.code, 'INPUT_REF_UNAVAILABLE')
+  assert.deepEqual(missingInput.error.field_errors, [{ field: 'input_refs[0]', code: 'not_found' }])
   assert.equal((await host.call('tasks.continue', { ...base, session_id: randomUUID() }, metadata('wrong-session'))).error.code,
     'RESOURCE_NOT_FOUND')
   assert.equal((await host.call('tasks.continue', { ...base, task_id: randomUUID() }, metadata('wrong-task'))).error.code,
@@ -743,4 +755,104 @@ test('a continuation storage failure rolls back the entire turn graph and the or
   assert.equal(retried.ok, true, JSON.stringify(retried.error))
   assert.equal(retried.data.turn_no, 2)
   assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 1])
+})
+
+test('uploaded attachments enter accepted snapshots, reject duplicate or unavailable references, and are kept while referenced', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const b64 = value => Buffer.from(value).toString('base64')
+  const secretMarker = 'ATTACHMENT-SECRET-42'
+  const upload = (files, key) => host.call('inputs.upload', { workspace_id: host.workspace, files }, metadata(key))
+  const firstUpload = await upload([
+    { name: 'data.csv', content_base64: b64(`name,value\n${secretMarker},1\n`) },
+    { name: 'notes.md', content_base64: b64('# meeting notes\n') },
+  ], 'attach-1')
+  assert.equal(firstUpload.ok, true, JSON.stringify(firstUpload.error))
+  const [dataRef, notesRef] = firstUpload.data.input_refs
+  const input = await taskInput(host, cn25, '分析附件')
+  const requestInput = { ...input, input_refs: [notesRef.input_id, dataRef.input_id] }
+  const submit = await host.call('tasks.submit', requestInput, metadata('submit-inputs'))
+  assert.equal(submit.ok, true, JSON.stringify(submit.error))
+  const receipt = submit.data
+  const context = env.sql(db => JSON.parse(db.prepare(
+    "SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'context'").get(receipt.execution_id).content_json))
+  assert.deepEqual(context.input_refs, [notesRef, dataRef].map(ref => ({
+    input_id: ref.input_id, version: 1, name: ref.name, media_type: ref.media_type,
+    size_bytes: ref.size_bytes, sha256: ref.sha256, expires_at: ref.expires_at,
+  })))
+  assert.deepEqual(env.sql(db => db.prepare('SELECT input_id, position, name_key, sha256 FROM turn_inputs WHERE turn_id = ? ORDER BY position').all(receipt.turn_id)), [
+    { input_id: notesRef.input_id, position: 0, name_key: 'notes.md', sha256: notesRef.sha256 },
+    { input_id: dataRef.input_id, position: 1, name_key: 'data.csv', sha256: dataRef.sha256 },
+  ])
+  // Attachment bytes and contents never enter snapshots, task views or receipts.
+  const snapshotText = env.sql(db => JSON.stringify(db.prepare('SELECT content_json FROM snapshots').all()))
+  assert.equal(snapshotText.includes(secretMarker), false)
+  assert.equal(JSON.stringify(submit).includes(secretMarker), false)
+  assert.equal(JSON.stringify(await host.call('tasks.get', { task_id: receipt.task_id })).includes(secretMarker), false)
+
+  // Unavailable and forged references fail with locatable errors and leave no draft or request behind.
+  const before = env.counts()
+  const missing = await host.call('tasks.submit', { ...input, goal: '缺失附件', input_refs: [randomUUID()] }, metadata('submit-missing'))
+  assert.equal(missing.error.code, 'INPUT_REF_UNAVAILABLE')
+  assert.deepEqual(missing.error.field_errors, [{ field: 'input_refs[0]', code: 'not_found' }])
+  const pathRef = await host.call('tasks.submit', { ...input, goal: '伪造路径', input_refs: ['C:/secret.txt'] }, metadata('submit-path'))
+  assert.equal(pathRef.error.code, 'MALFORMED_REQUEST')
+  assert.doesNotMatch(JSON.stringify(pathRef), /secret\.txt/)
+  env.sql(db => db.prepare(`INSERT INTO input_refs
+    (id, workspace_id, owner_id, version, name, object_ref, media_type, size_bytes, sha256, created_at, expires_at)
+    VALUES ('dup-note', ?, ?, 1, 'NOTES.MD', 'object-dup-note', 'text/markdown', 1, ?, ?, ?)`)
+    .run(host.workspace, host.session.actorId, hash('d'), env.now(), env.now() + 60_000))
+  const duplicate = await host.call('tasks.submit', {
+    ...input, goal: '重名附件', input_refs: [notesRef.input_id, 'dup-note'],
+  }, metadata('submit-duplicate'))
+  assert.equal(duplicate.error.code, 'INPUT_NAME_CONFLICT')
+  assert.deepEqual(duplicate.error.field_errors, [{ field: 'input_refs[1]', code: 'duplicate_name' }])
+  assert.deepEqual(env.counts(), before)
+  env.sql(db => db.prepare("DELETE FROM input_refs WHERE id = 'dup-note'").run())
+
+  fakeFinish(env.sql, receipt)
+  env.advance(10)
+  const secondUpload = await upload([{ name: 'followup.txt', content_base64: b64('follow up') }], 'attach-2')
+  assert.equal(secondUpload.ok, true, JSON.stringify(secondUpload.error))
+  const followRef = secondUpload.data.input_refs[0]
+  const continuation = await host.call('tasks.continue', {
+    task_id: receipt.task_id, session_id: receipt.session_id, expected_turn_id: receipt.turn_id,
+    message: '继续分析', input_refs: [followRef.input_id],
+  }, metadata('continue-inputs'))
+  assert.equal(continuation.ok, true, JSON.stringify(continuation.error))
+  const secondReceipt = continuation.data
+  const secondContext = env.sql(db => JSON.parse(db.prepare(
+    "SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'context'").get(secondReceipt.execution_id).content_json))
+  assert.deepEqual(secondContext.input_refs, [{
+    input_id: followRef.input_id, version: 1, name: followRef.name, media_type: followRef.media_type,
+    size_bytes: followRef.size_bytes, sha256: followRef.sha256, expires_at: followRef.expires_at,
+  }])
+  assert.equal(JSON.stringify(secondContext).includes(secretMarker), false)
+
+  const tempUpload = await upload([{ name: 'temp.txt', content_base64: b64('temporary draft') }], 'attach-temp')
+  assert.equal(tempUpload.ok, true)
+  const tempRef = tempUpload.data.input_refs[0]
+  assert.deepEqual(host.inputs.cleanupInputs(), { purged: [] })
+  env.advance(defaultInputRefTtlMs + 1000)
+  assert.deepEqual(host.inputs.cleanupInputs(), { purged: [tempRef.input_id] })
+  const refRows = env.sql(db => Object.fromEntries(db.prepare('SELECT id, purged_at, object_ref FROM input_refs').all()
+    .map(row => [row.id, row])))
+  assert.equal(refRows[tempRef.input_id].purged_at, env.now())
+  for (const ref of [dataRef, notesRef, followRef]) {
+    assert.equal(refRows[ref.input_id].purged_at, null)
+    assert.deepEqual(Buffer.from(host.objects.read(refRows[ref.input_id].object_ref, ref.sha256, ref.size_bytes)).length, ref.size_bytes)
+  }
+  assert.throws(() => host.objects.read(refRows[tempRef.input_id].object_ref, tempRef.sha256, tempRef.size_bytes))
+  assert.deepEqual(host.inputs.cleanupInputs(), { purged: [] })
+
+  // A retried original submit replays its task even after the attachment expired.
+  const replayed = await host.call('tasks.submit', requestInput, metadata('submit-inputs'))
+  assert.equal(replayed.ok, true, JSON.stringify(replayed.error))
+  assert.equal(replayed.data.task_id, receipt.task_id)
+  assert.equal(replayed.data.session_id, receipt.session_id)
+  const expired = env.counts()
+  const expiredSubmit = await host.call('tasks.submit', { ...input, goal: '过期附件', input_refs: [dataRef.input_id] }, metadata('submit-expired'))
+  assert.equal(expiredSubmit.error.code, 'INPUT_REF_UNAVAILABLE')
+  assert.deepEqual(expiredSubmit.error.field_errors, [{ field: 'input_refs[0]', code: 'expired' }])
+  assert.deepEqual(env.counts(), expired)
 })

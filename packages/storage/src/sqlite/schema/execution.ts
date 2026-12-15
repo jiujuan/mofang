@@ -3,6 +3,7 @@ import {
   check, foreignKey, index, integer, primaryKey, sqliteTable, text, unique, uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 import { requests, tasks } from './tasks.js'
+import { inputRefs } from './workspaces.js'
 
 export const sessions = sqliteTable('sessions', {
   id: text('id').primaryKey(),
@@ -60,19 +61,20 @@ export const turnInputs = sqliteTable('turn_inputs', {
   workspaceId: text('workspace_id').notNull(),
   inputId: text('input_id').notNull(),
   position: integer('position').notNull(),
-  nameKey: text('name_key'),
-  sha256: text('sha256'),
+  nameKey: text('name_key').notNull(),
+  sha256: text('sha256').notNull(),
 }, t => [
   primaryKey({ columns: [t.turnId, t.inputId] }),
   unique().on(t.turnId, t.position),
   unique().on(t.turnId, t.nameKey),
   foreignKey({ columns: [t.turnId, t.taskId], foreignColumns: [turns.id, turns.taskId] }),
   foreignKey({ columns: [t.taskId, t.workspaceId], foreignColumns: [tasks.id, tasks.workspaceId] }),
+  foreignKey({ columns: [t.inputId, t.workspaceId], foreignColumns: [inputRefs.id, inputRefs.workspaceId] }),
   index('input_usage').on(t.inputId),
   check('turn_input_position', sql`${t.position} >= 0`),
-  check('turn_input_name', sql`${t.nameKey} is null or length(trim(${t.nameKey})) between 1 and 255`),
-  check('turn_input_digest', sql`${t.sha256} is null or (length(${t.sha256}) = 64
-    and lower(${t.sha256}) not glob '*[^0-9a-f]*')`),
+  check('turn_input_name', sql`length(trim(${t.nameKey})) between 1 and 255`),
+  check('turn_input_digest', sql`length(${t.sha256}) = 64
+    and lower(${t.sha256}) not glob '*[^0-9a-f]*'`),
 ])
 
 export const executions = sqliteTable('executions', {

@@ -3,14 +3,15 @@ import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation,
   continueTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
-  publishAgentOperation, getAgentOperation, listAgentVersionsOperation,
+  publishAgentOperation, getAgentOperation, listAgentVersionsOperation, uploadInputsOperation,
   operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
 import {
   desktopConsumeArtifactTicket, desktopIssueArtifactTicket, desktopReply, desktopRequest, type DesktopReply, type DesktopRequest,
 } from '@mofang/contracts/internal'
 import {
-  PlatformError, type LocalSession, type PiCatalog, type ResultDelivery, type TaskOperations, type WorkspacePlatform,
+  PlatformError, type InputOperations, type LocalSession, type PiCatalog, type ResultDelivery, type TaskOperations,
+  type WorkspacePlatform,
 } from '@mofang/platform-core'
 import type { createArtifactTickets } from './artifact-tickets.js'
 
@@ -41,6 +42,7 @@ export function createDesktopDispatch(
   tasks?: TaskOperations,
   executionEnabled = false,
   artifacts?: { delivery: ResultDelivery; tickets: ReturnType<typeof createArtifactTickets> },
+  inputs?: InputOperations,
 ) {
   const registrations = [
     register(getStatusOperation, () => platform.getStatus()),
@@ -53,6 +55,7 @@ export function createDesktopDispatch(
       tasks && (input.operation === submitTaskOperation.name || input.operation === cancelTaskOperation.name ||
         input.operation === continueTaskOperation.name)
         ? tasks.lookupTaskRequest(session, input) : platform.lookupRequest(session, input)),
+    ...(inputs ? [register(uploadInputsOperation, inputs.uploadInputs)] : []),
     ...(catalog ? [register(listAgentsOperation, catalog.listAgents),
       register(agentRunSummaryOperation, catalog.getAgentRunSummary),
       register(publishAgentOperation, catalog.publishAgent),

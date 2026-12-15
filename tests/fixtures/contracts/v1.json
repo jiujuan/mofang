@@ -496,5 +496,38 @@
         "required": true
       }
     ]
+  },
+  "inputRef": {
+    "input_id": "input-1",
+    "workspace_id": "W-3",
+    "version": 1,
+    "name": "notes.txt",
+    "media_type": "text/plain",
+    "size_bytes": 5,
+    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "expires_at": "2026-12-16T00:00:00.000Z"
+  },
+  "uploadInput": {
+    "workspace_id": "W-3",
+    "files": [
+      {
+        "name": "notes.txt",
+        "content_base64": "aGVsbG8="
+      }
+    ]
+  },
+  "uploadResult": {
+    "input_refs": [
+      {
+        "input_id": "input-1",
+        "workspace_id": "W-3",
+        "version": 1,
+        "name": "notes.txt",
+        "media_type": "text/plain",
+        "size_bytes": 5,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "expires_at": "2026-12-16T00:00:00.000Z"
+      }
+    ]
   }
 }

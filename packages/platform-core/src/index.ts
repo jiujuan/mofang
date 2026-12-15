@@ -18,6 +18,16 @@ export {
 } from './application/submit-task.js'
 export { createContinueTask } from './application/continue-task.js'
 export {
+  createInputOperations, inputRefView,
+  type InputObjectStore, type InputOperations, type InputOperationsDeps,
+} from './application/upload-input.js'
+export {
+  checkContent, decodeBase64Strict, defaultInputRefTtlMs, defaultInputUploadLimits, inputNameKey,
+  issuesToPlatformError, normalizeInputName, supportedInputMediaTypes, validateUploadBatch,
+  type InputIssue, type InputUploadLimits, type ValidatedInputFile, type ValidatedUploadBatch,
+} from './workspaces/input-ref.js'
+export { inspectInputRefs, type InputRefSelectionInspection } from './context/context-builder.js'
+export {
   createTaskAcceptance, type TaskAcceptanceDeps, type TaskContextAssembler, type TaskContextInput,
 } from './application/task-acceptance.js'
 export {

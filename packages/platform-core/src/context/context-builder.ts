@@ -123,33 +123,67 @@ export function deepFreeze<Value>(value: Value): Readonly<Value> {
 
 const digestPattern = /^[0-9a-f]{64}$/i
 
+export interface InputRefSelectionInspection {
+  refs: TaskContextSpecV2['input_refs']
+  errors: { field: string; code: string }[]
+}
+
+export function inspectInputRefs(input: {
+  actorId: string
+  workspaceId: string
+  checkedAt: number
+  requested: readonly ContextInputRequest[]
+  records: readonly ContextInputRefRecord[]
+  fieldPrefix?: string
+}): InputRefSelectionInspection {
+  const refs: TaskContextSpecV2['input_refs'] = []
+  const errors: { field: string; code: string }[] = []
+  const records = new Map(input.records.map(record => [record.id, record]))
+  const seen = new Set<string>()
+  const prefix = input.fieldPrefix ?? 'input_refs'
+  input.requested.forEach((request, index) => {
+    const fail = (code: string) => errors.push({ field: `${prefix}[${index}]`, code })
+    if (seen.has(request.id)) return fail('duplicate')
+    seen.add(request.id)
+    const record = records.get(request.id)
+    if (!record) return fail('not_found')
+    if (record.ownerId !== input.actorId || record.workspaceId !== input.workspaceId) return fail('forbidden')
+    if (record.purgedAt !== null) return fail('purged')
+    if (!Number.isFinite(record.expiresAt) || record.expiresAt <= input.checkedAt) return fail('expired')
+    const name = record.name.trim()
+    const mediaType = record.mediaType.trim()
+    if (name.length < 1 || name.length > 255) return fail('invalid_name')
+    if (containsSensitiveContent(name)) return fail('sensitive_name')
+    if (mediaType.length < 1 || mediaType.length > 127) return fail('invalid_media_type')
+    if (containsSensitiveContent(mediaType)) return fail('sensitive_media_type')
+    if (!Number.isInteger(record.version) || record.version < 1 || record.version > 1_000_000) {
+      return fail('invalid_metadata')
+    }
+    if (request.version !== undefined && request.version !== record.version) return fail('version_mismatch')
+    if (!Number.isInteger(record.sizeBytes) || record.sizeBytes < 0 || record.sizeBytes > 1_000_000_000) {
+      return fail('invalid_metadata')
+    }
+    if (!digestPattern.test(record.sha256)) return fail('invalid_metadata')
+    if (request.sha256 !== undefined && request.sha256.toLowerCase() !== record.sha256.toLowerCase()) {
+      return fail('sha_mismatch')
+    }
+    refs.push({
+      input_id: record.id, version: record.version, name, media_type: mediaType,
+      size_bytes: record.sizeBytes, sha256: record.sha256, expires_at: new Date(record.expiresAt).toISOString(),
+    })
+  })
+  return { refs, errors }
+}
+
 function snapshotInputRefs(input: ContextBuildInput): TaskContextSpecV2['input_refs'] {
   const selection = input.inputRefs ?? { requested: [], records: [] }
   if (selection.requested.length > CONTEXT_LIMITS.inputRefs) throw new PlatformError('CONTEXT_LIMIT_EXCEEDED')
-  const records = new Map(selection.records.map(record => [record.id, record]))
-  const seen = new Set<string>()
-  return selection.requested.map(request => {
-    if (seen.has(request.id)) throw new PlatformError('INPUT_REF_UNAVAILABLE')
-    seen.add(request.id)
-    const record = records.get(request.id)
-    const name = record?.name.trim() ?? ''
-    const mediaType = record?.mediaType.trim() ?? ''
-    if (!record || record.ownerId !== input.actorId || record.workspaceId !== input.workspaceId ||
-        record.purgedAt !== null || !Number.isFinite(record.expiresAt) || record.expiresAt <= input.checkedAt ||
-        !Number.isInteger(record.version) || record.version < 1 || record.version > 1_000_000 ||
-        name.length < 1 || name.length > 255 || containsSensitiveContent(name) ||
-        mediaType.length < 1 || mediaType.length > 127 || containsSensitiveContent(mediaType) ||
-        !Number.isInteger(record.sizeBytes) || record.sizeBytes < 0 || record.sizeBytes > 1_000_000_000 ||
-        !digestPattern.test(record.sha256) ||
-        (request.version !== undefined && request.version !== record.version) ||
-        (request.sha256 !== undefined && request.sha256.toLowerCase() !== record.sha256.toLowerCase())) {
-      throw new PlatformError('INPUT_REF_UNAVAILABLE')
-    }
-    return {
-      input_id: record.id, version: record.version, name, media_type: mediaType,
-      size_bytes: record.sizeBytes, sha256: record.sha256, expires_at: new Date(record.expiresAt).toISOString(),
-    }
+  const inspected = inspectInputRefs({
+    actorId: input.actorId, workspaceId: input.workspaceId, checkedAt: input.checkedAt,
+    requested: selection.requested, records: selection.records,
   })
+  if (inspected.errors.length) throw new PlatformError('INPUT_REF_UNAVAILABLE', inspected.errors)
+  return inspected.refs
 }
 
 function snapshotArtifactRefs(

@@ -26,6 +26,9 @@ const samples = [
   [contracts.agentReleaseSchema, fixtures.agentRelease],
   [contracts.agentVersionSummarySchema, fixtures.agentVersionSummary],
   [contracts.publishAgentInputSchema, fixtures.publishAgentInput],
+  [contracts.inputRefSchema, fixtures.inputRef],
+  [contracts.uploadInputsOperation.input, fixtures.uploadInput],
+  [contracts.uploadInputsOperation.output, fixtures.uploadResult],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {

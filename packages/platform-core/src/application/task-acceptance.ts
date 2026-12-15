@@ -1,10 +1,12 @@
 import { piTaskSpecSchema, type TaskContextSpecV2 } from '@mofang/contracts/internal'
+import { inspectInputRefs } from '../context/context-builder.js'
 import { assembleTurnContext, type TurnContextRequest } from '../context/context-repo.js'
 import { createContextSnapshot } from '../context/context-snapshot.js'
 import type { LocalTransaction } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import type { AcceptedTask, TaskRecord } from '../tasks/task-repo.js'
 import type { PiCatalog } from './pi-catalog.js'
+import { inputNameKey } from '../workspaces/input-ref.js'
 import { PlatformError } from './platform-error.js'
 import type { WorkspaceDependencies } from './workspaces.js'
 
@@ -22,7 +24,7 @@ type VerifyBinding = Awaited<ReturnType<PiCatalog['prepareActiveBinding']>>
 export type ActiveBindingCheck = { ok: true; verify: VerifyBinding } | { ok: false; error: unknown }
 
 export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
-  const { transaction, newId, hash, catalog } = deps
+  const { transaction, clock, newId, hash, catalog } = deps
   const contextAssembler: TaskContextAssembler = deps.context ??
     ((tx, input) => assembleTurnContext(tx, input, hash).snapshot)
 
@@ -86,7 +88,48 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
     )
   }
 
+  function checkTurnInputRefs(tx: LocalTransaction, actorId: string, workspaceId: string,
+    inputRefs: readonly string[], now: number) {
+    const records = inputRefs.length ? tx.context.inputRefs([...inputRefs]) : []
+    const inspected = inspectInputRefs({
+      actorId, workspaceId, checkedAt: now, requested: inputRefs.map(id => ({ id })), records,
+    })
+    if (inspected.errors.length) throw new PlatformError('INPUT_REF_UNAVAILABLE', inspected.errors)
+    const names = new Set<string>()
+    inspected.refs.forEach((ref, index) => {
+      const key = inputNameKey(ref.name)
+      if (names.has(key)) {
+        throw new PlatformError('INPUT_NAME_CONFLICT', [{ field: `input_refs[${index}]`, code: 'duplicate_name' }])
+      }
+      names.add(key)
+    })
+    return inspected.refs
+  }
+
+  function preflightInputRefs(session: LocalSession, workspaceId: string, inputRefs: readonly string[]) {
+    if (!inputRefs.length) return
+    forMember(session, (tx, actorId) => {
+      ownedSpace(tx, actorId, workspaceId)
+      checkTurnInputRefs(tx, actorId, workspaceId, inputRefs, clock())
+    })
+  }
+
+  function turnInputsFor(context: TaskContextSpecV2, taskId: string, workspaceId: string) {
+    const names = new Set<string>()
+    return context.input_refs.map((ref, position) => {
+      const nameKey = inputNameKey(ref.name)
+      if (names.has(nameKey)) {
+        throw new PlatformError('INPUT_NAME_CONFLICT', [{ field: `input_refs[${position}]`, code: 'duplicate_name' }])
+      }
+      names.add(nameKey)
+      return {
+        taskId, workspaceId, inputId: ref.input_id, position, nameKey, sha256: ref.sha256,
+      }
+    })
+  }
+
   return {
     forMember, ownedSpace, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding,
+    preflightInputRefs, turnInputsFor,
   }
 }

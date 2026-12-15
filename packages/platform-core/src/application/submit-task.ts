@@ -21,7 +21,7 @@ export interface TaskOperationsDeps extends TaskAcceptanceDeps {
 export function createTaskOperations(deps: TaskOperationsDeps) {
   const { clock, newId, hash } = deps
   const acceptance = createTaskAcceptance(deps)
-  const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding } = acceptance
+  const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
   const { continueTask } = createContinueTask(deps)
 
   async function submitTask(session: LocalSession, raw: SubmitTaskInput, metadata: CommandMetadata): Promise<TaskReceipt> {
@@ -42,6 +42,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
     }
     const previous = forMember(session, replay)
     if (previous) return previous
+    preflightInputRefs(session, input.workspace_id, input.input_refs)
 
     const checked = await probeActiveBinding(session, {
       agent_id: input.agent_id, agent_version_id: input.expected_agent_version_id, model_binding_id: input.model_binding_id,
@@ -74,12 +75,14 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         id: messageId, role: 'user' as const, sequence: 1, createdAt: now,
         content: input.instructions ? `${input.goal}\n${input.instructions}` : input.goal,
       }
+      const context = contextFor(tx, {
+        actorId, session, sessionId, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
+        inputRefs: input.input_refs,
+      })
+      const inputs = turnInputsFor(context, taskId, input.workspace_id)
       const content = {
         spec: { binding: resolved, selection },
-        context: contextFor(tx, {
-          actorId, session, sessionId, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
-          inputRefs: input.input_refs,
-        }),
+        context,
         policy: {
           profile_version_id: resolved.runtime_profile_id, model_policy_version_id: resolved.model_policy_id,
           profile, model_policy: modelPolicy, deliveries,
@@ -96,6 +99,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         sessionId, turnId, messageId, executionId, commandId: newId(), eventId,
         snapshots: snapshotsFor(content),
         deliveries: deliveries.map(item => ({ id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item) })),
+        inputs,
       })
       return receipt
     })

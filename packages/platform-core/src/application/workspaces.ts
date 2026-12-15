@@ -1,5 +1,5 @@
 import {
-  createWorkspaceOperation, renameWorkspaceOperation,
+  createWorkspaceOperation, renameWorkspaceOperation, uploadInputsOperation,
   type CommandMetadata, type listWorkspacesOperation, type lookupRequestOperation, type OperationInput,
   type OperationOutput, type Workspace,
 } from '@mofang/contracts/public'
@@ -82,7 +82,8 @@ export function createWorkspaceOperations({ transaction, clock, newId, hash }: W
     lookupRequest(session: LocalSession, input: OperationInput<typeof lookupRequestOperation>): OperationOutput<typeof lookupRequestOperation> {
       return forMember(session, ({ requests, workspaces }, actorId) => {
         const { operation, idempotency_key } = input
-        if (operation !== createWorkspaceOperation.name && operation !== renameWorkspaceOperation.name) {
+        if (operation !== createWorkspaceOperation.name && operation !== renameWorkspaceOperation.name &&
+          operation !== uploadInputsOperation.name) {
           throw new PlatformError('CAPABILITY_REQUIRED')
         }
         const request = requests.find(actorId, operation, idempotency_key)

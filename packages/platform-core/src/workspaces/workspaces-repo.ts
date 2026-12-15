@@ -16,6 +16,21 @@ export interface WorkspaceCounts {
   deliveredCount: number
 }
 
+export interface InputRefRecord {
+  id: string
+  workspaceId: string
+  ownerId: string
+  version: number
+  name: string
+  objectRef: string
+  mediaType: string
+  sizeBytes: number
+  sha256: string
+  createdAt: number
+  expiresAt: number
+  purgedAt: number | null
+}
+
 export interface WorkspacesRepo {
   findDefault(ownerId: string): DefaultWorkspace | undefined
   addDefault(workspace: DefaultWorkspace): void
@@ -23,4 +38,9 @@ export interface WorkspacesRepo {
   listOwned(ownerId: string, after: WorkspaceRecord | undefined, limit: number): (WorkspaceRecord & WorkspaceCounts)[]
   add(workspace: DefaultWorkspace): WorkspaceRecord
   rename(ownerId: string, id: string, expectedRevision: number, name: string, now: number): WorkspaceRecord | undefined
+  findInputRef(id: string): InputRefRecord | undefined
+  insertInputRef(record: InputRefRecord): void
+  listActiveInputRefs(ownerId: string, workspaceId: string, now: number): { id: string; name: string }[]
+  listExpiredUnreferencedInputs(now: number, limit: number): InputRefRecord[]
+  markInputPurged(id: string, now: number): void
 }
