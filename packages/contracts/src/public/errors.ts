@@ -24,6 +24,8 @@ const operationMessages = {
   REVISION_CONFLICT: '资源已更新，请刷新后再试。',
   TURN_NOT_SETTLED: '上一轮尚未结束，请等待完成后再继续。',
   TURN_AWAITING_CONFIRMATION: '上一轮状态待确认，暂时不能继续。',
+  CONTEXT_LIMIT_EXCEEDED: '上下文超过允许范围，请精简消息或附件后重试。',
+  INPUT_REF_UNAVAILABLE: '引用的附件已过期、无权访问或不可用。',
   VERSION_CHANGED: 'Agent 发布版本已更新，请刷新后重新选择。',
   INVALID_MODEL_BINDING: '模型选项与所选发布版本不匹配。',
   MODEL_ACCESS_RESTRICTED: '所选模型当前不可用，请查看运行摘要。',

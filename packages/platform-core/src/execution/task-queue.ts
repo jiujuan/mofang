@@ -1,9 +1,9 @@
-import { piTaskSpecSchema, taskContextSpecSchema, workerCommandSchema, type WorkerCommand } from '@mofang/contracts/internal'
+import { piTaskSpecSchema, workerCommandSchema, type WorkerCommand } from '@mofang/contracts/internal'
 import type { QueueWait } from '@mofang/contracts/public'
 import { ModelAccessError, type PiCatalog } from '../application/pi-catalog.js'
 import { PlatformError } from '../application/platform-error.js'
 import type { WorkspaceDependencies } from '../application/workspaces.js'
-import type { LocalTransaction } from '../dependencies.js'
+import { authorizeTaskContext } from '../context/context-authorization.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 
@@ -12,14 +12,6 @@ interface StartReceiver {
   generation: string
   isCurrent(): boolean
   send(command: StartCommand): void
-}
-
-function activeAuthorization(tx: LocalTransaction, row: TaskRecord, session: LocalSession) {
-  const auth = authorizeLocalSession(tx.identity.account(), session)
-  const ctx = taskContextSpecSchema.parse(JSON.parse(row.contextJson))
-  return auth && auth.actorId === row.task.ownerId && ctx.actor_id === auth.actorId &&
-    ctx.instance_id === auth.instanceId && session.authVersion === ctx.auth_version && session.securityEpoch === ctx.security_epoch &&
-    ctx.workspace_id === row.task.workspaceId && tx.workspaces.findOwned(auth.actorId, ctx.workspace_id)
 }
 
 function cooldown(error: unknown): QueueWait | undefined {
@@ -61,7 +53,7 @@ export function createTaskQueue(deps: WorkspaceDependencies & { catalog: Pick<Pi
           let start: StartCommand
           let timeoutMs: number
           try {
-            if (!activeAuthorization(tx, row, session)) throw new PlatformError('ACCESS_DENIED')
+            if (!authorizeTaskContext(tx, row, session)) throw new PlatformError('ACCESS_DENIED')
             if (!checked.ok) throw checked.error
             const { resolved, profile } = checked.verify(tx)
             timeoutMs = profile.execution_timeout_ms

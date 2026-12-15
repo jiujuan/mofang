@@ -12,6 +12,13 @@ export const piTaskSpecSchema = z.strictObject({
 }).refine(({ binding, selection }) => binding.route === selection.route &&
   binding.provider === selection.provider && binding.model === selection.model)
 
+export const TASK_CONTEXT_SCHEMA_VERSION = 2 as const
+export const taskContextLimits = {
+  historyMessages: 256,
+  inputRefs: 32,
+  artifactRefs: 64,
+} as const
+
 // v1 snapshots were fixed before multi-turn sessions existed. Keep reading them after migration.
 export const taskContextSpecV1Schema = z.strictObject({
   actor_id: idSchema, instance_id: idSchema, workspace_id: idSchema,
@@ -54,16 +61,20 @@ const contextAuthorizationSchema = z.strictObject({
 })
 
 export const taskContextSpecV2Schema = z.strictObject({
-  schema_version: z.literal(2),
+  schema_version: z.literal(TASK_CONTEXT_SCHEMA_VERSION),
   actor_id: idSchema, instance_id: idSchema, workspace_id: idSchema,
   auth_version: revisionSchema, security_epoch: revisionSchema,
-  history_messages: z.array(contextMessageRefSchema).max(256),
-  input_refs: z.array(contextInputRefSchema).max(32),
-  artifact_refs: z.array(contextArtifactRefSchema).max(64),
+  history_messages: z.array(contextMessageRefSchema).max(taskContextLimits.historyMessages),
+  input_refs: z.array(contextInputRefSchema).max(taskContextLimits.inputRefs),
+  artifact_refs: z.array(contextArtifactRefSchema).max(taskContextLimits.artifactRefs),
   authorization: contextAuthorizationSchema,
 })
 
 export const taskContextSpecSchema = z.union([taskContextSpecV2Schema, taskContextSpecV1Schema])
 
+export type TaskContextMessageRef = z.output<typeof contextMessageRefSchema>
+export type TaskContextInputRef = z.output<typeof contextInputRefSchema>
+export type TaskContextArtifactRef = z.output<typeof contextArtifactRefSchema>
+export type TaskContextAuthorization = z.output<typeof contextAuthorizationSchema>
 export type TaskContextSpecV2 = z.output<typeof taskContextSpecV2Schema>
 export type TaskContextSpec = z.output<typeof taskContextSpecSchema>

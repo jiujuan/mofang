@@ -91,8 +91,8 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
         sequence: turnNo * 2 - 1, createdAt: now,
       }
       const context = contextFor(tx, {
-        actorId, session, workspaceId: row.task.workspaceId, taskId: row.task.id,
-        turnId, turnNo, message, now,
+        actorId, session, sessionId: row.session.id, workspaceId: row.task.workspaceId, taskId: row.task.id,
+        turnId, turnNo, message, now, inputRefs: input.input_refs, artifactRefs: input.artifact_refs ?? [],
       })
       const snapshots = snapshotsFor({
         spec: { binding: resolved, selection }, context, policy: { profile, deliveries }, environment,

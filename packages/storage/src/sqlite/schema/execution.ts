@@ -167,3 +167,21 @@ export const receipts = sqliteTable('receipts', {
   check('receipt_flags', sql`${t.accepted} in (0,1) and ${t.confirmedStopped} in (0,1)`),
   check('receipt_evidence', sql`json_valid(${t.evidenceJson})`),
 ])
+
+// Native session identity is recorded separately from platform task identifiers (EX-002).
+// `runtime` stands in for the future instances table; T04/T10 can tighten it to instance_id.
+export const runtimeSessionBindings = sqliteTable('runtime_session_bindings', {
+  id: text('id').primaryKey(),
+  executionId: text('execution_id').notNull().references(() => executions.id),
+  runtime: text('runtime').notNull(),
+  nativeSessionId: text('native_session_id').notNull(),
+  boundAt: integer('bound_at').notNull(),
+  endedAt: integer('ended_at'),
+}, t => [
+  uniqueIndex('current_binding').on(t.executionId).where(sql`${t.endedAt} is null`),
+  uniqueIndex('native_binding').on(t.runtime, t.nativeSessionId).where(sql`${t.endedAt} is null`),
+  index('session_bindings_by_execution').on(t.executionId, t.boundAt),
+  check('binding_runtime', sql`${t.runtime} in ('pi','codex')`),
+  check('binding_native_session', sql`length(trim(${t.nativeSessionId})) between 1 and 512`),
+  check('binding_interval', sql`${t.endedAt} is null or ${t.endedAt} >= ${t.boundAt}`),
+])

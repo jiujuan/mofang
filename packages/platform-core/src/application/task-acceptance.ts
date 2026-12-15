@@ -1,4 +1,6 @@
 import { piTaskSpecSchema, type TaskContextSpecV2 } from '@mofang/contracts/internal'
+import { assembleTurnContext, type TurnContextRequest } from '../context/context-repo.js'
+import { createContextSnapshot } from '../context/context-snapshot.js'
 import type { LocalTransaction } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import type { AcceptedTask, TaskRecord } from '../tasks/task-repo.js'
@@ -6,18 +8,9 @@ import type { PiCatalog } from './pi-catalog.js'
 import { PlatformError } from './platform-error.js'
 import type { WorkspaceDependencies } from './workspaces.js'
 
-export interface TaskContextInput {
-  actorId: string
-  session: LocalSession
-  workspaceId: string
-  taskId: string
-  turnId: string
-  turnNo: number
-  message: { id: string; role: 'user' | 'assistant'; content: string; sequence: number; createdAt: number }
-  now: number
-}
+export type TaskContextInput = TurnContextRequest
 
-// T03 replaces this placeholder through the injected context assembler; T02 records the authorization envelope only.
+// The context module owns assembly; tests or future adapters may still inject a specialized assembler.
 export type TaskContextAssembler = (tx: LocalTransaction, input: TaskContextInput) => TaskContextSpecV2
 
 export interface TaskAcceptanceDeps extends WorkspaceDependencies {
@@ -28,22 +21,10 @@ export interface TaskAcceptanceDeps extends WorkspaceDependencies {
 type VerifyBinding = Awaited<ReturnType<PiCatalog['prepareActiveBinding']>>
 export type ActiveBindingCheck = { ok: true; verify: VerifyBinding } | { ok: false; error: unknown }
 
-function defaultContext(_tx: LocalTransaction, input: TaskContextInput): TaskContextSpecV2 {
-  const authorization = {
-    basis: 'local_session' as const, actor_id: input.actorId, workspace_id: input.workspaceId,
-    auth_version: input.session.authVersion, security_epoch: input.session.securityEpoch,
-    checked_at: new Date(input.now).toISOString(),
-  }
-  return {
-    schema_version: 2, actor_id: input.actorId, instance_id: input.session.instanceId, workspace_id: input.workspaceId,
-    auth_version: input.session.authVersion, security_epoch: input.session.securityEpoch,
-    history_messages: [], input_refs: [], artifact_refs: [], authorization,
-  }
-}
-
 export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
   const { transaction, newId, hash, catalog } = deps
-  const contextAssembler = deps.context ?? defaultContext
+  const contextAssembler: TaskContextAssembler = deps.context ??
+    ((tx, input) => assembleTurnContext(tx, input, hash).snapshot)
 
   function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
     Result & (Result extends PromiseLike<unknown> ? never : unknown),
@@ -84,9 +65,16 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
   }): AcceptedTask['snapshots'] {
     const kinds = ['spec', 'context', 'policy', 'environment'] as const
     return kinds.map(kind => {
+      if (kind === 'context') {
+        const snapshot = createContextSnapshot(content.context, hash)
+        return {
+          id: newId(), kind, schemaVersion: snapshot.schemaVersion, contentJson: snapshot.contentJson,
+          digest: snapshot.digest,
+        }
+      }
       const contentJson = JSON.stringify(content[kind])
       return {
-        id: newId(), kind, schemaVersion: kind === 'context' ? 2 : 1, contentJson, digest: hash(contentJson),
+        id: newId(), kind, schemaVersion: 1, contentJson, digest: hash(contentJson),
       }
     })
   }

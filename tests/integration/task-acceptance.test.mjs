@@ -427,7 +427,10 @@ test('continuation appends one turn atomically, replays the original turn and bl
     assert.equal(context.authorization.basis, 'local_session')
     assert.equal(context.authorization.workspace_id, host.workspace)
     assert.equal(context.authorization.actor_id, host.session.actorId)
-    assert.deepEqual(context.history_messages, [])
+    const firstMessage = db.prepare("SELECT id FROM messages WHERE turn_id = ? AND role = 'user'").get(first.turn_id)
+    assert.deepEqual(context.history_messages, [{
+      message_id: firstMessage.id, turn_id: first.turn_id, role: 'user', sequence: 1,
+    }])
     assert.deepEqual(context.input_refs, [])
     assert.deepEqual(context.artifact_refs, [])
     assert.deepEqual(db.pragma('foreign_key_check'), [])

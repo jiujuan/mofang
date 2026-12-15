@@ -77,7 +77,8 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       const content = {
         spec: { binding: resolved, selection },
         context: contextFor(tx, {
-          actorId, session, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
+          actorId, session, sessionId, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
+          inputRefs: input.input_refs,
         }),
         policy: { profile, deliveries },
         environment,

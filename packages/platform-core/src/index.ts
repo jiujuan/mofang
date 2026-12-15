@@ -14,6 +14,23 @@ export {
   createTaskAcceptance, type TaskAcceptanceDeps, type TaskContextAssembler, type TaskContextInput,
 } from './application/task-acceptance.js'
 export {
+  CONTEXT_SCHEMA_VERSION, CONTEXT_LIMITS, createContextSnapshot, parseContextSnapshot, parseContextSpecJson,
+  type ContextSnapshot,
+} from './context/context-snapshot.js'
+export {
+  buildTurnContext,
+  type BuiltTurnContext, type ContextArtifactRecord, type ContextBuildInput, type ContextInputRefRecord,
+  type ContextViewMessage, type TurnContextView,
+} from './context/context-builder.js'
+export { containsSensitiveContent, filterSensitiveContent } from './context/sensitive-filter.js'
+export {
+  authorizeTaskContext, contextAuthorization, verifyContextAuthorization, type ContextAuthorizationFacts,
+} from './context/context-authorization.js'
+export {
+  assembleTurnContext, bindExecutionSession, loadTurnContextView,
+  type ContextRepo, type ContextSnapshotRecord, type RuntimeSessionBindingRecord, type TurnContextRequest,
+} from './context/context-repo.js'
+export {
   Task, taskOf, taskResultForExecution, runtimeOutcomeForExecution, connectionStateForExecution,
 } from './tasks/task.js'
 export {
