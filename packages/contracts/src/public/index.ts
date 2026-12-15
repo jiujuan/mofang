@@ -32,8 +32,8 @@ export {
 } from './workspaces.js'
 export {
   agentRunSummaryOperation, agentRunSummarySchema, listAgentsOperation, modelAccessSchema,
-  modelBindingIdSchema, modelCandidateSchema, modelRouteSummarySchema,
-  type AgentRunSummary, type ModelAccess, type ModelCandidate,
+  modelBindingIdSchema, modelCandidateSchema, modelEffortOptionSchema, modelRouteSummarySchema,
+  type AgentRunSummary, type ModelAccess, type ModelCandidate, type ModelEffortOption,
 } from './agents.js'
 export { lookupRequestOperation } from './requests.js'
 export {

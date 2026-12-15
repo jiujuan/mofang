@@ -7,9 +7,10 @@ export interface TaskDraft {
   provider: string
   binding: string
   version: string
+  effort: string
 }
 
-export const emptyDraft: TaskDraft = { goal: '', revision: 0, provider: '', binding: '', version: '' }
+export const emptyDraft: TaskDraft = { goal: '', revision: 0, provider: '', binding: '', version: '', effort: '' }
 
 export function describeAccess(access: ModelAccess) {
   if (access.state === 'available') return access.verification === 'catalog_only' ? '模型可选，推理权限尚未验证。' : '模型推理已验证。'

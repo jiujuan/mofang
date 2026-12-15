@@ -27,11 +27,16 @@ export const modelAccessSchema = z.discriminatedUnion('state', [
     reason: z.literal('rate_limited'), cooldown_until: timestampSchema }),
 ])
 
+export const modelEffortOptionSchema = z.object({ id: textSchema, label: textSchema })
+
 export const modelCandidateSchema = z.object({
   model_binding_id: modelBindingIdSchema,
   selection: modelRouteSummarySchema,
   access: modelAccessSchema,
-})
+  effort_options: z.array(modelEffortOptionSchema).min(1).optional(),
+  default_effort_id: textSchema.nullable().optional(),
+}).refine(candidate => candidate.default_effort_id == null ||
+  !!candidate.effort_options?.some(option => option.id === candidate.default_effort_id))
 
 const agentSummarySchema = z.object({
   agent_id: idSchema,
@@ -82,4 +87,5 @@ export const agentRunSummaryOperation = {
 
 export type AgentRunSummary = z.output<typeof agentRunSummarySchema>
 export type ModelCandidate = z.output<typeof modelCandidateSchema>
+export type ModelEffortOption = z.output<typeof modelEffortOptionSchema>
 export type ModelAccess = z.output<typeof modelAccessSchema>

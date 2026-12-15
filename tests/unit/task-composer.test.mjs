@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createSessionWatcher } from '../../packages/client/dist/index.js'
 import { clearRejectedModel, clearSentDraft, emptyDraft, prepareSubmission, shouldSendOnEnter } from '../../packages/react-app/dist/features/task-create/task-intent.js'
+import { defaultEffort, groupModelCandidates, resolveEffort } from '../../packages/react-app/dist/features/task-create/model-catalog.js'
 import { mergeEvents, newestSnapshot, taskStatus } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
 
 const summary = {
@@ -32,6 +33,48 @@ test('composer submits only its chosen binding and trimmed goal', () => {
   const restricted = access => ({ ...summary, model_candidates: [{ ...summary.model_candidates[0], access }] })
   assert.match(prepareSubmission('space-a', draft, restricted({ state: 'unavailable', reason: 'permission_denied' })).reason, /权限/)
   assert.match(prepareSubmission('space-a', draft, restricted({ state: 'cooldown', cooldown_until: '2026-12-15T12:00:00Z' })).reason, /预计恢复/)
+})
+
+test('model picker groups candidates by provider and filters by query', () => {
+  const candidates = [
+    {
+      model_binding_id: 'binding-1',
+      selection: { provider: 'p-deepseek', provider_label: 'DeepSeek 账号', model: 'deepseek-v4', model_label: 'DeepSeek-V4.1-Flash', route: 'p-deepseek/deepseek-v4' },
+      access: { state: 'available', verification: 'catalog_only' },
+    },
+    {
+      model_binding_id: 'binding-2',
+      selection: { provider: 'p-agnes', provider_label: 'agnes-ai', model: 'agnes-2.5', model_label: 'agnes-2.5-flash', route: 'p-agnes/agnes-2.5' },
+      access: { state: 'unavailable', reason: 'quota_exhausted', scope: 'account', cooldown_until: null },
+    },
+    {
+      model_binding_id: 'binding-3',
+      selection: { provider: 'p-deepseek', provider_label: 'DeepSeek 账号', model: 'deepseek-pro', model_label: 'DeepSeek-V4-Pro', route: 'p-deepseek/deepseek-pro' },
+      access: { state: 'available', verification: 'catalog_only' },
+    },
+  ]
+  assert.deepEqual(groupModelCandidates(candidates, '  ').map(group => [group.provider, group.label, group.models.map(model => model.model_binding_id)]), [
+    ['p-deepseek', 'DeepSeek 账号', ['binding-1', 'binding-3']],
+    ['p-agnes', 'agnes-ai', ['binding-2']],
+  ])
+  assert.deepEqual(groupModelCandidates(candidates, 'AGNES').map(group => group.label), ['agnes-ai'])
+  assert.deepEqual(groupModelCandidates(candidates, 'v4').map(group => group.models.map(model => model.model_binding_id)), [['binding-1', 'binding-3']])
+  assert.deepEqual(groupModelCandidates(candidates, 'missing'), [])
+})
+
+test('effort choices appear only when the candidate declares them', () => {
+  const candidate = {
+    model_binding_id: 'binding-1', selection: {}, access: {},
+    effort_options: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }, { id: 'max', label: 'Max' }],
+    default_effort_id: 'high',
+  }
+  assert.equal(defaultEffort(candidate), 'high')
+  assert.equal(defaultEffort({ model_binding_id: 'binding-2' }), '')
+  assert.equal(resolveEffort(candidate, 'max'), 'max')
+  assert.equal(resolveEffort(candidate, ''), 'high')
+  assert.equal(resolveEffort(candidate, 'stale'), 'high')
+  assert.equal(resolveEffort({ model_binding_id: 'binding-2' }, 'high'), '')
+  assert.equal(defaultEffort({ ...candidate, default_effort_id: null }), 'low')
 })
 
 test('Enter leaves IME confirmation and Shift+Enter alone', () => {

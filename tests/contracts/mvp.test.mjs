@@ -94,6 +94,21 @@ test('run summaries can represent multiple providers with no automatic default a
   assert.equal(internal.modelSelectionPolicySchema.safeParse({ ...policy, schema_version: 2 }).success, false)
 })
 
+test('model candidates may declare provider effort options and a valid default', () => {
+  const candidate = {
+    ...mvp.modelSelection,
+    effort_options: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }, { id: 'max', label: 'Max' }],
+    default_effort_id: 'high',
+  }
+  assert.deepEqual(api.modelCandidateSchema.parse(candidate), candidate)
+  assert.equal(api.modelCandidateSchema.safeParse({ ...candidate, default_effort_id: 'ultra' }).success, false)
+  assert.equal(api.modelCandidateSchema.safeParse({ ...candidate, effort_options: [] }).success, false)
+  const legacy = { ...candidate }
+  delete legacy.effort_options
+  delete legacy.default_effort_id
+  assert.deepEqual(api.modelCandidateSchema.parse(legacy), legacy)
+})
+
 test('request lookup exposes only resources for allowed idempotent commands', () => {
   const { input, output } = mvp.lookup
   assert.deepEqual(api.lookupRequestOperation.input.parse(input), input)
