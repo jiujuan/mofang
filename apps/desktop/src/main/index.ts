@@ -61,7 +61,10 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
   })
   const contents = window.webContents
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  contents.on('will-navigate', event => event.preventDefault())
+  contents.on('will-navigate', (event, url) => {
+    if (development && new URL(url).origin === new URL(page).origin) return
+    event.preventDefault()
+  })
   contents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   const windowLifetime = new AbortController()
   let documentId = randomUUID()
