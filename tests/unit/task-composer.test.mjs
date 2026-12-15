@@ -145,3 +145,52 @@ test('closing a subscription discards a delayed result', async () => {
   await delay(0)
   assert.deepEqual(seen, [])
 })
+
+test('session push hints wake the watcher immediately and closing unsubscribes', async () => {
+  let notify
+  let unsubscribed = false
+  const cursors = []
+  let calls = 0
+  const watch = createSessionWatcher(async input => {
+    cursors.push(input.after_event_id)
+    calls++
+    return calls === 1
+      ? { frames: [], next_cursor: null }
+      : { frames: [{ kind: 'event', event: { sequence: 1, event_id: 'event-1' } }], next_cursor: null }
+  }, listener => { notify = listener; return () => { unsubscribed = true } }, 5000)
+  const done = Promise.withResolvers()
+  const seen = []
+  const stop = watch({ session_id: 'session-push' }, frame => {
+    seen.push(frame.kind === 'event' ? frame.event.event_id : frame.kind)
+    done.resolve()
+  })
+  try {
+    await delay(20)
+    assert.equal(calls, 1)
+    notify('other-session')
+    await delay(20)
+    assert.equal(calls, 1)
+    notify('session-push')
+    await Promise.race([done.promise, delay(300, undefined, { ref: false }).then(() => assert.fail('Push hint did not wake the watcher'))])
+    assert.deepEqual(seen, ['event-1'])
+    assert.deepEqual(cursors, [undefined, undefined])
+  } finally {
+    stop()
+  }
+  assert.equal(unsubscribed, true)
+})
+
+test('session watcher keeps a fallback poll when push hints are unavailable', async () => {
+  let reads = 0
+  const watch = createSessionWatcher(async () => {
+    reads++
+    return { frames: [], next_cursor: null }
+  }, () => { throw new Error('unavailable') }, 20)
+  const stop = watch({ session_id: 'session-fallback' }, () => {})
+  try {
+    await delay(70)
+    assert.ok(reads >= 2, `expected fallback polls, got ${reads}`)
+  } finally {
+    stop()
+  }
+})

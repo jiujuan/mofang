@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { app, MessageChannelMain, safeStorage, utilityProcess } from 'electron'
-import { attachPort, hostMessage, shutdownHost } from '@mofang/contracts/internal'
+import { attachPort, hostMessage, hostSessionEvent, shutdownHost } from '@mofang/contracts/internal'
 import { commandMetadataSchema, operationFailure, type Operation } from '@mofang/contracts/public'
 import { createHostRpc } from './host-rpc.js'
 import { answerLocalChallenge, LocalCredentialError } from './local-credential.js'
@@ -26,7 +26,7 @@ const credentialProtection = process.platform === 'linux' ? {
   decrypt: (ciphertext: Buffer) => safeStorage.decryptStringAsync(ciphertext),
 }
 
-function startConnection(profile: string, fixtureOrigin?: string) {
+function startConnection(profile: string, fixtureOrigin?: string, onSessionChanged?: (sessionId: string) => void) {
   const host = utilityProcess.fork(entry('platform-host'), [join(profile, 'db'),
     ...(process.argv.includes('--mofang-smoke') && !fixtureOrigin ? ['--smoke-no-dispatch'] : []),
   ], {
@@ -39,6 +39,12 @@ function startConnection(profile: string, fixtureOrigin?: string) {
   let closing: Promise<void> | undefined
   const connection = new AbortController()
   const exited = new Promise<void>(resolve => host.once('exit', () => resolve()))
+  // Host messages carry either RPC replies or content-free session change hints.
+  host.on('message', raw => {
+    rpc?.receive(raw)
+    const event = hostSessionEvent.safeParse(raw)
+    if (event.success) onSessionChanged?.(event.data.session_id)
+  })
 
   function disconnect() {
     connection.abort()
@@ -70,7 +76,6 @@ function startConnection(profile: string, fixtureOrigin?: string) {
     await credential.confirm()
     signal.throwIfAborted()
     rpc = createHostRpc(challenge.id, request => host.postMessage(request))
-    host.on('message', rpc.receive)
     const runtime = join(profile, 'runtime')
     mkdirSync(runtime, { recursive: true, mode: 0o700 })
     const workerEntry = fixtureOrigin ? join(app.getAppPath(), '..', 'worker', 'dist', 'smoke-worker.js') : entry('worker')
@@ -128,12 +133,26 @@ function startConnection(profile: string, fixtureOrigin?: string) {
 }
 
 export function startServices(profile: string, fixtureOrigin?: string) {
-  let current = startConnection(profile, fixtureOrigin)
+  const listeners = new Set<(sessionId: string) => void>()
+  const notify = (sessionId: string) => {
+    for (const listener of [...listeners]) {
+      try {
+        listener(sessionId)
+      } catch {
+        // One window listener must not block others or the Host message loop.
+      }
+    }
+  }
+  let current = startConnection(profile, fixtureOrigin, notify)
   let reconnecting: Promise<typeof current> | undefined
   let stopped = false
   return {
     ready: current.ready,
     terminateHostForSmoke: () => current.terminate(),
+    subscribeSessionChanges(listener: (sessionId: string) => void) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
     close() {
       stopped = true
       return current.close()
@@ -145,7 +164,7 @@ export function startServices(profile: string, fixtureOrigin?: string) {
           if (connection.disconnected()) {
             reconnecting ??= connection.close().then(() => {
               if (stopped) throw new Error('Platform stopped')
-              current = startConnection(profile, fixtureOrigin)
+              current = startConnection(profile, fixtureOrigin, notify)
               return current
             }).finally(() => { reconnecting = undefined })
             connection = await reconnecting

@@ -19,7 +19,9 @@ interface LocalStorage {
   close(): void
 }
 
-export function openStorage(filename: string, migrationsFolder: string): LocalStorage {
+export function openStorage(filename: string, migrationsFolder: string, hooks?: {
+  onSessionChanged?: (sessionId: string) => void
+}): LocalStorage {
   const connection = new Database(filename)
   try {
     connection.pragma('foreign_keys = ON')
@@ -35,29 +37,44 @@ export function openStorage(filename: string, migrationsFolder: string): LocalSt
       db.select({ id: platformState.singleton }).from(platformState).get() !== undefined
     const readIdentity = createIdentityRepo(() => db)
     const readWorkspaces = createWorkspacesRepo(() => db)
-    const transaction: RunTransaction = work => connection.transaction(() => {
-      let active = true
-      const activeDatabase = () => {
-        if (!active) throw new Error('Transaction context expired')
-        return db
-      }
-      try {
-        const result = work({
-          identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
-          requests: createRequestsRepo(activeDatabase),
-          agents: createAgentsRepo(activeDatabase), modelRestrictions: createModelRestrictionsRepo(activeDatabase),
-          tasks: createTasksRepo(activeDatabase), deliveries: createDeliveriesRepo(activeDatabase),
-        })
-        if (isThenable(result)) {
-          // A mistakenly async callback may still finish later. Its repositories have expired.
-          void Promise.resolve(result).catch(() => {})
-          throw new Error('SQLite transaction callback must be synchronous')
+    const transaction: RunTransaction = work => {
+      const changedSessions = new Set<string>()
+      const result = connection.transaction(() => {
+        let active = true
+        const activeDatabase = () => {
+          if (!active) throw new Error('Transaction context expired')
+          return db
         }
-        return result
-      } finally {
-        active = false
+        try {
+          const value = work({
+            identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
+            requests: createRequestsRepo(activeDatabase),
+            agents: createAgentsRepo(activeDatabase), modelRestrictions: createModelRestrictionsRepo(activeDatabase),
+            tasks: createTasksRepo(activeDatabase, sessionId => changedSessions.add(sessionId)),
+            deliveries: createDeliveriesRepo(activeDatabase),
+          })
+          if (isThenable(value)) {
+            // A mistakenly async callback may still finish later. Its repositories have expired.
+            void Promise.resolve(value).catch(() => {})
+            throw new Error('SQLite transaction callback must be synchronous')
+          }
+          return value
+        } finally {
+          active = false
+        }
+      }).immediate()
+      // Notify only after the transaction committed; a callback failure must not fail the write.
+      if (hooks?.onSessionChanged) {
+        for (const sessionId of changedSessions) {
+          try {
+            hooks.onSessionChanged(sessionId)
+          } catch {
+            // Push hints are best effort; clients keep a fallback poll.
+          }
+        }
       }
-    }).immediate()
+      return result
+    }
     return {
       isInitialized,
       identity: { account: readIdentity.account },

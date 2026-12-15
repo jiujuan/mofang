@@ -36,6 +36,8 @@ export const desktopFileOperations = {
 } as const
 
 export const operationChannel = (name: string) => 'mofang:' + name
+export const sessionChangedChannel = 'mofang:session-changed'
+export type SessionChangedListener = (sessionId: string) => void
 
 export type DesktopResult<Data> = { request_id: string; trace_id: string } &
   ({ ok: true; data: Data } | { ok: false; error: ApiError })
@@ -45,4 +47,6 @@ export type DesktopClient = DesktopOperations & Pick<PlatformClient, 'watchSessi
 export type DesktopBridge = {
   [Key in keyof (DesktopOperations & HostFiles)]: (...input: Parameters<(DesktopOperations & HostFiles)[Key]>) =>
     Promise<DesktopResult<Awaited<ReturnType<(DesktopOperations & HostFiles)[Key]>>>>
+} & {
+  onSessionChanged(listener: SessionChangedListener): () => void
 }

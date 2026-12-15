@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { idSchema } from '../shared/fields.js'
 
 export const attachPort = z.strictObject({
   kind: z.literal('attach'), version: z.literal(1), generation: z.uuid(),
@@ -27,4 +28,13 @@ export function localProofPayload(id: string, proof: ProofFields) {
   return JSON.stringify(['mofang.desktop.local.v1', id, proof.instanceId, proof.credentialRef, proof.publicKey, proof.pending])
 }
 
+// Host→Main hint emitted after a session event commits. It carries no content; the renderer
+// still reads frames through the authorized sessions.events operation.
+export const hostSessionEvent = z.strictObject({
+  kind: z.literal('host.session_changed'),
+  version: z.literal(1),
+  session_id: idSchema,
+})
+
 export type HostMessage = z.infer<typeof hostMessage>
+export type HostSessionEvent = z.infer<typeof hostSessionEvent>

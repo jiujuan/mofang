@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { commandMetadataSchema, operationFailure } from '@mofang/contracts/public'
-import { desktopFileOperations, desktopOperations, operationChannel } from '../bridge/public-api.js'
+import { desktopFileOperations, desktopOperations, operationChannel, sessionChangedChannel } from '../bridge/public-api.js'
 import { createArtifactAccess } from './artifact-access.js'
 import { startServices } from './processes.js'
 import { isTrustedFrame } from './trusted-frame.js'
@@ -43,7 +43,7 @@ async function launch(profile: string) {
   }
 }
 
-async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof startServices>, profile: string,
+async function openWindow({ invoke, terminateHostForSmoke, subscribeSessionChanges }: ReturnType<typeof startServices>, profile: string,
   gateway?: Awaited<ReturnType<typeof startTaskSmokeGateway>>,
 ) {
   const workbenchSmoke = smoke && process.argv.includes('--mofang-smoke-workbench')
@@ -60,6 +60,9 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
     },
   })
   const contents = window.webContents
+  const stopSessionHints = subscribeSessionChanges(sessionId => {
+    if (!contents.isDestroyed()) contents.send(sessionChangedChannel, sessionId)
+  })
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
   contents.on('will-navigate', (event, url) => {
     if (development && new URL(url).origin === new URL(page).origin) return
@@ -106,6 +109,7 @@ async function openWindow({ invoke, terminateHostForSmoke }: ReturnType<typeof s
   app.on('second-instance', focus)
   contents.once('destroyed', () => {
     windowLifetime.abort()
+    stopSessionHints()
     for (const channel of channels) ipcMain.removeHandler(channel)
     app.removeListener('second-instance', focus)
   })

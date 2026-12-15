@@ -48,8 +48,8 @@ async function setup(t) {
   }
   connect()
 
-  function open() {
-    const storage = openStorage(filename, migrations)
+  function open(hooks) {
+    const storage = openStorage(filename, migrations, hooks)
     stores.push(storage.close)
     const deps = { transaction: storage.transaction, clock: () => now, newId: randomUUID, hash }
     const identity = createLocalIdentity({ ...deps, read: storage.identity, verify: () => true })
@@ -344,4 +344,35 @@ test('assistant preview events advance the session cursor without changing the t
   host.execution.receive(progress('answer', '结束后', 'preview-5'))
   assert.equal(host.get(task).event_cursor.sequence, finalizing.event_cursor.sequence)
   assert.equal(host.events(task).frames.filter(frame => frame.event.event_type.startsWith('assistant.')).length, 2)
+})
+
+test('session change hints fire once per committed transaction and never for rollbacks or duplicates', async t => {
+  const hints = []
+  const env = await setup(t)
+  const host = env.open({ onSessionChanged: sessionId => hints.push(sessionId) })
+  const task = await host.submit()
+  assert.deepEqual(hints, [task.session_id])
+  await host.advance()
+  const afterStart = hints.length
+  assert.ok(afterStart > 1 && hints.every(id => id === task.session_id))
+  assert.equal(host.get(task).execution_state, 'Starting')
+  assert.throws(() => host.storage.transaction(tx => {
+    const row = tx.tasks.findOwned(host.session.actorId, task.task_id)
+    tx.tasks.change(row, { state: 'Running', now: Date.UTC(2026, 11, 15), eventId: randomUUID() })
+    throw new Error('rollback')
+  }), /rollback/)
+  assert.equal(hints.length, afterStart)
+  assert.equal(host.get(task).execution_state, 'Starting')
+  const [start] = env.outgoing
+  host.report(start, { state: 'running' })
+  assert.equal(hints.length, afterStart + 1)
+  const progress = {
+    kind: 'worker.progress', version: 1, generation: start.generation, command_id: start.command_id,
+    execution_id: start.execution_id, revision: start.revision, source_key: 'hint-progress-1',
+    occurred_at: '2026-12-15T00:00:00.000Z', channel: 'answer', delta: '正文',
+  }
+  host.execution.receive(progress)
+  assert.equal(hints.length, afterStart + 2)
+  host.execution.receive(progress)
+  assert.equal(hints.length, afterStart + 2)
 })

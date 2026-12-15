@@ -33,7 +33,7 @@ const validOrigins: Record<Parameters<LocalTransaction['tasks']['change']>[1]['s
   Failed: ['Preparing', 'Finalizing', ...dispatched],
 }
 
-export function createTasksRepo(database: () => BetterSQLite3Database): LocalTransaction['tasks'] {
+export function createTasksRepo(database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void): LocalTransaction['tasks'] {
   function query() {
     return database().select({
       task: tasks, session: sessions, execution: executions, start: commands, eventId: events.id,
@@ -66,6 +66,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
       db.insert(commands).values({
         id: commandId, executionId, kind: 'start', dedupeKey: 'initial', payloadJson: '{}', createdAt: now,
       }).run()
+      markSessionEvent?.(sessionId)
     },
     findOwned(ownerId, taskId) {
       return query().where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId))).get()
@@ -104,6 +105,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
       const cursor = db.update(sessions).set({ lastSequence: sequence })
         .where(and(eq(sessions.id, row.session.id), eq(sessions.lastSequence, row.session.lastSequence))).run()
       if (cursor.changes !== 1) throw new Error('Stale session sequence')
+      markSessionEvent?.(row.session.id)
       return true
     },
     interrupt(executionId) {
@@ -198,6 +200,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database): LocalTra
           : state === 'Succeeded' ? { item: change.item, artifact_ids: [change.artifactId] }
             : { execution_state: state, task_result: result }), occurredAt: now, receivedAt: now,
       }).run()
+      markSessionEvent?.(session.id)
     },
   }
 }

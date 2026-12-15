@@ -6,7 +6,7 @@ import { createExecutionControl, createLocalIdentity, createPiCatalog, createPla
   initializePiPreset, workerUnavailable,
   type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
-import { attachPort, hostMessage, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
+import { attachPort, hostMessage, hostSessionEvent, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
 import type { HostMessage } from '@mofang/contracts/internal'
 import type { PlatformStatus } from '@mofang/contracts/public'
 import { createDesktopDispatch } from './desktop-dispatch.js'
@@ -30,7 +30,15 @@ function start() {
   const dataRoot = process.argv[2]
   if (!dataRoot) throw new Error('Data directory missing')
   mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
-  const storage = openStorage(join(dataRoot, 'mofang.sqlite'), join(__dirname, 'migrations'))
+  const storage = openStorage(join(dataRoot, 'mofang.sqlite'), join(__dirname, 'migrations'), {
+    onSessionChanged(sessionId) {
+      try {
+        process.parentPort.postMessage(hostSessionEvent.parse({ kind: 'host.session_changed', version: 1, session_id: sessionId }))
+      } catch {
+        // A closed or unavailable parent port only loses a push hint; clients fall back to polling.
+      }
+    },
+  })
   process.once('exit', storage.close)
   const identity = createLocalIdentity({
     read: storage.identity, transaction: storage.transaction, clock: Date.now, newId: randomUUID, verify: verifyProof,

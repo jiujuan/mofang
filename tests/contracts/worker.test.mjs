@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { hostMessage, localProofRequest, workerHello, workerProgressSchema, workerReportSchema } from '../../packages/contracts/dist/internal/index.js'
+import { hostMessage, hostSessionEvent, localProofRequest, workerHello, workerProgressSchema, workerReportSchema } from '../../packages/contracts/dist/internal/index.js'
 import { getStatusOperation, operationResponseSchema } from '../../packages/contracts/dist/public/index.js'
 import { createWorkerHello } from '../../packages/runtime/dist/runner/index.js'
 
@@ -68,5 +68,13 @@ test('Worker progress carries bounded preview deltas and rejects unknown channel
   assert.deepEqual(workerProgressSchema.parse(progress), progress)
   for (const patch of [{ channel: 'tool' }, { delta: '' }, { delta: 'x'.repeat(4097) }, { extra: 1 }, { version: 2 }, { source_key: 'bad key' }]) {
     assert.equal(workerProgressSchema.safeParse({ ...progress, ...patch }).success, false)
+  }
+})
+
+test('Host session hints are strict, content-free and versioned', () => {
+  const hint = { kind: 'host.session_changed', version: 1, session_id: 'session-1' }
+  assert.deepEqual(hostSessionEvent.parse(hint), hint)
+  for (const patch of [{ version: 2 }, { kind: 'host.other' }, { session_id: '' }, { session_id: 'bad id' }, { delta: '正文' }]) {
+    assert.equal(hostSessionEvent.safeParse({ ...hint, ...patch }).success, false)
   }
 })

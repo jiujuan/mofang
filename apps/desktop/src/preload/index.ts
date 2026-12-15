@@ -3,7 +3,9 @@ import {
   commandMetadataSchema, operationFailure, operationResponseSchema,
   type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
-import { desktopFileOperations, desktopOperations, operationChannel, type DesktopBridge, type DesktopResult } from '../bridge/public-api.js'
+import {
+  desktopFileOperations, desktopOperations, operationChannel, sessionChangedChannel, type DesktopBridge, type DesktopResult,
+} from '../bridge/public-api.js'
 
 async function invoke<T extends Operation>(operation: T, input: OperationInput<T>, metadata?: CommandMetadata): Promise<DesktopResult<OperationOutput<T>>> {
   const trace = globalThis.crypto.randomUUID()
@@ -44,5 +46,12 @@ const desktop: DesktopBridge = {
   createWorkspace: (input, metadata) => invoke(desktopOperations.createWorkspace, input, metadata),
   renameWorkspace: (input, metadata) => invoke(desktopOperations.renameWorkspace, input, metadata),
   lookupRequest: input => invoke(desktopOperations.lookupRequest, input),
+  onSessionChanged(listener) {
+    const handler = (_event: unknown, payload: unknown) => {
+      if (typeof payload === 'string' && payload.length > 0 && payload.length <= 128) listener(payload)
+    }
+    ipcRenderer.on(sessionChangedChannel, handler)
+    return () => { ipcRenderer.removeListener(sessionChangedChannel, handler) }
+  },
 }
 contextBridge.exposeInMainWorld('desktop', desktop)

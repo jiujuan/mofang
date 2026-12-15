@@ -2,14 +2,35 @@ import { apiErrorSchema } from '@mofang/contracts/public'
 import type { ApiError, SessionFrame, SessionWatch } from '@mofang/contracts/public'
 import type { PlatformClient } from '../index.js'
 
-export function createSessionWatcher(read: PlatformClient['listSessionEvents']): PlatformClient['watchSession'] {
+export type SessionChangeSubscribe = (listener: (sessionId: string) => void) => () => void
+
+// Transport-neutral session watcher. When the host supports push hints, a matching hint wakes the
+// watcher immediately; reads still go through sessions.events so authorization, cursors and gap
+// snapshots stay in one place. A slower poll reconciles any missed hint.
+export function createSessionWatcher(
+  read: PlatformClient['listSessionEvents'],
+  subscribe?: SessionChangeSubscribe,
+  fallbackMs = subscribe ? 2000 : 450,
+): PlatformClient['watchSession'] {
   return (input: SessionWatch, onFrame: (frame: SessionFrame) => void) => {
     let closed = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let cursor = input.after_event_id
     let sequence = 0
     let errorCode: string | undefined
-    const schedule = (ms: number) => { if (!closed) timer = setTimeout(poll, ms) }
+    let running = false
+    let queued = false
+    const cancelTimer = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+    }
+    const schedule = (ms: number) => {
+      if (closed) return
+      cancelTimer()
+      timer = setTimeout(poll, ms)
+    }
     function fail(error: ApiError) {
       if (closed) return
       if (['SESSION_EXPIRED', 'RESOURCE_NOT_FOUND', 'ACCESS_DENIED'].includes(error.code)) {
@@ -34,20 +55,53 @@ export function createSessionWatcher(read: PlatformClient['listSessionEvents']):
         cursor = next.event_id
         onFrame(frame)
       }
-      schedule(data.next_cursor ? 0 : 450)
+      schedule(data.next_cursor ? 0 : fallbackMs)
     }
     function poll() {
+      if (closed) return
+      if (running) {
+        queued = true
+        return
+      }
+      running = true
+      cancelTimer()
       void follow().catch((error: unknown) => {
         const parsed = apiErrorSchema.safeParse(error)
         fail(parsed.success ? parsed.data : {
           code: 'PLATFORM_UNAVAILABLE', phase: 'transport', message: '无法读取任务事件。', diagnostic_id: crypto.randomUUID(),
         })
+      }).finally(() => {
+        running = false
+        if (queued && !closed) {
+          queued = false
+          poll()
+        }
       })
+    }
+    let unsubscribe: (() => void) | undefined
+    if (subscribe) {
+      try {
+        unsubscribe = subscribe(sessionId => {
+          if (closed || sessionId !== input.session_id) return
+          if (running) {
+            queued = true
+            return
+          }
+          poll()
+        })
+      } catch {
+        unsubscribe = undefined
+      }
     }
     poll()
     return () => {
       closed = true
-      clearTimeout(timer)
+      cancelTimer()
+      try {
+        unsubscribe?.()
+      } catch {
+        // The transport may already be gone; closing stays idempotent.
+      }
     }
   }
 }

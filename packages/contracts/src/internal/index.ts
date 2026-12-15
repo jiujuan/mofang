@@ -1,6 +1,6 @@
 export {
-  attachPort, hostMessage, localCredentialRecord, localProofPayload, localProofRequest, shutdownHost,
-  workerHello, type HostMessage,
+  attachPort, hostMessage, hostSessionEvent, localCredentialRecord, localProofPayload, localProofRequest, shutdownHost,
+  workerHello, type HostMessage, type HostSessionEvent,
 } from './bootstrap.js'
 export { issueArtifactTicketOperation, desktopIssueArtifactTicket, desktopConsumeArtifactTicket } from './artifact-ticket.js'
 export { desktopRequest, desktopReply, type DesktopRequest, type DesktopReply } from './desktop.js'
