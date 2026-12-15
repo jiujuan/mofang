@@ -1,20 +1,26 @@
+// New-task composer: published agent/engine selection, model access restrictions, attachments and draft submission feedback.
 import type { RefObject } from 'react'
-import { ListChecks, Plus, RefreshCw } from 'lucide-react'
-import type { AgentRunSummary, Workspace } from '@mofang/contracts/public'
+import { ListChecks, Loader2, Plus, RefreshCw } from 'lucide-react'
+import type { HostFiles } from '@mofang/client'
+import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { Composer } from '../../ui/composer.js'
+import type { AgentRunState } from '../../app/workbench-status.js'
 import { AgentPicker } from './agent-picker.js'
+import { AttachmentList } from './attachment-list.js'
 import { defaultEffort } from './model-catalog.js'
 import { ModelPicker } from './model-picker.js'
-import { describeAccess, prepareSubmission, shouldSendOnEnter } from './task-intent.js'
+import { describeAccess, describeAgentLimits, prepareSubmission, runtimeLabel, shouldSendOnEnter } from './task-intent.js'
 import type { TaskDraft } from './task-intent.js'
+import { useAttachmentField } from './use-attachment-field.js'
 import type { useTaskSubmission } from './use-task-submission.js'
 
 interface TaskComposerProps {
   inputRef: RefObject<HTMLTextAreaElement | null>
   workspace: Workspace | undefined
   draft: TaskDraft
-  summary: AgentRunSummary | undefined
+  agents: AgentRunState[]
+  files: HostFiles
   refreshing: boolean
   submission: ReturnType<typeof useTaskSubmission>['submissions'][string]
   onChange(patch: Partial<Omit<TaskDraft, 'revision'>>): void
@@ -25,25 +31,36 @@ interface TaskComposerProps {
 
 const toolbarButton = 'inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed'
 
-export function TaskComposer({ inputRef, workspace, draft, summary, refreshing, submission, onChange, onSubmit, onReconcile, onRefresh }: TaskComposerProps) {
+export function TaskComposer({
+  inputRef, workspace, draft, agents, files, refreshing, submission, onChange, onSubmit, onReconcile, onRefresh,
+}: TaskComposerProps) {
+  const attachments = useAttachmentField(files, workspace?.workspace_id, draft.inputRefs, refs => onChange({ inputRefs: refs }))
   if (!workspace) return null
+  const options = agents.map(({ agent, summary }) => ({
+    id: agent.agent_id, label: agent.label, ...(summary ? { engine: runtimeLabel(summary.runtime) } : {}),
+  }))
+  const selectedId = agents.some(item => item.agent.agent_id === draft.agent) ? draft.agent : agents[0]?.agent.agent_id
+  const selected = agents.find(item => item.agent.agent_id === selectedId)
+  const summary = selected?.summary
   const models = summary?.model_candidates ?? []
-  const agents = summary ? [{ id: summary.agent_id, label: summary.label }] : []
-  const agent = agents.find(item => item.id === draft.agent)?.id ?? summary?.agent_id
-  const model = draft.version === summary?.agent_version_id
-    ? models.find(item => item.model_binding_id === draft.binding && item.selection.provider === draft.provider) : undefined
+  const model = summary && draft.version === summary.agent_version_id
+    ? models.find(item => item.model_binding_id === draft.binding && item.selection.provider === draft.provider)
+    : undefined
   const command = prepareSubmission(workspace.workspace_id, draft, summary)
   const sending = submission?.state === 'sending'
   const uncertain = submission?.state === 'uncertain'
-  const canSend = !!command.input && !sending && !uncertain && !refreshing
+  const uploading = attachments.uploading
+  const canSend = !!command.input && !sending && !uncertain && !refreshing && !uploading
   const restriction = model && describeAccess(model.access)
+  const limits = summary ? describeAgentLimits(summary) : []
+  const deliveryNames = summary?.required_deliveries.map(item => item.name).join('、')
 
   return (
     <Composer
       id="task-draft"
       inputRef={inputRef}
       value={draft.goal}
-      describedBy="task-draft-hint"
+      describedBy={limits.length ? 'task-draft-limits task-draft-hint' : 'task-draft-hint'}
       canSubmit={canSend}
       sending={sending}
       onValueChange={goal => onChange({ goal })}
@@ -55,26 +72,31 @@ export function TaskComposer({ inputRef, workspace, draft, summary, refreshing, 
       }}
       toolbar={(
         <>
-          <button type="button" disabled aria-label="添加附件" title="暂不支持添加附件"
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-foreground/70 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed">
-            <Plus size={16} aria-hidden />
+          <button type="button" aria-label="添加附件" title={uploading ? '正在上传附件…' : '添加受控资料（csv、tsv、txt、md、json、pdf）'}
+            disabled={uploading || sending || uncertain} onClick={() => void attachments.choose()}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-foreground/70 hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60">
+            {uploading ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Plus size={16} aria-hidden />}
           </button>
           <button type="button" disabled aria-label="制定计划" title="暂不支持制定计划"
             className={`${toolbarButton} gap-1.5 px-2 py-1.5 text-sm enabled:hover:bg-hover enabled:hover:text-foreground`}>
             <ListChecks size={16} aria-hidden />制定计划
           </button>
           <AgentPicker
-            agents={agents}
-            selected={agent}
-            disabled={!summary}
-            onSelect={id => onChange({ agent: id })}
+            agents={options}
+            selected={selectedId}
+            disabled={!agents.length || sending}
+            onSelect={id => {
+              if (id === selectedId) return
+              onChange({ agent: id, provider: '', binding: '', version: '', effort: '' })
+            }}
           />
           <ModelPicker
             models={models}
             selected={model}
             effort={draft.effort}
-            disabled={!models.length}
+            disabled={!models.length || sending}
             onSelect={candidate => onChange({
+              agent: summary?.agent_id ?? draft.agent,
               provider: candidate.selection.provider,
               binding: candidate.model_binding_id,
               version: summary?.agent_version_id ?? '',
@@ -89,10 +111,20 @@ export function TaskComposer({ inputRef, workspace, draft, summary, refreshing, 
       )}
       footer={(
         <div className="mt-2 space-y-0.5 px-1">
-          <p className="text-xs text-muted-foreground">问题将发送到所选外部模型，执行无工具调用，成果为 result.md。</p>
+          <AttachmentList refs={draft.inputRefs} disabled={sending} onRemove={attachments.remove} />
+          <p className="text-xs text-muted-foreground wrap-anywhere">
+            {deliveryNames
+              ? `问题将发送到所选外部模型；本轮必交：${deliveryNames}。`
+              : '问题将发送到所选外部模型；交付清单以所选 Agent 的发布版本为准。'}
+          </p>
+          {limits.length > 0 && (
+            <p id="task-draft-limits" className="text-xs text-muted-foreground wrap-anywhere">{limits.join(' · ')}</p>
+          )}
           <p id="task-draft-hint" className="text-xs text-muted-foreground wrap-anywhere">
             {command.reason && command.reason !== restriction ? command.reason + ' ' : ''}{restriction}
           </p>
+          {uploading && <p role="status" className="text-xs text-muted-foreground">正在上传附件…</p>}
+          {attachments.problem && <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">{attachments.problem.message}</p>}
           {submission?.state === 'error' && <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">{submission.message}</p>}
           {uncertain && (
             <div className="flex flex-wrap items-center gap-2 text-xs">

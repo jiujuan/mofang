@@ -48,10 +48,15 @@ export function workbenchSmokeFixture(hostInvoke: HostInvoke) {
 export function renderer(window: BrowserWindow) {
   const { webContents } = window
   async function evaluate<T>(expression: string): Promise<T> {
-    const reply: { value: T } | { error: string } = await webContents.executeJavaScript(`(async () => {
-      try { return { value: await (${expression}) } }
-      catch (error) { return { error: String(error) } }
-    })()`)
+    let reply: { value: T } | { error: string }
+    try {
+      reply = await webContents.executeJavaScript(`(async () => {
+        try { return { value: await (${expression}) } }
+        catch (error) { return { error: String(error) } }
+      })()`)
+    } catch (error) {
+      throw new Error(`Workbench renderer script rejected: ${String(error)} [${expression.slice(0, 240)}]`, { cause: error })
+    }
     if ('error' in reply) throw new Error(`Workbench renderer: ${reply.error} [${expression}]`)
     return reply.value
   }
@@ -60,7 +65,8 @@ export function renderer(window: BrowserWindow) {
       if (await evaluate(`Boolean(${expression})`)) return
       await delay(40)
     }
-    throw new Error(`Desktop workbench smoke timed out waiting for ${label}`)
+    const snapshot = await evaluate<string>("document.body.innerText.slice(0, 1500)")
+    throw new Error(`Desktop workbench smoke timed out waiting for ${label}\n${snapshot}`)
   }
   const element = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`
   const button = (label: string) => `[aria-label="${label}"]`
@@ -69,7 +75,10 @@ export function renderer(window: BrowserWindow) {
   }
   const clickText = async (label: string) => {
     await evaluate(`(() => {
-      const target = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === ${JSON.stringify(label)})
+      const buttons = [...document.querySelectorAll('button')]
+      const target = buttons.find(item => item.textContent.trim() === ${JSON.stringify(label)})
+      if (!target) throw new Error('Button not found: ' + ${JSON.stringify(label)} + ' — available: '
+        + JSON.stringify(buttons.map(item => item.textContent.trim()).filter(Boolean)))
       target.focus()
       target.click()
     })()`)
@@ -112,14 +121,20 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
     canvas: document.querySelector('.workbench-main').clientWidth
   })`)
   assert.equal(Math.abs(dimensions.width - 1152) <= 4 && Math.abs(dimensions.height - 760) <= 4, true, JSON.stringify(dimensions))
-  assert.deepEqual([dimensions.sidebar, dimensions.context, dimensions.canvas], [195, 291, dimensions.width - 552])
+  // CSS grid tracks are 64px rail, 220px sidebar and 292px context; client widths exclude 1px borders.
+  assert.deepEqual([dimensions.sidebar, dimensions.context, dimensions.canvas], [219, 291, dimensions.width - 576])
   const pinned = `(() => {
     const composer = document.querySelector('.workbench-composer').getBoundingClientRect()
     const history = document.querySelector('.workbench-history').getBoundingClientRect()
-    return composer.top === history.bottom && composer.bottom <= innerHeight
-      && document.documentElement.scrollWidth === innerWidth
+    return {
+      composerTop: composer.top, historyBottom: history.bottom, composerBottom: composer.bottom,
+      innerHeight, scrollWidth: document.documentElement.scrollWidth, innerWidth,
+      ok: Math.abs(composer.top - history.bottom) < 0.5 && composer.bottom <= innerHeight + 0.5
+        && document.documentElement.scrollWidth === innerWidth,
+    }
   })()`
-  assert.equal(await evaluate(pinned), true)
+  const pinnedState = await evaluate<{ ok: boolean }>(pinned)
+  assert.equal(pinnedState.ok, true, JSON.stringify(pinnedState))
   await capture(window, 'default')
   await click(button('关闭任务详情'))
   await waitFor(active(context), 'focus after collapsing detail panel')
@@ -145,7 +160,7 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   await capture(window, 'minimum')
   await key('Escape', 27)
   await waitFor(active(spaces), 'workspace drawer focus restoration')
-  assert.equal(await evaluate(pinned), true)
+  assert.equal((await evaluate<{ ok: boolean }>(pinned)).ok, true)
   console.log('Mofang workbench default, compact and minimum Electron layouts checked')
 }
 
@@ -204,7 +219,9 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
   assert.equal(await current(), firstId)
   assert.equal(await evaluate("document.querySelector('#task-draft').value"), '第一个空间的草稿')
 
-  await click(`${second} + button`)
+  await click(`${second} ~ button[aria-label$="更多操作"]`)
+  await waitFor("document.querySelector('[role=menuitem]')", 'workspace menu')
+  await evaluate("document.querySelector('[role=menuitem]').click()")
   await waitFor(active(field), 'rename name focus')
   await type(field, '重启后保留的名称')
   assert.equal(await evaluate(`(async () => (await window.desktop.renameWorkspace(

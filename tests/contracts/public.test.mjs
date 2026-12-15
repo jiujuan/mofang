@@ -36,6 +36,8 @@ const samples = [
   [contracts.createReviewOperation.output, fixtures.reviewRecord],
   [contracts.retryDeliveryOperation.input, fixtures.retryInput],
   [contracts.artifactProvenanceOperation.output, fixtures.provenance],
+  [contracts.listTasksOperation.output, fixtures.taskListPage],
+  [contracts.recentTasksOperation.output, fixtures.taskListPage],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -165,6 +167,24 @@ test('queue wait in task details and list items is optional and has a reason, sc
     const task = { ...old, queue_wait: { ...wait, ...patch } }
     assert.equal(detail.safeParse(task).success, false)
     assert.equal(list.safeParse(page(task)).success, false)
+  }
+})
+
+test('task list items expose optional turn summaries without requiring them for older readers', () => {
+  const { turn_summaries: turns, ...withoutTurns } = fixtures.taskListPage.items[0]
+  const page = item => ({ items: [item], next_cursor: null })
+  const list = contracts.listTasksOperation.output
+  const recent = contracts.recentTasksOperation.output
+  assert.equal(list.parse(page(withoutTurns)).items[0].turn_summaries, undefined)
+  assert.deepEqual(list.parse(page(withoutTurns)).items[0], withoutTurns)
+  assert.deepEqual(list.parse(page(fixtures.taskListPage.items[0])).items[0].turn_summaries, turns)
+  assert.deepEqual(recent.parse(page(fixtures.taskListPage.items[0])).items[0].turn_summaries, turns)
+  for (const patch of [
+    { turn_summaries: [{ ...turns[0], status: 'unknown' }] },
+    { turn_summaries: [{ ...turns[0], turn_no: 0 }] },
+    { turn_summaries: 'none' },
+  ]) {
+    assert.equal(list.safeParse(page({ ...withoutTurns, ...patch })).success, false)
   }
 })
 

@@ -1,0 +1,46 @@
+// Attachment field state shared by the new-task and continuation composers: upload, merge, conflict and removal.
+import { useRef, useState } from 'react'
+import type { HostFiles } from '@mofang/client'
+import type { InputRef } from '@mofang/contracts/public'
+import { describeInputError, mergeInputRefs, removeInputRef, type AttachmentProblem } from './input-attachments.js'
+
+export function useAttachmentField(
+  files: HostFiles,
+  workspaceId: string | undefined,
+  refs: readonly InputRef[],
+  onChange: (next: InputRef[]) => void,
+) {
+  const [uploading, setUploading] = useState(false)
+  const [problem, setProblem] = useState<AttachmentProblem>()
+  const active = useRef(false)
+  const latest = useRef(refs)
+  latest.current = refs
+
+  async function choose() {
+    if (!workspaceId || active.current) return
+    active.current = true
+    setUploading(true)
+    setProblem(undefined)
+    try {
+      const incoming = await files.chooseAndUpload(workspaceId)
+      if (!incoming.length) return
+      const merged = mergeInputRefs(latest.current, incoming)
+      onChange(merged.refs)
+      if (merged.problem) setProblem(merged.problem)
+    } catch (error) {
+      setProblem(describeInputError(error))
+    } finally {
+      active.current = false
+      setUploading(false)
+    }
+  }
+
+  function remove(inputId: string) {
+    onChange(removeInputRef(latest.current, inputId))
+    setProblem(undefined)
+  }
+
+  return { uploading, problem, choose, remove, clearProblem: () => setProblem(undefined) }
+}
+
+export type AttachmentField = ReturnType<typeof useAttachmentField>

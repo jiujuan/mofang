@@ -1,11 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, RefreshCw } from 'lucide-react'
 import { apiErrorSchema } from '@mofang/contracts/public'
+import type { AgentRunSummary } from '@mofang/contracts/public'
 import type { PlatformClient } from '@mofang/client'
 import type { useWorkspaces } from '../features/workspaces/use-workspaces.js'
 import { Button } from '../ui/button.js'
 
+export interface AgentRunState {
+  agent: { agent_id: string; agent_version_id: string; label: string }
+  summary: AgentRunSummary | undefined
+  loading: boolean
+  error: unknown
+}
+
 export function useWorkbenchStatus(client: PlatformClient) {
+  const cache = useQueryClient()
   const connection = useQuery({
     queryKey: ['platform', 'status'],
     queryFn: () => client.getStatus(),
@@ -20,23 +29,40 @@ export function useWorkbenchStatus(client: PlatformClient) {
   const agents = useQuery({
     queryKey: ['agents', 'list'], enabled: localReady, queryFn: () => client.listAgents({}), retry: false,
   })
-  const pi = agents.data?.items.find(agent => agent.agent_id === 'pi')
-  const runtime = useQuery({
-    queryKey: ['agents', pi?.agent_id, 'run-summary'],
-    enabled: workerReady && !!pi && !agents.isError,
-    queryFn: () => {
-      if (!pi) throw new Error('Missing Pi agent')
-      return client.getAgentRunSummary({ agent_id: pi.agent_id, refresh: true })
-    },
-    staleTime: 30_000,
-    retry: false,
+  const items = agents.data?.items ?? []
+  // Every published agent gets its own run summary so engine limits and model access come only from platform data.
+  const summaryQueries = useQueries({
+    queries: items.map(agent => ({
+      queryKey: ['agents', agent.agent_id, agent.agent_version_id, 'run-summary'],
+      enabled: workerReady && !agents.isError,
+      queryFn: () => client.getAgentRunSummary({ agent_id: agent.agent_id, refresh: true }),
+      staleTime: 30_000,
+      retry: false,
+    })),
   })
+  const agentStates: AgentRunState[] = items.map((agent, index) => {
+    const query = summaryQueries[index]
+    return { agent, summary: query?.data, loading: !!query?.isPending, error: query?.error }
+  })
+  const pi = items.find(agent => agent.agent_id === 'pi')
+  const piIndex = items.findIndex(agent => agent.agent_id === 'pi')
+  const piQuery = piIndex >= 0 ? summaryQueries[piIndex] : undefined
+  const runtime = {
+    data: piQuery?.data,
+    isError: !!piQuery?.isError,
+    isPending: !!piQuery?.isPending,
+    isFetching: !!piQuery?.isFetching,
+  }
+  const summarizing = summaryQueries.some(query => query?.isFetching)
   async function refreshCatalog() {
     const latest = await agents.refetch()
-    if (workerReady && pi && latest.isSuccess && latest.data.items.some(agent => agent.agent_id === pi.agent_id)) await runtime.refetch()
-    else if (!workerReady) await connection.refetch()
+    if (workerReady && latest.isSuccess && latest.data.items.length) {
+      await cache.refetchQueries({
+        predicate: query => query.queryKey[0] === 'agents' && query.queryKey.at(-1) === 'run-summary',
+      })
+    } else if (!workerReady || !latest.isSuccess) await connection.refetch()
   }
-  return { connection, localReady: !!localReady, workerReady, agents, pi, runtime, refreshCatalog }
+  return { connection, localReady: !!localReady, workerReady, agents, pi, runtime, agentStates, summarizing, refreshCatalog }
 }
 
 interface WorkbenchStatusProps {

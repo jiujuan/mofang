@@ -551,6 +551,18 @@ test('continuation appends one turn atomically, replays the original turn and bl
     [1, first.turn_id, first.execution_id, 'execution_failed'],
     [2, second.turn_id, second.execution_id, 'pending'],
   ])
+  const listed = (await host.call('tasks.list', { workspace_id: host.workspace })).data.items
+    .find(item => item.task_id === first.task_id)
+  const recent = (await host.call('tasks.recent', {})).data.items
+    .find(item => item.task_id === first.task_id)
+  for (const item of [listed, recent]) {
+    assert.ok(item)
+    assert.equal(item.turn_no, undefined)
+    assert.deepEqual(item.turn_summaries.map(turn => [turn.turn_no, turn.turn_id, turn.status]), [
+      [1, first.turn_id, 'execution_failed'],
+      [2, second.turn_id, 'pending'],
+    ])
+  }
   const continuationLookup = (key, source = host) => source.call('requests.lookup', {
     operation: 'tasks.continue', idempotency_key: key,
   })

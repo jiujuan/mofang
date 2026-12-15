@@ -10,7 +10,7 @@ export function taskReceipt(row: TaskRecord, delivery_items: TaskReceipt['delive
   return taskOf(row).receipt(delivery_items)
 }
 
-export function taskListItem(row: TaskRecord, now: number): TaskListItem {
+export function taskListItem(row: TaskRecord, now: number, turns: TurnSummary[] = []): TaskListItem {
   const task = taskOf(row)
   const { binding, selection } = piTaskSpecSchema.parse(JSON.parse(row.specJson))
   const wait = row.execution.state === 'Queued' && queueWaitSchema.safeParse(JSON.parse(row.environmentJson).queue_wait)
@@ -20,6 +20,7 @@ export function taskListItem(row: TaskRecord, now: number): TaskListItem {
     execution_state: task.executionState, task_result: task.result,
     updated_at: new Date(task.updatedAt).toISOString(),
     selected_model: { model_binding_id: binding.model_binding_id, requested_route: selection, actual_route: null },
+    turn_summaries: turns,
     ...(wait && wait.success && Date.parse(wait.data.cooldown_until) > now ? { queue_wait: wait.data } : {}),
   }
 }

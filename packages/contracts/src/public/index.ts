@@ -22,7 +22,7 @@ export {
   sessionMessageSchema, sessionFrameSchema, sessionWatchSchema, sessionSubscriptionSchema,
   sessionUnwatchResultSchema, taskTimelineOperation, turnTimelineSchema,
   unwatchSessionSubscription, watchSessionSubscription,
-  type SessionFrame, type SessionMessage, type SessionMessagesResult, type SessionWatch,
+  type SessionEvent, type SessionFrame, type SessionMessage, type SessionMessagesResult, type SessionWatch,
   type TaskTimelineResult, type TurnTimeline,
 } from './events.js'
 export {

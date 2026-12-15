@@ -7,7 +7,9 @@ interface ComposerProps {
   inputRef?: RefObject<HTMLTextAreaElement | null>
   value: string
   placeholder?: string
+  ariaLabel?: string
   describedBy?: string
+  className?: string
   toolbar?: ReactNode
   footer?: ReactNode
   canSubmit: boolean
@@ -18,12 +20,12 @@ interface ComposerProps {
 }
 
 export function Composer({
-  id, inputRef, value, placeholder = '输入你的问题或需求...', describedBy, toolbar, footer,
-  canSubmit, sending = false, onValueChange, onSubmit, onKeyDown,
+  id, inputRef, value, placeholder = '输入你的问题或需求...', ariaLabel = '任务输入区', describedBy, className,
+  toolbar, footer, canSubmit, sending = false, onValueChange, onSubmit, onKeyDown,
 }: ComposerProps) {
   const label = sending ? '提交中…' : '发送'
   return (
-    <section aria-label="任务输入区" className="workbench-composer px-3 py-3 sm:px-5">
+    <section aria-label={ariaLabel} className={cn('workbench-composer px-3 py-3 sm:px-5', className)}>
       <div className="mx-auto max-w-3xl">
         <form
           className="rounded-2xl border border-border bg-background px-4 pt-4 pb-3 shadow-[0_1px_3px_rgba(20,25,35,0.04)]"

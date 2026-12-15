@@ -1,8 +1,9 @@
+// Left-panel task list: per-task latest turn summary, status tone and same-workspace queue notices.
 import type { PlatformClient } from '@mofang/client'
-import type { TaskReceipt } from '@mofang/contracts/public'
+import type { QueueWait, TaskReceipt, TurnSummary } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { cn } from '../../lib/utils.js'
-import { taskStatus, taskStatusTone } from './task-progress.js'
+import { summarizeTurns, taskStatus, taskStatusTone } from './task-progress.js'
 import type { TaskStatusTone } from './task-progress.js'
 import { taskAccessError, useTaskList } from './use-tasks.js'
 
@@ -13,7 +14,12 @@ const toneDot: Record<TaskStatusTone, string> = {
   neutral: 'bg-muted-foreground/40',
 }
 
-type TaskRowItem = Pick<TaskReceipt, 'execution_state' | 'task_result'> & { task_id: string, goal: string }
+type TaskRowItem = Pick<TaskReceipt, 'execution_state' | 'task_result'> & {
+  task_id: string
+  goal: string
+  turn_summaries?: TurnSummary[] | undefined
+  queue_wait?: QueueWait | undefined
+}
 
 interface TaskRowProps {
   task: TaskRowItem
@@ -25,12 +31,24 @@ interface TaskRowProps {
 export function TaskRow({ task, selected, indent = false, onSelect }: TaskRowProps) {
   const status = taskStatus(task)
   const tone = taskStatusTone(task)
+  const turns = summarizeTurns(task.turn_summaries)
+  const queued = task.execution_state === 'Queued'
+  const waitReason = queued && task.queue_wait
+    ? (task.queue_wait.reason === 'rate_limited' ? '请求受限，等待模型冷却' : '额度用尽，等待恢复')
+    : undefined
+  const detail = (turns ? `第 ${turns.latest.turn_no} 轮（共 ${turns.count} 轮） · ` : '')
+    + (task.task_result === 'awaiting_input' ? '等待补充信息' : status)
+    + (waitReason ? ' · ' + waitReason : '')
   return (
-    <Button type="button" data-task-id={task.task_id} aria-current={selected ? 'true' : undefined}
+    <Button type="button" data-task-id={task.task_id} data-queued={queued || undefined} data-turn-count={turns?.count}
+      aria-current={selected ? 'true' : undefined}
       title={task.goal} onClick={onSelect}
       className={cn('w-full min-w-0 justify-start gap-2 border-transparent bg-transparent py-1.5 text-left', indent ? 'pl-8 pr-2' : 'px-2', selected ? 'bg-selected text-primary hover:bg-selected' : 'hover:bg-hover')}>
-      <span className="min-w-0 flex-1 truncate text-xs font-medium">{task.goal}</span>
-      <span role="img" aria-label={`状态：${status}`} title={status} data-status-tone={tone}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-xs font-medium">{task.goal}</span>
+        <span className="block truncate text-[11px] font-normal text-muted-foreground">{detail}</span>
+      </span>
+      <span role="img" aria-label={`状态：${status}`} title={detail} data-status-tone={tone}
         className="grid size-3.5 shrink-0 place-items-center">
         <span className={cn('size-1.5 rounded-full', toneDot[tone], tone === 'running' && 'animate-pulse')} />
       </span>
@@ -61,6 +79,7 @@ export function TaskList({ query, selectedId, indent = false, onSelect }: TaskLi
   const denied = taskAccessError(query.error)
   const tasks = denied ? [] : query.data?.pages.flatMap(page => page.items) ?? []
   const unique = new Map(tasks.map(task => [task.task_id, task]))
+  const queued = [...unique.values()].filter(task => task.execution_state === 'Queued').length
   return (
     <div className="space-y-0.5">
       {query.isPending && <p role="status" className="px-2 py-1 text-xs text-muted-foreground">正在加载任务…</p>}
@@ -71,6 +90,11 @@ export function TaskList({ query, selectedId, indent = false, onSelect }: TaskLi
         </div>
       )}
       {query.isSuccess && !unique.size && <p className="px-2 py-1 text-xs text-muted-foreground">暂无任务</p>}
+      {queued > 0 && (
+        <p role="status" data-queued-count={queued} className="px-2 py-1 text-[11px] text-muted-foreground">
+          同空间 {queued} 个任务排队中
+        </p>
+      )}
       {!!unique.size && (
         <ul aria-label="任务列表" className="space-y-0.5">
           {[...unique.values()].map(task => (

@@ -96,6 +96,7 @@ async function openWindow({ invoke, terminateHostForSmoke, subscribeSessionChang
   const uploadAccess = createInputUploadAccess({
     invoke: fixture?.invoke ?? taskFixture?.invoke ?? invoke,
     async chooseFiles() {
+      if (taskFixture) return taskFixture.chooseUploadFiles()
       const selection = await dialog.showOpenDialog(window, {
         title: '选择附件',
         properties: ['openFile', 'multiSelections', 'dontAddToRecent'],

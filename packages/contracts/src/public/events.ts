@@ -202,6 +202,7 @@ export const taskTimelineOperation = {
   error: apiErrorSchema,
 } as const satisfies Operation
 
+export type SessionEvent = z.output<typeof sessionEventSchema>
 export type SessionFrame = z.output<typeof sessionFrameSchema>
 export type SessionWatch = z.output<typeof sessionWatchSchema>
 export type SessionMessage = z.output<typeof sessionMessageSchema>

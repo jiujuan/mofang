@@ -729,5 +729,38 @@
     "source_event_id": "EV-43",
     "source_event_type": "runtime.finished",
     "source_message_id": "M-17"
+  },
+  "taskListPage": {
+    "items": [
+      {
+        "task_id": "T-17",
+        "workspace_id": "W-3",
+        "session_id": "S-17",
+        "execution_id": "E-18",
+        "agent_version_id": "table-v3",
+        "execution_state": "Queued",
+        "task_result": "pending",
+        "goal": "合并两份表格，保留全部记录，输出 summary.csv",
+        "updated_at": "2026-12-14T02:20:00Z",
+        "revision": 13,
+        "turn_summaries": [
+          {
+            "turn_id": "U-1",
+            "turn_no": 1,
+            "status": "delivered",
+            "execution_id": "E-17",
+            "created_at": "2026-12-14T02:00:00Z"
+          },
+          {
+            "turn_id": "U-2",
+            "turn_no": 2,
+            "status": "pending",
+            "execution_id": "E-18",
+            "created_at": "2026-12-14T02:20:00Z"
+          }
+        ]
+      }
+    ],
+    "next_cursor": null
   }
 }

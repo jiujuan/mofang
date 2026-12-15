@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserWindow } from 'electron'
 import { agentRunSummaryOperation, commandMetadataSchema, operationFailure } from '@mofang/contracts/public'
 import type { ModelAccess, Operation } from '@mofang/contracts/public'
@@ -11,8 +12,12 @@ import type { startTaskSmokeGateway } from './task-smoke-gateway.js'
 import { capture, renderer } from './workbench-smoke.js'
 
 const goals = {
-  first: '默认空间首个任务', queued: '同空间排队任务', other: '自建空间任务', stop: '请求停止测试任务',
+  first: '默认空间首个任务', concurrent: '同空间并发任务', queued: '同空间排队任务',
+  other: '自建空间任务', stop: '请求停止测试任务',
   denied: '模型权限拒绝测试', limited: '模型限流测试', disconnect: '网关断开测试',
+}
+const followUps = {
+  attached: '结合附件继续核对', gated: '等待本轮结束后继续',
 }
 const routes = ['agnes-cn/agnes-2.5-flash', 'agnes/agnes-3.0-flash'] as const
 
@@ -27,10 +32,13 @@ export function taskSmokeFixture(hostInvoke: ReturnType<typeof startServices>['i
   let denyTaskReads = false
   let fileDialogs = 0
   let copied = ''
+  const uploadQueue: string[][] = []
   const restrictions = new Map<string, ModelAccess>()
   return {
     output,
     releaseSubmit,
+    queueUpload(paths: string[]) { uploadQueue.push(paths) },
+    chooseUploadFiles() { return uploadQueue.shift() ?? [] },
     disconnectNextEventRead() { failEvents = true },
     denyTaskReads(denied: boolean) { denyTaskReads = denied },
     restrictModel(route: string, access: ModelAccess) { restrictions.set(route, access) },
@@ -68,14 +76,13 @@ export function taskSmokeFixture(hostInvoke: ReturnType<typeof startServices>['i
 
 type Ui = ReturnType<typeof renderer>
 
-async function selectModel(ui: Ui, model: string) {
+async function selectModel(ui: Ui, model: string, provider: string) {
   const trigger = '[data-model-picker-trigger]'
+  const matching = `[...document.querySelectorAll('[role="option"]')].find(option => option.textContent.includes(${JSON.stringify(model)}) && option.closest('[role="group"]')?.getAttribute('aria-label') === ${JSON.stringify(provider)})`
+  await ui.waitFor(`document.querySelector(${JSON.stringify(trigger)}) && !document.querySelector(${JSON.stringify(trigger)}).disabled`, model + ' picker ready')
   await ui.click(trigger)
-  await ui.waitFor(`[...document.querySelectorAll('[role="option"]')].some(option => option.textContent.includes(${JSON.stringify(model)}))`, model)
-  await ui.evaluate(`(() => {
-    const option = [...document.querySelectorAll('[role="option"]')].find(option => option.textContent.includes(${JSON.stringify(model)}))
-    option.click()
-  })()`)
+  await ui.waitFor(matching, model + ' option')
+  await ui.evaluate(`${matching}.click()`)
   await ui.waitFor(`document.querySelector(${JSON.stringify(trigger)})?.textContent.includes(${JSON.stringify(model)})`, model + ' selected')
 }
 
@@ -95,7 +102,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   const send = ".workbench-composer button[type=submit]"
   const evidence = process.env.MOFANG_TASK_EVIDENCE_DIR
 
-  await selectModel(ui, 'Agnes 2.5 Flash')
+  await selectModel(ui, 'Agnes 2.5 Flash', 'agnes-cn')
   await ui.type(draft, '   ')
   assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(send)}).disabled`), true)
   await ui.type(draft, goals.first)
@@ -111,24 +118,30 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(ui.text('回环验收空间') + ' && !document.querySelector("dialog[open]")', 'new workspace')
   const customSpace = await ui.current()
   assert.notEqual(customSpace, initialSpace)
-  await selectModel(ui, 'Agnes 3.0 Flash')
+  await selectModel(ui, 'Agnes 3.0 Flash', 'agnes')
   await ui.type(draft, goals.other)
   fixture.releaseSubmit()
   assert.equal(await ui.evaluate(`document.querySelector('${draft}').value`), goals.other)
   assert.equal(await ui.evaluate("!document.querySelector('[data-open-task]')"), true)
   await ui.key('Enter', 13)
-  await openTask(ui, goals.other, '排队中')
+  await openTask(ui, goals.other, '已交付')
 
   await ui.click(`[data-workspace-id="${initialSpace}"]`)
   await ui.waitFor(ui.text('任务受理待确认'), 'first receipt recovery')
   await ui.clickText('核对并重试原请求')
   await openTask(ui, goals.first, '执行中')
+  gateway.next('hold')
+  await ui.type(draft, goals.concurrent)
+  await ui.key('Enter', 13)
+  await openTask(ui, goals.concurrent, '执行中')
   await ui.type(draft, goals.queued)
   await ui.key('Enter', 13)
   await openTask(ui, goals.queued, '排队中')
+  await ui.waitFor("document.querySelector('[data-queued-count]')?.textContent.includes('同空间 1 个任务排队中')", 'same-workspace queue notice')
   await ui.clickText('取消排队')
   await ui.waitFor(ui.text('已取消排队'), 'queued cancellation')
-  assert.deepEqual(gateway.requests, [routes[0]])
+  await ui.waitFor("!document.querySelector('[data-queued-count]')", 'queue notice cleared')
+  assert.deepEqual(gateway.requests, [routes[0], routes[1], routes[0]])
 
   await openTask(ui, goals.first)
   fixture.disconnectNextEventRead()
@@ -137,9 +150,9 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(ui.text('成果已通过核验'), 'event reconnect and first delivery')
   await ui.click(`[data-workspace-id="${customSpace}"]`)
   await openTask(ui, goals.other, '已交付')
-  assert.equal(await ui.evaluate(`document.querySelector('[aria-label="当前空间的任务"]').textContent.includes('暂无任务')`), false)
-  assert.deepEqual(gateway.requests, routes)
-  await selectModel(ui, 'Agnes 2.5 Flash')
+  assert.equal(await ui.evaluate(`document.querySelector('[aria-label="回环验收空间 的任务"]').textContent.includes('自建空间任务')`), true)
+  assert.deepEqual(gateway.requests, [routes[0], routes[1], routes[0]])
+  await selectModel(ui, 'Agnes 2.5 Flash', 'agnes-cn')
   await ui.waitFor(ui.text('请求模型 agnes / Agnes 3.0 Flash'), 'immutable historical route')
   const sha = createHash('sha256').update(smokeMarkdown).digest('hex')
   await ui.waitFor(`document.querySelector('[data-artifact-sha]')?.textContent === ${JSON.stringify(sha)}`, 'delivery SHA-256')
@@ -167,7 +180,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await openTask(ui, goals.stop, '执行中')
   await ui.clickText('请求停止')
   await ui.waitFor(ui.text('已停止'), 'confirmed runtime interrupt')
-  assert.deepEqual(gateway.requests, [...routes, routes[0]])
+  assert.deepEqual(gateway.requests, [routes[0], routes[1], routes[0], routes[0]])
 
   gateway.next('disconnect')
   await ui.type(draft, goals.disconnect)
@@ -182,8 +195,8 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     { response: 'limited', provider: 'agnes', model: 'Agnes 3.0 Flash', route: routes[1], hint: '预计恢复于',
       access: { state: 'cooldown', reason: 'rate_limited', scope: 'gateway', cooldown_until: new Date(Date.now() + 90_000).toISOString() } },
   ] as const
-  for (const { response, model, route, hint, access } of modelFailures) {
-    await selectModel(ui, model)
+  for (const { response, provider, model, route, hint, access } of modelFailures) {
+    await selectModel(ui, model, provider)
     gateway.next(response)
     await ui.type(draft, goals[response])
     await ui.key('Enter', 13)
@@ -195,7 +208,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     await ui.type(draft, '受限模型上的新问题')
     assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(send)}).disabled`), true)
   }
-  assert.deepEqual(gateway.requests, [...routes, routes[0], routes[0], ...routes])
+  assert.deepEqual(gateway.requests, [routes[0], routes[1], routes[0], routes[0], routes[0], routes[0], routes[1]])
   await openTask(ui, goals.other, '已交付')
   await ui.waitFor(ui.text('成果已通过核验'), 'authorized timeline')
   fixture.denyTaskReads(true)
@@ -205,8 +218,106 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   fixture.denyTaskReads(false)
   await ui.clickText('重新读取')
   await ui.waitFor(ui.text('成果已通过核验') + " && !!document.querySelector('[data-artifact-sha]')", 'authorized retry')
+
+  const continueInput = '#task-continue'
+  const continueRoot = '[data-continue-composer]'
+  const continueSection = "document.querySelector('[data-continue-composer]')"
+  const uploadDirectory = process.env.MOFANG_TASK_SMOKE_UPLOAD_DIR ?? ''
+  const deliveredTurns = (count: number, turnNo: number, expected: 'delivered' | 'pending') =>
+    `document.querySelectorAll('[data-turn-no]').length === ${count} && document.querySelector('[data-turn-no="${turnNo}"]')?.getAttribute('data-turn-status') === '${expected}'`
+  await ui.waitFor("document.querySelector('[data-turn-no=\"1\"]') && document.querySelector('[data-delivery-turn=\"1\"]') && document.querySelector('[data-delivery-item=\"result\"]')", 'per-turn conversation and delivery')
+  await ui.clickText('核验来源')
+  await ui.waitFor("document.querySelector('#artifact-provenance-title')?.textContent.includes('result.md')", 'first turn provenance modal')
+  const firstProvenance = await ui.evaluate<{ turn: boolean; inputRefs: string }>(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    const label = [...dialog.querySelectorAll('dt')].find(item => item.textContent.trim() === '输入引用')
+    return { turn: dialog.textContent.includes('第 1 轮'), inputRefs: label?.nextElementSibling?.textContent?.trim() ?? '' }
+  })()`)
+  assert.equal(firstProvenance.turn, true)
+  assert.equal(firstProvenance.inputRefs, '无')
+  await ui.clickText('关闭来源')
+  await ui.waitFor("!document.querySelector('#artifact-provenance-title')", 'closed first provenance modal')
+
+  fixture.queueUpload([join(uploadDirectory, 'unsupported.exe')])
+  await ui.click('[aria-label="添加续聊附件"]')
+  await ui.waitFor(`${continueSection}.textContent.includes('附件类型不支持')`, 'unsupported attachment error')
+  fixture.queueUpload([join(uploadDirectory, 'dup-a', 'same.txt'), join(uploadDirectory, 'dup-b', 'same.txt')])
+  await ui.click('[aria-label="添加续聊附件"]')
+  await ui.waitFor(`${continueSection}.textContent.includes('附件重名')`, 'duplicate attachment error')
+  fixture.queueUpload([join(uploadDirectory, 'large.txt')])
+  await ui.click('[aria-label="添加续聊附件"]')
+  await ui.waitFor(`${continueSection}.textContent.includes('附件大小超限')`, 'oversized attachment error')
+  assert.equal(await ui.evaluate(`document.querySelectorAll('${continueRoot} ul[aria-label="已添加附件"] li').length`), 0)
+
+  fixture.queueUpload([join(uploadDirectory, 'notes.md')])
+  await ui.click('[aria-label="添加续聊附件"]')
+  await ui.waitFor(`${continueSection}.textContent.includes('notes.md') && ${continueSection}.textContent.includes('text/markdown')`, 'accepted continuation attachment')
+  await ui.waitFor("!document.querySelector('[aria-label=\"添加续聊附件\"]').disabled", 'attachment upload finished')
+  assert.equal(await ui.evaluate(`document.querySelectorAll('${continueRoot} ul[aria-label="已添加附件"] li').length`), 1)
+
+  await ui.type(continueInput, followUps.attached)
+  await ui.key('Enter', 13)
+  await ui.waitFor(deliveredTurns(2, 2, 'delivered'), 'attached continuation delivered')
+  assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(continueInput)}).value`), '')
+  await ui.waitFor(`document.querySelector('[data-turn-no="2"]')?.textContent.includes(${JSON.stringify(followUps.attached)})`, 'second turn user message')
+  await ui.waitFor("document.querySelectorAll('[data-delivery-turn]').length === 2 && document.querySelectorAll('[data-artifact-sha]').length === 2", 'per-turn deliveries after continuation')
+  await ui.evaluate(`(() => {
+    const turn = document.querySelector('[data-delivery-turn="2"]')
+    const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '预览')
+    button.focus(); button.click()
+  })()`)
+  await ui.waitFor(`document.querySelector('dialog pre')?.textContent === ${JSON.stringify(smokeMarkdown)}`, 'second turn artifact preview')
+  assert.equal(await ui.evaluate("!!document.querySelector('dialog pre img, dialog pre script, dialog pre a') || !!window.smokeExecuted"), false)
+  await ui.key('Escape', 27)
+  await ui.waitFor("!document.querySelector('dialog pre')", 'closed second turn preview')
+  await ui.evaluate(`(() => {
+    const turn = document.querySelector('[data-delivery-turn="2"]')
+    const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '核验来源')
+    button.focus(); button.click()
+  })()`)
+  await ui.waitFor("document.querySelector('#artifact-provenance-title')?.textContent.includes('result.md')", 'second turn provenance modal')
+  const secondProvenance = await ui.evaluate<{ turn: boolean; inputRefs: string }>(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    const label = [...dialog.querySelectorAll('dt')].find(item => item.textContent.trim() === '输入引用')
+    return { turn: dialog.textContent.includes('第 2 轮'), inputRefs: label?.nextElementSibling?.textContent?.trim() ?? '' }
+  })()`)
+  assert.equal(secondProvenance.turn, true)
+  assert.notEqual(secondProvenance.inputRefs, '')
+  assert.notEqual(secondProvenance.inputRefs, '无')
+  await ui.clickText('关闭来源')
+  await ui.waitFor("!document.querySelector('#artifact-provenance-title')", 'closed second provenance modal')
+
+  fixture.queueUpload([join(uploadDirectory, 'followup.txt')])
+  await ui.click('[aria-label="添加续聊附件"]')
+  await ui.waitFor(`${continueSection}.textContent.includes('followup.txt')`, 'removable continuation attachment')
+  await ui.click('button[aria-label="移除附件 followup.txt"]')
+  await ui.waitFor(`${continueSection}.querySelectorAll('ul[aria-label="已添加附件"] li').length === 0`, 'removed continuation attachment')
+
+  const heldBefore = gateway.holding()
+  gateway.next('hold')
+  await ui.type(continueInput, followUps.gated)
+  await ui.key('Enter', 13)
+  await ui.waitFor(deliveredTurns(3, 3, 'pending'), 'third turn pending')
+  await ui.waitFor(`${continueSection}.textContent.includes('上一轮尚未结束')`, 'unsettled continuation gate')
+  assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(continueInput)}).closest('form').querySelector('button[type=submit]').disabled`), true)
+  assert.equal(await ui.evaluate("document.querySelector('[aria-label=\"添加续聊附件\"]').disabled"), true)
+  for (let attempt = 0; attempt < 100 && gateway.holding() <= heldBefore; attempt++) await delay(40)
+  assert.ok(gateway.holding() > heldBefore, 'Third turn never requested the held gateway response')
+  gateway.finish()
+  await ui.waitFor(deliveredTurns(3, 3, 'delivered'), 'third turn delivered')
+  await ui.waitFor(`!${continueSection}.textContent.includes('上一轮尚未结束')`, 'continuation gate cleared')
+  await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.textContent.includes('第 3 轮（共 3 轮）')", 'task list turn summary')
+
+  window.setContentSize(956, 620)
+  await ui.waitFor("innerWidth >= 952 && innerWidth <= 960 && document.querySelector('[aria-label=\"打开任务详情\"]')", 'compact task window')
+  await ui.click(ui.button('打开任务详情'))
+  await ui.waitFor("document.querySelector('dialog.workbench-context[open]') && document.querySelector('dialog.workbench-context [data-delivery-turn=\"3\"]')", 'compact task drawer')
+  await ui.key('Escape', 27)
+  await ui.waitFor(ui.active(ui.button('打开任务详情')), 'compact task drawer focus restoration')
+  window.setContentSize(1152, 760)
   console.log('Mofang task workbench submit, queue, reconnect, stop, provenance, copy and export checked')
   console.log('Mofang task workbench gateway failures, structured restrictions and task access revocation checked')
+  console.log('Mofang task workbench continuation, attachments, per-turn delivery and compact drawer checked')
 }
 
 export async function checkTaskWorkbenchRestart(window: BrowserWindow) {
@@ -214,8 +325,15 @@ export async function checkTaskWorkbenchRestart(window: BrowserWindow) {
   await ui.waitFor(ui.ready, 'restarted task workbench')
   await openTask(ui, goals.other, '已交付')
   await ui.waitFor(ui.text('成果已通过核验'), 'reopened timeline')
-  await ui.clickText('预览')
-  await ui.waitFor("document.querySelector('dialog pre')", 'reopened artifact')
+  await ui.waitFor("document.querySelectorAll('[data-turn-no]').length === 3 && document.querySelector('[data-turn-no=\"2\"]')?.textContent.includes(" + JSON.stringify(followUps.attached) + ") && document.querySelector('[data-turn-no=\"3\"]')?.textContent.includes(" + JSON.stringify(followUps.gated) + ")", 'restored multi-turn conversation')
+  await ui.waitFor("document.querySelectorAll('[data-delivery-turn]').length === 3 && document.querySelectorAll('[data-artifact-sha]').length === 3", 'restored per-turn deliveries')
+  await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.textContent.includes('第 3 轮（共 3 轮）')", 'restored turn summary')
+  await ui.evaluate(`(() => {
+    const turn = document.querySelector('[data-delivery-turn="3"]')
+    const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '预览')
+    button.focus(); button.click()
+  })()`)
+  await ui.waitFor("document.querySelector('dialog pre')", 'reopened last turn artifact')
   assert.equal(await ui.evaluate("document.querySelector('dialog pre').textContent"), smokeMarkdown)
   await ui.clickText('关闭预览')
   const initial = await ui.defaultId()

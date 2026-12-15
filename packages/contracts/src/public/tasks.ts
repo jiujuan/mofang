@@ -145,7 +145,8 @@ export const continueTaskResponseSchema = operationResponseSchema(continueTaskOp
 const taskInputSchema = z.strictObject({ task_id: idSchema })
 const taskListItemPick = {
   task_id: true, workspace_id: true, session_id: true, execution_id: true, agent_version_id: true,
-  execution_state: true, task_result: true, goal: true, updated_at: true, selected_model: true, revision: true, queue_wait: true,
+  execution_state: true, task_result: true, goal: true, updated_at: true, selected_model: true, revision: true,
+  queue_wait: true, turn_summaries: true,
 } as const
 
 export const listTasksOperation = {

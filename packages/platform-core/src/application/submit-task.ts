@@ -138,7 +138,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const limit = input.limit ?? 30
         const rows = tx.tasks.listOwned(actorId, input.workspace_id, after, limit + 1)
         const now = clock()
-        const items = rows.slice(0, limit).map(row => taskListItem(row, now))
+        const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.tasks.turns(row.task.id))))
         return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null }
       })
     },
@@ -149,7 +149,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const limit = input.limit ?? 30
         const rows = tx.tasks.listRecentOwned(actorId, after, limit + 1)
         const now = clock()
-        const items = rows.slice(0, limit).map(row => taskListItem(row, now))
+        const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.tasks.turns(row.task.id))))
         return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null }
       })
     },

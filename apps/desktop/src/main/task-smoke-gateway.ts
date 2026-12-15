@@ -7,7 +7,7 @@ export const smokeMarkdown = '# 回环交付\n<script>window.smokeExecuted = tru
 
 export async function startTaskSmokeGateway() {
   const requests: string[] = []
-  let release: (() => void) | undefined
+  const releases: (() => void)[] = []
   let routeForResponse: 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' = 'success'
   function respond(response: ServerResponse, model: string, hold: boolean) {
     response.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -21,7 +21,7 @@ export async function startTaskSmokeGateway() {
       send({}, 'stop')
       response.end('data: [DONE]\n\n')
     }
-    if (hold) release = finish
+    if (hold) releases.push(finish)
     else finish()
   }
   const server = createServer((request, response) => {
@@ -55,8 +55,9 @@ export async function startTaskSmokeGateway() {
   return {
     origin: 'http://127.0.0.1:' + address.port,
     requests,
+    holding() { return releases.length },
     next(mode: typeof routeForResponse) { routeForResponse = mode },
-    finish() { release?.(); release = undefined },
+    finish() { for (const pending of releases.splice(0)) pending() },
     close() { server.close(); server.closeAllConnections() },
   }
 }

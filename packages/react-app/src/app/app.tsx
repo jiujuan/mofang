@@ -18,7 +18,9 @@ import { TaskConversation } from '../features/task-detail/task-conversation.js'
 import { WorkspaceTasks } from '../features/task-detail/task-list.js'
 import { RecentTasks } from '../features/task-detail/recent-tasks.js'
 import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
-import { recentTasksKey, taskListKey, useTaskDetail, useTaskList } from '../features/task-detail/use-tasks.js'
+import { useContinueSubmission } from '../features/task-detail/use-continue-submission.js'
+import { commandForExecution } from '../features/task-detail/task-progress.js'
+import { recentTasksKey, taskKey, taskListKey, useTaskDetail, useTaskList, deliveryKey, timelineKey } from '../features/task-detail/use-tasks.js'
 import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
 
@@ -64,8 +66,17 @@ function Workbench({ client, files }: AppProps) {
   const draft = (workspaceId ? submission.drafts[workspaceId] : undefined) ?? emptyDraft
   const task = detail.task
   const document = useTaskDocument(client, files, task?.task_id)
-  const command = task ? commands.states[task.task_id] : undefined
-  const summary = status.workerReady && !status.agents.isError && !status.runtime.isError ? status.runtime.data : undefined
+  const rawCommand = task ? commands.states[task.task_id] : undefined
+  // Command feedback belongs to the execution that produced it; an old turn's stop notice never carries into a new turn.
+  const command = commandForExecution(rawCommand, task?.execution_id)
+  const agentStates = status.workerReady && !status.agents.isError ? status.agentStates : []
+  const continueSubmission = useContinueSubmission(client, taskId => {
+    void cache.invalidateQueries({ queryKey: taskKey(taskId) })
+    void cache.invalidateQueries({ queryKey: deliveryKey(taskId) })
+    void cache.invalidateQueries({ queryKey: timelineKey(taskId) })
+    if (workspaceId) void cache.invalidateQueries({ queryKey: taskListKey(workspaceId) })
+    void cache.invalidateQueries({ queryKey: recentTasksKey })
+  })
   const openArtifactId = openDocument?.taskId === task?.task_id ? openDocument?.artifactId : undefined
   const activeMarkdown = document.markdown && openArtifactId === document.markdown.artifact.artifact_id
     ? document.markdown : undefined
@@ -159,8 +170,9 @@ function Workbench({ client, files }: AppProps) {
             inputRef={input}
             workspace={workspace}
             draft={draft}
-            summary={summary}
-            refreshing={status.connection.isFetching || status.agents.isFetching || status.runtime.isFetching}
+            agents={agentStates}
+            files={files}
+            refreshing={status.connection.isFetching || status.agents.isFetching || status.runtime.isFetching || status.summarizing}
             submission={workspaceId ? submission.submissions[workspaceId] : undefined}
             onChange={patch => { if (workspaceId) submission.edit(workspaceId, patch) }}
             onSubmit={data => submission.submit(data, draft.revision, navigation.current)}
@@ -193,7 +205,7 @@ function Workbench({ client, files }: AppProps) {
                     </div>
                   )}
                 </ExecutionSummary>
-                <TaskProgress detail={detail} />
+                <TaskProgress client={client} detail={detail} />
                 {task
                   ? <DeliveryPanel key={task.task_id} client={client} files={files} task={task} />
                   : <section className="space-y-2 rounded-lg border border-border p-3">
@@ -204,11 +216,15 @@ function Workbench({ client, files }: AppProps) {
             )
         }
       >
-        {ready && (selectedTask
+        {ready && (selectedTask && workspaceId
           ? (
               <TaskConversation
+                client={client}
+                files={files}
+                workspaceId={workspaceId}
                 detail={detail}
                 document={document}
+                continueSubmission={continueSubmission}
                 openArtifactId={openArtifactId}
                 onOpenDocument={artifactId => {
                   if (!task) return

@@ -1,15 +1,15 @@
-// Task detail command hook: stop, inspect and reconcile intents with execution-bound retries.
+// Task detail command hook: stop, inspect and reconcile intents scoped to the execution they were created for.
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
 import { apiErrorSchema } from '@mofang/contracts/public'
 import type { TaskView } from '@mofang/contracts/public'
-import { deliveryKey, taskKey, taskListKey } from './use-tasks.js'
+import { deliveryKey, taskKey, taskListKey, timelineKey } from './use-tasks.js'
 import { newestSnapshot } from './task-progress.js'
 
-// Task detail command hook: stop intents keep the execution they were created for so retries never target a new turn.
+// Command feedback keeps its execution id so a stop result from an old turn never surfaces on a newer turn.
 interface CancelIntent { key: string; revision: number; executionId: string }
-interface TaskCommandState { busy?: boolean; message?: string; pending?: CancelIntent }
+interface TaskCommandState { busy?: boolean; message?: string; pending?: CancelIntent; executionId?: string }
 
 export function useTaskCommands(client: PlatformClient) {
   const cache = useQueryClient()
@@ -18,12 +18,16 @@ export function useTaskCommands(client: PlatformClient) {
 
   async function run(task: TaskView, action: 'stop' | 'inspect' | 'reconcile') {
     const id = task.task_id
+    const executionId = task.execution_id
     if (running.current.has(id)) return
-    const intent = action === 'reconcile' ? states[id]?.pending
-      : { key: crypto.randomUUID(), revision: task.revision, executionId: task.execution_id }
+    const prior = states[id]
+    const intent = action === 'reconcile'
+      ? (prior?.executionId === executionId ? prior.pending : undefined)
+      : { key: crypto.randomUUID(), revision: task.revision, executionId }
     if (!intent) return
     running.current.add(id)
-    const update = (state: TaskCommandState) => setStates(current => ({ ...current, [id]: state }))
+    const update = (state: Omit<TaskCommandState, 'executionId'>) =>
+      setStates(current => ({ ...current, [id]: { ...state, executionId } }))
     update({ busy: true })
     let checking = action === 'reconcile'
     try {
@@ -54,6 +58,7 @@ export function useTaskCommands(client: PlatformClient) {
       void cache.invalidateQueries({ queryKey: taskKey(id) })
       void cache.invalidateQueries({ queryKey: taskListKey(task.workspace_id) })
       void cache.invalidateQueries({ queryKey: deliveryKey(id) })
+      void cache.invalidateQueries({ queryKey: timelineKey(id) })
     }
   }
 

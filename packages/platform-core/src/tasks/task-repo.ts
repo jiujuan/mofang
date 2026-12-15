@@ -251,4 +251,5 @@ export interface TasksRepo extends EventRepo {
 }
 
 export type TaskListItem = Pick<TaskView, 'task_id' | 'workspace_id' | 'session_id' | 'execution_id' |
-  'agent_version_id' | 'execution_state' | 'task_result' | 'goal' | 'updated_at' | 'selected_model' | 'revision' | 'queue_wait'>
+  'agent_version_id' | 'execution_state' | 'task_result' | 'goal' | 'updated_at' | 'selected_model' | 'revision' |
+  'queue_wait' | 'turn_summaries'>

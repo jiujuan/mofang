@@ -27,7 +27,7 @@
 | V02-T08 | [按执行号停止、超时与人工核查](tasks/08-stop-timeout-and-review.md) | T04、T07 | 已完成 |
 | V02-T09 | [按轮交付清单、重传与来源链](tasks/09-per-turn-delivery-and-provenance.md) | T02、T07 | 已完成 |
 | V02-T10 | [Codex App Server 适配器与双引擎 Worker](tasks/10-codex-adapter-and-dual-engine.md) | T03、T04、T08 | 已完成 |
-| V02-T11 | [工作台多轮会话、附件与按轮交付](tasks/11-workbench-multiturn-and-attachments.md) | T06、T07、T09、T10 | 待开始 |
+| V02-T11 | [工作台多轮会话、附件与按轮交付](tasks/11-workbench-multiturn-and-attachments.md) | T06、T07、T09、T10 | 已完成 |
 | V02-T12 | [双引擎验收、迁移与发布](tasks/12-dual-engine-acceptance-and-release.md) | T05、T11 | 待开始 |
 
 ## 3. 依赖关系

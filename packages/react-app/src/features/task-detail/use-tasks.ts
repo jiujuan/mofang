@@ -10,6 +10,7 @@ export const taskListKey = (workspace: string | undefined) => ['tasks', 'list', 
 export const recentTasksKey = ['tasks', 'recent'] as const
 export const taskKey = (id: string | undefined) => ['tasks', 'detail', id] as const
 export const deliveryKey = (id: string | undefined) => ['deliveries', id] as const
+export const timelineKey = (id: string | undefined) => ['tasks', 'timeline', id] as const
 const historyKey = (session: string | undefined) => ['sessions', 'history', session] as const
 
 export function taskAccessError(error: unknown) {
@@ -106,11 +107,13 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
       void cache.invalidateQueries({ queryKey: taskListKey(workspace) })
       void cache.invalidateQueries({ queryKey: recentTasksKey })
       void cache.invalidateQueries({ queryKey: deliveryKey(id) })
+      void cache.invalidateQueries({ queryKey: timelineKey(id) })
     }
+    // Continuation turns share the task session, so frames from any execution of this task belong to the open conversation.
     return client.watchSession({ session_id: session, after_event_id: initial.event_cursor.event_id }, frame => {
       switch (frame.kind) {
         case 'event':
-          if (frame.event.session_id !== session || frame.event.task_id !== id || frame.event.execution_id !== initial.execution_id) return
+          if (frame.event.session_id !== session || frame.event.task_id !== id) return
           setStream(previous => ({ ...previous, events: mergeEvents(previous.events, [frame]) }))
           if (frame.task_revision > revision) {
             revision = frame.task_revision
@@ -120,7 +123,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
         case 'gap':
         case 'snapshot':
           if (frame.snapshot.session_id !== session || frame.snapshot.task_id !== id ||
-              frame.snapshot.workspace_id !== workspace || frame.snapshot.execution_id !== initial.execution_id) return
+              frame.snapshot.workspace_id !== workspace) return
           cache.setQueryData<TaskView>(taskKey(id), previous => newestSnapshot(previous, frame.snapshot))
           if (frame.kind === 'gap') setStream(previous => ({ ...previous, gap: true }))
           revision = Math.max(revision, frame.snapshot.revision)
@@ -131,6 +134,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
           cache.removeQueries({ queryKey: taskKey(id) })
           cache.removeQueries({ queryKey: historyKey(session) })
           cache.removeQueries({ queryKey: deliveryKey(id) })
+          cache.removeQueries({ queryKey: timelineKey(id) })
           void cache.invalidateQueries({ queryKey: taskListKey(workspace) })
           void cache.invalidateQueries({ queryKey: recentTasksKey })
           break

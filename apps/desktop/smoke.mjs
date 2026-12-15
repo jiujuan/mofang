@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import process from 'node:process'
 import { spawn } from 'node:child_process'
@@ -65,7 +66,18 @@ async function checkTaskWorkbench() {
   try {
     const profile = join(data, 'profile')
     const output = join(data, 'export')
-    const env = { ...process.env, MOFANG_TASK_SMOKE_EXPORT_DIR: output }
+    const uploads = join(data, 'uploads')
+    await mkdir(join(uploads, 'dup-a'), { recursive: true })
+    await mkdir(join(uploads, 'dup-b'), { recursive: true })
+    await writeFile(join(uploads, 'notes.md'), '# 参考资料\n请结合附件核对交付物。\n')
+    await writeFile(join(uploads, 'dup-a', 'same.txt'), 'same name from a')
+    await writeFile(join(uploads, 'dup-b', 'same.txt'), 'same name from b')
+    await writeFile(join(uploads, 'large.txt'), Buffer.alloc(1024 * 1024 + 1, 'a'))
+    await writeFile(join(uploads, 'unsupported.exe'), Buffer.from([0, 1, 2, 3]))
+    await writeFile(join(uploads, 'followup.txt'), '续聊补充资料')
+    const env = {
+      ...process.env, MOFANG_TASK_SMOKE_EXPORT_DIR: output, MOFANG_TASK_SMOKE_UPLOAD_DIR: uploads,
+    }
     if (env.MOFANG_TASK_EVIDENCE_DIR) {
       env.MOFANG_TASK_EVIDENCE_DIR = resolve(env.MOFANG_TASK_EVIDENCE_DIR)
       await mkdir(env.MOFANG_TASK_EVIDENCE_DIR, { recursive: true })
@@ -74,9 +86,13 @@ async function checkTaskWorkbench() {
     await launchProfile(profile, env, 0, '--mofang-smoke-tasks')
     const db = new Database(join(profile, 'db', 'mofang.sqlite'), { readonly: true, fileMustExist: true })
     try {
-      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 7)
+      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 8)
       assert.deepEqual(db.prepare('SELECT result FROM tasks ORDER BY result').all().map(row => row.result),
-        ['cancelled', 'delivered', 'delivered', 'execution_failed', 'execution_failed', 'execution_failed', 'interrupted'])
+        ['cancelled', 'delivered', 'delivered', 'delivered', 'execution_failed', 'execution_failed', 'execution_failed', 'interrupted'])
+      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.continue'").get().total, 2)
+      assert.equal(db.prepare("SELECT count(*) AS total FROM turns WHERE task_id = (SELECT id FROM tasks WHERE goal = '自建空间任务')").get().total, 3)
+      assert.deepEqual(db.prepare("SELECT t.turn_no, count(ti.input_id) AS inputs FROM turns t JOIN tasks k ON k.id = t.task_id LEFT JOIN turn_inputs ti ON ti.turn_id = t.id WHERE k.goal = '自建空间任务' GROUP BY t.id ORDER BY t.turn_no").all(),
+        [{ turn_no: 1, inputs: 0 }, { turn_no: 2, inputs: 1 }, { turn_no: 3, inputs: 0 }])
     } finally {
       db.close()
     }

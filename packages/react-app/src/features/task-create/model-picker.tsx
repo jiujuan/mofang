@@ -5,6 +5,7 @@ import { Popover } from '@base-ui/react/popover'
 import type { ModelCandidate } from '@mofang/contracts/public'
 import { cn } from '../../lib/utils.js'
 import { groupModelCandidates, resolveEffort } from './model-catalog.js'
+import { describeAccess } from './task-intent.js'
 
 interface ModelPickerProps {
   models: ModelCandidate[]
@@ -57,6 +58,8 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
   }
 
   function choose(model: ModelCandidate) {
+    // Unavailable candidates stay visible with their reason but cannot become the submission target.
+    if (model.access.state !== 'available') return
     onSelect(model)
     setOpen(false)
   }
@@ -158,14 +161,19 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
                       const index = options.indexOf(model)
                       const isSelected = selected?.model_binding_id === model.model_binding_id
                       const tag = accessTag(model)
+                      const unavailable = model.access.state !== 'available'
+                      const reason = unavailable ? describeAccess(model.access) : undefined
                       return (
                         <div
                           key={model.model_binding_id}
                           id={optionId(model.model_binding_id)}
                           role="option"
                           aria-selected={isSelected}
+                          aria-disabled={unavailable || undefined}
+                          title={reason}
                           className={cn(
-                            'flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm',
+                            'flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm',
+                            unavailable ? 'cursor-not-allowed opacity-70' : 'cursor-pointer',
                             isSelected ? 'bg-selected' : index === activeIndex && 'bg-hover',
                             tag && 'text-muted-foreground',
                           )}
@@ -173,7 +181,10 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
                           onMouseDown={event => event.preventDefault()}
                           onClick={() => choose(model)}
                         >
-                          <span className="min-w-0 flex-1 truncate">{model.selection.model_label}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate">{model.selection.model_label}</span>
+                            {reason && <span className="mt-0.5 block text-[11px] text-muted-foreground wrap-anywhere">{reason}</span>}
+                          </span>
                           {tag && <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{tag}</span>}
                           {isSelected && <Check size={14} className="shrink-0 text-primary" aria-hidden />}
                         </div>

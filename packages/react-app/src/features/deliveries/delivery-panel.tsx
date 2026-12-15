@@ -1,35 +1,52 @@
+// Right-panel delivery list: per-turn manifests, safe preview/download actions, provenance verification and retry.
 import { useRef, useState } from 'react'
-import { Copy, Download, FileText } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Copy, Download, FileText, RotateCw, ShieldCheck } from 'lucide-react'
 import type { HostFiles, PlatformClient } from '@mofang/client'
 import { apiErrorSchema } from '@mofang/contracts/public'
-import type { ArtifactPreview, DeliveryList, TaskView } from '@mofang/contracts/public'
+import type {
+  ArtifactPreview, ArtifactProvenance, DeliveryList, DeliveryTurn, TaskView,
+} from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
+import { turnStatusLabel } from '../task-detail/task-progress.js'
+import { deliveryKey, recentTasksKey, taskKey, taskListKey, timelineKey } from '../task-detail/use-tasks.js'
 import { useTaskDeliveries } from './use-task-document.js'
 
 const deliveryStatus: Record<DeliveryList['items'][number]['status'], string> = {
   pending: '等待执行', checking: '正在核验', missing: '缺少成果', invalid: '成果未通过核验',
   transferring: '正在交付', transfer_failed: '交付失败', verified: '已核验',
 }
-type FileAction = 'preview' | 'copy' | 'save'
+const failurePhaseLabel = { preparation: '准备', execution: '执行', delivery: '交付' } as const
+type FileAction = 'preview' | 'copy' | 'save' | 'provenance'
+type DeliveryItem = DeliveryTurn['items'][number]
+type DeliveryArtifact = DeliveryItem['artifacts'][number]
+
+interface RetryPending { key: string; executionId: string; itemId: string; failedAttemptId: string }
 
 export function DeliveryPanel({ client, files, task }: { client: PlatformClient; files: HostFiles; task: TaskView }) {
+  const cache = useQueryClient()
   const query = useTaskDeliveries(client, task.task_id)
   const [preview, setPreview] = useState<ArtifactPreview>()
+  const [provenance, setProvenance] = useState<{ name: string; data: ArtifactProvenance }>()
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>()
   const [busy, setBusy] = useState(false)
+  const [retrying, setRetrying] = useState<string>()
+  const [pendingRetries, setPendingRetries] = useState<Record<string, RetryPending>>({})
   const active = useRef(false)
   const error = apiErrorSchema.safeParse(query.error)
   const revoked = error.success && ['SESSION_EXPIRED', 'RESOURCE_NOT_FOUND', 'ACCESS_DENIED'].includes(error.data.code)
 
-  async function run(action: FileAction, artifactId: string) {
+  async function run(action: FileAction, artifact: DeliveryArtifact) {
     if (active.current) return
     active.current = true
     setBusy(true)
     setFeedback(undefined)
     try {
-      const reference = { artifact_id: artifactId }
-      if (action === 'preview') setPreview(await files.previewArtifact(reference))
+      const reference = { artifact_id: artifact.artifact_id }
+      if (action === 'provenance') {
+        setProvenance({ name: artifact.name, data: await client.artifactProvenance(reference) })
+      } else if (action === 'preview') setPreview(await files.previewArtifact(reference))
       else if (action === 'copy') {
         await files.copyArtifact(reference)
         setFeedback({ message: '已复制成果。' })
@@ -37,13 +54,13 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
         const saved = await files.saveArtifactAs(reference)
         setFeedback({ message: { saved: '成果已另存。', cancelled: '已取消另存。', started: '已开始保存成果。' }[saved.status] })
       }
-    } catch (error) {
-      const parsed = apiErrorSchema.safeParse(error)
+    } catch (cause) {
+      const parsed = apiErrorSchema.safeParse(cause)
       const reason = parsed.success ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id : '无法连接本机平台。'
-      const title = { preview: '预览失败。', copy: '复制失败。', save: '另存失败。' }[action]
+      const title = { preview: '预览失败。', copy: '复制失败。', save: '另存失败。', provenance: '来源核验失败。' }[action]
       setFeedback({ message: title + reason, error: true })
       if (parsed.success && ['ARTIFACT_UNAVAILABLE', 'ACCESS_DENIED', 'RESOURCE_NOT_FOUND', 'SESSION_EXPIRED'].includes(parsed.data.code)) {
-        setPreview(undefined)
+        if (action !== 'provenance') setPreview(undefined)
         void query.refetch()
       }
     } finally {
@@ -52,13 +69,126 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
     }
   }
 
+  async function retry(turn: DeliveryTurn, item: DeliveryItem, pending: RetryPending | undefined, key: string) {
+    if (retrying) return
+    const failedAttemptId = pending?.failedAttemptId ?? item.last_attempt_id
+    if (!failedAttemptId) return
+    setRetrying(key)
+    setFeedback(undefined)
+    const idempotencyKey = pending?.key ?? crypto.randomUUID()
+    const intent: RetryPending = { key: idempotencyKey, executionId: turn.execution_id, itemId: item.item_id, failedAttemptId }
+    try {
+      // Retry replays by idempotency key on the host; resending the same key is safe when the first reply was lost.
+      const attempt = await client.retryDelivery({
+        execution_id: turn.execution_id, item_id: item.item_id, failed_attempt_id: failedAttemptId,
+      }, { request_id: crypto.randomUUID(), idempotency_key: idempotencyKey })
+      setPendingRetries(current => {
+        const next = { ...current }
+        delete next[key]
+        return next
+      })
+      setFeedback({ message: `重新交付已提交（${attempt.status}）。` })
+      await query.refetch()
+      void cache.invalidateQueries({ queryKey: taskKey(task.task_id) })
+      void cache.invalidateQueries({ queryKey: taskListKey(task.workspace_id) })
+      void cache.invalidateQueries({ queryKey: recentTasksKey })
+      void cache.invalidateQueries({ queryKey: deliveryKey(task.task_id) })
+      void cache.invalidateQueries({ queryKey: timelineKey(task.task_id) })
+    } catch (cause) {
+      const parsed = apiErrorSchema.safeParse(cause)
+      const reason = parsed.success ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id : '无法连接本机平台。'
+      const uncertain = !parsed.success || parsed.data.next_action === 'lookup_request'
+      if (uncertain) {
+        setPendingRetries(current => ({ ...current, [key]: intent }))
+        setFeedback({ message: '重新交付待核对，可重试原请求。' + reason, error: true })
+      } else {
+        setPendingRetries(current => {
+          const next = { ...current }
+          delete next[key]
+          return next
+        })
+        setFeedback({ message: '重新交付未受理。' + reason, error: true })
+        void query.refetch()
+      }
+    } finally {
+      setRetrying(undefined)
+    }
+  }
+
+  const turns = query.data?.turns ?? []
+
+  function renderItem(turn: DeliveryTurn, item: DeliveryItem, keyPrefix: string) {
+    const retryKey = `${keyPrefix}:${item.item_id}`
+    const pendingRetry = pendingRetries[retryKey]
+    const canRetry = item.allowed_actions.includes('retry_delivery') && !!item.last_attempt_id
+    return (
+      <div key={item.item_id} data-delivery-item={item.key} className="space-y-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
+        <p className="flex flex-wrap items-center gap-1.5">
+          <span className="font-semibold">{item.key}</span>
+          <span className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium">{item.required ? '必交' : '可选'}</span>
+          <span className="text-muted-foreground">{deliveryStatus[item.status]}{item.reason_code && ' · ' + item.reason_code}</span>
+        </p>
+        {item.artifacts.map(artifact => (
+          <div key={artifact.artifact_id} className="space-y-2 border-t border-border pt-2">
+            <p className="font-semibold">{artifact.name}</p>
+            <dl className="space-y-1 text-muted-foreground">
+              <div><dt className="inline font-medium">大小 </dt><dd className="inline">{artifact.size_bytes.toLocaleString()} 字节</dd></div>
+              <div><dt className="font-medium">SHA-256</dt><dd className="font-mono" data-artifact-sha={artifact.sha256}>{artifact.sha256}</dd></div>
+              <div><dt className="font-medium">来源事件</dt><dd className="font-mono">{artifact.source_event_id}</dd></div>
+              <div><dt className="font-medium">执行 ID</dt><dd className="font-mono">{artifact.execution_id}</dd></div>
+              <div><dt className="font-medium">Agent 版本</dt><dd className="font-mono">{artifact.agent_version_id}</dd></div>
+              <div><dt className="font-medium">可用性</dt><dd className="inline">{artifact.availability === 'available' ? '可用' : artifact.availability === 'expired' ? '已过期' : artifact.availability === 'quarantined' ? '已隔离' : '不可用'}{artifact.expires_at && ' · 有效至 ' + new Date(artifact.expires_at).toLocaleString()}</dd></div>
+            </dl>
+            <div className="flex flex-wrap gap-1.5">
+              {artifact.availability === 'available' && item.status === 'verified' ? (
+                <>
+                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('preview', artifact)}>预览</Button>
+                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('copy', artifact)}>
+                    <Copy size={13} aria-hidden />复制
+                  </Button>
+                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('save', artifact)}>
+                    <Download size={13} aria-hidden />另存
+                  </Button>
+                </>
+              ) : <p role="status" className="text-muted-foreground">成果文件当前不可用。</p>}
+              <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('provenance', artifact)}>
+                <ShieldCheck size={13} aria-hidden />核验来源
+              </Button>
+            </div>
+          </div>
+        ))}
+        {canRetry && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" className="px-2 py-1 text-xs" disabled={!!retrying} onClick={() => void retry(turn, item, pendingRetry, retryKey)}>
+              <RotateCw size={13} aria-hidden />{retrying === retryKey ? '正在重新交付…' : pendingRetry ? '核对并重试原请求' : '重新交付'}
+            </Button>
+            {pendingRetry && <span role="status" className="text-muted-foreground">上次重新交付回执未确认。</span>}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <section className="space-y-2 rounded-lg border border-border p-3 text-xs wrap-anywhere" aria-labelledby="deliveries-title">
       <h3 id="deliveries-title" className="flex items-center gap-2 text-sm font-semibold"><FileText size={16} aria-hidden />交付物</h3>
       {query.isPending && <p role="status">正在读取交付清单…</p>}
       {query.isError && <div><p role="alert">无法读取交付清单。{error.success && ' 诊断编号 ' + error.data.diagnostic_id}</p>
         <Button type="button" className="mt-1 px-2 py-1 text-xs" onClick={() => void query.refetch()}>刷新交付清单</Button></div>}
-      {!revoked && query.data?.items.map(item => (
+      {!revoked && turns.map(turn => (
+        <section key={turn.turn_id} data-delivery-turn={turn.turn_no} aria-label={`第 ${turn.turn_no} 轮交付物`}
+          className="space-y-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
+          <h4 className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+            <span>第 {turn.turn_no} 轮</span>
+            <span className="text-muted-foreground">{turnStatusLabel({ status: turn.task_result, execution_state: turn.execution_state })}</span>
+          </h4>
+          {turn.failure_phase && <p className="text-muted-foreground">失败阶段：{failurePhaseLabel[turn.failure_phase]}</p>}
+          {turn.items.length > 0
+            ? turn.items.map(item => renderItem(turn, item, turn.turn_id))
+            : <p className="text-muted-foreground">本轮暂无交付项。</p>}
+        </section>
+      ))}
+      {!revoked && !turns.length && query.data?.items.map(item => (
         <div key={item.item_id} className="space-y-2">
           <p className="text-muted-foreground">{deliveryStatus[item.status]}{item.reason_code && ' · ' + item.reason_code}</p>
           {item.artifacts.map(artifact => (
@@ -67,26 +197,17 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
               <dl className="space-y-1 text-muted-foreground">
                 <div><dt className="inline font-medium">大小 </dt><dd className="inline">{artifact.size_bytes.toLocaleString()} 字节</dd></div>
                 <div><dt className="font-medium">SHA-256</dt><dd className="font-mono" data-artifact-sha={artifact.sha256}>{artifact.sha256}</dd></div>
-                <div><dt className="font-medium">来源事件</dt><dd className="font-mono">{artifact.source_event_id}</dd></div>
-                <div><dt className="font-medium">执行 ID</dt><dd className="font-mono">{task.execution_id}</dd></div>
-                <div><dt className="font-medium">Agent 版本</dt><dd className="font-mono">{artifact.agent_version_id}</dd></div>
               </dl>
-              {artifact.availability === 'available' && item.status === 'verified' ? (
-                <div className="flex flex-wrap gap-1.5">
-                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('preview', artifact.artifact_id)}>预览</Button>
-                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('copy', artifact.artifact_id)}>
-                    <Copy size={13} aria-hidden />复制
-                  </Button>
-                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('save', artifact.artifact_id)}>
-                    <Download size={13} aria-hidden />另存
-                  </Button>
-                </div>
-              ) : <p role="status">成果文件当前不可用。</p>}
+              {artifact.availability === 'available' && item.status === 'verified' && (
+                <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('provenance', artifact)}>
+                  <ShieldCheck size={13} aria-hidden />核验来源
+                </Button>
+              )}
             </div>
           ))}
         </div>
       ))}
-      {query.isSuccess && !query.data.items.length && <p>暂无交付物。</p>}
+      {!revoked && query.isSuccess && !turns.length && !query.data.items.length && <p>暂无交付物。</p>}
       {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
       {!revoked && preview && (
         <Modal labelId="artifact-preview-title" className="workspace-editor artifact-preview" onClose={() => setPreview(undefined)}>
@@ -96,6 +217,31 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
           </div>
           <pre className="mt-3 max-h-[65dvh] overflow-auto rounded-lg border border-border bg-muted p-3 text-sm whitespace-pre-wrap wrap-anywhere"
             tabIndex={0} aria-label="成果全文">{preview.text}</pre>
+        </Modal>
+      )}
+      {!revoked && provenance && (
+        <Modal labelId="artifact-provenance-title" className="workspace-editor artifact-preview" onClose={() => setProvenance(undefined)}>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="artifact-provenance-title" className="text-base font-semibold wrap-anywhere">来源核验 · {provenance.name}</h2>
+            <Button type="button" data-initial-focus onClick={() => setProvenance(undefined)}>关闭来源</Button>
+          </div>
+          <dl className="mt-3 max-h-[65dvh] space-y-1 overflow-auto text-xs wrap-anywhere">
+            <div><dt className="inline font-medium">任务 </dt><dd className="inline font-mono">{provenance.data.task_id}</dd></div>
+            <div><dt className="inline font-medium">会话 </dt><dd className="inline font-mono">{provenance.data.session_id}</dd></div>
+            <div><dt className="inline font-medium">轮次 </dt><dd className="inline">第 {provenance.data.turn_no} 轮</dd></div>
+            <div><dt className="inline font-medium">执行 </dt><dd className="inline font-mono">{provenance.data.execution_id}</dd></div>
+            <div><dt className="inline font-medium">Agent 版本 </dt><dd className="inline font-mono">{provenance.data.agent_version_id}</dd></div>
+            <div><dt className="inline font-medium">上下文快照 </dt><dd className="inline font-mono">{provenance.data.context_snapshot_id}</dd></div>
+            <div><dt className="inline font-medium">快照摘要 </dt><dd className="inline font-mono">{provenance.data.context_snapshot_digest}</dd></div>
+            <div><dt className="inline font-medium">输入引用 </dt><dd className="inline font-mono">{provenance.data.input_ref_ids.length ? provenance.data.input_ref_ids.join('、') : '无'}</dd></div>
+            <div><dt className="inline font-medium">交付项 </dt><dd className="inline font-mono">{provenance.data.item_id}</dd></div>
+            <div><dt className="inline font-medium">交付尝试 </dt><dd className="inline font-mono">{provenance.data.attempt_id}</dd></div>
+            <div><dt className="inline font-medium">来源事件 </dt><dd className="inline font-mono">{provenance.data.source_event_id}（{provenance.data.source_event_type}）</dd></div>
+            <div><dt className="inline font-medium">来源消息 </dt><dd className="inline font-mono">{provenance.data.source_message_id ?? '无'}</dd></div>
+            <div><dt className="inline font-medium">SHA-256 </dt><dd className="inline font-mono">{provenance.data.sha256}</dd></div>
+            <div><dt className="inline font-medium">大小 </dt><dd className="inline">{provenance.data.size_bytes.toLocaleString()} 字节</dd></div>
+            <div><dt className="inline font-medium">可用性 </dt><dd className="inline">{provenance.data.availability}</dd></div>
+          </dl>
         </Modal>
       )}
     </section>
