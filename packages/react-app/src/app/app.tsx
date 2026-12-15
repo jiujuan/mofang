@@ -185,12 +185,12 @@ function Workbench({ client, files }: AppProps) {
         revealContextSignal={revealContext}
         context={activeMarkdown && task
           ? (
-              <div className="min-h-0 flex-1 overflow-auto p-4">
+              <div className="workbench-context-scroll min-h-0 flex-1 overflow-auto p-4">
                 <DocumentViewer markdown={activeMarkdown} document={document} onBack={() => setOpenDocument(undefined)} />
               </div>
             )
           : (
-              <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4">
+              <div className="workbench-context-scroll min-h-0 flex-1 space-y-3 overflow-auto p-4">
                 <ExecutionSummary task={task}>
                   {task && (
                     <div className="space-y-2">
