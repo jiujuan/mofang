@@ -13,7 +13,7 @@
   --sidebar: #f7f7f8;
   --selected: #e7eefc;
   --border: #e3e5e8;
-  --scrollbar-size: 3.5px;
+  --scrollbar-size: 5px;
   --scrollbar-thumb: #cdcdcd;
   --radius: 0.625rem;
   font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
@@ -110,28 +110,36 @@ select:disabled {
 }
 
 .workbench-history,
-.workbench-context-scroll {
+.workbench-context-scroll,
+.workbench-sidebar-scroll {
   scrollbar-color: transparent transparent;
   scrollbar-gutter: stable;
 }
 
 /* Chromium still honors the legacy width while scrollbar-color controls colors. */
 .workbench-history::-webkit-scrollbar,
-.workbench-context-scroll::-webkit-scrollbar {
+.workbench-context-scroll::-webkit-scrollbar,
+.workbench-sidebar-scroll::-webkit-scrollbar {
   width: var(--scrollbar-size);
   height: var(--scrollbar-size);
 }
 
+/* Reveal only while the pointer is over the pane; mouse clicks leave focus inside
+   the sidebar, so :focus-within would pin its scrollbar visible after selecting a task.
+   Keyboard focus (-visible) still reveals it for accessibility. */
 .workbench-history:hover,
-.workbench-history:focus-within,
+.workbench-history:has(:focus-visible),
 .workbench-context-scroll:hover,
-.workbench-context-scroll:focus-within {
+.workbench-context-scroll:has(:focus-visible),
+.workbench-sidebar-scroll:hover,
+.workbench-sidebar-scroll:has(:focus-visible) {
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 @media (hover: none) {
   .workbench-history,
-  .workbench-context-scroll {
+  .workbench-context-scroll,
+  .workbench-sidebar-scroll {
     scrollbar-color: var(--scrollbar-thumb) transparent;
   }
 }

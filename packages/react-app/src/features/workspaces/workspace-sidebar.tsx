@@ -26,7 +26,7 @@ export function WorkspaceSidebar({
 }: WorkspaceSidebarProps) {
   const [recentCollapsed, setRecentCollapsed] = useState(false)
   return (
-    <div className="min-h-0 flex-1 overflow-auto px-2 pt-1 pb-4">
+    <div className="workbench-sidebar-scroll min-h-0 flex-1 overflow-auto px-2 pt-1 pb-4">
       {!!workspaces?.length && !workspacesCollapsed && (
         <ul id="workspace-list" aria-label="工作空间列表" aria-busy={refreshing} className="space-y-1">
           {workspaces.map(item => {
