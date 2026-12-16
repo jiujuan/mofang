@@ -9,6 +9,7 @@
 - [v0.2.0 开发路线图](./v0.2.0-dev-roadmap.md) — 版本口径、v0.1 基线、P0 核心、配套必做、技术模块评估、后置范围、验收与风险。
 - [v0.2.0 实现任务计划](./00-Implementation-Plan.md) — 把路线图拆分为 V02-T01 至 V02-T12 共 12 个可独立实施的开发任务，含依赖图、执行顺序、工作包映射与验收约定。
 - [任务目录](./tasks/) — 每个任务的目标、背景、功能、边界、实现步骤、测试要求、DoD 与验收方式；完成后在 §9 填写实施记录。
+- [v0.2.0 双引擎发布验收](./evidence/release-acceptance.md) — MVP-16/21/22/23/C11 用例映射、离线回归、打包冒烟与真实引擎受限记录。
 
 ## 任务索引
 
@@ -25,4 +26,4 @@
 | V02-T09 | [按轮交付清单、重传与来源链](./tasks/09-per-turn-delivery-and-provenance.md) | T02、T07 |
 | V02-T10 | [Codex App Server 适配器与双引擎 Worker](./tasks/10-codex-adapter-and-dual-engine.md) | T03、T04、T08 |
 | V02-T11 | [工作台多轮会话、附件与按轮交付](./tasks/11-workbench-multiturn-and-attachments.md) | T06、T07、T09、T10 |
-| V02-T12 | [双引擎验收、迁移与发布](./tasks/12-dual-engine-acceptance-and-release.md) | T05、T11 |
+| V02-T12 | [双引擎验收、迁移与发布](./tasks/12-dual-engine-acceptance-and-release.md) | T05、T11（已验收，真实推理受限） |

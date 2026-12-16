@@ -28,7 +28,7 @@
 | V02-T09 | [按轮交付清单、重传与来源链](tasks/09-per-turn-delivery-and-provenance.md) | T02、T07 | 已完成 |
 | V02-T10 | [Codex App Server 适配器与双引擎 Worker](tasks/10-codex-adapter-and-dual-engine.md) | T03、T04、T08 | 已完成 |
 | V02-T11 | [工作台多轮会话、附件与按轮交付](tasks/11-workbench-multiturn-and-attachments.md) | T06、T07、T09、T10 | 已完成 |
-| V02-T12 | [双引擎验收、迁移与发布](tasks/12-dual-engine-acceptance-and-release.md) | T05、T11 | 待开始 |
+| V02-T12 | [双引擎验收、迁移与发布](tasks/12-dual-engine-acceptance-and-release.md) | T05、T11 | 已验收（离线与发布通过，真实推理受限） |
 
 ## 3. 依赖关系
 
@@ -99,7 +99,7 @@ flowchart LR
 
 ## 8. 执行约定
 
-- 按[仓库指南](../../../AGENDS.md)从根目录运行命令。任务中列出的新增文件、测试和脚本由对应任务创建。
+- 按[仓库指南](../../../AGENTS.md)从根目录运行命令。任务中列出的新增文件、测试和脚本由对应任务创建。
 - 自动测试使用临时库、隔离目录和可控替身。真实调用须显式开启并确认所选路由的授权和额度；默认启动、发现、CI 与冒烟不发送推理请求。
 - 证据分为离线测试、真实 RPC 无推理、真实推理、打包应用实测。记录版本、时间、操作、脱敏状态及结果，对未验证、失败、受限分别说明；不提交私钥、凭证、机器绝对路径、用户正文、原始日志或真实数据库。
 - 完成每个任务后，在本任务 §9 填写实施记录，并同步 §2 任务索引状态；契约或行为变化同步更新 [v0.2.0 开发路线图](./v0.2.0-dev-roadmap.md) 与相关架构文档。
