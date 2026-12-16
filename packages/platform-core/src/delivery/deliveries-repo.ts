@@ -86,6 +86,7 @@ export interface DeliveryTurnRecord {
   taskOwnerId: string
   agentVersionId: string
   executionId: string
+  attemptNo: number
   taskResult: DeliveryList['task_result']
   runtimeOutcome: DeliveryList['runtime_outcome']
   executionState: DeliveryList['execution_state']

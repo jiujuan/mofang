@@ -486,6 +486,150 @@
       }
     ]
   },
+  "deliveredWithAttempts": {
+    "task_id": "T-17",
+    "execution_id": "E-18",
+    "task_result": "delivered",
+    "runtime_outcome": "normal",
+    "execution_state": "Succeeded",
+    "failure_phase": null,
+    "items": [
+      {
+        "item_id": "DI-19",
+        "key": "summary",
+        "required": true,
+        "status": "verified",
+        "last_attempt_id": "DA-4",
+        "reason_code": null,
+        "artifacts": [
+          {
+            "artifact_id": "AR-18",
+            "name": "summary.csv",
+            "media_type": "text/csv",
+            "size_bytes": 260,
+            "sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+            "availability": "available",
+            "expires_at": "2026-12-21T03:30:00Z",
+            "source_event_id": "EV-53",
+            "agent_version_id": "table-v3",
+            "turn_id": "U-18",
+            "execution_id": "E-18",
+            "context_snapshot_id": "SN-CTX-18",
+            "source_message_id": "M-18"
+          }
+        ],
+        "allowed_actions": [
+          "download"
+        ]
+      }
+    ],
+    "turn_id": "U-18",
+    "turn_no": 2,
+    "turns": [
+      {
+        "turn_id": "U-18",
+        "turn_no": 2,
+        "execution_id": "E-18",
+        "attempt_no": 2,
+        "task_result": "delivered",
+        "runtime_outcome": "normal",
+        "execution_state": "Succeeded",
+        "failure_phase": null,
+        "items": [
+          {
+            "item_id": "DI-19",
+            "key": "summary",
+            "required": true,
+            "status": "verified",
+            "last_attempt_id": "DA-4",
+            "reason_code": null,
+            "artifacts": [
+              {
+                "artifact_id": "AR-18",
+                "name": "summary.csv",
+                "media_type": "text/csv",
+                "size_bytes": 260,
+                "sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+                "availability": "available",
+                "expires_at": "2026-12-21T03:30:00Z",
+                "source_event_id": "EV-53",
+                "agent_version_id": "table-v3",
+                "turn_id": "U-18",
+                "execution_id": "E-18",
+                "context_snapshot_id": "SN-CTX-18",
+                "source_message_id": "M-18"
+              }
+            ],
+            "allowed_actions": [
+              "download"
+            ]
+          }
+        ],
+        "attempts": [
+          {
+            "attempt_no": 1,
+            "execution_id": "E-17",
+            "task_result": "delivery_failed",
+            "runtime_outcome": "normal",
+            "execution_state": "Failed",
+            "failure_phase": "delivery",
+            "items": [
+              {
+                "item_id": "DI-18",
+                "key": "summary",
+                "required": true,
+                "status": "transfer_failed",
+                "last_attempt_id": "DA-3",
+                "reason_code": "publish_failed",
+                "artifacts": [],
+                "allowed_actions": [
+                  "retry_delivery"
+                ]
+              }
+            ]
+          },
+          {
+            "attempt_no": 2,
+            "execution_id": "E-18",
+            "task_result": "delivered",
+            "runtime_outcome": "normal",
+            "execution_state": "Succeeded",
+            "failure_phase": null,
+            "items": [
+              {
+                "item_id": "DI-19",
+                "key": "summary",
+                "required": true,
+                "status": "verified",
+                "last_attempt_id": "DA-4",
+                "reason_code": null,
+                "artifacts": [
+                  {
+                    "artifact_id": "AR-18",
+                    "name": "summary.csv",
+                    "media_type": "text/csv",
+                    "size_bytes": 260,
+                    "sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+                    "availability": "available",
+                    "expires_at": "2026-12-21T03:30:00Z",
+                    "source_event_id": "EV-53",
+                    "agent_version_id": "table-v3",
+                    "turn_id": "U-18",
+                    "execution_id": "E-18",
+                    "context_snapshot_id": "SN-CTX-18",
+                    "source_message_id": "M-18"
+                  }
+                ],
+                "allowed_actions": [
+                  "download"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
   "versionConflict": {
     "code": "VERSION_CHANGED",
     "phase": "acceptance",

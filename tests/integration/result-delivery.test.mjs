@@ -747,6 +747,22 @@ test('same-turn retry delivers under the new execution without touching the fail
   assert.equal(listing.turns[0].turn_id, failed.turn_id)
   assert.equal(listing.turns[0].turn_no, 1)
   assert.equal(listing.turns[0].execution_id, retried.execution_id)
+  assert.equal(listing.turns[0].attempt_no, 2)
+  assert.deepEqual(listing.turns[0].attempts.map(attempt => [attempt.attempt_no, attempt.execution_id, attempt.execution_state]), [
+    [1, failed.execution_id, 'Failed'],
+    [2, retried.execution_id, 'Succeeded'],
+  ])
+  assert.equal(listing.turns[0].attempts[0].items[0].status, 'transfer_failed')
+  assert.equal(listing.turns[0].attempts[0].items[0].artifacts.length, 0)
+  assert.equal(listing.turns[0].attempts[1].items[0].status, 'verified')
+  assert.equal(listing.turns[0].attempts[1].items[0].artifacts[0].execution_id, retried.execution_id)
+  // Selecting the failed attempt returns its own manifest while the turn list keeps both attempts.
+  const oldListing = host.list(delivered, failed.execution_id)
+  assert.equal(oldListing.execution_id, failed.execution_id)
+  assert.equal(oldListing.task_result, 'delivery_failed')
+  assert.equal(oldListing.items[0].status, 'transfer_failed')
+  assert.equal(oldListing.turns.length, 1)
+  assert.equal(oldListing.turns[0].attempts.length, 2)
   const [artifact] = listing.items[0].artifacts
   assert.equal(artifact.execution_id, retried.execution_id)
   assert.equal(artifact.turn_id, failed.turn_id)
@@ -763,4 +779,74 @@ test('same-turn retry delivers under the new execution without touching the fail
     "SELECT id FROM snapshots WHERE execution_id = ? AND kind = 'context'").get(retried.execution_id))
   assert.equal(provenance.data.context_snapshot_id, freshSnapshot.id)
   assert.notEqual(freshSnapshot.id, oldRecords.snapshots.find(row => row.kind === 'context').id)
+})
+
+test('retried turn keeps earlier turn artifacts downloadable and lists old and new attempts separately', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const first = await host.complete('# 第一轮交付\n')
+  host.delivery.finishPending()
+  const deliveredFirst = host.tasks.getTask(host.session, { task_id: first.task_id })
+  assert.equal(deliveredFirst.task_result, 'delivered')
+  const oldArtifact = host.list(deliveredFirst).items[0].artifacts[0]
+  assert.equal(oldArtifact.execution_id, first.execution_id)
+
+  env.failNextPublish(1)
+  const failed = await host.continueComplete(deliveredFirst, '# 第二轮旧尝试\n')
+  host.delivery.finishPending()
+  const failedView = host.tasks.getTask(host.session, { task_id: failed.task_id })
+  assert.equal(failedView.execution_state, 'Failed')
+  assert.equal(failedView.turn_no, 2)
+  assert.deepEqual(failedView.allowed_actions, ['retry'])
+
+  env.advance(10)
+  const retried = await host.tasks.retryTask(host.session, {
+    task_id: failedView.task_id, turn_id: failedView.turn_id, execution_id: failedView.execution_id,
+    expected_revision: failedView.revision,
+  }, metadata())
+  assert.equal(retried.attempt_no, 2)
+  assert.equal(retried.turn_no, 2)
+  await host.execution.tick(host.session)
+  const start = env.starts.at(-1)
+  assert.equal(start.execution_id, retried.execution_id)
+  host.execution.receive({ kind: 'worker.report', version: 1, generation: start.generation,
+    command_id: start.command_id, execution_id: start.execution_id, revision: start.revision,
+    source_key: 'retry-second-turn', occurred_at: new Date(env.now()).toISOString(), run: { state: 'finished', evidence: {
+      outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: '# 第二轮新尝试\n',
+    } } })
+  host.delivery.finishPending()
+  const delivered = host.tasks.getTask(host.session, { task_id: failed.task_id })
+  assert.equal(delivered.task_result, 'delivered')
+  assert.equal(delivered.execution_id, retried.execution_id)
+  assert.equal(delivered.attempt_no, 2)
+
+  const listing = host.list(delivered)
+  assert.equal(listing.turns.length, 2)
+  const [firstTurn, secondTurn] = listing.turns
+  assert.equal(firstTurn.attempts.length, 1)
+  assert.equal(firstTurn.attempts[0].execution_id, first.execution_id)
+  assert.equal(firstTurn.attempts[0].items[0].artifacts[0].artifact_id, oldArtifact.artifact_id)
+  assert.equal(secondTurn.attempt_no, 2)
+  assert.deepEqual(secondTurn.attempts.map(attempt => [attempt.attempt_no, attempt.execution_id]), [
+    [1, failed.execution_id],
+    [2, retried.execution_id],
+  ])
+  assert.equal(secondTurn.attempts[0].items[0].status, 'transfer_failed')
+  const newArtifact = secondTurn.attempts[1].items[0].artifacts[0]
+  assert.equal(newArtifact.execution_id, retried.execution_id)
+  assert.notEqual(newArtifact.sha256, oldArtifact.sha256)
+
+  // Earlier turn artifacts stay readable and keep their original execution binding.
+  assert.equal(host.delivery.readArtifact(host.session, oldArtifact.artifact_id).text, '# 第一轮交付\n')
+  const provenance = await host.dispatch(artifactProvenanceOperation, { artifact_id: oldArtifact.artifact_id })
+  assert.equal(provenance.ok, true, JSON.stringify(provenance.error))
+  assert.equal(provenance.data.execution_id, first.execution_id)
+  assert.equal(provenance.data.turn_no, 1)
+  assert.equal(provenance.data.sha256, oldArtifact.sha256)
+  // Selecting the failed attempt still resolves while the turn list keeps both attempts.
+  const oldAttempt = host.list(delivered, failed.execution_id)
+  assert.equal(oldAttempt.execution_id, failed.execution_id)
+  assert.equal(oldAttempt.turn_no, 2)
+  assert.equal(oldAttempt.task_result, 'delivery_failed')
+  assert.equal(oldAttempt.turns[1].attempts.length, 2)
 })

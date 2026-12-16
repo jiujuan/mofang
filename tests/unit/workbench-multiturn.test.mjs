@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  assistantContent, commandForExecution, continuationGate, isActiveExecutionState, mergeTurnProgress, progressTitle, summarizeTurns,
-  turnStatusLabel, turnStatusTone,
+  assistantContent, commandForExecution, continuationGate, deliveryAttemptLabel, deliveryAttempts, isActiveExecutionState,
+  mergeTurnProgress, progressTitle, retryAttemptLabel, retryGate, summarizeTurns, turnStatusLabel, turnStatusTone,
 } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
+import { createRetryFlow } from '../../packages/react-app/dist/features/task-detail/retry-flow.js'
 import {
   clearSentContinueDraft, clearSentDraft, describeAccess, describeAgentLimits, emptyContinueDraft, emptyDraft,
   prepareContinuation, prepareSubmission, runtimeLabel,
@@ -33,6 +34,224 @@ const piSummary = {
   capabilities: { supports_interrupt: true, approval_mode: 'none', allowed_tools: [], network: 'gateway_only', execution_timeout_ms: 120000 },
   required_deliveries: [{ key: 'result', name: 'result.md' }],
 }
+
+test('retry entry is enabled only for retryable current turns and explains every blocker', () => {
+  const task = {
+    turn_id: 'U-1', execution_id: 'E-1', execution_state: 'Failed', task_result: 'execution_failed', allowed_actions: ['retry'],
+  }
+  const turn = { turn_id: 'U-1', execution_id: 'E-1', execution_state: 'Failed', status: 'execution_failed' }
+  assert.deepEqual(retryGate({ task, turn }), { allowed: true })
+  for (const state of ['TimedOut', 'Interrupted', 'Cancelled']) {
+    assert.deepEqual(retryGate({
+      task: { ...task, execution_state: state, task_result: state.toLowerCase() },
+      turn: { ...turn, execution_state: state },
+    }), { allowed: true })
+  }
+  // allowed_actions is authoritative: a retryable-looking state without the action stays disabled.
+  const denied = retryGate({ task: { ...task, allowed_actions: [] }, turn })
+  assert.equal(denied.allowed, false)
+  assert.equal(denied.blocker, 'not_retryable')
+  for (const state of ['Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing']) {
+    const gate = retryGate({
+      task: { ...task, execution_state: state, task_result: 'pending', allowed_actions: ['cancel'] },
+      turn: { ...turn, execution_state: state, status: 'pending' },
+    })
+    assert.equal(gate.allowed, false)
+    assert.equal(gate.blocker, 'unsettled')
+    assert.match(gate.reason, /尚未结束/)
+  }
+  for (const state of ['Unknown', 'NeedsAttention']) {
+    const gate = retryGate({
+      task: { ...task, execution_state: state, task_result: 'pending', allowed_actions: ['inspect', 'review'] },
+      turn: { ...turn, execution_state: state, status: 'pending' },
+    })
+    assert.equal(gate.allowed, false)
+    assert.equal(gate.blocker, 'pending_confirmation')
+    assert.match(gate.reason, /待确认/)
+  }
+  const delivered = retryGate({
+    task: { ...task, execution_state: 'Succeeded', task_result: 'delivered', allowed_actions: [] },
+    turn: { ...turn, execution_state: 'Succeeded', status: 'delivered' },
+  })
+  assert.equal(delivered.allowed, false)
+  assert.equal(delivered.blocker, 'delivered')
+  assert.match(delivered.reason, /已交付/)
+  const oldTurn = retryGate({ task, turn: { ...turn, turn_id: 'U-0' } })
+  assert.equal(oldTurn.allowed, false)
+  assert.equal(oldTurn.blocker, 'not_current')
+  assert.match(oldTurn.reason, /当前轮次/)
+  const staleAttempt = retryGate({ task, turn: { ...turn, execution_id: 'E-0' } })
+  assert.equal(staleAttempt.allowed, false)
+  assert.equal(staleAttempt.blocker, 'not_current')
+  const revoked = retryGate({ task, turn, revoked: '会话已失效。' })
+  assert.equal(revoked.allowed, false)
+  assert.equal(revoked.blocker, 'session_unavailable')
+  assert.match(revoked.reason, /会话已失效/)
+  assert.equal(retryAttemptLabel(2, 'E-2'), '重试 · 第 2 次尝试 · 执行 E-2')
+  assert.equal(retryAttemptLabel(undefined, 'E-1'), '重试 · 第 1 次尝试 · 执行 E-1')
+})
+
+test('task.retried events render a readable title with the new attempt number', () => {
+  const retried = event('r1', 'task.retried', 6, 'U-1', { attempt_no: 2, previous_execution_id: 'E-1', execution_state: 'Queued' }).event
+  assert.equal(progressTitle(retried), '重试已受理 · 第 2 次尝试')
+})
+
+test('delivery attempts list old and current attempts without hiding legacy single-attempt data', () => {
+  const turn = {
+    turn_id: 'U-1', turn_no: 1, execution_id: 'E-2', attempt_no: 2, task_result: 'delivered',
+    runtime_outcome: 'normal', execution_state: 'Succeeded', failure_phase: null, items: [],
+    attempts: [
+      { attempt_no: 1, execution_id: 'E-1', task_result: 'execution_failed', runtime_outcome: 'failed',
+        execution_state: 'Failed', failure_phase: 'execution', items: [] },
+      { attempt_no: 2, execution_id: 'E-2', task_result: 'delivered', runtime_outcome: 'normal',
+        execution_state: 'Succeeded', failure_phase: null, items: [] },
+    ],
+  }
+  const attempts = deliveryAttempts(turn)
+  assert.deepEqual(attempts.map(attempt => attempt.execution_id), ['E-1', 'E-2'])
+  assert.equal(deliveryAttemptLabel(attempts[0], false), '第 1 次尝试 · 执行 E-1 · 历史尝试')
+  assert.equal(deliveryAttemptLabel(attempts[1], true), '第 2 次尝试 · 执行 E-2 · 当前尝试')
+  const legacy = deliveryAttempts({ ...turn, attempts: undefined, attempt_no: undefined })
+  assert.equal(legacy.length, 1)
+  assert.equal(legacy[0].attempt_no, 1)
+  assert.equal(legacy[0].execution_id, 'E-2')
+})
+
+function retryHarness(options = {}) {
+  const calls = { retry: [], lookup: [] }
+  const phases = []
+  const accepted = []
+  let ids = 0
+  const receipt = {
+    task_id: 'T-1', session_id: 'S-1', turn_id: 'U-1', turn_no: 1, execution_id: 'E-2', attempt_no: 2,
+    agent_version_id: 'pi-v1', revision: 4, execution_state: 'Queued', task_result: 'pending',
+    connection_state: 'not_started', approval_summary: [], delivery_items: [], allowed_actions: ['cancel'],
+    diagnostic_id: 'diag-1', event_cursor: { event_id: 'EV-2', sequence: 2 },
+  }
+  const client = {
+    async retryTask(input, metadata) {
+      calls.retry.push({ input, metadata })
+      return options.retry ? options.retry(input, metadata, calls.retry.length) : receipt
+    },
+    async lookupRequest(input) {
+      calls.lookup.push(input)
+      return options.lookup ? options.lookup(input, calls.lookup.length) : { status: 'not_found' }
+    },
+  }
+  const flow = createRetryFlow(client, {
+    onChange: (taskId, phase) => phases.push({ taskId, phase }),
+    onAccepted: (taskId, workspaceId) => accepted.push({ taskId, workspaceId }),
+  }, { newKey: () => 'key-' + (++ids), newRequestId: () => 'req-' + (++ids) })
+  return { flow, calls, phases, accepted }
+}
+
+const retryTaskView = (overrides = {}) => ({
+  task_id: 'T-1', workspace_id: 'W-1', turn_id: 'U-1', execution_id: 'E-1', attempt_no: 1, revision: 3, ...overrides,
+})
+const retryTurnView = { turn_id: 'U-1', attempt_no: 1 }
+
+test('cancelling the retry dialog sends nothing, and confirming sends once even on double click', async () => {
+  const cancelled = retryHarness()
+  assert.equal(cancelled.flow.open(retryTaskView(), retryTurnView), true)
+  assert.equal(cancelled.flow.phaseOf('T-1').state, 'confirming')
+  cancelled.flow.cancel('T-1')
+  assert.equal(cancelled.flow.phaseOf('T-1').state, 'idle')
+  assert.equal(cancelled.calls.retry.length, 0)
+  assert.equal(cancelled.calls.lookup.length, 0)
+
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const confirmed = retryHarness({ retry: async (input, metadata) => {
+    await pending
+    return {
+      task_id: input.task_id, session_id: 'S-1', turn_id: input.turn_id, turn_no: 1, execution_id: 'E-2', attempt_no: 2,
+      agent_version_id: 'pi-v1', revision: 4, execution_state: 'Queued', task_result: 'pending',
+      connection_state: 'not_started', approval_summary: [], delivery_items: [], allowed_actions: ['cancel'],
+      diagnostic_id: 'diag-1', event_cursor: { event_id: 'EV-2', sequence: 2 }, metadata,
+    }
+  } })
+  confirmed.flow.open(retryTaskView(), retryTurnView)
+  const first = confirmed.flow.confirm('T-1')
+  const second = confirmed.flow.confirm('T-1')
+  assert.equal(confirmed.flow.phaseOf('T-1').state, 'sending')
+  assert.equal(confirmed.calls.retry.length, 1)
+  release()
+  await Promise.all([first, second])
+  assert.equal(confirmed.calls.retry.length, 1)
+  assert.deepEqual(confirmed.calls.retry[0].input, {
+    task_id: 'T-1', turn_id: 'U-1', execution_id: 'E-1', expected_revision: 3,
+  })
+  assert.equal(confirmed.calls.retry[0].metadata.idempotency_key, 'key-1')
+  assert.equal(confirmed.calls.retry[0].metadata.request_id, 'req-2')
+  const phase = confirmed.flow.phaseOf('T-1')
+  // 202 only means accepted: the phase must not claim success or completion.
+  assert.equal(phase.state, 'accepted')
+  assert.match(phase.message, /已受理/)
+  assert.match(phase.message, /第 2 次尝试/)
+  assert.doesNotMatch(phase.message, /成功|已完成/)
+  assert.deepEqual(confirmed.accepted, [{ taskId: 'T-1', workspaceId: 'W-1' }])
+})
+
+test('an uncertain retry reply is reconciled by the original key before any resend', async () => {
+  const offline = new Error('offline')
+  const found = retryHarness({
+    retry: async () => { throw offline },
+    lookup: async () => ({ status: 'found', resource: {
+      operation: 'tasks.retry', task_id: 'T-1', turn_id: 'U-1', execution_id: 'E-2',
+    } }),
+  })
+  found.flow.open(retryTaskView(), retryTurnView)
+  await found.flow.confirm('T-1')
+  assert.equal(found.flow.phaseOf('T-1').state, 'uncertain')
+  assert.equal(found.flow.phaseOf('T-1').intent.key, 'key-1')
+  // A pending reconciliation blocks opening a second confirmation with a fresh key.
+  assert.equal(found.flow.open(retryTaskView(), retryTurnView), false)
+  await found.flow.reconcile('T-1')
+  assert.deepEqual(found.calls.lookup, [{ operation: 'tasks.retry', idempotency_key: 'key-1' }])
+  assert.equal(found.calls.retry.length, 1)
+  assert.equal(found.flow.phaseOf('T-1').state, 'accepted')
+  assert.match(found.flow.phaseOf('T-1').message, /已受理/)
+
+  let count = 0
+  const resent = retryHarness({
+    retry: async input => {
+      count += 1
+      if (count === 1) throw offline
+      return {
+        task_id: input.task_id, session_id: 'S-1', turn_id: input.turn_id, turn_no: 1, execution_id: 'E-2', attempt_no: 2,
+        agent_version_id: 'pi-v1', revision: 4, execution_state: 'Queued', task_result: 'pending',
+        connection_state: 'not_started', approval_summary: [], delivery_items: [], allowed_actions: ['cancel'],
+        diagnostic_id: 'diag-1', event_cursor: { event_id: 'EV-2', sequence: 2 },
+      }
+    },
+    lookup: async () => ({ status: 'not_found' }),
+  })
+  resent.flow.open(retryTaskView(), retryTurnView)
+  await resent.flow.confirm('T-1')
+  assert.equal(resent.flow.phaseOf('T-1').state, 'uncertain')
+  await resent.flow.reconcile('T-1')
+  assert.equal(resent.calls.lookup.length, 1)
+  assert.equal(resent.calls.retry.length, 2)
+  assert.equal(resent.calls.retry[0].metadata.idempotency_key, resent.calls.retry[1].metadata.idempotency_key)
+  assert.notEqual(resent.calls.retry[0].metadata.request_id, resent.calls.retry[1].metadata.request_id)
+  assert.equal(resent.flow.phaseOf('T-1').state, 'accepted')
+})
+
+test('a definitive retry rejection surfaces the diagnostic id and allows a new confirmation', async () => {
+  const rejected = {
+    code: 'REVISION_CONFLICT', phase: 'acceptance', message: '资源已更新，请刷新后再试。',
+    next_action: 'refresh_snapshot', diagnostic_id: 'diag-9',
+  }
+  const harness = retryHarness({ retry: async () => { throw rejected } })
+  harness.flow.open(retryTaskView(), retryTurnView)
+  await harness.flow.confirm('T-1')
+  const phase = harness.flow.phaseOf('T-1')
+  assert.equal(phase.state, 'error')
+  assert.match(phase.message, /重试未受理/)
+  assert.match(phase.message, /诊断编号 diag-9/)
+  assert.equal(harness.calls.lookup.length, 0)
+  assert.equal(harness.flow.open(retryTaskView(), retryTurnView), true)
+})
 
 test('continuation gating mirrors host unsettled and pending-confirmation states', () => {
   const base = { execution_state: 'Succeeded', task_result: 'delivered', turn_id: 'U-1' }

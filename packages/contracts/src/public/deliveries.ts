@@ -37,15 +37,29 @@ const deliveryItemSchema = deliverySummarySchema.extend({
   allowed_actions: z.array(textSchema),
 })
 
-export const deliveryTurnSchema = z.object({
-  turn_id: idSchema,
-  turn_no: z.int().positive(),
+// One attempt of a turn with its own manifest; older attempts stay listed after a same-turn retry.
+export const deliveryTurnAttemptSchema = z.object({
+  attempt_no: z.int().positive(),
   execution_id: idSchema,
   task_result: taskResultSchema,
   runtime_outcome: runtimeOutcomeSchema.nullable(),
   execution_state: executionStateSchema,
   failure_phase: failurePhaseSchema.nullable(),
   items: z.array(deliveryItemSchema),
+})
+
+export const deliveryTurnSchema = z.object({
+  turn_id: idSchema,
+  turn_no: z.int().positive(),
+  execution_id: idSchema,
+  attempt_no: z.int().positive().optional(),
+  task_result: taskResultSchema,
+  runtime_outcome: runtimeOutcomeSchema.nullable(),
+  execution_state: executionStateSchema,
+  failure_phase: failurePhaseSchema.nullable(),
+  items: z.array(deliveryItemSchema),
+  // Attempts are additive: older readers keep reading the latest attempt from the fields above.
+  attempts: z.array(deliveryTurnAttemptSchema).optional(),
 })
 
 export const deliveryListSchema = z.object({
@@ -101,6 +115,7 @@ export const artifactProvenanceSchema = z.object({
 
 export type DeliveryList = z.output<typeof deliveryListSchema>
 export type DeliveryTurn = z.output<typeof deliveryTurnSchema>
+export type DeliveryTurnAttempt = z.output<typeof deliveryTurnAttemptSchema>
 export type RetryDelivery = z.output<typeof retryDeliverySchema>
 export type DeliveryAttempt = z.output<typeof deliveryAttemptSchema>
 export type ArtifactProvenance = z.output<typeof artifactProvenanceSchema>

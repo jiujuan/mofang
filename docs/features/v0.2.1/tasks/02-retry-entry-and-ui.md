@@ -1,6 +1,6 @@
 # V21-T02 失败任务重试入口与界面
 
-> 计划日期 2026-12-16 · 状态 待开始 · [v0.2.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-16 · 状态 已实现（桌面冒烟未验证） · [v0.2.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置任务为 [V21-T01](01-same-turn-rerun.md)。追踪需求 WB-007。对应任务详情与按轮时间线的界面验收。
 
@@ -44,9 +44,9 @@ v0.2.0 工作台已支持续聊、附件、按轮交付与停止 / 核查入口�
 
 ## 7. 完成标准(DoD)
 
-- [ ] 重试入口、确认提示与受理语义符合 WB-007。
-- [ ] 界面与契约标记一致，旧尝试产物未被覆盖。
-- [ ] 单元、集成与桌面冒烟通过。
+- [x] 重试入口、确认提示与受理语义符合 WB-007。
+- [x] 界面与契约标记一致，旧尝试产物未被覆盖。
+- [ ] 单元、集成与桌面冒烟通过（单元与集成已通过；桌面冒烟在本环境无法完成，见 §9）。
 
 ## 8. 验收方式
 
@@ -59,4 +59,11 @@ pnpm test:e2e:desktop
 
 ## 9. 实现记录
 
-待实施。完成后填写实施日期、分支与提交、实际修改与关键决策、验证命令与结果、偏差与未验证项。
+| 记录项 | 实施结果 |
+|---|---|
+| 实施日期、分支和提交 | 2026-12-16，`main`，基线 `48b504e`；按约定未自动提交。 |
+| 实际修改与关键决策 | 入口仅放在对话区对应轮次，右侧进度面板保持只读；复用 `Button`、`Modal` 与 `useId` 无障碍关联。`task-progress.ts` 补 `task.retried` 进度标题（含新尝试号），新增 `retryGate` 统一输出「可重试 / 禁用原因」：仅当 `task.allowed_actions` 含 `retry` 且轮次与执行号对应当前尝试时启用，未结案、`Unknown`/`NeedsAttention`、已交付、非当前轮或旧尝试、会话失效（`revoked`）分别给出原因；页面不自行裁决权限，宿主仍是唯一裁决方。新增纯状态机 `retry-flow.ts` 与 React 适配 `use-retry-task.ts`：打开确认不生成键也不发命令，取消不发命令；显式确认时生成独立幂等键与请求 ID，发送中内存锁防重复；202 仅提示「已受理」并失效任务详情、列表、交付与时间线查询，不改变选中任务、不提前标记成功；明确拒绝展示消息与诊断编号；回执不确定时保留原意图，先按原键 `lookupRequest({ operation: 'tasks.retry', idempotency_key })` 回查，已找到按受理处理且不重发，确认未找到才用同一键与新请求 ID 重送。新增 `retry-action.tsx` 展示按钮（`重试 · 第 N 次尝试 · 执行 E-…`）、确认框与受理/待核对/失败提示，确认文案只含轮次、尝试号与执行号，不含日志、用户正文或宿主路径。对话区轮次标题补充当前执行号与尝试号。交付面板按 `turns[].attempts[]` 分组渲染各尝试，标注「当前尝试 / 历史尝试」与来源执行号，旧尝试产物仍可预览、复制、另存与核验来源，重传请求绑定各自尝试的 `execution_id`。T01 已注册的 `retryTask` 公共客户端、Preload、桌面分发与 `host-rpc` 通道经核对无缺口，仅补桌面分发白名单拒绝路径测试。 |
+| 契约与投影扩展 | 公共契约加法扩展：`deliveries.ts` 新增 `deliveryTurnAttemptSchema`，`deliveryTurnSchema` 增加可选 `attempt_no` 与 `attempts`，顶层 `DeliveryList` 与既有字段语义不变；`index.ts` 导出新类型。`deliveries-repo.deliveryTurns` 改为按 `turn_no, attempt_no` 返回全部尝试（原 T01「按最新尝试投影」描述由本任务扩展）；`result-delivery.listDeliveries` 按轮分组嵌套 `attempts`，旧尝试 `task_result` 由自身执行状态推导，`execution_id` 过滤可在全部尝试中选中旧尝试，同时 `turns` 仍保留完整尝试列表。旧 v1 样本 `transferFailed` / `delivered` 不改即可通过；新增 `deliveredWithAttempts` 正例与反例。`pnpm api:export` 未新增路由，`deliveries.list` 响应含新字段。 |
+| 数据库与迁移 | 无新增迁移，复用 T01 的 `attempt_no`、`(turn_id, attempt_no)` 唯一约束与 `one_active_attempt` 索引。 |
+| 验证命令、结果与证据 | `node --test tests/unit/workbench-multiturn.test.mjs` 15 项通过；`node --test tests/integration/task-acceptance.test.mjs` 26 项通过（含桌面分发拒绝未注册重试操作与缺失幂等键/伪造字段零写入、活跃 Agent 版本变化后同轮重试仍按任务固定绑定受理）；`node --test tests/integration/result-delivery.test.mjs` 18 项通过（含按轮同时保留旧/新尝试、旧执行号选中旧尝试、旧轮产物仍可下载且来源执行号不变）；`node --test tests/contracts/*.test.mjs` 41 项通过；`pnpm api:export` 通过；`pnpm lint`、`pnpm check:boundaries`、`pnpm typecheck` 通过。 |
+| 偏差、未验证项及后续处理 | 联调修复：`retry-task` 原通过 `prepareActiveBinding` 校验当前活跃 Agent 版本，活跃版本变化后旧失败任务重试被误拒为 `VERSION_CHANGED`（“Agent 发布版本已更新，请刷新后重新选择。”）；改为使用任务固定 `spec.binding` 调用 `preparePinnedBinding`（与调度器一致），仅校验固定版本仍存在、绑定未变且模型路由当前可用，不因活跃版本变化拒绝或改路由，新增集成测试覆盖。本环境运行 `pnpm test:e2e:desktop` 在 150 秒内无输出并被终止，未完成 Electron 桌面冒烟，需在可启动 Electron 的环境补跑；另因本机已有 `pnpm dev` 进程占用平台宿主内置原生模块，构建复制阶段出现 `EPERM`，最终完整 `pnpm check` 未在本轮重跑，已分别运行上述单元/集成/契约测试与 `pnpm lint`、`pnpm check:boundaries`、`pnpm typecheck` 验证。当前会话关闭（V21-T05）尚未实现，「会话已关闭」在界面门控中先映射为撤权/`SESSION_EXPIRED`；T05 落地后可在 `retryGate` 接入显式关闭状态。`01-same-turn-rerun.md` §9 中 `deliveries-repo.deliveryTurns` 按最新尝试投影的旧描述已由本任务的 `attempts` 投影取代。 |

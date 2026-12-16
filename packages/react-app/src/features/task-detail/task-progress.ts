@@ -1,6 +1,6 @@
 // Task state presentation helpers: execution labels, event titles, assistant stream assembly and continuation gating.
 import type {
-  SessionEvent, SessionFrame, TaskReceipt, TaskView, TurnSummary, TurnTimeline,
+  DeliveryTurn, DeliveryTurnAttempt, SessionEvent, SessionFrame, TaskReceipt, TaskView, TurnSummary, TurnTimeline,
 } from '@mofang/contracts/public'
 
 type EventFrame = Extract<SessionFrame, { kind: 'event' }>
@@ -77,6 +77,51 @@ export function continuationGate(task: Pick<TaskView, 'execution_state' | 'task_
   return { canSend: true }
 }
 
+// Display gating mirrors the host retry policy. The host remains the only authority: retry is enabled only when the
+// task projection exposes it in allowed_actions and the turn still matches the current attempt.
+export type RetryBlocker =
+  | 'session_unavailable' | 'not_current' | 'pending_confirmation' | 'unsettled' | 'delivered' | 'not_retryable'
+
+export function retryGate({ task, turn, revoked }: {
+  task: Pick<TaskView, 'turn_id' | 'execution_id' | 'execution_state' | 'task_result' | 'allowed_actions'>
+  turn: Pick<TurnTimeline, 'turn_id' | 'execution_id' | 'execution_state' | 'status'>
+  revoked?: string | undefined
+}): { allowed: true } | { allowed: false; blocker: RetryBlocker; reason: string } {
+  if (revoked) return { allowed: false, blocker: 'session_unavailable', reason: '会话已失效，请重新连接后再试。' }
+  if (!task.turn_id || turn.turn_id !== task.turn_id || (turn.execution_id !== null && turn.execution_id !== task.execution_id)) {
+    return { allowed: false, blocker: 'not_current', reason: '仅当前轮次的最新尝试可重试。' }
+  }
+  if (task.allowed_actions.includes('retry')) return { allowed: true }
+  if ((pendingConfirmationStates as readonly string[]).includes(task.execution_state)) {
+    return { allowed: false, blocker: 'pending_confirmation', reason: '执行状态待确认，请先核查后再重试。' }
+  }
+  if (task.task_result === 'pending' && (unsettledExecutionStates as readonly string[]).includes(task.execution_state)) {
+    return { allowed: false, blocker: 'unsettled', reason: '本轮尚未结束，请等待完成后再重试。' }
+  }
+  if (task.task_result === 'delivered' || task.execution_state === 'Succeeded') {
+    return { allowed: false, blocker: 'delivered', reason: '本轮已交付，无需重试。' }
+  }
+  return { allowed: false, blocker: 'not_retryable', reason: '当前状态不可重试。' }
+}
+
+export function retryAttemptLabel(attemptNo: number | undefined, executionId: string) {
+  return `重试 · 第 ${attemptNo ?? 1} 次尝试 · 执行 ${executionId}`
+}
+
+// Older responses may not carry the attempts list yet, so the latest attempt fields stay the fallback view.
+export function deliveryAttempts(turn: DeliveryTurn): DeliveryTurnAttempt[] {
+  if (turn.attempts?.length) return turn.attempts
+  return [{
+    attempt_no: turn.attempt_no ?? 1, execution_id: turn.execution_id, task_result: turn.task_result,
+    runtime_outcome: turn.runtime_outcome, execution_state: turn.execution_state,
+    failure_phase: turn.failure_phase, items: turn.items,
+  }]
+}
+
+export function deliveryAttemptLabel(attempt: Pick<DeliveryTurnAttempt, 'attempt_no' | 'execution_id'>, current: boolean) {
+  return `第 ${attempt.attempt_no} 次尝试 · 执行 ${attempt.execution_id} · ${current ? '当前尝试' : '历史尝试'}`
+}
+
 // Command feedback belongs to the execution that produced it; an old turn's stop notice never carries into a new turn.
 export function commandForExecution<Command extends { executionId?: string | undefined }>(
   command: Command | undefined, executionId: string | undefined,
@@ -98,6 +143,7 @@ export function mergeEvents(left: EventFrame[], right: EventFrame[]) {
 export function progressTitle(event: SessionEvent) {
   switch (event.event_type) {
     case 'task.accepted': return '任务已受理'
+    case 'task.retried': return `重试已受理 · 第 ${event.payload.attempt_no} 次尝试`
     case 'execution.state_changed': return taskStatus(event.payload)
     case 'runtime.finished': return { normal: '执行引擎已完成', failed: '执行引擎报告失败', interrupted: '执行引擎已停止', unknown: '执行结束状态待核查' }[event.payload.outcome]
     case 'runtime.failed': return '执行失败 · ' + event.payload.code

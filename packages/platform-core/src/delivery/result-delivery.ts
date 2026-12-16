@@ -2,11 +2,13 @@
 import {
   deliveryListSchema, retryDeliveryOperation,
   type artifactProvenanceOperation, type listDeliveriesOperation, type ArtifactPreview, type ArtifactProvenance,
-  type CommandMetadata, type DeliveryAttempt, type DeliveryList, type DeliveryTurn, type OperationInput, type OperationOutput,
+  type CommandMetadata, type DeliveryAttempt, type DeliveryList, type DeliveryTurn, type DeliveryTurnAttempt,
+  type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
 import { PlatformError } from '../application/platform-error.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import { taskResultForExecution } from '../tasks/task.js'
 import type {
   DeliveryItemRecord, NewAttempt, RegisteredResult, ResultFailure, ResultSource,
 } from './deliveries-repo.js'
@@ -185,22 +187,40 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
         const row = tx.tasks.findOwned(actorId, input.task_id)
         if (!row || !tx.workspaces.findOwned(actorId, row.task.workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
         const turns = tx.deliveries.deliveryTurns(input.task_id)
-        const rendered: (DeliveryTurn & { agentVersionId: string })[] = turns.map(turn => ({
-          turn_id: turn.turnId, turn_no: turn.turnNo, execution_id: turn.executionId,
-          task_result: turn.taskResult, runtime_outcome: turn.runtimeOutcome,
-          execution_state: turn.executionState, failure_phase: turn.failurePhase,
-          items: tx.deliveries.itemsForExecution(turn.executionId),
-          agentVersionId: turn.agentVersionId,
-        }))
+        // Group every attempt under its turn so retries never overwrite the previous attempt's manifest.
+        const byTurn = new Map<string, typeof turns>()
+        for (const turn of turns) byTurn.set(turn.turnId, [...(byTurn.get(turn.turnId) ?? []), turn])
+        const rendered: (DeliveryTurn & { agentVersionId: string })[] = [...byTurn.values()].map(attempts => {
+          const latest = attempts.at(-1)!
+          const items = tx.deliveries.itemsForExecution(latest.executionId)
+          const attemptsView: DeliveryTurnAttempt[] = attempts.map(record => ({
+            attempt_no: record.attemptNo, execution_id: record.executionId,
+            // The turn row only carries the latest status; older attempts derive their result from their own execution.
+            task_result: record.executionId === latest.executionId
+              ? record.taskResult : taskResultForExecution(record.executionState, record.failurePhase),
+            runtime_outcome: record.runtimeOutcome, execution_state: record.executionState,
+            failure_phase: record.failurePhase,
+            items: record.executionId === latest.executionId ? items : tx.deliveries.itemsForExecution(record.executionId),
+          }))
+          return {
+            turn_id: latest.turnId, turn_no: latest.turnNo, execution_id: latest.executionId,
+            attempt_no: latest.attemptNo, task_result: latest.taskResult, runtime_outcome: latest.runtimeOutcome,
+            execution_state: latest.executionState, failure_phase: latest.failurePhase,
+            items, attempts: attemptsView, agentVersionId: latest.agentVersionId,
+          }
+        })
         const selected = input.execution_id
-          ? rendered.find(turn => turn.execution_id === input.execution_id)
+          ? rendered.find(turn => turn.attempts?.some(attempt => attempt.execution_id === input.execution_id))
           : rendered.at(-1)
         if (!selected) throw new PlatformError('RESOURCE_NOT_FOUND')
+        const selectedAttempt = input.execution_id
+          ? selected.attempts!.find(attempt => attempt.execution_id === input.execution_id)!
+          : selected.attempts!.at(-1)!
         return deliveryListSchema.parse({
           task_id: row.task.id, turn_id: selected.turn_id, turn_no: selected.turn_no,
-          execution_id: selected.execution_id, task_result: selected.task_result,
-          runtime_outcome: selected.runtime_outcome, execution_state: selected.execution_state,
-          failure_phase: selected.failure_phase, items: selected.items,
+          execution_id: selectedAttempt.execution_id, task_result: selectedAttempt.task_result,
+          runtime_outcome: selectedAttempt.runtime_outcome, execution_state: selectedAttempt.execution_state,
+          failure_phase: selectedAttempt.failure_phase, items: selectedAttempt.items,
           turns: rendered.map(({ agentVersionId: _agentVersionId, ...turn }) => turn),
         })
       })

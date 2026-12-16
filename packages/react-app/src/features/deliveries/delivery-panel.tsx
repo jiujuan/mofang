@@ -9,7 +9,7 @@ import type {
 } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
-import { turnStatusLabel } from '../task-detail/task-progress.js'
+import { deliveryAttemptLabel, deliveryAttempts, turnStatusLabel } from '../task-detail/task-progress.js'
 import { deliveryKey, recentTasksKey, taskKey, taskListKey, timelineKey } from '../task-detail/use-tasks.js'
 import { useTaskDeliveries } from './use-task-document.js'
 
@@ -69,18 +69,18 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
     }
   }
 
-  async function retry(turn: DeliveryTurn, item: DeliveryItem, pending: RetryPending | undefined, key: string) {
+  async function retry(executionId: string, item: DeliveryItem, pending: RetryPending | undefined, key: string) {
     if (retrying) return
     const failedAttemptId = pending?.failedAttemptId ?? item.last_attempt_id
     if (!failedAttemptId) return
     setRetrying(key)
     setFeedback(undefined)
     const idempotencyKey = pending?.key ?? crypto.randomUUID()
-    const intent: RetryPending = { key: idempotencyKey, executionId: turn.execution_id, itemId: item.item_id, failedAttemptId }
+    const intent: RetryPending = { key: idempotencyKey, executionId, itemId: item.item_id, failedAttemptId }
     try {
       // Retry replays by idempotency key on the host; resending the same key is safe when the first reply was lost.
       const attempt = await client.retryDelivery({
-        execution_id: turn.execution_id, item_id: item.item_id, failed_attempt_id: failedAttemptId,
+        execution_id: executionId, item_id: item.item_id, failed_attempt_id: failedAttemptId,
       }, { request_id: crypto.randomUUID(), idempotency_key: idempotencyKey })
       setPendingRetries(current => {
         const next = { ...current }
@@ -117,8 +117,8 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
 
   const turns = query.data?.turns ?? []
 
-  function renderItem(turn: DeliveryTurn, item: DeliveryItem, keyPrefix: string) {
-    const retryKey = `${keyPrefix}:${item.item_id}`
+  function renderItem(executionId: string, item: DeliveryItem, keyPrefix: string) {
+    const retryKey = `${keyPrefix}:${executionId}:${item.item_id}`
     const pendingRetry = pendingRetries[retryKey]
     const canRetry = item.allowed_actions.includes('retry_delivery') && !!item.last_attempt_id
     return (
@@ -159,7 +159,7 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
         ))}
         {canRetry && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" className="px-2 py-1 text-xs" disabled={!!retrying} onClick={() => void retry(turn, item, pendingRetry, retryKey)}>
+            <Button type="button" className="px-2 py-1 text-xs" disabled={!!retrying} onClick={() => void retry(executionId, item, pendingRetry, retryKey)}>
               <RotateCw size={13} aria-hidden />{retrying === retryKey ? '正在重新交付…' : pendingRetry ? '核对并重试原请求' : '重新交付'}
             </Button>
             {pendingRetry && <span role="status" className="text-muted-foreground">上次重新交付回执未确认。</span>}
@@ -182,10 +182,20 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
             <span>第 {turn.turn_no} 轮</span>
             <span className="text-muted-foreground">{turnStatusLabel({ status: turn.task_result, execution_state: turn.execution_state })}</span>
           </h4>
-          {turn.failure_phase && <p className="text-muted-foreground">失败阶段：{failurePhaseLabel[turn.failure_phase]}</p>}
-          {turn.items.length > 0
-            ? turn.items.map(item => renderItem(turn, item, turn.turn_id))
-            : <p className="text-muted-foreground">本轮暂无交付项。</p>}
+          {deliveryAttempts(turn).map(attempt => (
+            <section key={attempt.execution_id} data-delivery-attempt={attempt.attempt_no}
+              data-execution-id={attempt.execution_id} aria-label={`第 ${turn.turn_no} 轮第 ${attempt.attempt_no} 次尝试交付物`}
+              className="space-y-2 border-t border-border pt-2">
+              <h5 className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                <span>{deliveryAttemptLabel(attempt, attempt.execution_id === turn.execution_id)}</span>
+                <span className="text-muted-foreground">{turnStatusLabel({ status: attempt.task_result, execution_state: attempt.execution_state })}</span>
+              </h5>
+              {attempt.failure_phase && <p className="text-muted-foreground">失败阶段：{failurePhaseLabel[attempt.failure_phase]}</p>}
+              {attempt.items.length > 0
+                ? attempt.items.map(item => renderItem(attempt.execution_id, item, turn.turn_id))
+                : <p className="text-muted-foreground">本次尝试暂无交付项。</p>}
+            </section>
+          ))}
         </section>
       ))}
       {!revoked && !turns.length && query.data?.items.map(item => (

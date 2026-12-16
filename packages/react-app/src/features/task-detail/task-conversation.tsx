@@ -11,7 +11,9 @@ import type { TaskDocument } from '../deliveries/use-task-document.js'
 import {
   assistantContent, isActiveExecutionState, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel,
 } from './task-progress.js'
+import { RetryAction } from './retry-action.js'
 import { useTaskTimeline } from './use-task-timeline.js'
+import type { RetryTasks } from './use-retry-task.js'
 import type { useTaskDetail } from './use-tasks.js'
 
 type Detail = ReturnType<typeof useTaskDetail>
@@ -22,6 +24,7 @@ interface TaskConversationProps {
   document: TaskDocument
   openArtifactId: string | undefined
   onOpenDocument(artifactId: string): void
+  retry: RetryTasks
 }
 
 const deliveryItemStatus: Record<TurnTimeline['files'][number]['item']['status'], string> = {
@@ -115,7 +118,7 @@ function turnPlaceholder(turn: TurnTimeline, executionState: string | null | und
 }
 
 export function TaskConversation({
-  client, detail, document, openArtifactId, onOpenDocument,
+  client, detail, document, openArtifactId, onOpenDocument, retry,
 }: TaskConversationProps) {
   const [thinkingOverrides, setThinkingOverrides] = useState<Record<string, boolean>>({})
   const { task, query, revoked } = detail
@@ -141,6 +144,7 @@ export function TaskConversation({
         turn_no: 1,
         status: task.task_result,
         execution_id: task.execution_id,
+        attempt_no: task.attempt_no,
         execution_state: task.execution_state,
         created_at: task.updated_at,
         messages: [{ message_id: 'task-goal', role: 'user', text: task.goal, sequence: 0, created_at: task.updated_at }],
@@ -208,6 +212,9 @@ export function TaskConversation({
                 </span>
                 <h3 className="text-sm font-semibold text-foreground">助手</h3>
                 <span>· 第 {turn.turn_no} 轮 · {turnStatusLabel({ status: turn.status, execution_state: executionState })}</span>
+                {turn.execution_id && (
+                  <span>· 第 {turn.attempt_no ?? (isLatest ? task.attempt_no : undefined) ?? 1} 次尝试 · 执行 {turn.execution_id}</span>
+                )}
                 {isLatest && modelLabel && <span>{modelLabel}</span>}
                 {running && (
                   <span role="status" className="inline-flex items-center gap-1.5 text-primary">
@@ -246,6 +253,8 @@ export function TaskConversation({
                   本轮执行失败 · {error.code}（{ { preparation: '准备', execution: '执行', delivery: '交付' }[error.failure_phase] }）诊断编号 {error.diagnostic_id}
                 </p>
               ))}
+
+              <RetryAction task={task} turn={turn} revoked={revoked} retry={retry} />
 
               {turn.files.length > 0 && (
                 <p className="text-xs text-muted-foreground wrap-anywhere">

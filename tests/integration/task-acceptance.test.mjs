@@ -698,6 +698,39 @@ test('agent version change rejects a new continuation with VERSION_CHANGED while
   assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
 })
 
+test('same-turn retry keeps the fixed binding after the active agent version changes', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+  fakeTerminal(env.sql, first, 'Failed')
+  env.advance(10)
+  const changed = host.publish(only30)
+  assert.notEqual(changed, first.agent_version_id)
+  const before = (await host.call('tasks.get', { task_id: first.task_id })).data
+  assert.equal(before.execution_state, 'Failed')
+  assert.deepEqual(before.allowed_actions, ['retry'])
+  const probes = env.lookups()
+
+  const response = await host.call('tasks.retry', retryInput(before), metadata('retry-version'))
+  assert.equal(response.ok, true, JSON.stringify(response.error))
+  assert.equal(response.data.agent_version_id, first.agent_version_id)
+  assert.equal(response.data.attempt_no, 2)
+  assert.notEqual(response.data.execution_id, first.execution_id)
+  assert.equal(response.data.turn_id, first.turn_id)
+  assert.equal(env.lookups(), probes + 1)
+
+  // The scheduler dispatches the retried attempt through the pinned old release, not the new active route.
+  const sink = receiver()
+  await host.queue.dispatchNext(host.session, sink)
+  assert.equal(sink.sent.length, 1)
+  assert.equal(sink.sent[0].execution_id, response.data.execution_id)
+  assert.equal(sink.sent[0].plan.context?.schema_version, 2)
+  // The old release pinned cn25; the new active release only exposes cn30.
+  assert.equal(sink.sent[0].plan.route, cn25)
+  assert.equal(sink.sent[0].plan.runtime, 'pi')
+})
+
 test('continuation rejects forged scope, wrong session, cross-principal access and expired sessions without writes', async t => {
   const env = await fixture(t)
   const host = env.open()
@@ -1276,4 +1309,31 @@ test('concurrent retries accept one attempt, share same-key receipts and reconci
   const recovered = await host.call('tasks.retry', retryInput(thirdView), metadata('rollback-retry'))
   assert.equal(recovered.ok, true, JSON.stringify(recovered.error))
   assert.equal(recovered.data.attempt_no, 2)
+})
+
+test('desktop dispatch rejects retry calls outside the registered whitelist without writes', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('whitelist-submit'))).data
+  fakeTerminal(env.sql, first, 'Failed')
+  const view = (await host.call('tasks.get', { task_id: first.task_id })).data
+  assert.deepEqual(view.allowed_actions, ['retry'])
+  const before = env.counts()
+
+  const unknown = await host.call('tasks.retry_unregistered', retryInput(view), metadata('whitelist-unknown'))
+  assert.equal(unknown.ok, false)
+  assert.equal(unknown.error.code, 'CAPABILITY_REQUIRED')
+  const missingKey = await host.call('tasks.retry', retryInput(view))
+  assert.equal(missingKey.ok, false)
+  assert.equal(missingKey.error.code, 'MALFORMED_REQUEST')
+  const forged = await host.call('tasks.retry', { ...retryInput(view), owner_id: 'other' }, metadata('whitelist-forged'))
+  assert.equal(forged.ok, false)
+  assert.equal(forged.error.code, 'MALFORMED_REQUEST')
+  assert.deepEqual(env.counts(), before)
+
+  const accepted = await host.call('tasks.retry', retryInput(view), metadata('whitelist-retry'))
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.error))
+  assert.equal(accepted.data.attempt_no, 2)
+  assert.notEqual(accepted.data.execution_id, first.execution_id)
 })

@@ -15,6 +15,7 @@ const samples = [
   [contracts.approvalDecisionSchema, decision],
   [contracts.deliveryListSchema, transferFailed],
   [contracts.deliveryListSchema, delivered],
+  [contracts.deliveryListSchema, fixtures.deliveredWithAttempts],
   [contracts.deliveryAttemptSchema, fixtures.retry],
   [contracts.apiErrorSchema, fixtures.versionConflict],
   [contracts.apiErrorSchema, fixtures.accessDenied],
@@ -224,6 +225,27 @@ test('retransmission keeps the original execution and excludes private storage f
   assert.deepEqual(contracts.artifactSchema.parse({ ...artifact, object_ref: 'private' }), artifact)
   assert.equal(contracts.artifactSchema.safeParse({ ...artifact, size_bytes: -1 }).success, false)
   assert.equal(contracts.deliveryListSchema.safeParse({ ...delivered, items: [artifact] }).success, false)
+})
+
+test('per-turn deliveries keep every attempt alongside the latest attempt fields', () => {
+  const { deliveredWithAttempts, delivered, transferFailed } = fixtures
+  assert.deepEqual(contracts.deliveryListSchema.parse(deliveredWithAttempts), deliveredWithAttempts)
+  const [turn] = deliveredWithAttempts.turns
+  assert.equal(turn.attempt_no, 2)
+  assert.deepEqual(turn.attempts.map(attempt => [attempt.attempt_no, attempt.execution_id]), [[1, 'E-17'], [2, 'E-18']])
+  assert.deepEqual(turn.attempts[0].items[0].allowed_actions, ['retry_delivery'])
+  assert.equal(turn.attempts[1].items[0].artifacts[0].execution_id, 'E-18')
+  // Older samples without attempt fields stay readable and unchanged.
+  assert.equal(contracts.deliveryTurnSchema.parse(delivered.turns[0]).attempts, undefined)
+  assert.equal(contracts.deliveryTurnSchema.parse(transferFailed.turns[0]).attempt_no, undefined)
+  for (const bad of [
+    { attempts: [{ ...turn.attempts[0], attempt_no: 0 }] },
+    { attempts: [{ ...turn.attempts[0], execution_id: '' }] },
+    { attempts: [{ ...turn.attempts[0], items: undefined }] },
+    { attempt_no: 0 },
+  ]) {
+    assert.equal(contracts.deliveryTurnSchema.safeParse({ ...turn, ...bad }).success, false)
+  }
 })
 
 test('retried turns carry the attempt number on receipts, events and timeline projections', () => {

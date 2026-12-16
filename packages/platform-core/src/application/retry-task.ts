@@ -13,7 +13,7 @@ const requiredSnapshots = ['spec', 'context', 'policy', 'environment'] as const
 
 export function createRetryTask(deps: TaskAcceptanceDeps) {
   const { clock, newId, hash } = deps
-  const { forMember, ownedTask, taskSpec, probeActiveBinding } = createTaskAcceptance(deps)
+  const { forMember, ownedTask, taskSpec, probePinnedBinding } = createTaskAcceptance(deps)
 
   function target(tx: LocalTransaction, actorId: string, input: RetryTaskInput) {
     const row = ownedTask(tx, actorId, input.task_id)
@@ -57,18 +57,12 @@ export function createRetryTask(deps: TaskAcceptanceDeps) {
       const previous = replay(tx, actorId)
       if (previous) return { kind: 'replayed' as const, receipt: previous }
       const { spec } = target(tx, actorId, input)
-      return {
-        kind: 'new' as const,
-        selection: {
-          agent_id: spec.binding.agent_id,
-          agent_version_id: spec.binding.agent_version_id,
-          model_binding_id: spec.binding.model_binding_id,
-        },
-      }
+      // Retry reuses the turn's fixed binding; a newer active release must not block or reroute the old attempt.
+      return { kind: 'new' as const, pinned: spec.binding }
     })
     if (prepared.kind === 'replayed') return prepared.receipt
 
-    const checked = await probeActiveBinding(session, prepared.selection)
+    const checked = await probePinnedBinding(session, prepared.pinned)
 
     // The immediate transaction serializes writers and rechecks any intent accepted during the probe.
     return forMember(session, (tx, actorId) => {

@@ -16,7 +16,7 @@ export type TaskContextInput = TurnContextRequest
 export type TaskContextAssembler = (tx: LocalTransaction, input: TaskContextInput) => TaskContextSpecV2
 
 export interface TaskAcceptanceDeps extends WorkspaceDependencies {
-  catalog: Pick<PiCatalog, 'prepareActiveBinding'>
+  catalog: Pick<PiCatalog, 'prepareActiveBinding' | 'preparePinnedBinding'>
   context?: TaskContextAssembler
 }
 
@@ -88,6 +88,14 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
     )
   }
 
+  // Same-turn retry keeps the task's fixed binding, so it rechecks that pinned release instead of the active one.
+  function probePinnedBinding(session: LocalSession, pinned: Parameters<PiCatalog['preparePinnedBinding']>[1]): Promise<ActiveBindingCheck> {
+    return catalog.preparePinnedBinding(session, pinned).then(
+      verify => ({ ok: true as const, verify }),
+      (error: unknown) => ({ ok: false as const, error }),
+    )
+  }
+
   function checkTurnInputRefs(tx: LocalTransaction, actorId: string, workspaceId: string,
     inputRefs: readonly string[], now: number) {
     const records = inputRefs.length ? tx.context.inputRefs([...inputRefs]) : []
@@ -129,7 +137,7 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
   }
 
   return {
-    forMember, ownedSpace, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding,
+    forMember, ownedSpace, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, probePinnedBinding,
     preflightInputRefs, turnInputsFor,
   }
 }

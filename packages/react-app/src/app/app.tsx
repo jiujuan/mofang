@@ -20,6 +20,7 @@ import { WorkspaceTasks } from '../features/task-detail/task-list.js'
 import { RecentTasks } from '../features/task-detail/recent-tasks.js'
 import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
 import { useContinueSubmission } from '../features/task-detail/use-continue-submission.js'
+import { useRetryTask } from '../features/task-detail/use-retry-task.js'
 import { commandForExecution } from '../features/task-detail/task-progress.js'
 import { recentTasksKey, taskKey, taskListKey, useTaskDetail, useTaskList, deliveryKey, timelineKey } from '../features/task-detail/use-tasks.js'
 import { Button } from '../ui/button.js'
@@ -57,6 +58,7 @@ function Workbench({ client, files }: AppProps) {
   const list = useTaskList(client, workspaceId)
   const detail = useTaskDetail(client, workspaceId, selectedTask)
   const commands = useTaskCommands(client)
+  const retryTasks = useRetryTask(client)
   const refreshCatalog = () => void status.refreshCatalog()
   const submission = useTaskSubmission(client, (space, task, originalNavigation) => {
     void cache.invalidateQueries({ queryKey: taskListKey(space) })
@@ -234,6 +236,7 @@ function Workbench({ client, files }: AppProps) {
                 detail={detail}
                 document={document}
                 openArtifactId={openArtifactId}
+                retry={retryTasks}
                 onOpenDocument={artifactId => {
                   if (!task) return
                   setOpenDocument({ taskId: task.task_id, artifactId })

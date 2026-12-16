@@ -114,18 +114,18 @@ export function createDeliveriesRepo(database: () => BetterSQLite3Database): Loc
     itemsForExecution(executionId) {
       return summaryRows(executionId)
     },
+    // Every attempt of every turn is returned; the delivery service groups them per turn for old and new attempts alike.
     deliveryTurns(taskId) {
       return database().select({
         turnId: turns.id, turnNo: turns.turnNo, taskId: tasks.id, taskOwnerId: tasks.ownerId,
-        agentVersionId: tasks.agentVersionId, executionId: executions.id, taskResult: turns.status,
-        runtimeOutcome: executions.runtimeOutcome, executionState: executions.state,
+        agentVersionId: tasks.agentVersionId, executionId: executions.id, attemptNo: executions.attemptNo,
+        taskResult: turns.status, runtimeOutcome: executions.runtimeOutcome, executionState: executions.state,
         failurePhase: executions.failurePhase,
       }).from(turns)
         .innerJoin(tasks, eq(tasks.id, turns.taskId))
-        .innerJoin(executions, and(eq(executions.turnId, turns.id),
-          sql`${executions.attemptNo} = (select max(attempt_history.attempt_no) from executions attempt_history
-            where attempt_history.turn_id = ${turns.id})`))
-        .where(eq(turns.taskId, taskId)).orderBy(asc(turns.turnNo)).all()
+        .innerJoin(executions, eq(executions.turnId, turns.id))
+        .where(eq(turns.taskId, taskId))
+        .orderBy(asc(turns.turnNo), asc(executions.attemptNo)).all()
         .map(row => ({
           ...row,
           taskResult: row.taskResult as DeliveryList['task_result'],
