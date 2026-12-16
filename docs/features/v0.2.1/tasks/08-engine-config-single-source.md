@@ -1,70 +1,69 @@
-# V21-T08 引擎配置单一源（待选技术方案）
+# V21-T08 引擎兼容契约制（Magpie 试点与配置单一源）
 
-> 计划日期 2026-12-16 · 状态 待选方案 · [v0.2.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-16 · 状态 已选入 · Magpie 试点完成，Pi / Codex 待推广 · [v0.2.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
-> 无前置任务；本任务不是 v0.2.1 的发布门禁，按后续引擎接入与试点反馈决定是否选入。背景与首次评估见[Codex 版本对齐记录](../codex-version-alignment.md)。
+> 前置无硬性依赖；Magpie 契约制已在本版落地，Pi / Codex 推广与 TOML 配置生成按试点反馈排期。首次评估见[Codex 版本对齐记录](../codex-version-alignment.md)。
 
 ## 1. 任务目标
 
-把 Codex、Pi 以及未来其它引擎的公共配置收敛为唯一人工编辑源，由构建期生成类型化常量，消除版本号、协议版本、适配器版本与能力声明在多个文件间漂移的风险。
+把引擎兼容性判定从「精确版本 pin」改为「行为契约验证 + 版本下限」的契约制，并为 Codex、Pi 及未来引擎的公共配置收敛唯一人工编辑源。目标是让 Magpie 这类外部网关升级后只要行为契约未变就自动可用，不再每次改版本号、重跑全量验收。
 
 ## 2. 背景与当前问题
 
-2026-12-16 把 Codex 固定矩阵从 `0.50.0` 改到 `0.132.0` 时，同一常量散落在运行时门控、公共契约、探测兜底、测试夹具与集成断言等多处。Pi 的 `supportedPiVersion` 与 Magpie 版本也存在同类重复。人工逐个同步虽然可通过 `pnpm check` 验证，但遗漏任何一处都会产出"矩阵已更新、门控仍拒绝"的不一致。
+2026-12-16 本机 Magpie 从 `0.1.6378` 升级到 `0.1.6465`，精确版本比对在网关握手前直接返回 `incompatible/unsupported_version`，界面显示「网关不可用」。只读复核确认新版身份（`/api/hello`）、状态、目录（`/v1/models`）、`provider fallback` / `model wire` 命令格式与 9 条受控路由均未变——网关本身正常，纯粹被版本号挡下。
 
-评估结论是：把 TOML 作为唯一人工编辑源可行，但**不能在运行时读取 TOML**。本项目同时存在 Node 测试 / 探测脚本、`tsc` 编译包与 esbuild 打包进 Electron 的 `embedded.js` 三种执行上下文，运行期 `fs.readFile` 需要为每种上下文解析路径并把 TOML 拷进产物，既脆弱又扩大门控配置的篡改面。可行路径是"TOML 编辑源 → 构建期生成类型化常量 → 生产代码只引用生成物"。
+同类风险不止 Magpie：Pi `1.10.0`、Codex `0.171.0` 都是精确 pin，Codex 矩阵已在半天内手工改过两次（0.50.0 → 0.132.0 → 0.171.0）。版本号是兼容性的**代理指标**，不是兼容性本身；把代理当门控，外部每次升级都会误判并产生人工排障成本。
 
-## 3. 要实现的功能
+判定依据改为三层契约模型：
 
-- **唯一编辑源**：新增 `tooling/config/engines.toml`，按引擎分表记录 engine 标识、支持版本、适配器版本、协议版本、能力声明与必需能力；Pi 另记 Magpie 网关版本与路由清单。
-- **生成脚本**：新增 `tooling/config/generate-engines.mjs`，用 devDependency 中的 TOML 解析器读取文件，用现有 Zod schema 校验后写出两份生成物：
-  - `packages/contracts/src/internal/engines.generated.ts`（公共内部契约矩阵与类型）；
-  - `packages/runtime/src/adapters/engines.generated.mjs`（纯 JS，供 `.mjs` 适配器与 `tooling/probes` 在未构建场景复用）。
-- **消费方改造**：`packages/contracts/src/internal/runtime.ts`、`packages/runtime/src/adapters/codex/codex-app-server.mjs`、`pi-probe-rpc.mjs`、`magpie-probe.ts` 改为从生成物派生常量，不再各自写死版本。
-- **一致性门禁**：新增 `pnpm config:generate`；生成物入库，CI 执行生成后 `git diff --exit-code` 校验；turbo `globalDependencies` 加入 `tooling/config/**`。
-- **切换策略**：探测 CLI 的 `--matrix` 输出必须与契约矩阵完全一致；负例测试继续显式写死不兼容版本，不引用生产常量。
+| 层 | 判据 | 失败结果 |
+|---|---|---|
+| 身份与目录契约 | CLI / 状态 / hello 版本一致、回环身份可信、`/v1/models` 结构合法 | `unavailable` / `unexpected_gateway_identity` |
+| 路由与命令契约 | 受控路由仍在目录、`provider fallback` / `model wire` / 账户 pin 可解析 | `unsafe` / `unverified`，不进候选绑定 |
+| 版本策略 | 三段式版本 ≥ 下限、不在已知坏版本黑名单 | `incompatible/unsupported_version` |
+
+**契约制不等于接受任意版本**：低于下限、命中黑名单或任一行为契约失败仍被拒绝；真实推理还需授权与 Trace 校验才升级为 `inference_verified`。这保留了原矩阵「未验证不进生产」的底线，只把「逐版本手工验证」换成「按行为验证」。
+
+## 3. 已实现功能（Magpie 试点，2026-12-16）
+
+- `packages/contracts/src/internal/runtime.ts`：`magpieVersion` 拆为 `minimumMagpieVersion`（下限 `0.1.6378`）与 `excludedMagpieVersions`（空黑名单）。升级通常无需改动，仅确认某版本破坏契约且探测无法识别时才加黑名单。
+- `packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.mjs`：新增 `compareMagpieVersions()`（三段式数值比较，避免 `0.1.9` 与 `0.1.10` 的字符串误判）与 `magpieVersionAllowed()`（下限 + 黑名单 + 格式校验）。这是统一判定点，TS 门控与 `.mjs` 探针共用。
+- `packages/runtime/src/adapters/pi-rpc/magpie-probe.ts`：由 `found.version !== magpieVersion` 改为 `magpieVersionAllowed(found.version)`；身份、目录、命令格式契约仍由 `discoverMagpie()` / `probeGateway()` 承担。
+- `tooling/probes/pi-magpie.mjs`：live 与 desktop-trace 两处硬编码版本改为调用 `magpieVersionAllowed()`，消除探针与门控的版本漂移。
+- 测试：`tests/unit/pi-probe.test.mjs` 新增门控单测（下限、黑名单、数值比较、非法格式）；`tests/integration/pi-catalog.test.mjs` 把反例改为低于下限的版本，并新增「高于下限的未知新版本自动 ready」用例，证明放行依据是契约而非版本号。
 
 ## 4. 不在本任务范围与功能边界约束
 
-- 不做运行时 TOML 解析，不把 TOML 文件打进 Electron 产物，不在页面暴露配置内容。
-- 不因版本不匹配而放宽门控为"接受任意版本"；固定矩阵仍是启动前置条件。
+- 本轮不改 Pi `1.10.0` 与 Codex `0.171.0` 的门控实现，按第 5 节分阶段推广。
+- 不做运行时 TOML 解析，不把 TOML 打进 Electron 产物，不在页面暴露配置内容。
+- 不把测试反例与断言中的版本改为引用生产下限值——反例必须独立写死，才能反向验证门控未被放宽。
 - 不新增 workspace 包、不引入运行时依赖、不改变依赖边界规则。
-- 不把测试夹具与断言中的反例值改为引用生成物——它们必须独立于实现，才能反向验证漂移。
-- 不自动实现第三个引擎的发现、启动、握手与业务闭环；配置只消除常量漂移，不消除适配逻辑。
+- 不把契约通过等同于真实推理通过；授权与额度确认仍是独立前置条件。
 
-## 5. 实现步骤
+## 5. 后续推广步骤
 
-1. 新增 `engines.toml` 与生成脚本，先让生成物与当前 `runtimeMatrixByKind` 等价。
-2. 把契约矩阵的常量改为从生成物派生，保留 `runtimeMatrixByKind` 与 `runtimeCompatibilityMatrix` 的公开形态。
-3. 把 Codex / Pi 适配器的版本与能力常量改为派生引用，保留现有导出名给下游调用方。
-4. 把探测异常兜底中的版本与能力改为引用生成物。
-5. 增加生成脚本单测：TOML 内容解析正确、Zod 校验能拒绝非法版本 / 能力、生成物与契约矩阵一致。
-6. 接入 `pnpm config:generate` 与 CI 一致性检查；更新 turbo 全局依赖。
-7. 用 `pnpm check` 与桌面冒烟验证三种执行上下文均读到同一份配置。
+1. **Pi 推广**：`pi-probe-rpc.mjs` 的 `launchPi()` / `runPi()` 与 `pi-execution.ts` 由精确匹配 `supportedPiVersion` 改为共用下限判定，保留隔离启动与 RPC 命令契约作为放行判据。
+2. **Codex 推广**：`codex-app-server.mjs` / `codex-execution.ts` 改为共用下限判定；`initialize` 握手的 `protocolVersion` 严格比较继续保留，作为不可降级的硬契约。
+3. **配置单一源增强**：如接入第三种引擎或常量漂移再次造成排障成本，新增 `tooling/config/engines.toml` 与生成脚本，构建期生成 `engines.generated.ts` 与 `engines.generated.mjs`，CI 执行生成后 `git diff --exit-code` 校验。仍不做运行时 TOML 解析。
+4. **版本策略可视化**：运行诊断 RT-008 若选入，把「网关版本、判定路径、被拒原因」纳入诊断摘要，减少同类误判的排障成本。
 
-## 6. 测试要求
+## 6. 完成标准（DoD）
 
-- 修改 TOML 中任一引擎版本后重新生成，契约矩阵、`--matrix` 输出、门控常量同步变化。
-- 非法版本号、未知能力状态、缺少必需能力时生成脚本失败，不产出半份配置。
-- 不运行生成脚本时，现有测试不应静默通过旧生成物；CI 的差异检查必须失败。
-- 负例夹具的 `0.51.0` 等版本仍被门控拒绝，证明测试未被生产常量同化。
+- [x] Magpie 版本门控改为下限 + 黑名单 + 行为契约，升级无需改代码。
+- [x] TS 门控与 `.mjs` 探针共用同一判定函数，无版本字面量漂移。
+- [x] 测试覆盖下限、黑名单、数值比较、非法格式与「新版本自动放行」。
+- [ ] Pi 与 Codex 推广完成，三引擎共用同一契约制门控。
+- [ ] 配置单一源增强按需选入并通过 CI 一致性门禁。
 
-## 7. 完成标准(DoD)
-
-- [ ] `engines.toml` 是唯一人工编辑源，生产代码不再有引擎版本 / 协议 / 能力的重复字面量。
-- [ ] 两份生成物入库且与契约矩阵一致，CI 有一致性门禁证据。
-- [ ] `pnpm check` 与 `pnpm test:e2e:desktop` 通过，Codex 探测 CLI 在未构建场景仍可用或有明确前置说明。
-
-## 8. 验收方式
+## 7. 验收方式
 
 ```bash
-pnpm config:generate
-git diff --exit-code -- packages/contracts/src/internal/engines.generated.ts packages/runtime/src/adapters/engines.generated.mjs
-node tooling/probes/codex-app-server.mjs --matrix
-pnpm check
-pnpm test:e2e:desktop
+node tooling/probes/pi-magpie.mjs
+pnpm test:unit && pnpm test:contracts && pnpm test:integration
+pnpm typecheck && pnpm lint && pnpm check:boundaries
+env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS pnpm test:e2e:desktop
 ```
 
-## 9. 实现记录
+## 8. 实施记录
 
-待选方案，未选入；选入后在此填写实施日期、改动文件、检查结果与遗留风险。
+2026-12-16：Magpie 试点完成。改动 `runtime.ts`、`pi-probe-rpc.mjs`、`magpie-probe.ts`、`pi-magpie.mjs` 与两个测试文件；`pnpm test:unit` 51/51、`pnpm test:contracts` 38/38、`pnpm test:integration` 170/170，typecheck / lint / boundaries 通过；真实只读探针 `status: ready`（0.1.6465 高于下限 0.1.6378），桌面 e2e 退出 0。`pnpm check` 的全量 build 阶段因沙箱对 `better-sqlite3` prebuild 的 `unlink` 返回 EPERM 中断，与本次改动无关，已拆开各门禁验证。Pi / Codex 推广与配置单一源增强按第 5 节排期，未在本轮实施。

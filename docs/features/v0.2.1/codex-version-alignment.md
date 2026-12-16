@@ -27,7 +27,7 @@
 
 ### 3.1 引擎配置单一源（本版采用的省方案）
 
-- `packages/contracts/src/internal/runtime.ts`：新增 `engineConfig`，集中维护 Codex / Pi 的 engine、engineVersion、adapterVersion、protocolVersion、capabilities，以及 Pi 的 magpieVersion 与 routes；每个字段有中文注释说明用途、约束和改动前置条件。`runtimeMatrixByKind` / `runtimeCompatibilityMatrix` 由它派生，`requiredRuntimeCapabilities` 仍独立表达执行下限。
+- `packages/contracts/src/internal/runtime.ts`：新增 `engineConfig`，集中维护 Codex / Pi 的 engine、engineVersion、adapterVersion、protocolVersion、capabilities，以及 Pi 的 Magpie 版本策略与 routes；每个字段有中文注释说明用途、约束和改动前置条件。`runtimeMatrixByKind` / `runtimeCompatibilityMatrix` 由它派生，`requiredRuntimeCapabilities` 仍独立表达执行下限。Magpie 版本字段于同日按 [V21-T08](./tasks/08-engine-config-single-source.md) 拆为 `minimumMagpieVersion` + `excludedMagpieVersions`。
 - `packages/contracts/src/internal/index.ts`：公开导出 `engineConfig`。
 - `packages/runtime/src/adapters/codex/codex-app-server.mjs`：`codexEngine` / `supportedCodexVersion` / `supportedProtocolVersion` / `adapterVersion` / `codexCapabilities` / `compatibilityMatrix` 全部派生自 `engineConfig`，不再写第二份版本字面量。
 - `packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.mjs`：`supportedPiVersion` 与 `routes` 派生自同一配置；`routes` 显式标注 `readonly string[]`，避免 `as const` 元组收窄公共契约的 `string` route。
@@ -41,7 +41,7 @@
 ### 3.3 文档
 
 - `docs/features/v0.2.1/v0.2.1-dev-roadmap.md`：风险条目更新为「矩阵与发现均已对齐 0.171.0，真实推理仍受限」。
-- `docs/features/v0.2.1/tasks/08-engine-config-single-source.md`：TOML 构建期生成方案作为**待选技术任务**排期，不进 v0.2.1 门禁。
+- `docs/features/v0.2.1/tasks/08-engine-config-single-source.md`：原以 TOML 构建期生成方案作为待选技术任务排期；同日因 Magpie 升级误判升级为引擎兼容契约制实施方案，Magpie 试点完成。
 
 v0.2.0 的验收报告是历史记录，不回写；本次结论作为 v0.2.1 输入。
 
@@ -49,11 +49,13 @@ v0.2.0 的验收报告是历史记录，不回写；本次结论作为 v0.2.1 �
 
 ### 4.1 版本升级纪律
 
-固定矩阵不是「本机装了什么」的动态值。允许 bump 的充分条件是四步齐全：显式改 `engineConfig.codex.engineVersion` 一处 → 只读握手确认 `protocolVersion` 仍为 `1` → `pnpm check` 全绿 → 验收证据回写。禁止改成「接受任意版本」。
+Codex 仍用固定矩阵，不是「本机装了什么」的动态值。允许 bump 的充分条件是四步齐全：显式改 `engineConfig.codex.engineVersion` 一处 → 只读握手确认 `protocolVersion` 仍为 `1` → `pnpm check` 全绿 → 验收证据回写。禁止改成「接受任意版本」。
+
+2026-12-16 Magpie 网关升级触发的误判已改走 [V21-T08 契约制](./tasks/08-engine-config-single-source.md)：版本只划下限并排除已知坏版本，是否放行由身份、目录与命令格式契约判定。契约制**不是**「接受任意版本」——低于下限、命中黑名单或契约失败仍拒，真实推理仍需授权与 Trace。Codex / Pi 的门控尚未推广到该模式，仍按上面的四步纪律执行；推广排期见 T08 第 5 节。
 
 ### 4.2 待选技术任务
 
-若后续接入第三种引擎、或常量漂移再次造成排障成本，按 [V21-T08](./tasks/08-engine-config-single-source.md) 选入 TOML 单一源：TOML 仅作人工编辑源，构建期生成类型化常量，CI 校验生成物无差异；不做运行时 TOML 解析、不把 TOML 打进 Electron 产物、不把测试反例值改成引用生成物。
+[V21-T08](./tasks/08-engine-config-single-source.md) 已选入：Magpie 契约制试点完成，Magpie 升级无需改码。后续按该卡第 5 节推广 Pi / Codex 门控；若接入第三种引擎、或常量漂移再次造成排障成本，再选入 TOML 单一源：TOML 仅作人工编辑源，构建期生成类型化常量，CI 校验生成物无差异；不做运行时 TOML 解析、不把 TOML 打进 Electron 产物、不把测试反例值改成引用生成物。
 
 ### 4.3 未采纳建议
 
