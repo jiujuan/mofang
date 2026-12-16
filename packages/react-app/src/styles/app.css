@@ -50,17 +50,18 @@ select:disabled {
 }
 
 .workbench {
-  --rail-width: 64px;
+  --rail-width: 58px;
   --sidebar-width: 220px;
   --context-width: 292px;
+  --grip-width: 8px;
   display: grid;
-  grid-template-columns: var(--rail-width) var(--sidebar-width) minmax(0, 1fr) var(--context-width);
+  grid-template-columns: var(--rail-width) var(--sidebar-width) var(--grip-width) minmax(0, 1fr) var(--grip-width) var(--context-width);
   height: 100dvh;
   overflow: hidden;
 }
 
 .workbench[data-context-visible="false"] {
-  grid-template-columns: var(--rail-width) var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) var(--sidebar-width) var(--grip-width) minmax(0, 1fr);
 }
 
 .workbench-rail {
@@ -92,6 +93,51 @@ select:disabled {
   border-inline-start: 1px solid var(--border);
 }
 
+/* 拖动把手：细线命中区扩到整条边界，hover 与拖动时高亮。 */
+.workbench-grip {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  outline: none;
+}
+
+/* 线锚定在 grip 起始边，紧贴浅灰侧栏，避免中间留白。 */
+.workbench-grip::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 1px;
+  background: var(--border);
+}
+
+.workbench-grip:hover::before,
+.workbench-grip[data-dragging="true"]::before,
+.workbench-grip:focus-visible::before {
+  background: var(--primary);
+  width: 2px;
+}
+
+.workbench-grip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+/* 宽屏下由 grip 承担分隔线，撤掉栏位自带的边框以免出现双线。 */
+.workbench-sidebar:has(+ .workbench-grip) {
+  border-inline-end: 0;
+}
+
+.workbench-grip + .workbench-context {
+  border-inline-start: 0;
+}
+
 .workbench-header {
   display: flex;
   align-items: center;
@@ -113,6 +159,12 @@ select:disabled {
 .workbench-context-scroll,
 .workbench-sidebar-scroll {
   scrollbar-color: transparent transparent;
+  scrollbar-gutter: stable;
+}
+
+/* 侧栏头部与滚动区同宽：预留相同滚动条槽位，标题底色才能与任务行齐宽。 */
+.workbench-sidebar-header {
+  overflow: hidden;
   scrollbar-gutter: stable;
 }
 
@@ -187,19 +239,6 @@ select:disabled {
 
 .artifact-preview {
   max-width: min(48rem, calc(100vw - 2rem));
-}
-
-@media (min-width: 1440px) {
-  .workbench {
-    --sidebar-width: 252px;
-    --context-width: 320px;
-  }
-}
-
-@media (min-width: 1280px) {
-  .workbench[data-document-open="true"] {
-    --context-width: 420px;
-  }
 }
 
 @media (max-width: 768px) {

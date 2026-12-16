@@ -90,17 +90,30 @@ export function renderer(window: BrowserWindow) {
     await evaluate(`(() => { const field = ${element(selector)}; field.focus(); field.select() })()`)
     await webContents.debugger.sendCommand('Input.insertText', { text: value })
   }
-  const key = async (key: 'Escape' | 'Enter' | 'Tab', code: number) => {
+  const key = async (key: 'Escape' | 'Enter' | 'Tab' | 'ArrowRight' | 'ArrowLeft' | 'Home' | 'End', code: number) => {
     await webContents.debugger.sendCommand('Input.dispatchKeyEvent', {
       type: key === 'Enter' ? 'keyDown' : 'rawKeyDown',
       key, code: key, windowsVirtualKeyCode: code, ...(key === 'Enter' ? { text: '\r' } : {}),
     })
     await webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code })
   }
+  const drag = async (selector: string, dx: number) => {
+    const center = await evaluate<{ x: number, y: number }>(`(() => {
+      const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect()
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    })()`)
+    const mouse = (type: string, x: number, buttons: number) => webContents.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type, x, y: center.y, button: 'left', buttons, clickCount: 1,
+    })
+    await mouse('mouseMoved', center.x, 0)
+    await mouse('mousePressed', center.x, 1)
+    await mouse('mouseMoved', center.x + dx, 1)
+    await mouse('mouseReleased', center.x + dx, 0)
+  }
   const current = () => evaluate<string>("document.querySelector('[data-current-workspace]').dataset.currentWorkspace")
   const defaultId = () => evaluate<string>("(async () => (await window.desktop.listWorkspaces({})).data.items.find(item => item.is_default).workspace_id)()")
   const ready = 'document.querySelector("[data-ready=true]")'
-  return { evaluate, waitFor, button, click, clickText, text, field, active, type, key, current, defaultId, ready }
+  return { evaluate, waitFor, button, click, clickText, text, field, active, type, key, drag, current, defaultId, ready }
 }
 
 export async function capture(window: BrowserWindow, name: string, directory = process.env.MOFANG_WORKBENCH_EVIDENCE_DIR) {
@@ -112,17 +125,22 @@ export async function capture(window: BrowserWindow, name: string, directory = p
 }
 
 async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof renderer>) {
-  const { evaluate, waitFor, button, click, active, key } = ui
+  const { evaluate, waitFor, button, click, active, key, drag } = ui
+  const { webContents } = window
   const context = '[aria-label="打开任务详情"]'
-  const dimensions = await evaluate<{ width: number, height: number, sidebar: number, context: number, canvas: number }>(`({
-    width: innerWidth, height: innerHeight,
+  const sidebarGrip = '[aria-label="调整工作空间栏宽度"]'
+  const contextGrip = '[aria-label="调整任务详情栏宽度"]'
+  const paneWidths = `({
     sidebar: document.querySelector('aside.workbench-sidebar')?.clientWidth,
     context: document.querySelector('aside.workbench-context')?.clientWidth,
     canvas: document.querySelector('.workbench-main').clientWidth
+  })`
+  const dimensions = await evaluate<{ width: number, height: number, sidebar: number, context: number, canvas: number }>(`({
+    width: innerWidth, height: innerHeight, ...${paneWidths}
   })`)
   assert.equal(Math.abs(dimensions.width - 1152) <= 4 && Math.abs(dimensions.height - 760) <= 4, true, JSON.stringify(dimensions))
-  // CSS grid tracks are 64px rail, 220px sidebar and 292px context; client widths exclude 1px borders.
-  assert.deepEqual([dimensions.sidebar, dimensions.context, dimensions.canvas], [219, 291, dimensions.width - 576])
+  // CSS grid tracks: 58px rail, 220px sidebar, 8px grips and 292px context; no pane borders at this width.
+  assert.deepEqual([dimensions.sidebar, dimensions.context, dimensions.canvas], [220, 292, dimensions.width - 586])
   const pinned = `(() => {
     const composer = document.querySelector('.workbench-composer').getBoundingClientRect()
     const history = document.querySelector('.workbench-history').getBoundingClientRect()
@@ -135,7 +153,71 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   })()`
   const pinnedState = await evaluate<{ ok: boolean }>(pinned)
   assert.equal(pinnedState.ok, true, JSON.stringify(pinnedState))
+
+  // 侧栏分组标题：字号 10px，hover 底色与任务行同宽（w-full 铺满滚动容器）。
+  const headings = await evaluate<{
+    row: number,
+    workspaces: { size: string, width: number } | null,
+    recent: { size: string, width: number } | null
+  }>(`(() => {
+    const scroller = document.querySelector('.workbench-sidebar-scroll')
+    const style = getComputedStyle(scroller)
+    const row = Math.round(scroller.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+    const read = selector => {
+      const button = document.querySelector(selector)
+      return button ? { size: getComputedStyle(button).fontSize, width: Math.round(button.getBoundingClientRect().width) } : null
+    }
+    return { row, workspaces: read('button[aria-controls="workspace-list"]'), recent: read('button[aria-controls="recent-task-list"]') }
+  })()`)
+  for (const name of ['workspaces', 'recent'] as const) {
+    const value = headings[name]
+    if (!value) continue
+    assert.equal(value.size, '10px', `${name} heading font size: ${JSON.stringify(value)}`)
+    assert.equal(value.width, headings.row, `${name} heading hover track matches task row width: ${JSON.stringify(headings)}`)
+  }
   await capture(window, 'default')
+
+  // 分隔条：hover 高亮、拖动改宽、上下限钳制、键盘调整、双击复位与持久化。
+  const lineColor = async (selector: string) => evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}), '::before').backgroundColor`)
+  const resting = await lineColor(sidebarGrip)
+  const center = await evaluate<{ x: number, y: number }>(`(() => {
+    const rect = document.querySelector(${JSON.stringify(sidebarGrip)}).getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  })()`)
+  await webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: center.x, y: center.y })
+  assert.notEqual(await lineColor(sidebarGrip), resting, 'grip highlights on hover')
+
+  await drag(sidebarGrip, 60)
+  await waitFor("document.querySelector('aside.workbench-sidebar').clientWidth > 250", 'sidebar widened by drag')
+  const dragged = await evaluate<{ sidebar: number, context: number, canvas: number, stored: string }>(`({
+    ...${paneWidths}, stored: localStorage.getItem('mofang:panel-widths')
+  })`)
+  assert.equal(dragged.context, 292, 'dragging sidebar keeps context width')
+  assert.equal(dragged.canvas + dragged.sidebar, dimensions.width - 366, 'canvas shrinks as sidebar grows')
+  assert.deepEqual(JSON.parse(dragged.stored ?? '{}').sidebar, dragged.sidebar, 'width persisted to localStorage')
+
+  await drag(sidebarGrip, 1000)
+  await waitFor("document.querySelector('aside.workbench-sidebar').clientWidth === 360", 'sidebar clamped to max')
+  await drag(sidebarGrip, -1000)
+  await waitFor("document.querySelector('aside.workbench-sidebar').clientWidth === 160", 'sidebar clamped to min')
+
+  await click(sidebarGrip)
+  await key('End', 35)
+  assert.equal((await evaluate<{ sidebar: number }>(paneWidths)).sidebar, 360, 'End moves grip to max')
+  await key('Home', 36)
+  assert.equal((await evaluate<{ sidebar: number }>(paneWidths)).sidebar, 160, 'Home moves grip to min')
+  await key('ArrowRight', 39)
+  assert.equal((await evaluate<{ sidebar: number }>(paneWidths)).sidebar, 176, 'ArrowRight nudges sidebar by 16px')
+
+  await evaluate(`document.querySelector(${JSON.stringify(sidebarGrip)}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
+  await waitFor("document.querySelector('aside.workbench-sidebar').clientWidth === 220", 'double click resets widths')
+  assert.equal((await evaluate<{ context: number }>(paneWidths)).context, 292, 'reset restores context width')
+
+  await drag(contextGrip, -50)
+  await waitFor("document.querySelector('aside.workbench-context').clientWidth > 320", 'context widened by left drag')
+  await evaluate(`document.querySelector(${JSON.stringify(contextGrip)}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
+  await waitFor("document.querySelector('aside.workbench-context').clientWidth === 292", 'context reset')
+
   await click(button('关闭任务详情'))
   await waitFor(active(context), 'focus after collapsing detail panel')
   await click(context)

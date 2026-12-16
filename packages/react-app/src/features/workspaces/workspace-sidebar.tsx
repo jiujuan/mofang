@@ -26,9 +26,9 @@ export function WorkspaceSidebar({
 }: WorkspaceSidebarProps) {
   const [recentCollapsed, setRecentCollapsed] = useState(false)
   return (
-    <div className="workbench-sidebar-scroll min-h-0 flex-1 overflow-auto px-2 pt-1 pb-4">
+    <div className="workbench-sidebar-scroll min-h-0 flex-1 overflow-auto px-1 pt-1 pb-4">
       {!!workspaces?.length && !workspacesCollapsed && (
-        <ul id="workspace-list" aria-label="工作空间列表" aria-busy={refreshing} className="space-y-1">
+        <ul id="workspace-list" aria-label="工作空间列表" aria-busy={refreshing} className="space-y-0.5">
           {workspaces.map(item => {
             const active = item.workspace_id === selected?.workspace_id
             const open = expanded(item.workspace_id)
@@ -42,7 +42,7 @@ export function WorkspaceSidebar({
                     aria-expanded={open}
                     aria-controls={open ? `workspace-tasks-${item.workspace_id}` : undefined}
                     data-workspace-id={item.workspace_id}
-                    className={cn('h-9 min-w-0 flex-1 justify-start gap-2 border-transparent bg-transparent px-1.5 py-0 hover:bg-hover', active && 'font-medium text-primary')}
+                    className={cn('h-7 min-w-0 flex-1 justify-start gap-2 border-transparent bg-transparent px-1.5 py-0 text-xs hover:bg-hover', active && 'font-medium text-primary')}
                     title={item.name}
                     onClick={() => onSelect(item.workspace_id)}
                   >
@@ -77,7 +77,7 @@ export function WorkspaceSidebar({
               type="button"
               aria-expanded={!recentCollapsed}
               aria-controls="recent-task-list"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-sm font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex h-7 w-full items-center gap-1 rounded-lg px-1.5 text-[10px] font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
               onClick={() => setRecentCollapsed(value => !value)}
             >
               <span>最近</span>

@@ -1,13 +1,63 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Box, ChevronDown, ChevronRight, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../ui/button.js'
 import { Modal } from '../ui/modal.js'
+import { ResizeGrip } from './resize-grip.js'
 
 const sidebarMedia = '(max-width: 768px)'
 const contextMedia = '(max-width: 960px)'
 const compactIcon = 'size-8 shrink-0 px-0 py-0'
+
+// 栏宽边界与 grip 尺寸和 app.css 的 grid 列保持一致；中栏至少留出 composer 的空间。
+const WIDTH_STORAGE_KEY = 'mofang:panel-widths'
+const GRIP_SIZE = 8
+const RAIL_WIDTH = 58
+const MAIN_MIN = 400
+const SIDEBAR_MIN = 160
+const SIDEBAR_MAX = 360
+const CONTEXT_MIN = 240
+const CONTEXT_MAX = 480
+const DOCUMENT_MIN = 420
+
+interface PanelWidths {
+  sidebar: number | undefined
+  context: number | undefined
+}
+
+const emptyWidths: PanelWidths = { sidebar: undefined, context: undefined }
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), Math.max(min, max))
+}
+
+function readWidths(): PanelWidths {
+  try {
+    const raw = window.localStorage.getItem(WIDTH_STORAGE_KEY)
+    if (!raw) return emptyWidths
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return emptyWidths
+    const record = parsed as Record<string, unknown>
+    return {
+      sidebar: typeof record.sidebar === 'number' && Number.isFinite(record.sidebar) ? record.sidebar : undefined,
+      context: typeof record.context === 'number' && Number.isFinite(record.context) ? record.context : undefined,
+    }
+  } catch {
+    return emptyWidths
+  }
+}
+
+function useViewportWidth() {
+  return useSyncExternalStore(
+    callback => {
+      window.addEventListener('resize', callback)
+      return () => window.removeEventListener('resize', callback)
+    },
+    () => window.innerWidth,
+    () => 0,
+  )
+}
 
 function useCompactPanel(query: string) {
   return useSyncExternalStore(
@@ -47,6 +97,8 @@ export function WorkbenchLayout({
 }: WorkbenchLayoutProps) {
   const sidebarCompact = useCompactPanel(sidebarMedia)
   const contextCompact = useCompactPanel(contextMedia)
+  const viewportWidth = useViewportWidth()
+  const [widths, setWidths] = useState<PanelWidths>(readWidths)
   const [contextHidden, setContextHidden] = useState(false)
   const [contextDrawer, setContextDrawer] = useState(false)
   const contextButton = useRef<HTMLButtonElement>(null)
@@ -54,6 +106,45 @@ export function WorkbenchLayout({
   const sidebarTitle = useId()
   const contextTitleId = useId()
   const showContext = !contextCompact && !contextHidden
+
+  // 默认宽度随断点变化（对齐原 app.css 的 1440px 规则），用户拖过的栏位优先。
+  const wide = viewportWidth >= 1440
+  const defaultSidebar = wide ? 252 : 220
+  const defaultContext = wide ? 320 : 292
+  const contextMin = documentOpen && viewportWidth >= 1280 ? DOCUMENT_MIN : CONTEXT_MIN
+  const railWidth = sidebarCompact ? 48 : RAIL_WIDTH
+  const gripCount = (!sidebarCompact ? 1 : 0) + (showContext ? 1 : 0)
+  const budget = viewportWidth - railWidth - gripCount * GRIP_SIZE - MAIN_MIN
+  // 先定右栏再定左栏，避免两者互相挤占时用上一帧的值造成抖动。
+  const contextMax = Math.max(contextMin, Math.min(CONTEXT_MAX, budget - (widths.sidebar ?? defaultSidebar)))
+  const contextWidth = clamp(widths.context ?? defaultContext, contextMin, contextMax)
+  const sidebarMax = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, budget - contextWidth))
+  const sidebarWidth = clamp(widths.sidebar ?? defaultSidebar, SIDEBAR_MIN, sidebarMax)
+
+  function resizeSidebar(next: number) {
+    setWidths(previous => ({ ...previous, sidebar: next }))
+  }
+
+  function resizeContext(next: number) {
+    setWidths(previous => ({ ...previous, context: next }))
+  }
+
+  function resetWidths() {
+    setWidths(emptyWidths)
+  }
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WIDTH_STORAGE_KEY, JSON.stringify(widths))
+    } catch {
+      // 存储不可用时仅保留本次会话内的宽度。
+    }
+  }, [widths])
+
+  const panelStyle = {
+    '--sidebar-width': `${sidebarWidth}px`,
+    '--context-width': `${contextWidth}px`,
+  } as CSSProperties
 
   useEffect(() => {
     if (!revealContextSignal) return
@@ -82,13 +173,13 @@ export function WorkbenchLayout({
 
   const sidebarPanel = (
     <>
-      <header className="workbench-header px-2">
+      <header className="workbench-header workbench-sidebar-header relative px-1">
         <h2 id={sidebarTitle} className="min-w-0 flex-1">
           <button
             type="button"
             aria-expanded={!workspacesCollapsed}
             aria-controls="workspace-list"
-            className="inline-flex h-7 max-w-full items-center gap-1 rounded-md px-1.5 text-sm font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
+            className="flex h-7 w-full items-center gap-1 rounded-lg px-1.5 text-[10px] font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
             onClick={onToggleWorkspaces}
           >
             <span className="truncate">工作空间</span>
@@ -97,21 +188,23 @@ export function WorkbenchLayout({
               : <ChevronDown size={14} className="shrink-0 text-muted-foreground" aria-hidden />}
           </button>
         </h2>
-        {workspacesCollapsed && workspaceCount !== undefined && (
-          <span className="shrink-0 text-xs text-muted-foreground" aria-label={`${workspaceCount} 个工作空间`}>{workspaceCount}</span>
-        )}
-        {onCreateWorkspace && (
-          <Button type="button" className="size-7 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground hover:bg-hover hover:text-foreground"
-            aria-label="新建工作空间" title="新建工作空间" onClick={onCreateWorkspace}>
-            <Plus size={12} aria-hidden />
-          </Button>
-        )}
-        {sidebarCompact && (
-          <Button type="button" className={compactIcon} data-initial-focus aria-label="关闭工作空间" title="关闭工作空间"
-            onClick={() => onWorkspaceDrawer(false)}>
-            <X size={16} aria-hidden />
-          </Button>
-        )}
+        <div className="absolute inset-y-0 end-1 flex items-center gap-2">
+          {workspacesCollapsed && workspaceCount !== undefined && (
+            <span className="text-xs text-muted-foreground" aria-label={`${workspaceCount} 个工作空间`}>{workspaceCount}</span>
+          )}
+          {onCreateWorkspace && (
+            <Button type="button" className="size-7 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground hover:bg-hover hover:text-foreground"
+              aria-label="新建工作空间" title="新建工作空间" onClick={onCreateWorkspace}>
+              <Plus size={12} aria-hidden />
+            </Button>
+          )}
+          {sidebarCompact && (
+            <Button type="button" className={compactIcon} data-initial-focus aria-label="关闭工作空间" title="关闭工作空间"
+              onClick={() => onWorkspaceDrawer(false)}>
+              <X size={16} aria-hidden />
+            </Button>
+          )}
+        </div>
       </header>
       {sidebar}
     </>
@@ -131,13 +224,24 @@ export function WorkbenchLayout({
   )
 
   return (
-    <div className="workbench" data-ready={ready} data-context-visible={showContext} data-document-open={documentOpen}>
+    <div className="workbench" data-ready={ready} data-context-visible={showContext} data-document-open={documentOpen} style={panelStyle}>
       <nav aria-label="全局导航" className="workbench-rail">
         <span className="grid size-9 place-items-center rounded-lg bg-selected text-primary" aria-current="page" title="Mofang 工作台">
           <Box size={20} aria-hidden /><span className="sr-only">Mofang 工作台</span>
         </span>
       </nav>
       {!sidebarCompact && <aside className="workbench-sidebar" aria-labelledby={sidebarTitle}>{sidebarPanel}</aside>}
+      {!sidebarCompact && (
+        <ResizeGrip
+          label="调整工作空间栏宽度"
+          value={sidebarWidth}
+          min={SIDEBAR_MIN}
+          max={sidebarMax}
+          direction={1}
+          onResize={resizeSidebar}
+          onReset={resetWidths}
+        />
+      )}
       <main className="workbench-main">
         <header className="workbench-header px-3 sm:px-5">
           {sidebarCompact && (
@@ -164,6 +268,17 @@ export function WorkbenchLayout({
         </div>
         {composer}
       </main>
+      {showContext && (
+        <ResizeGrip
+          label="调整任务详情栏宽度"
+          value={contextWidth}
+          min={contextMin}
+          max={contextMax}
+          direction={-1}
+          onResize={resizeContext}
+          onReset={resetWidths}
+        />
+      )}
       {showContext && <aside className="workbench-context" aria-labelledby={contextTitleId}>{contextPanel}</aside>}
       {sidebarCompact && workspaceDrawer && (
         <Modal labelId={sidebarTitle} className="workbench-drawer workbench-sidebar" onClose={() => onWorkspaceDrawer(false)}>
