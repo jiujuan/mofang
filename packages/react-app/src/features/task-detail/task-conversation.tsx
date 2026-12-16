@@ -12,6 +12,7 @@ import {
   assistantContent, isActiveExecutionState, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel,
 } from './task-progress.js'
 import { RetryAction } from './retry-action.js'
+import { DiagnosticSummary } from './diagnostic-summary.js'
 import { useTaskTimeline } from './use-task-timeline.js'
 import type { RetryTasks } from './use-retry-task.js'
 import type { useTaskDetail } from './use-tasks.js'
@@ -249,9 +250,12 @@ export function TaskConversation({
               )}
 
               {turn.errors.map(error => (
-                <p key={error.event_id} role="alert" className="text-xs text-muted-foreground wrap-anywhere">
-                  本轮执行失败 · {error.code}（{ { preparation: '准备', execution: '执行', delivery: '交付' }[error.failure_phase] }）诊断编号 {error.diagnostic_id}
-                </p>
+                <div key={error.event_id} className="space-y-1">
+                  <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">
+                    本轮执行失败 · {error.code}（{ { preparation: '准备', execution: '执行', delivery: '交付' }[error.failure_phase] }）诊断编号 {error.diagnostic_id}
+                  </p>
+                  <DiagnosticSummary client={client} diagnosticId={error.diagnostic_id} />
+                </div>
               ))}
 
               <RetryAction task={task} turn={turn} revoked={revoked} retry={retry} />

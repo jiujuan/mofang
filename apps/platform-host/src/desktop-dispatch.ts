@@ -4,10 +4,11 @@ import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation,
   continueTaskOperation, retryTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
-  sessionMessagesOperation, taskTimelineOperation, taskContextOperation, createReviewOperation,
+  sessionMessagesOperation, taskTimelineOperation, taskContextOperation, runtimeDiagnosticsOperation, createReviewOperation,
   publishAgentOperation, getAgentOperation, listAgentVersionsOperation, uploadInputsOperation,
   retryDeliveryOperation, artifactProvenanceOperation,
-  operationFailure, renameWorkspaceOperation, type CommandMetadata, type Operation,
+  operationErrorCodes, operationFailure, renameWorkspaceOperation,
+  type CommandMetadata, type Operation,
 } from '@mofang/contracts/public'
 import {
   desktopConsumeArtifactTicket, desktopIssueArtifactTicket, desktopReply, desktopRequest, type DesktopReply, type DesktopRequest,
@@ -17,6 +18,15 @@ import {
   type WorkspacePlatform,
 } from '@mofang/platform-core'
 import type { createArtifactTickets } from './artifact-tickets.js'
+
+function asPlatformError(error: unknown): PlatformError | undefined {
+  if (error instanceof PlatformError) return error
+  if (!error || typeof error !== 'object' || !('code' in error)) return undefined
+  const code = operationErrorCodes.find(candidate => candidate === error.code)
+  if (!code) return undefined
+  const fieldErrors = 'fieldErrors' in error && Array.isArray(error.fieldErrors) ? error.fieldErrors : undefined
+  return new PlatformError(code, fieldErrors as PlatformError['fieldErrors'])
+}
 
 function register<Input extends z.ZodType, Output extends z.ZodType>(
   operation: { name: string; input: Input; output: Output; idempotency: Operation['idempotency'] },
@@ -81,6 +91,7 @@ export function createDesktopDispatch(
       register(sessionMessagesOperation, tasks.listSessionMessages),
       register(taskTimelineOperation, tasks.taskTimeline),
       register(taskContextOperation, tasks.taskContext),
+      register(runtimeDiagnosticsOperation, tasks.runtimeDiagnostics),
       ...(executionEnabled ? [register(inspectTaskOperation, tasks.inspectTask),
         register(sessionEventsOperation, tasks.listSessionEvents)] : []),
     ] : []),
@@ -103,7 +114,8 @@ export function createDesktopDispatch(
       if (!execute) throw new PlatformError('CAPABILITY_REQUIRED')
       response = await execute(session, request, trace)
     } catch (error) {
-      const failure = error instanceof PlatformError ? error : undefined
+      // Dual module graphs (source TS vs built JS) can produce distinct PlatformError classes; validate by shape.
+      const failure = asPlatformError(error)
       const code = failure?.code ?? 'INTERNAL_ERROR'
       response = operationFailure(request.request_id, trace, code, 'platform',
         code === 'INTERNAL_ERROR' && request.idempotency_key !== undefined, failure?.fieldErrors)

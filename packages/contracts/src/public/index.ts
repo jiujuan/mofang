@@ -6,7 +6,10 @@ export {
 } from './platform.js'
 export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
-export { apiErrorSchema, operationFailure, type ApiError, type OperationErrorCode } from './errors.js'
+export {
+  executionStateSchema, taskResultSchema, runtimeOutcomeSchema, failurePhaseSchema,
+} from './executions.js'
+export { apiErrorSchema, operationFailure, operationErrorCodes, type ApiError, type OperationErrorCode } from './errors.js'
 export {
   submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, retryTaskSchema, retryTaskReceiptSchema,
   turnSummarySchema, taskReceiptSchema, taskViewSchema, queueWaitSchema,
@@ -60,6 +63,13 @@ export {
   type TaskContextInput, type TaskContextResult, type TaskContextTurn, type TaskContextMessageRef,
   type TaskContextInputRef, type TaskContextArtifactRef, type TaskContextAuthorization, type TaskContextNativeBinding,
 } from './context.js'
+export {
+  runtimeDiagnosticCodes, runtimeDiagnosticCodeSchema, runtimeDiagnosticSelectorSchema,
+  runtimeDiagnosticStartupStageSchema, runtimeDiagnosticErrorSchema, runtimeDiagnosticHintsSchema,
+  runtimeDiagnosticEntrySchema, runtimeDiagnosticsResultSchema, runtimeDiagnosticsOperation,
+  runtimeDiagnosticsQuerySchema, runtimeDiagnosticsHttp,
+  type RuntimeDiagnosticSelector, type RuntimeDiagnosticsResult, type RuntimeDiagnosticEntry, type RuntimeDiagnosticError,
+} from './runtime-diagnostics.js'
 export {
   createReviewOperation, reviewConclusionSchema, reviewRecordSchema,
   type ReviewConclusion, type ReviewRecord,

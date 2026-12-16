@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
 import {
-  apiErrorSchema, retryTaskHttp, retryTaskReceiptSchema, submitTaskHttp, submitTaskRequestSchema,
-  submitTaskResponseSchema, taskContextHttp, taskContextResultSchema,
+  apiErrorSchema, retryTaskHttp, retryTaskReceiptSchema, runtimeDiagnosticsHttp, runtimeDiagnosticsResultSchema,
+  submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema, taskContextHttp, taskContextResultSchema,
 } from '../../packages/contracts/dist/public/index.js'
 import { PlatformError } from '../../packages/platform-core/dist/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
@@ -14,9 +14,10 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   // OpenAPI renders path parameters with braces while the contract keeps the Fastify :param form.
   const retryOpenApiPath = retryTaskHttp.path.replace(':task_id', '{task_id}').replace(':turn_id', '{turn_id}')
   const contextOpenApiPath = taskContextHttp.path.replace(':task_id', '{task_id}')
-  assert.deepEqual(Object.keys(app.swagger().paths), ['/health', retryOpenApiPath, contextOpenApiPath])
+  assert.deepEqual(Object.keys(app.swagger().paths), ['/health', retryOpenApiPath, contextOpenApiPath, runtimeDiagnosticsHttp.path])
   assert.equal(app.swagger().paths[retryOpenApiPath].post.operationId, retryTaskHttp.operation.name)
   assert.equal(app.swagger().paths[contextOpenApiPath].get.operationId, taskContextHttp.operation.name)
+  assert.equal(app.swagger().paths[runtimeDiagnosticsHttp.path].get.operationId, runtimeDiagnosticsHttp.operation.name)
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/tasks' })).statusCode, 404)
   // Without a wired task service the registered retry route fails closed with a typed error.
   const unconfigured = await app.inject({
@@ -31,6 +32,11 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   })
   assert.equal(unconfiguredContext.statusCode, 403)
   assert.equal(apiErrorSchema.parse(unconfiguredContext.json()).code, 'CAPABILITY_REQUIRED')
+  const unconfiguredDiagnostics = await app.inject({
+    method: runtimeDiagnosticsHttp.method, url: runtimeDiagnosticsHttp.path + '?diagnostic_id=diag-17',
+  })
+  assert.equal(unconfiguredDiagnostics.statusCode, 403)
+  assert.equal(apiErrorSchema.parse(unconfiguredDiagnostics.json()).code, 'CAPABILITY_REQUIRED')
 })
 
 const taskContextRouteUrl = taskId => taskContextHttp.path.replace(':task_id', taskId)
@@ -129,6 +135,46 @@ test('the tasks.context HTTP route returns 200 provenance and maps errors', asyn
   })
   t.after(() => noSession.close())
   const expired = await noSession.inject({ method: taskContextHttp.method, url })
+  assert.equal(expired.statusCode, 401)
+  assert.equal(apiErrorSchema.parse(expired.json()).code, 'SESSION_EXPIRED')
+})
+
+test('the runtime.diagnostics HTTP route validates selectors and maps platform errors', async t => {
+  const session = { actorId: 'U-1', instanceId: 'I-1' }
+  const calls = []
+  const app = await createHttpApp(undefined, undefined, undefined, {
+    resolveSession: () => session,
+    runtimeDiagnostics: (receivedSession, input) => {
+      calls.push({ session: receivedSession, input })
+      if (input.diagnostic_id === 'diag-missing') throw new PlatformError('RESOURCE_NOT_FOUND')
+      return fixtures.runtimeDiagnostics
+    },
+  })
+  t.after(() => app.close())
+  const response = await app.inject({
+    method: runtimeDiagnosticsHttp.method,
+    url: runtimeDiagnosticsHttp.path + '?diagnostic_id=diag-17',
+  })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(runtimeDiagnosticsResultSchema.parse(response.json()), fixtures.runtimeDiagnostics)
+  assert.deepEqual(calls.at(-1).input, { diagnostic_id: 'diag-17' })
+
+  for (const [query, status, code] of [
+    ['?diagnostic_id=diag-17&instance_id=I-1', 400, 'MALFORMED_REQUEST'],
+    ['?diagnostic_id=', 400, 'MALFORMED_REQUEST'],
+    ['?diagnostic_id=diag-missing', 404, 'RESOURCE_NOT_FOUND'],
+  ]) {
+    const failure = await app.inject({ method: runtimeDiagnosticsHttp.method, url: runtimeDiagnosticsHttp.path + query })
+    assert.equal(failure.statusCode, status)
+    assert.equal(apiErrorSchema.parse(failure.json()).code, code)
+  }
+  const noSessionApp = await createHttpApp(undefined, undefined, undefined, {
+    runtimeDiagnostics: () => fixtures.runtimeDiagnostics,
+  })
+  t.after(() => noSessionApp.close())
+  const expired = await noSessionApp.inject({
+    method: runtimeDiagnosticsHttp.method, url: runtimeDiagnosticsHttp.path + '?instance_id=I-1',
+  })
   assert.equal(expired.statusCode, 401)
   assert.equal(apiErrorSchema.parse(expired.json()).code, 'SESSION_EXPIRED')
 })

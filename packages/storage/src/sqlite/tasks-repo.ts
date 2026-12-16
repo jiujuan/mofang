@@ -243,6 +243,35 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
         turnId ? eq(turns.id, turnId) : eq(turns.turnNo, currentTurnNo),
       )).get()
     },
+    findOwnedByDiagnostic(ownerId, diagnosticId) {
+      return query().where(and(eq(tasks.ownerId, ownerId), eq(tasks.diagnosticId, diagnosticId)))
+        .orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(50).all()
+    },
+    diagnosticEvents(ownerId, diagnosticId) {
+      return database().select({
+        event: events, taskId: tasks.id, executionId: executions.id,
+        turnId: executions.turnId, attemptNo: executions.attemptNo,
+      }).from(events)
+        .innerJoin(executions, eq(events.executionId, executions.id))
+        .innerJoin(tasks, eq(executions.taskId, tasks.id))
+        .where(and(
+          eq(events.eventType, 'runtime.failed'), eq(tasks.ownerId, ownerId),
+          sql`json_extract(${events.payloadJson}, '$.diagnostic_id') = ${diagnosticId}`,
+        )).orderBy(desc(events.occurredAt)).limit(50).all()
+    },
+    diagnosticEvidence(executionId) {
+      const db = database()
+      const command = db.select({
+        phase: commands.phase, createdAt: commands.createdAt, sentAt: commands.sentAt, acceptedAt: commands.acceptedAt,
+      }).from(commands).where(and(eq(commands.executionId, executionId), eq(commands.kind, 'start'))).get()
+      const receiptsRows = db.select({ receivedAt: receipts.receivedAt, accepted: receipts.accepted })
+        .from(receipts).where(eq(receipts.executionId, executionId))
+        .orderBy(desc(receipts.receivedAt)).limit(20).all()
+      return {
+        ...(command ? { command } : {}),
+        receipts: receiptsRows.map(row => ({ receivedAt: row.receivedAt, accepted: row.accepted })),
+      }
+    },
     findSession(ownerId, sessionId) {
       return query().where(and(
         eq(tasks.ownerId, ownerId), eq(sessions.id, sessionId), eq(turns.turnNo, currentTurnNo),

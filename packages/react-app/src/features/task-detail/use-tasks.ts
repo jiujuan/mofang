@@ -12,6 +12,7 @@ export const taskKey = (id: string | undefined) => ['tasks', 'detail', id] as co
 export const deliveryKey = (id: string | undefined) => ['deliveries', id] as const
 export const timelineKey = (id: string | undefined) => ['tasks', 'timeline', id] as const
 export const contextKey = (id: string | undefined) => ['tasks', 'context', id] as const
+export const diagnosticKey = (id: string | undefined) => ['runtime', 'diagnostics', id] as const
 const historyKey = (session: string | undefined) => ['sessions', 'history', session] as const
 
 export function taskAccessError(error: unknown) {

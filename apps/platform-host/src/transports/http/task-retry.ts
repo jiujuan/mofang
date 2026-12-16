@@ -6,7 +6,8 @@ import {
   apiErrorSchema, operationFailure, retryTaskHttp, type OperationErrorCode, type RetryTaskInput,
   type RetryTaskReceipt,
 } from '@mofang/contracts/public'
-import { PlatformError, type LocalSession } from '@mofang/platform-core'
+import { type LocalSession } from '@mofang/platform-core'
+import { asRoutePlatformError } from './platform-error.js'
 
 export interface TaskRetryRouteDeps {
   retryTask?: (session: LocalSession, input: RetryTaskInput, metadata: {
@@ -87,9 +88,8 @@ export function createTaskRetryRoutes(deps: TaskRetryRouteDeps = {}): FastifyPlu
           })
           return reply.code(successStatus).send(operation.output.parse(receipt))
         } catch (error) {
-          if (error instanceof PlatformError) {
-            return sendError(reply, headers.data['x-request-id'], error.code, error.fieldErrors)
-          }
+          const failure = asRoutePlatformError(error)
+          if (failure) return sendError(reply, headers.data['x-request-id'], failure.code, failure.fieldErrors)
           return sendError(reply, headers.data['x-request-id'], 'INTERNAL_ERROR')
         }
       },

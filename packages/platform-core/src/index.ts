@@ -18,6 +18,7 @@ export {
 } from './application/submit-task.js'
 export { createContinueTask } from './application/continue-task.js'
 export { createRetryTask } from './application/retry-task.js'
+export { createRuntimeDiagnostics } from './application/runtime-diagnostics.js'
 export {
   createExecutionReview, type ExecutionReview, type ExecutionReviewDeps,
 } from './application/execution-review.js'

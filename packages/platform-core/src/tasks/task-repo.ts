@@ -1,7 +1,7 @@
 // Task domain repository interfaces and accepted-graph records used by application services.
 import type { RuntimeEvidence } from '@mofang/contracts/internal'
 import type { SessionFrame, TaskReceipt, TaskView } from '@mofang/contracts/public'
-import type { EventRepo } from '../events/event-repo.js'
+import type { EventRepo, StoredEventRecord } from '../events/event-repo.js'
 
 export interface TaskRecord {
   task: {
@@ -143,6 +143,20 @@ export interface ExecutionReceipt {
   confirmedStopped?: boolean
 }
 
+// Bounded, non-sensitive facts used by runtime.diagnostics; raw evidence JSON never leaves the repository.
+export interface DiagnosticEvidenceRecord {
+  command?: { phase: string; createdAt: number; sentAt: number | null; acceptedAt: number | null }
+  receipts: { receivedAt: number; accepted: boolean | null }[]
+}
+
+export interface DiagnosticEventMatch {
+  event: StoredEventRecord
+  taskId: string
+  executionId: string
+  turnId: string
+  attemptNo: number
+}
+
 export interface RetrySnapshotSource {
   kind: 'spec' | 'context' | 'policy' | 'environment'
   sequence: number
@@ -271,6 +285,9 @@ export interface TasksRepo extends EventRepo {
   turns(taskId: string): TurnRecord[]
   messages(sessionId: string, after?: number, limit?: number): MessageRecord[]
   findOwned(ownerId: string, taskId: string, turnId?: string): TaskRecord | undefined
+  findOwnedByDiagnostic(ownerId: string, diagnosticId: string): TaskRecord[]
+  diagnosticEvents(ownerId: string, diagnosticId: string): DiagnosticEventMatch[]
+  diagnosticEvidence(executionId: string): DiagnosticEvidenceRecord
   findSession(ownerId: string, sessionId: string): TaskRecord | undefined
   occupied(): TaskRecord[]
   execution(executionId: string): TaskRecord | undefined

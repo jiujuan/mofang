@@ -1032,5 +1032,58 @@
       "event_id": "EV-44",
       "sequence": 44
     }
+  },
+  "runtimeDiagnostics": {
+    "entries": [
+      {
+        "diagnostic_id": "diag-17",
+        "task_id": "T-17",
+        "execution_id": "E-17",
+        "turn_id": "U-2",
+        "attempt_no": 1,
+        "runtime": "codex",
+        "startup_stage": "runtime_started",
+        "startup_at": "2026-12-16T08:00:02.000Z",
+        "error": {
+          "code": "PLATFORM_TIMEOUT",
+          "failure_phase": "execution",
+          "event_diagnostic_id": "trace-17-failed",
+          "occurrence_at": "2026-12-16T08:05:00.000Z"
+        },
+        "hints": {
+          "retryable": true,
+          "restricted": false
+        },
+        "occurred_at": "2026-12-16T08:05:00.000Z"
+      }
+    ]
+  },
+  "runtimeDiagnosticsRestricted": {
+    "entries": [
+      {
+        "diagnostic_id": "diag-18",
+        "task_id": "T-18",
+        "execution_id": "E-18",
+        "turn_id": "U-3",
+        "attempt_no": 1,
+        "runtime": "pi",
+        "startup_stage": "not_started",
+        "startup_at": null,
+        "error": {
+          "code": "MODEL_ACCESS_RESTRICTED",
+          "failure_phase": "preparation",
+          "event_diagnostic_id": "trace-18-failed",
+          "occurrence_at": "2026-12-16T09:00:00.000Z"
+        },
+        "hints": {
+          "retryable": true,
+          "restricted": true
+        },
+        "occurred_at": "2026-12-16T09:00:00.000Z"
+      }
+    ]
+  },
+  "runtimeDiagnosticsEmpty": {
+    "entries": []
   }
 }

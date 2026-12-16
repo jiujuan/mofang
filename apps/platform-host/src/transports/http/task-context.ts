@@ -6,7 +6,8 @@ import {
   apiErrorSchema, operationFailure, taskContextHttp, type OperationErrorCode,
   type TaskContextInput, type TaskContextResult,
 } from '@mofang/contracts/public'
-import { PlatformError, type LocalSession } from '@mofang/platform-core'
+import { type LocalSession } from '@mofang/platform-core'
+import { asRoutePlatformError } from './platform-error.js'
 
 export interface TaskContextRouteDeps {
   taskContext?: (session: LocalSession, input: TaskContextInput) => TaskContextResult
@@ -60,7 +61,8 @@ export function createTaskContextRoutes(deps: TaskContextRouteDeps = {}): Fastif
           if (!session) return sendError(reply, requestId, 'SESSION_EXPIRED')
           return reply.code(successStatus).send(operation.output.parse(deps.taskContext(session, input.data)))
         } catch (error) {
-          if (error instanceof PlatformError) return sendError(reply, requestId, error.code)
+          const failure = asRoutePlatformError(error)
+          if (failure) return sendError(reply, requestId, failure.code)
           return sendError(reply, requestId, 'INTERNAL_ERROR')
         }
       },

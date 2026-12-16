@@ -54,6 +54,7 @@ const operationMessages = {
 } as const
 
 export type OperationErrorCode = keyof typeof operationMessages
+export const operationErrorCodes = Object.keys(operationMessages) as OperationErrorCode[]
 
 export function operationFailure(request_id: string, trace_id: string, code: OperationErrorCode, phase: 'transport' | 'platform',
   checkReceipt = false, fieldErrors?: readonly { field: string; code: string }[],
