@@ -4,7 +4,8 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { deliverySummarySchema, sessionEventSchema } from '@mofang/contracts/public'
 import {
-  runtimeOutcomeForExecution, taskResultForExecution, unsettledExecutionStates, type LocalTransaction,
+  canTransitionExecution, executionTransitionEvent, holdsSlots, runtimeOutcomeForExecution,
+  taskResultForExecution, unsettledExecutionStates, type LocalTransaction,
 } from '@mofang/platform-core/dependencies'
 import { artifacts, deliveryAttempts, deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
@@ -23,9 +24,6 @@ const latestTurn = alias(turns, 'latest_turn')
 
 const occupiedStates = sql.raw(`(${unsettledExecutionStates.filter(state => state !== 'Queued')
   .map(state => `'${state}'`).join(',')})`)
-const slotHoldingStates = new Set([
-  'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Unknown', 'NeedsAttention',
-])
 function releaseLease(db: BetterSQLite3Database, executionId: string, now: number) {
   const live = db.select({ id: leases.id }).from(leases)
     .where(and(eq(leases.executionId, executionId), isNull(leases.releasedAt))).get()
@@ -35,23 +33,6 @@ function releaseLease(db: BetterSQLite3Database, executionId: string, now: numbe
     .where(and(eq(slotHolds.leaseId, live.id), isNull(slotHolds.releasedAt))).run()
 }
 const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const
-const dispatched = ['Starting', 'Running', 'Interrupting', 'Recovering', 'NeedsAttention', 'Unknown']
-const validOrigins: Record<Parameters<LocalTransaction['tasks']['change']>[1]['state'], readonly string[]> = {
-  Queued: ['Preparing'],
-  Preparing: ['Queued'],
-  Starting: ['Preparing'],
-  // Human review can confirm an unknown execution is still running; clock/revision rules stay in the service.
-  Running: ['Starting', 'Recovering', 'Unknown', 'NeedsAttention'],
-  // Review "not_sent" only applies before start, which the cancelled_before_start CHECK also enforces.
-  Cancelled: ['Queued', 'Preparing', 'Unknown', 'NeedsAttention'],
-  Interrupting: ['Starting', 'Running'],
-  Unknown: ['Starting', 'Running', 'Interrupting', 'Recovering', 'NeedsAttention'],
-  Interrupted: dispatched,
-  TimedOut: dispatched,
-  Finalizing: dispatched,
-  Succeeded: ['Finalizing'],
-  Failed: ['Preparing', 'Finalizing', ...dispatched],
-}
 const currentTurnNo = sql<number>`(select max(${latestTurn.turnNo}) from ${turns} as ${sql.identifier('latest_turn')}
   where ${latestTurn.taskId} = ${tasks.id})`
 
@@ -376,7 +357,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
     change(current, change) {
       const { task, execution, session, start } = current
       const { state, now, eventId } = change
-      if (!validOrigins[state].includes(execution.state)) throw new Error('Invalid execution transition')
+      if (!canTransitionExecution(execution.state, state)) throw new Error('Invalid execution transition')
       const db = database()
       const revision = task.revision + 1
       const executionRevision = execution.revision + 1
@@ -414,16 +395,16 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       if ([changed, projection, turnProjection, cursor].some(write => write.changes !== 1)) {
         throw new Error('Stale task transition')
       }
-      if (!slotHoldingStates.has(state)) releaseLease(db, execution.id, now)
+      if (!holdsSlots(state)) releaseLease(db, execution.id, now)
       if (state === 'Queued' && change.snapshot) {
         db.insert(snapshots).values({ ...change.snapshot, executionId: execution.id, kind: 'environment',
           sequence, capturedAt: now }).run()
       }
+      const transitionEvent = executionTransitionEvent(state)
       db.insert(events).values({
         id: eventId, sessionId: session.id, executionId: execution.id, turnId: execution.turnId, sequence,
         taskRevision: revision,
-        eventType: state === 'Finalizing' ? 'runtime.finished' : state === 'Succeeded' ? 'delivery.updated' : 'execution.state_changed',
-        source: state === 'Finalizing' ? 'adapter' : state === 'Succeeded' ? 'collector' : 'platform', sourceKey: eventId,
+        eventType: transitionEvent.eventType, source: transitionEvent.source, sourceKey: eventId,
         payloadJson: JSON.stringify(state === 'Finalizing' ? { outcome: change.evidence.outcome }
           : state === 'Succeeded' ? { item: change.item, artifact_ids: [change.artifactId] }
             : { execution_state: state, task_result: result }), occurredAt: now, receivedAt: now,

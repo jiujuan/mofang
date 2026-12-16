@@ -1,34 +1,17 @@
 // Task state policy: continuation blockers, cancellation decisions and allowed actions.
 import type { TaskRecord } from './task-repo.js'
+import {
+  isPendingConfirmationState, isTerminalExecutionState, isUnsettledExecutionState,
+} from '../execution/state-machine.js'
 
-// A turn is unsettled while its execution can still change the task outcome or needs reconciliation.
-export const unsettledExecutionStates = [
-  'Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting',
-  'Recovering', 'Unknown', 'NeedsAttention', 'Finalizing',
-] as const
+export {
+  unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates, isUnsettledExecutionState,
+  isPendingConfirmationState, isTerminalExecutionState,
+  type UnsettledExecutionState, type PendingConfirmationState, type TerminalExecutionState,
+} from '../execution/state-machine.js'
 
-// EX-015: these states need a human confirmation before another turn may start.
-export const pendingConfirmationStates = ['Unknown', 'NeedsAttention'] as const
-
-export const terminalExecutionStates = ['Cancelled', 'Interrupted', 'TimedOut', 'Failed', 'Succeeded'] as const
-
-export type UnsettledExecutionState = typeof unsettledExecutionStates[number]
-export type PendingConfirmationState = typeof pendingConfirmationStates[number]
-export type TerminalExecutionState = typeof terminalExecutionStates[number]
 export type ContinuationBlocker = 'pending_confirmation' | 'unsettled'
 export type CancelDecision = 'cancel_before_send' | 'interrupt' | 'already_stopped' | 'unsupported'
-
-export function isUnsettledExecutionState(state: string): state is UnsettledExecutionState {
-  return (unsettledExecutionStates as readonly string[]).includes(state)
-}
-
-export function isPendingConfirmationState(state: string): state is PendingConfirmationState {
-  return (pendingConfirmationStates as readonly string[]).includes(state)
-}
-
-export function isTerminalExecutionState(state: string): state is TerminalExecutionState {
-  return (terminalExecutionStates as readonly string[]).includes(state)
-}
 
 export function continuationBlocker(row: Pick<TaskRecord, 'execution'>): ContinuationBlocker | undefined {
   if (isPendingConfirmationState(row.execution.state)) return 'pending_confirmation'

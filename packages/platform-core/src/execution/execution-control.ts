@@ -8,7 +8,8 @@ import { bindExecutionSession } from '../context/context-repo.js'
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
-import { defaultLeaseTtlMs, holdsSlots, reclaimOrphanedSlots, renewSlots } from './lease.js'
+import { defaultLeaseTtlMs, reclaimOrphanedSlots, renewSlots } from './lease.js'
+import { holdsSlots, isInspectableExecutionState } from './state-machine.js'
 import type { createScheduler } from './scheduler.js'
 
 interface WorkerConnection {
@@ -24,7 +25,6 @@ interface ExecutionDependencies extends WorkspaceDependencies {
   stage(executionId: string, text: string, digest: string): void
 }
 
-const inspectable = ['Starting', 'Running', 'Interrupting', 'Recovering', 'Unknown', 'NeedsAttention']
 const startAcknowledgementMs = 15_000
 const stopGraceMs = 8_000
 const envelope = { kind: 'worker.command', version: 1 } as const
@@ -167,7 +167,7 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
     if (!message || !('execution_id' in message) || message.generation !== peer.generation) return
     const source = transaction(({ tasks }) => {
       const row = tasks.execution(message.execution_id)
-      if (!row || !inspectable.includes(row.execution.state)) return
+      if (!row || !isInspectableExecutionState(row.execution.state)) return
       const command = row.start.id === message.command_id ? row.start : tasks.interrupt(row.execution.id)
       if (command?.id === message.command_id && command.generation === peer.generation && command.revision === message.revision) {
         return { row, command }
@@ -197,7 +197,7 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
 
   async function inspect(row: TaskRecord) {
     const peer = connection()
-    if (!peer || !row.start.generation || !inspectable.includes(row.execution.state)) return
+    if (!peer || !row.start.generation || !isInspectableExecutionState(row.execution.state)) return
     const command = {
       ...envelope, command: 'inspect', generation: peer.generation, command_id: newId(),
       execution_id: row.execution.id, revision: row.execution.revision, previous_generation: row.start.generation,
@@ -230,7 +230,7 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
           tx.tasks.change(row, { state: 'Queued', now, eventId: newId() })
           continue
         }
-        if (!inspectable.includes(row.execution.state)) continue
+        if (!isInspectableExecutionState(row.execution.state)) continue
         const inspection = lastInspection?.generation === peer.generation && lastInspection.executionId === row.execution.id
           ? lastInspection : undefined
         if (row.execution.state === 'Unknown') {
@@ -299,7 +299,7 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
       transaction(({ tasks }) => {
         const now = clock()
         for (const row of tasks.occupied()) {
-          if (!inspectable.includes(row.execution.state) || row.execution.state === 'Unknown') continue
+          if (!isInspectableExecutionState(row.execution.state) || row.execution.state === 'Unknown') continue
           const current = tasks.execution(row.execution.id)
           if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
             tasks.change(current, { state: 'Unknown', now, eventId: newId(), errorCode: 'connection_lost' })

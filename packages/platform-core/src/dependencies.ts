@@ -11,7 +11,9 @@ import type { LeasesRepo } from './execution/lease-repo.js'
 
 export type { LocalAccount } from './identity/identity-repo.js'
 export { runtimeOutcomeForExecution, taskResultForExecution } from './tasks/task.js'
-export { unsettledExecutionStates } from './tasks/task-policy.js'
+export {
+  canTransitionExecution, executionTransitionEvent, holdsSlots, unsettledExecutionStates,
+} from './execution/state-machine.js'
 export type {
   LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits, SlotScopeKind,
 } from './execution/lease-repo.js'

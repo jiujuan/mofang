@@ -1,20 +1,12 @@
 import type { LocalTransaction } from '../dependencies.js'
 import { defaultLeaseTtlMs, defaultSlotLimits, type LeaseRecord, type SlotLimits } from './lease-repo.js'
+import { holdsSlots } from './state-machine.js'
 
 export {
   defaultLeaseTtlMs, defaultSlotLimits, SYSTEM_SCOPE_ID,
   type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits, type SlotScopeKind,
 } from './lease-repo.js'
-
-// States that still occupy runtime capacity. WaitingApproval keeps slots, and Unknown /
-// NeedsAttention keep slots until confirmed cleanup or a terminal transition (EX-013).
-export const slotHoldingStates = [
-  'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Unknown', 'NeedsAttention',
-] as const
-
-export function holdsSlots(state: string): boolean {
-  return (slotHoldingStates as readonly string[]).includes(state)
-}
+export { holdsSlots, slotHoldingStates } from './state-machine.js'
 
 export interface AcquireSlotsInput {
   id: string

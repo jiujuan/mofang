@@ -66,6 +66,11 @@ export {
   type ContinuationBlocker, type CancelDecision,
 } from './tasks/task-policy.js'
 export {
+  executionStates, inspectableExecutionStates, transitionOrigins, isExecutionState, isInspectableExecutionState,
+  canTransitionExecution, executionTransitionEvent,
+  type ExecutionState, type ExecutionTransitionEvent, type InspectableExecutionState,
+} from './execution/state-machine.js'
+export {
   createScheduler, type Scheduler, type SchedulerDeps, type StartReceiver,
 } from './execution/scheduler.js'
 export { createTaskQueue } from './execution/task-queue.js'
