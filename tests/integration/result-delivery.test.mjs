@@ -672,6 +672,95 @@ test('path-escaping object references are rejected and never expose stored bytes
   assert.throws(() => host.delivery.readArtifact(host.session, artifact.artifact_id), { code: 'ARTIFACT_UNAVAILABLE' })
 })
 
+test('retransferring a previous attempt preserves the current attempt and turn result', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const text = '# 上一次尝试的文件\n'
+  env.failNextPublish(1)
+  const first = await host.complete(text)
+  host.delivery.finishPending()
+  const failed = host.tasks.getTask(host.session, { task_id: first.task_id })
+  const second = await host.tasks.retryTask(host.session, {
+    task_id: failed.task_id, turn_id: failed.turn_id, execution_id: failed.execution_id,
+    expected_revision: failed.revision,
+  }, metadata())
+  const [item] = host.list(second, first.execution_id).items
+  assert.deepEqual(item.allowed_actions, ['retry_delivery'])
+
+  const input = { execution_id: first.execution_id, item_id: item.item_id, failed_attempt_id: item.last_attempt_id }
+  const key = randomUUID()
+  const retried = await host.dispatch(retryDeliveryOperation, input, { idempotency_key: key })
+  assert.equal(retried.data.status, 'verified')
+  assert.equal(retried.data.execution_id, first.execution_id)
+  assert.deepEqual((await host.dispatch(retryDeliveryOperation, input, { idempotency_key: key })).data, retried.data)
+  assert.equal(env.starts.length, 1)
+
+  const current = host.tasks.getTask(host.session, { task_id: first.task_id })
+  assert.equal(current.execution_id, second.execution_id)
+  assert.equal(current.execution_state, 'Queued')
+  assert.equal(current.task_result, 'pending')
+  assert.equal(current.delivery_items[0].status, 'pending')
+  assert.equal(current.revision, second.revision + 1)
+  const timeline = host.tasks.taskTimeline(host.session, { task_id: first.task_id })
+  assert.equal(timeline.turns[0].status, 'pending')
+  const event = timeline.turns[0].progress.at(-1)
+  assert.equal(event.event_type, 'delivery.updated')
+  assert.equal(event.event_id, current.event_cursor.event_id)
+  assert.equal(event.execution_id, first.execution_id)
+  assert.equal(event.attempt_no, 1)
+
+  const currentDelivery = host.list(current)
+  assert.equal(currentDelivery.task_result, 'pending')
+  assert.equal(currentDelivery.turns[0].attempts[1].items[0].status, 'pending')
+  const historical = host.list(current, first.execution_id)
+  assert.equal(historical.task_result, 'delivered')
+  assert.equal(historical.turns[0].attempts[0].task_result, 'delivered')
+  assert.equal(historical.execution_state, 'Failed')
+  assert.equal(historical.failure_phase, 'delivery')
+  const [artifact] = historical.items[0].artifacts
+  assert.equal(historical.items[0].last_attempt_id, retried.data.attempt_id)
+  assert.equal(artifact.execution_id, first.execution_id)
+  assert.equal(artifact.source_event_id, first.event_cursor.event_id)
+  assert.equal(host.delivery.readArtifact(host.session, artifact.artifact_id).text, text)
+})
+
+test('retransferring a previous turn preserves the current turn and its pending delivery source', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const firstText = '# 第一轮文件\n'
+  const secondText = '# 第二轮文件\n'
+  env.failNextPublish(1)
+  const first = await host.complete(firstText)
+  host.delivery.finishPending()
+  const second = await host.continueComplete(first, secondText)
+  const [item] = host.list(second, first.execution_id).items
+
+  const retried = await host.dispatch(retryDeliveryOperation, {
+    execution_id: first.execution_id, item_id: item.item_id, failed_attempt_id: item.last_attempt_id,
+  }, { idempotency_key: randomUUID() })
+  assert.equal(retried.data.status, 'verified')
+
+  const current = host.tasks.getTask(host.session, { task_id: first.task_id })
+  assert.equal(current.execution_id, second.execution_id)
+  assert.equal(current.execution_state, 'Finalizing')
+  assert.equal(current.task_result, 'pending')
+  const listing = host.list(current)
+  assert.deepEqual(listing.turns.map(turn => turn.task_result), ['delivered', 'pending'])
+  assert.equal(listing.turns[0].execution_state, 'Failed')
+  const [oldArtifact] = listing.turns[0].items[0].artifacts
+  assert.equal(oldArtifact.execution_id, first.execution_id)
+  assert.equal(host.delivery.readArtifact(host.session, oldArtifact.artifact_id).text, firstText)
+
+  host.delivery.finishPending()
+  const delivered = host.tasks.getTask(host.session, { task_id: first.task_id })
+  assert.equal(delivered.task_result, 'delivered')
+  const [artifact] = host.list(delivered).items[0].artifacts
+  assert.equal(artifact.execution_id, second.execution_id)
+  assert.equal(artifact.source_event_id, second.event_cursor.event_id)
+  assert.equal(host.delivery.readArtifact(host.session, artifact.artifact_id).text, secondText)
+  assert.equal(env.starts.length, 2)
+})
+
 test('same-turn retry delivers under the new execution without touching the failed attempt files or provenance', async t => {
   const env = await setup(t)
   const host = env.open()

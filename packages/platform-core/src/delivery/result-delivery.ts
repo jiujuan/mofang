@@ -193,15 +193,20 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
         const rendered: (DeliveryTurn & { agentVersionId: string })[] = [...byTurn.values()].map(attempts => {
           const latest = attempts.at(-1)!
           const items = tx.deliveries.itemsForExecution(latest.executionId)
-          const attemptsView: DeliveryTurnAttempt[] = attempts.map(record => ({
-            attempt_no: record.attemptNo, execution_id: record.executionId,
-            // The turn row only carries the latest status; older attempts derive their result from their own execution.
-            task_result: record.executionId === latest.executionId
-              ? record.taskResult : taskResultForExecution(record.executionState, record.failurePhase),
-            runtime_outcome: record.runtimeOutcome, execution_state: record.executionState,
-            failure_phase: record.failurePhase,
-            items: record.executionId === latest.executionId ? items : tx.deliveries.itemsForExecution(record.executionId),
-          }))
+          const attemptsView: DeliveryTurnAttempt[] = attempts.map(record => {
+            const isLatest = record.executionId === latest.executionId
+            const attemptItems = isLatest ? items : tx.deliveries.itemsForExecution(record.executionId)
+            let result = isLatest ? record.taskResult : taskResultForExecution(record.executionState, record.failurePhase)
+            // A verified retransmission recovers the delivery while preserving the execution's original failure.
+            if (!isLatest && result === 'delivery_failed' && attemptItems.some(item => item.status === 'verified')) {
+              result = 'delivered'
+            }
+            return {
+              attempt_no: record.attemptNo, execution_id: record.executionId, task_result: result,
+              runtime_outcome: record.runtimeOutcome, execution_state: record.executionState,
+              failure_phase: record.failurePhase, items: attemptItems,
+            }
+          })
           return {
             turn_id: latest.turnId, turn_no: latest.turnNo, execution_id: latest.executionId,
             attempt_no: latest.attemptNo, task_result: latest.taskResult, runtime_outcome: latest.runtimeOutcome,

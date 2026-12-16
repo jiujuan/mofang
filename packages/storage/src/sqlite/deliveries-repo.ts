@@ -141,6 +141,7 @@ export function createDeliveriesRepo(database: () => BetterSQLite3Database): Loc
     },
     source(row) {
       const digest = sql<string | null>`json_extract(${receipts.evidenceJson}, '$.candidate_sha256')`
+      // Other attempts may append delivery events while this execution is finalizing.
       const result = database().select({
         executionId: events.executionId, sourceEventId: events.id, sha256: digest,
       }).from(events)
@@ -149,8 +150,9 @@ export function createDeliveriesRepo(database: () => BetterSQLite3Database): Loc
           sql`json_extract(${receipts.evidenceJson}, '$.source_event_id') = ${events.id}`,
           sql`json_extract(${receipts.evidenceJson}, '$.evidence') = 'settled_with_final_answer'`,
           sql`json_extract(${receipts.evidenceJson}, '$.outcome') = 'normal'`))
-        .where(and(eq(events.id, row.eventId), eq(events.sessionId, row.session.id), eq(events.executionId, row.execution.id),
-          eq(events.eventType, 'runtime.finished'), sql`json_extract(${events.payloadJson}, '$.outcome') = 'normal'`)).get()
+        .where(and(eq(events.sessionId, row.session.id), eq(events.executionId, row.execution.id),
+          eq(events.eventType, 'runtime.finished'), sql`json_extract(${events.payloadJson}, '$.outcome') = 'normal'`))
+        .orderBy(desc(events.sequence)).limit(1).get()
       return result?.sha256 && /^[a-f0-9]{64}$/.test(result.sha256) ? { ...result, sha256: result.sha256 } : undefined
     },
     item(executionId, itemId) {

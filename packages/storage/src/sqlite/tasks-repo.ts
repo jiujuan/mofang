@@ -427,25 +427,37 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
     },
     markDeliveryDelivered({ taskId, executionId, turnId, sessionId, item, artifactId, now, eventId }) {
       const db = database()
-      const currentTask = db.select().from(tasks).where(eq(tasks.id, taskId)).get()
-      const currentSession = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()
-      if (!currentTask || !currentSession) throw new Error('Missing delivery task')
-      const revision = currentTask.revision + 1
-      const sequence = currentSession.lastSequence + 1
-      const taskWrite = db.update(tasks).set({ result: 'delivered', revision, updatedAt: now })
-        .where(and(eq(tasks.id, taskId), eq(tasks.revision, currentTask.revision))).run()
-      const turnWrite = db.update(turns).set({ status: 'delivered' })
-        .where(and(eq(turns.id, turnId), eq(turns.taskId, taskId))).run()
+      const source = db.select({
+        revision: tasks.revision, lastSequence: sessions.lastSequence,
+        turnNo: turns.turnNo, attemptNo: executions.attemptNo,
+        latestTurnNo: currentTurnNo, latestAttemptNo: latestAttemptOfTurn,
+      }).from(executions)
+        .innerJoin(turns, eq(turns.id, executions.turnId))
+        .innerJoin(sessions, eq(sessions.id, executions.sessionId))
+        .innerJoin(tasks, eq(tasks.id, executions.taskId))
+        .where(and(eq(executions.id, executionId), eq(turns.id, turnId), eq(sessions.id, sessionId), eq(tasks.id, taskId)))
+        .get()
+      if (!source) throw new Error('Missing delivery execution')
+
+      // Historical deliveries advance the event stream and revision so clients refresh their artifacts.
+      const revision = source.revision + 1
+      const sequence = source.lastSequence + 1
+      const isLatestAttempt = source.attemptNo === source.latestAttemptNo
+      const taskWrite = db.update(tasks).set({
+        revision, updatedAt: now,
+        ...(isLatestAttempt && source.turnNo === source.latestTurnNo ? { result: 'delivered' } : {}),
+      }).where(and(eq(tasks.id, taskId), eq(tasks.revision, source.revision))).run()
+      if (isLatestAttempt) {
+        const turnWrite = db.update(turns).set({ status: 'delivered' }).where(eq(turns.id, turnId)).run()
+        if (turnWrite.changes !== 1) throw new Error('Stale delivery turn')
+      }
       const sessionWrite = db.update(sessions).set({ lastSequence: sequence })
-        .where(and(eq(sessions.id, sessionId), eq(sessions.lastSequence, currentSession.lastSequence))).run()
-      if (taskWrite.changes !== 1 || turnWrite.changes !== 1 || sessionWrite.changes !== 1) {
+        .where(and(eq(sessions.id, sessionId), eq(sessions.lastSequence, source.lastSequence))).run()
+      if (taskWrite.changes !== 1 || sessionWrite.changes !== 1) {
         throw new Error('Stale delivery completion')
       }
-      const attempt = db.select({ attemptNo: executions.attemptNo }).from(executions)
-        .where(eq(executions.id, executionId)).get()
-      if (!attempt) throw new Error('Missing delivery execution')
       db.insert(events).values({
-        id: eventId, sessionId, executionId, turnId, attemptNo: attempt.attemptNo, sequence, taskRevision: revision,
+        id: eventId, sessionId, executionId, turnId, attemptNo: source.attemptNo, sequence, taskRevision: revision,
         eventVersion: 1, eventType: 'delivery.updated', source: 'collector', sourceKey: eventId,
         payloadJson: JSON.stringify({ item, artifact_ids: [artifactId] }), occurredAt: now, receivedAt: now,
       }).run()
