@@ -29,6 +29,7 @@ const operationMessages = {
   REVIEW_EVIDENCE_INSUFFICIENT: '缺少足以支持该结论的可信依据，执行仍待确认。',
   TURN_NOT_SETTLED: '上一轮尚未结束，请等待完成后再继续。',
   TURN_AWAITING_CONFIRMATION: '上一轮状态待确认，暂时不能继续。',
+  EXECUTION_NOT_RETRYABLE: '当前执行状态不允许重跑，请刷新后查看任务状态。',
   CONTEXT_LIMIT_EXCEEDED: '上下文超过允许范围，请精简消息或附件后重试。',
   INPUT_REF_UNAVAILABLE: '引用的附件已过期、无权访问或不可用。',
   INPUT_INVALID: '输入附件无效，请检查文件名或内容后重试。',

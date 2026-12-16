@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   continueTaskHttp, continueTaskOperation, continueTaskRequestSchema, continueTaskResponseSchema,
-  inputRefSchema, submitTaskHttp, submitTaskOperation, submitTaskRequestSchema, uploadInputsOperation,
+  inputRefSchema, retryTaskHttp, retryTaskOperation, retryTaskReceiptSchema, retryTaskRequestSchema,
+  retryTaskResponseSchema, submitTaskHttp, submitTaskOperation, submitTaskRequestSchema, uploadInputsOperation,
 } from '../../packages/contracts/dist/public/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
@@ -63,6 +64,60 @@ test('tasks.continue maps the continue command, headers and 202 acceptance to th
   ]) {
     assert.equal(continueTaskRequestSchema.safeParse({ ...sample, input }).success, false)
   }
+})
+
+test('tasks.retry maps the same-turn retry command, headers and 202 acceptance to the retry endpoint', () => {
+  const { taskRetry: sample, taskRetryHttp: http, taskRetryReceipt, receipt, accessDenied } = fixtures
+  const operation = retryTaskOperation
+  assert.equal(operation.name, sample.operation)
+  assert.equal(operation.kind, 'command')
+  assert.equal(operation.idempotency, 'required')
+  assert.deepEqual(operation.input.parse(sample.input), sample.input)
+  assert.deepEqual(operation.output.parse(taskRetryReceipt), taskRetryReceipt)
+  // Retry receipts always name the queued attempt; old receipts without attempt_no are not retry receipts.
+  assert.equal(operation.output.safeParse(receipt).success, false)
+  assert.deepEqual(retryTaskReceiptSchema.parse(taskRetryReceipt), taskRetryReceipt)
+  assert.equal(operation.error, submitTaskOperation.error)
+  assert.equal(retryTaskHttp.operation, operation)
+  assert.equal(retryTaskHttp.method, http.method)
+  assert.equal(retryTaskHttp.path, http.path)
+  assert.equal(retryTaskHttp.successStatus, http.successStatus)
+  assert.equal(retryTaskHttp.successStatus, submitTaskHttp.successStatus)
+  assert.notEqual(retryTaskHttp.path, continueTaskHttp.path)
+  assert.notEqual(retryTaskHttp.path, submitTaskHttp.path)
+
+  const headers = retryTaskHttp.headers.parse(http.headers)
+  assert.equal(headers['x-request-id'], sample.request_id)
+  assert.equal(headers['idempotency-key'], sample.idempotency_key)
+  const request = retryTaskRequestSchema.parse(sample)
+  assert.deepEqual(request.input, sample.input)
+  const ids = { request_id: sample.request_id, trace_id: 'trace-17' }
+  const accepted = { ...ids, ok: true, data: taskRetryReceipt }
+  assert.deepEqual(retryTaskResponseSchema.parse(accepted), accepted)
+  const denied = { ...ids, ok: false, error: accessDenied }
+  assert.deepEqual(retryTaskResponseSchema.parse(denied), denied)
+  assert.equal(retryTaskResponseSchema.safeParse({ ...accepted, error: accessDenied }).success, false)
+
+  for (const [field, header] of [['request_id', 'x-request-id'], ['idempotency_key', 'idempotency-key']]) {
+    assert.equal(retryTaskRequestSchema.parse(sample)[field], headers[header])
+    for (const invalid of [undefined, '', ' ']) {
+      assert.equal(retryTaskRequestSchema.safeParse({ ...sample, [field]: invalid }).success, false)
+      assert.equal(retryTaskHttp.headers.safeParse({ ...headers, [header]: invalid }).success, false)
+    }
+  }
+  for (const input of [
+    { ...sample.input, session_id: 'S-17' }, { ...sample.input, owner_id: 'U-1' },
+    { ...sample.input, turn_id: undefined }, { ...sample.input, execution_id: undefined },
+    { ...sample.input, expected_revision: 0 }, { ...sample.input, reason: '   ' },
+    { ...sample.input, reason: 'x'.repeat(1001) },
+  ]) {
+    assert.equal(retryTaskRequestSchema.safeParse({ ...sample, input }).success, false)
+  }
+  // The optional reason is trimmed and may be omitted.
+  assert.equal(retryTaskOperation.input.parse({ ...sample.input, reason: '  重试  ' }).reason, '重试')
+  const withoutReason = { ...sample.input }
+  delete withoutReason.reason
+  assert.deepEqual(retryTaskOperation.input.parse(withoutReason), withoutReason)
 })
 
 test('inputs.upload validates bounded files and returns immutable input references', () => {

@@ -4,9 +4,10 @@ import {
   Task, connectionStateForExecution, runtimeOutcomeForExecution, taskOf, taskResultForExecution,
 } from '../../packages/platform-core/dist/tasks/task.js'
 import {
-  allowedTaskActions, canCancelBeforeSend, canContinue, canRequestCancel, cancelDecision, continuationBlocker,
-  isPendingConfirmationState, isTerminalExecutionState, isUnsettledExecutionState, pendingConfirmationStates,
-  terminalExecutionStates, unsettledExecutionStates,
+  allowedTaskActions, canCancelBeforeSend, canContinue, canRequestCancel, canRetry, cancelDecision,
+  continuationBlocker, isPendingConfirmationState, isTerminalExecutionState, isUnsettledExecutionState,
+  pendingConfirmationStates, retryBlocker, retryableExecutionStates, terminalExecutionStates,
+  unsettledExecutionStates,
 } from '../../packages/platform-core/dist/tasks/task-policy.js'
 
 const row = ({ execution = {}, start = {}, task = {}, turn = {}, session = {} } = {}) => ({
@@ -17,7 +18,7 @@ const row = ({ execution = {}, start = {}, task = {}, turn = {}, session = {} } 
   session: { id: 'S-1', lastSequence: 4, ...session },
   turn: { id: 'U-1', turnNo: 1, status: 'pending', ...turn },
   execution: {
-    id: 'E-1', turnId: 'U-1', state: 'Queued', revision: 1, createdAt: Date.UTC(2026, 11, 15),
+    id: 'E-1', turnId: 'U-1', attemptNo: 1, state: 'Queued', revision: 1, createdAt: Date.UTC(2026, 11, 15),
     startedAt: null, runtimeEndedAt: null, runtimeOutcome: null, failurePhase: null, errorCode: null,
     deadlineAt: null, stopRequestedAt: null, stopReason: null, ...execution,
   },
@@ -85,6 +86,30 @@ test('cancel policy separates pre-send cancellation, interrupt, idempotent stop 
   assert.deepEqual(allowedTaskActions(row({ execution: { state: 'Succeeded' } })), [])
 })
 
+test('retry policy allows only settled failed or stopped attempts and stays separate from continuation', () => {
+  assert.deepEqual([...retryableExecutionStates].sort(), ['Cancelled', 'Failed', 'Interrupted', 'TimedOut'])
+  for (const state of retryableExecutionStates) {
+    const retryable = row({ execution: { state } })
+    assert.equal(retryBlocker(retryable), undefined, state)
+    assert.equal(canRetry(retryable), true, state)
+    assert.deepEqual(allowedTaskActions(retryable), ['retry'], state)
+    assert.equal(taskOf(retryable).canRetry, true, state)
+  }
+  for (const state of pendingConfirmationStates) {
+    assert.equal(retryBlocker(row({ execution: { state } })), 'pending_confirmation')
+    assert.equal(canRetry(row({ execution: { state } })), false)
+  }
+  for (const state of ['Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing']) {
+    assert.equal(retryBlocker(row({ execution: { state } })), 'unsettled', state)
+    assert.equal(canRetry(row({ execution: { state } })), false, state)
+  }
+  const delivered = row({ execution: { state: 'Succeeded' } })
+  assert.equal(retryBlocker(delivered), 'not_retryable')
+  assert.equal(canRetry(delivered), false)
+  assert.deepEqual(allowedTaskActions(delivered), [])
+  assert.equal(taskOf(row({ execution: { state: 'Failed', attemptNo: 2 } })).attemptNo, 2)
+})
+
 test('execution projection maps states, failure phases and connection states deterministically', () => {
   assert.equal(taskResultForExecution('Queued'), 'pending')
   assert.equal(taskResultForExecution('Finalizing'), 'pending')
@@ -127,7 +152,7 @@ test('Task domain object owns receipt projection and continuation behavior', () 
   assert.equal(queued.canCancelBeforeSend, true)
   assert.deepEqual(queued.receipt(deliveries), {
     task_id: 'T-1', agent_version_id: 'V-1', session_id: 'S-1', turn_id: 'U-1', turn_no: 1,
-    execution_id: 'E-1', revision: 3, execution_state: 'Queued', task_result: 'pending',
+    execution_id: 'E-1', attempt_no: 1, revision: 3, execution_state: 'Queued', task_result: 'pending',
     connection_state: 'not_started', approval_summary: [], delivery_items: deliveries,
     allowed_actions: ['cancel'], diagnostic_id: 'D-1', event_cursor: { sequence: 4, event_id: 'EV-1' },
   })

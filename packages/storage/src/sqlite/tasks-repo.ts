@@ -36,15 +36,21 @@ const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sendi
 const currentTurnNo = sql<number>`(select max(${latestTurn.turnNo}) from ${turns} as ${sql.identifier('latest_turn')}
   where ${latestTurn.taskId} = ${tasks.id})`
 
+// A turn may own several attempts; projections read the latest attempt unless an execution id is named.
+const latestAttemptOfTurn = sql`(select max(attempt_history.attempt_no) from executions attempt_history
+  where attempt_history.turn_id = ${turns.id})`
+
 export function createTasksRepo(database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void): LocalTransaction['tasks'] {
-  function query() {
+  function query(anyAttempt = false) {
     return database().select({
       task: tasks, session: sessions, turn: turns, execution: executions, start: commands, eventId: events.id,
       specJson: spec.contentJson, contextJson: context.contentJson, environmentJson: environment.contentJson,
     }).from(tasks)
       .innerJoin(sessions, eq(sessions.taskId, tasks.id))
       .innerJoin(turns, eq(turns.sessionId, sessions.id))
-      .innerJoin(executions, eq(executions.turnId, turns.id))
+      .innerJoin(executions, anyAttempt
+        ? eq(executions.turnId, turns.id)
+        : and(eq(executions.turnId, turns.id), sql`${executions.attemptNo} = ${latestAttemptOfTurn}`))
       .innerJoin(commands, and(eq(commands.executionId, executions.id), eq(commands.kind, 'start')))
       .innerJoin(events, and(eq(events.sessionId, sessions.id), eq(events.sequence, sessions.lastSequence)))
       .innerJoin(spec, and(eq(spec.executionId, executions.id), eq(spec.kind, 'spec'), eq(spec.sequence, 1)))
@@ -78,7 +84,8 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
         ...item, taskId: task.id, executionId, minCount: 1, maxCount: 1,
       }))).run()
       db.insert(events).values({
-        id: eventId, sessionId, executionId, turnId, sequence: 1, taskRevision: 1, eventType: 'task.accepted', source: 'platform',
+        id: eventId, sessionId, executionId, turnId, attemptNo: 1, sequence: 1, taskRevision: 1,
+        eventType: 'task.accepted', source: 'platform',
         sourceKey: eventId, payloadJson: JSON.stringify({ execution_state: 'Queued' }), occurredAt: now, receivedAt: now,
       }).run()
       db.insert(commands).values({
@@ -130,7 +137,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       }))).run()
       db.insert(events).values({
         id: turn.eventId, sessionId: turn.sessionId, executionId: turn.execution.id, turnId: turn.turn.id,
-        sequence: turn.sequence, taskRevision: turn.revision, eventType: 'task.accepted', source: 'platform',
+        attemptNo: 1, sequence: turn.sequence, taskRevision: turn.revision, eventType: 'task.accepted', source: 'platform',
         sourceKey: turn.eventId, payloadJson: JSON.stringify({ execution_state: 'Queued' }), occurredAt: now, receivedAt: now,
       }).run()
       db.insert(commands).values({
@@ -147,12 +154,78 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       }
       markSessionEvent?.(turn.sessionId)
     },
+    acceptRetry(retry) {
+      const db = database()
+      const now = retry.execution.createdAt
+      // Compare-and-set on the task revision and session cursor keeps concurrent retries single-winner.
+      const projection = db.update(tasks).set({ revision: retry.revision, result: 'pending', updatedAt: now })
+        .where(and(eq(tasks.id, retry.taskId), eq(tasks.ownerId, retry.ownerId),
+          eq(tasks.revision, retry.expected.revision))).run()
+      const cursor = db.update(sessions).set({ lastSequence: retry.sequence })
+        .where(and(eq(sessions.id, retry.sessionId), eq(sessions.lastSequence, retry.expected.lastSequence))).run()
+      const turnProjection = db.update(turns).set({ status: 'pending' })
+        .where(and(eq(turns.id, retry.turnId), eq(turns.taskId, retry.taskId))).run()
+      if (projection.changes !== 1 || cursor.changes !== 1 || turnProjection.changes !== 1) {
+        throw new Error('Stale task retry')
+      }
+      db.insert(executions).values({
+        id: retry.execution.id, taskId: retry.taskId, sessionId: retry.sessionId, turnId: retry.turnId,
+        attemptNo: retry.execution.attemptNo, createdAt: now,
+      }).run()
+      // Snapshots and the delivery manifest belong to the attempt, so a retry copies them onto the
+      // new execution instead of rewriting the failed attempt's fixed records.
+      db.insert(snapshots).values(retry.snapshots.map(snapshot => ({
+        ...snapshot, executionId: retry.execution.id, capturedAt: now,
+      }))).run()
+      if (retry.deliveries.length) {
+        db.insert(deliveryItems).values(retry.deliveries.map(item => ({
+          ...item, taskId: retry.taskId, executionId: retry.execution.id, minCount: 1, maxCount: 1,
+        }))).run()
+      }
+      db.insert(events).values({
+        id: retry.eventId, sessionId: retry.sessionId, executionId: retry.execution.id, turnId: retry.turnId,
+        attemptNo: retry.execution.attemptNo, sequence: retry.sequence, taskRevision: retry.revision,
+        eventType: 'task.retried', source: 'platform', sourceKey: retry.eventId,
+        payloadJson: JSON.stringify({
+          attempt_no: retry.execution.attemptNo, previous_execution_id: retry.previousExecutionId,
+          execution_state: 'Queued',
+        }),
+        occurredAt: now, receivedAt: now,
+      }).run()
+      db.insert(commands).values({
+        id: retry.commandId, executionId: retry.execution.id, kind: 'start', dedupeKey: 'initial',
+        payloadJson: '{}', createdAt: now,
+      }).run()
+      markSessionEvent?.(retry.sessionId)
+    },
+    retrySources(executionId) {
+      const db = database()
+      const fixed = db.select({
+        kind: snapshots.kind, sequence: snapshots.sequence, schemaVersion: snapshots.schemaVersion,
+        contentJson: snapshots.contentJson, digest: snapshots.digest,
+      }).from(snapshots).where(eq(snapshots.executionId, executionId))
+        .orderBy(asc(snapshots.kind), asc(snapshots.sequence)).all()
+      // Reuse the latest environment snapshot (cooldown rows are environment snapshots too).
+      const environment = fixed.filter(snapshot => snapshot.kind === 'environment').at(-1)
+      const picked = fixed.filter(snapshot =>
+        (snapshot.kind === 'environment' ? snapshot === environment : snapshot.sequence === 1))
+      const manifest = db.select({
+        itemKey: deliveryItems.itemKey, required: deliveryItems.required, ruleJson: deliveryItems.ruleJson,
+      }).from(deliveryItems).where(eq(deliveryItems.executionId, executionId))
+        .orderBy(asc(deliveryItems.itemKey)).all()
+      return {
+        snapshots: picked.map(snapshot => ({ ...snapshot, kind: snapshot.kind as
+          'spec' | 'context' | 'policy' | 'environment' })),
+        deliveries: manifest,
+      }
+    },
     turns(taskId) {
       return database().select({
         id: turns.id, taskId: turns.taskId, sessionId: turns.sessionId, turnNo: turns.turnNo,
-        requestId: turns.requestId, status: turns.status, createdAt: turns.createdAt, executionId: executions.id,
+        requestId: turns.requestId, status: turns.status, createdAt: turns.createdAt,
+        executionId: executions.id, attemptNo: executions.attemptNo,
       }).from(turns)
-        .leftJoin(executions, and(eq(executions.turnId, turns.id), eq(executions.attemptNo, 1)))
+        .leftJoin(executions, and(eq(executions.turnId, turns.id), sql`${executions.attemptNo} = ${latestAttemptOfTurn}`))
         .where(eq(turns.taskId, taskId)).orderBy(asc(turns.turnNo)).all()
     },
     messages(sessionId, after = 0, limit = 100) {
@@ -180,7 +253,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
         .orderBy(asc(executions.createdAt), asc(executions.id)).all()
     },
     execution(executionId) {
-      return query().where(eq(executions.id, executionId)).get()
+      return query(true).where(eq(executions.id, executionId)).get()
     },
     eventSequence(sessionId, eventId) {
       return database().select({ sequence: events.sequence }).from(events)
@@ -220,9 +293,9 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
     timelineTurns(taskId) {
       return database().select({
         id: turns.id, turnNo: turns.turnNo, status: turns.status, createdAt: turns.createdAt,
-        executionId: executions.id, executionState: executions.state,
+        executionId: executions.id, attemptNo: executions.attemptNo, executionState: executions.state,
       }).from(turns)
-        .leftJoin(executions, and(eq(executions.turnId, turns.id), eq(executions.attemptNo, 1)))
+        .leftJoin(executions, and(eq(executions.turnId, turns.id), sql`${executions.attemptNo} = ${latestAttemptOfTurn}`))
         .where(eq(turns.taskId, taskId)).orderBy(asc(turns.turnNo)).all()
     },
     recordAssistantMessage(message) {
@@ -261,7 +334,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
           kind: 'event', task_revision: event.taskRevision,
           event: sessionEventSchema.parse({
             event_id: event.id, session_id: event.sessionId, execution_id: event.executionId, task_id: row.task.id,
-            turn_id: event.turnId, sequence: event.sequence, event_version: event.eventVersion,
+            turn_id: event.turnId, attempt_no: event.attemptNo, sequence: event.sequence, event_version: event.eventVersion,
             event_type: event.eventType, source: event.source,
             payload: JSON.parse(event.payloadJson), occurred_at: new Date(event.occurredAt).toISOString(),
             received_at: new Date(event.receivedAt).toISOString(),
@@ -273,7 +346,8 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       const sequence = row.session.lastSequence + 1
       const inserted = db.insert(events).values({
         id: event.id, sessionId: row.session.id, executionId: row.execution.id, turnId: row.execution.turnId,
-        sequence, taskRevision: row.task.revision, eventVersion: 1, eventType: event.type, source: 'adapter',
+        attemptNo: row.execution.attemptNo, sequence, taskRevision: row.task.revision, eventVersion: 1,
+        eventType: event.type, source: 'adapter',
         sourceKey: event.sourceKey, payloadJson: event.payloadJson, occurredAt: event.occurredAt, receivedAt: event.now,
       }).onConflictDoNothing({ target: [events.sessionId, events.source, events.sourceKey] }).run()
       if (inserted.changes !== 1) return false
@@ -315,7 +389,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       const latest = db.select({ executionId: executions.id }).from(executions)
         .innerJoin(turns, eq(turns.id, executions.turnId))
         .where(eq(executions.taskId, taskId))
-        .orderBy(desc(turns.turnNo), desc(executions.createdAt)).limit(1).get()
+        .orderBy(desc(turns.turnNo), desc(executions.attemptNo)).limit(1).get()
       if (!latest) return []
       const rows = db.select({ key: deliveryItems.itemKey, required: deliveryItems.required, status: deliveryItems.status })
         .from(deliveryItems).where(and(eq(deliveryItems.taskId, taskId), eq(deliveryItems.executionId, latest.executionId)))
@@ -338,9 +412,12 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       if (taskWrite.changes !== 1 || turnWrite.changes !== 1 || sessionWrite.changes !== 1) {
         throw new Error('Stale delivery completion')
       }
+      const attempt = db.select({ attemptNo: executions.attemptNo }).from(executions)
+        .where(eq(executions.id, executionId)).get()
+      if (!attempt) throw new Error('Missing delivery execution')
       db.insert(events).values({
-        id: eventId, sessionId, executionId, turnId, sequence, taskRevision: revision, eventVersion: 1,
-        eventType: 'delivery.updated', source: 'collector', sourceKey: eventId,
+        id: eventId, sessionId, executionId, turnId, attemptNo: attempt.attemptNo, sequence, taskRevision: revision,
+        eventVersion: 1, eventType: 'delivery.updated', source: 'collector', sourceKey: eventId,
         payloadJson: JSON.stringify({ item, artifact_ids: [artifactId] }), occurredAt: now, receivedAt: now,
       }).run()
       markSessionEvent?.(sessionId)
@@ -389,7 +466,9 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       const projection = db.update(tasks).set({ revision, result, updatedAt: now })
         .where(and(eq(tasks.id, task.id), eq(tasks.revision, task.revision))).run()
       const turnProjection = db.update(turns).set({ status: result })
-        .where(eq(turns.id, execution.turnId)).run()
+        .where(and(eq(turns.id, execution.turnId),
+          sql`${execution.attemptNo} = (select max(attempt_history.attempt_no) from executions attempt_history
+            where attempt_history.turn_id = ${execution.turnId})`)).run()
       const cursor = db.update(sessions).set({ lastSequence: sequence })
         .where(and(eq(sessions.id, session.id), eq(sessions.lastSequence, session.lastSequence))).run()
       if ([changed, projection, turnProjection, cursor].some(write => write.changes !== 1)) {
@@ -402,8 +481,8 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       }
       const transitionEvent = executionTransitionEvent(state)
       db.insert(events).values({
-        id: eventId, sessionId: session.id, executionId: execution.id, turnId: execution.turnId, sequence,
-        taskRevision: revision,
+        id: eventId, sessionId: session.id, executionId: execution.id, turnId: execution.turnId,
+        attemptNo: execution.attemptNo, sequence, taskRevision: revision,
         eventType: transitionEvent.eventType, source: transitionEvent.source, sourceKey: eventId,
         payloadJson: JSON.stringify(state === 'Finalizing' ? { outcome: change.evidence.outcome }
           : state === 'Succeeded' ? { item: change.item, artifact_ids: [change.artifactId] }

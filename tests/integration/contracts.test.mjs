@@ -2,15 +2,77 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
 import {
-  apiErrorSchema, submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema,
+  apiErrorSchema, retryTaskHttp, retryTaskReceiptSchema, submitTaskHttp, submitTaskRequestSchema,
+  submitTaskResponseSchema,
 } from '../../packages/contracts/dist/public/index.js'
+import { PlatformError } from '../../packages/platform-core/dist/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
 test('the default OpenAPI document includes only enabled routes', async t => {
   const app = await createHttpApp()
   t.after(() => app.close())
-  assert.deepEqual(Object.keys(app.swagger().paths), ['/health'])
+  // OpenAPI renders path parameters with braces while the contract keeps the Fastify :param form.
+  const retryOpenApiPath = retryTaskHttp.path.replace(':task_id', '{task_id}').replace(':turn_id', '{turn_id}')
+  assert.deepEqual(Object.keys(app.swagger().paths), ['/health', retryOpenApiPath])
+  assert.equal(app.swagger().paths[retryOpenApiPath].post.operationId, retryTaskHttp.operation.name)
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/tasks' })).statusCode, 404)
+  // Without a wired task service the registered retry route fails closed with a typed error.
+  const unconfigured = await app.inject({
+    method: retryTaskHttp.method, url: retryRouteUrl(fixtures.taskRetry.input),
+    headers: fixtures.taskRetryHttp.headers, payload: fixtures.taskRetry.input,
+  })
+  assert.equal(unconfigured.statusCode, 403)
+  assert.equal(apiErrorSchema.parse(unconfigured.json()).code, 'CAPABILITY_REQUIRED')
+})
+
+const retryRouteUrl = input => retryTaskHttp.path
+  .replace(':task_id', input.task_id).replace(':turn_id', input.turn_id)
+
+test('the tasks.retry HTTP route accepts 202 receipts and maps platform errors to statuses', async t => {
+  const { taskRetry, taskRetryHttp, taskRetryReceipt } = fixtures
+  const calls = []
+  const session = { actorId: 'U-1' }
+  const app = await createHttpApp(undefined, {
+    resolveSession: () => session,
+    retryTask: async (receivedSession, input, metadata) => {
+      calls.push({ session: receivedSession, input, metadata })
+      if (input.reason === 'conflict') throw new PlatformError('EXECUTION_NOT_RETRYABLE')
+      return taskRetryReceipt
+    },
+  })
+  t.after(() => app.close())
+  const url = retryRouteUrl(taskRetry.input)
+  const accepted = await app.inject({
+    method: taskRetryHttp.method, url, headers: taskRetryHttp.headers, payload: taskRetry.input,
+  })
+  assert.equal(accepted.statusCode, 202)
+  assert.deepEqual(retryTaskReceiptSchema.parse(accepted.json()), taskRetryReceipt)
+  assert.deepEqual(calls, [{
+    session, input: taskRetry.input,
+    metadata: { request_id: taskRetry.request_id, idempotency_key: taskRetry.idempotency_key },
+  }])
+
+  // The route validates the envelope, path selectors and strict body before reaching the service.
+  for (const [request, status, code] of [
+    [{ headers: { 'x-request-id': taskRetry.request_id }, payload: taskRetry.input }, 400, 'MALFORMED_REQUEST'],
+    [{ headers: taskRetryHttp.headers, payload: { ...taskRetry.input, owner_id: 'U-2' } }, 400, 'MALFORMED_REQUEST'],
+    [{ url: retryTaskHttp.path.replace(':turn_id', 'U-9').replace(':task_id', taskRetry.input.task_id),
+      headers: taskRetryHttp.headers, payload: taskRetry.input }, 400, 'MALFORMED_REQUEST'],
+    [{ headers: taskRetryHttp.headers, payload: { ...taskRetry.input, reason: 'conflict' } }, 409, 'EXECUTION_NOT_RETRYABLE'],
+  ]) {
+    const response = await app.inject({ method: taskRetryHttp.method, url, ...request })
+    assert.equal(response.statusCode, status)
+    assert.equal(apiErrorSchema.parse(response.json()).code, code)
+  }
+  assert.equal(calls.length, 2)
+
+  const noSession = await createHttpApp(undefined, { resolveSession: () => undefined, retryTask: async () => taskRetryReceipt })
+  t.after(() => noSession.close())
+  const denied = await noSession.inject({
+    method: taskRetryHttp.method, url, headers: taskRetryHttp.headers, payload: taskRetry.input,
+  })
+  assert.equal(denied.statusCode, 401)
+  assert.equal(apiErrorSchema.parse(denied.json()).code, 'SESSION_EXPIRED')
 })
 
 test('an isolated HTTP route and IPC envelopes agree on v1 acceptance and errors', async t => {

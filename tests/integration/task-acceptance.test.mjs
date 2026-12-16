@@ -972,3 +972,308 @@ test('reviews.create is wired through desktop dispatch and applies evidence-back
   assert.equal(row.created_at, env.now())
   assert.equal(JSON.parse(row.evidence_json).refs[0].id, eventId)
 })
+
+const terminalTaskResult = {
+  Failed: 'execution_failed', TimedOut: 'timed_out', Interrupted: 'interrupted',
+  Cancelled: 'cancelled', Succeeded: 'delivered',
+}
+
+// Simulate a settled attempt transition with its slot release and task revision bump.
+function fakeTerminal(sql, receipt, state = 'Failed', phase = 'execution') {
+  sql(db => db.transaction(() => {
+    const lease = db.prepare('SELECT id, claimed_at FROM leases WHERE execution_id = ? AND released_at IS NULL').get(receipt.execution_id)
+    if (lease) {
+      db.prepare('UPDATE leases SET released_at = claimed_at WHERE id = ?').run(lease.id)
+      db.prepare('UPDATE slot_holds SET released_at = ? WHERE lease_id = ?').run(lease.claimed_at, lease.id)
+    }
+    db.prepare('UPDATE executions SET state = ?, failure_phase = ?, finished_at = ?, revision = revision + 1 WHERE id = ?')
+      .run(state, state === 'Failed' ? phase : null, 1, receipt.execution_id)
+    db.prepare('UPDATE tasks SET result = ?, revision = revision + 1 WHERE id = ?')
+      .run(terminalTaskResult[state], receipt.task_id)
+    db.prepare('UPDATE turns SET status = ? WHERE id = ?').run(terminalTaskResult[state], receipt.turn_id)
+    db.prepare("UPDATE commands SET phase = 'settled' WHERE execution_id = ?").run(receipt.execution_id)
+  })())
+}
+
+function attemptRecords(sql, executionId) {
+  return sql(db => ({
+    execution: db.prepare('SELECT * FROM executions WHERE id = ?').get(executionId),
+    snapshots: db.prepare('SELECT * FROM snapshots WHERE execution_id = ? ORDER BY kind, sequence').all(executionId),
+    deliveries: db.prepare('SELECT * FROM delivery_items WHERE execution_id = ? ORDER BY item_key').all(executionId),
+    events: db.prepare('SELECT * FROM events WHERE execution_id = ? ORDER BY sequence').all(executionId),
+  }))
+}
+
+const retryInput = (view, extra = {}) => ({
+  task_id: view.task_id, turn_id: view.turn_id, execution_id: view.execution_id,
+  expected_revision: view.revision, ...extra,
+})
+
+test('same-turn retry queues a new attempt for each retryable terminal state and keeps the turn fixed', async t => {
+  for (const state of ['Failed', 'TimedOut', 'Interrupted', 'Cancelled']) {
+    await t.test(state, async t => {
+      const env = await fixture(t)
+      const host = env.open()
+      const input = await taskInput(host)
+      const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+      fakeTerminal(env.sql, first, state)
+      env.advance(10)
+      const before = (await host.call('tasks.get', { task_id: first.task_id })).data
+      assert.equal(before.execution_state, state)
+      assert.deepEqual(before.allowed_actions, ['retry'])
+      const old = attemptRecords(env.sql, first.execution_id)
+      const messagesBefore = env.sql(db => db.prepare('SELECT * FROM messages ORDER BY sequence').all())
+
+      const probes = env.lookups()
+      const response = await host.call('tasks.retry', retryInput(before, { reason: '  失败后重跑  ' }), metadata('retry-' + state))
+      assert.equal(response.ok, true, JSON.stringify(response.error))
+      const receipt = response.data
+      assert.equal(receipt.task_id, first.task_id)
+      assert.equal(receipt.session_id, first.session_id)
+      assert.equal(receipt.turn_id, first.turn_id)
+      assert.equal(receipt.turn_no, 1)
+      assert.notEqual(receipt.execution_id, first.execution_id)
+      assert.equal(receipt.attempt_no, 2)
+      assert.equal(receipt.agent_version_id, first.agent_version_id)
+      assert.equal(receipt.revision, before.revision + 1)
+      assert.equal(receipt.execution_state, 'Queued')
+      assert.equal(receipt.task_result, 'pending')
+      assert.equal(receipt.connection_state, 'not_started')
+      assert.deepEqual(receipt.allowed_actions, ['cancel'])
+      assert.deepEqual(receipt.delivery_items, [{ key: 'result', required: true, status: 'pending' }])
+      assert.equal(receipt.diagnostic_id, first.diagnostic_id)
+      assert.equal(receipt.event_cursor.sequence, before.event_cursor.sequence + 1)
+      assert.equal(env.lookups(), probes + 1)
+      assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
+
+      // The failed attempt's rows, events and manifest are byte-for-byte unchanged.
+      const after = attemptRecords(env.sql, first.execution_id)
+      assert.deepEqual(after, old)
+      const fresh = attemptRecords(env.sql, receipt.execution_id)
+      assert.equal(fresh.execution.turn_id, first.turn_id)
+      assert.equal(fresh.execution.task_id, first.task_id)
+      assert.equal(fresh.execution.session_id, first.session_id)
+      assert.equal(fresh.execution.attempt_no, 2)
+      assert.equal(fresh.execution.state, 'Queued')
+      assert.equal(fresh.snapshots.length, 4)
+      for (const snapshot of fresh.snapshots) {
+        const original = old.snapshots.find(row => row.kind === snapshot.kind)
+        assert.equal(snapshot.content_json, original.content_json)
+        assert.equal(snapshot.digest, original.digest)
+        assert.equal(snapshot.schema_version, original.schema_version)
+        assert.equal(snapshot.sequence, original.sequence)
+        assert.notEqual(snapshot.id, original.id)
+      }
+      assert.deepEqual(fresh.deliveries.map(row => ({
+        item_key: row.item_key, required: row.required, status: row.status, rule_json: row.rule_json,
+      })), old.deliveries.map(row => ({
+        item_key: row.item_key, required: row.required, status: row.status, rule_json: row.rule_json,
+      })))
+      assert.equal(fresh.events.length, 1)
+      assert.equal(fresh.events[0].event_type, 'task.retried')
+      assert.equal(fresh.events[0].attempt_no, 2)
+      assert.equal(fresh.events[0].turn_id, first.turn_id)
+      assert.equal(fresh.events[0].sequence, receipt.event_cursor.sequence)
+      assert.deepEqual(JSON.parse(fresh.events[0].payload_json), {
+        attempt_no: 2, previous_execution_id: first.execution_id, execution_state: 'Queued',
+      })
+      assert.deepEqual(env.sql(db => db.prepare('SELECT kind, phase FROM commands WHERE execution_id = ?').get(receipt.execution_id)),
+        { kind: 'start', phase: 'pending' })
+      assert.deepEqual(env.sql(db => db.prepare('SELECT * FROM messages ORDER BY sequence').all()), messagesBefore)
+      assert.deepEqual(env.sql(db => db.prepare('SELECT status FROM turns WHERE id = ?').get(first.turn_id)), { status: 'pending' })
+      assert.deepEqual(env.sql(db => db.prepare('SELECT * FROM requests WHERE operation = ?').get('tasks.retry')).request_hash,
+        hash(JSON.stringify([receipt.task_id, receipt.turn_id, first.execution_id, before.revision, '失败后重跑'])))
+
+      const view = (await host.call('tasks.get', { task_id: first.task_id })).data
+      assert.equal(view.execution_id, receipt.execution_id)
+      assert.equal(view.attempt_no, 2)
+      assert.equal(view.execution_state, 'Queued')
+      assert.equal(view.revision, receipt.revision)
+      assert.deepEqual(view.turn_summaries, [{
+        turn_id: first.turn_id, turn_no: 1, status: 'pending', execution_id: receipt.execution_id,
+        attempt_no: 2, created_at: view.turn_summaries[0].created_at,
+      }])
+      assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.retry', idempotency_key: 'retry-' + state })).data,
+        { status: 'found', resource: {
+          operation: 'tasks.retry', task_id: first.task_id, turn_id: first.turn_id, execution_id: receipt.execution_id,
+        } })
+
+      // The copied context snapshot lets the existing scheduler dispatch the new attempt without reassembly.
+      const sink = receiver()
+      await host.queue.dispatchNext(host.session, sink)
+      assert.equal(sink.sent.length, 1)
+      assert.equal(sink.sent[0].execution_id, receipt.execution_id)
+      assert.equal(sink.sent[0].plan.goal, input.goal)
+      assert.equal(sink.sent[0].plan.context?.schema_version, 2)
+    })
+  }
+})
+
+test('retry rejects unsettled, pending-confirmation, delivered and stale targets without writes', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+  const setState = state => env.sql(db => db.transaction(() => {
+    db.prepare('UPDATE executions SET state = ?, failure_phase = NULL WHERE id = ?').run(state, first.execution_id)
+    db.prepare("UPDATE tasks SET result = 'pending', revision = revision + 1 WHERE id = ?").run(first.task_id)
+  })())
+  const view = async () => (await host.call('tasks.get', { task_id: first.task_id })).data
+  const assertZeroWrites = () => assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+
+  for (const state of ['Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing']) {
+    setState(state)
+    const current = await view()
+    const probes = env.lookups()
+    const response = await host.call('tasks.retry', retryInput(current), metadata('unsettled-' + state))
+    assert.equal(response.error.code, 'TURN_NOT_SETTLED', state)
+    assert.equal(env.lookups(), probes)
+    assertZeroWrites()
+  }
+  for (const state of ['Unknown', 'NeedsAttention']) {
+    setState(state)
+    const current = await view()
+    const probes = env.lookups()
+    const response = await host.call('tasks.retry', retryInput(current), metadata('pending-' + state))
+    assert.equal(response.error.code, 'TURN_AWAITING_CONFIRMATION', state)
+    assert.equal(env.lookups(), probes)
+    assertZeroWrites()
+  }
+  setState('Succeeded')
+  const delivered = await view()
+  const probes = env.lookups()
+  assert.equal((await host.call('tasks.retry', retryInput(delivered), metadata('delivered'))).error.code, 'EXECUTION_NOT_RETRYABLE')
+  assert.equal(env.lookups(), probes)
+  assertZeroWrites()
+
+  fakeTerminal(env.sql, first, 'Failed')
+  const failed = await view()
+  assert.deepEqual(failed.allowed_actions, ['retry'])
+  for (const [forged, code] of [
+    [{ ...retryInput(failed), owner_id: host.session.actorId }, 'MALFORMED_REQUEST'],
+    [{ ...retryInput(failed), session_id: first.session_id }, 'MALFORMED_REQUEST'],
+    [{ ...retryInput(failed), expected_revision: 0 }, 'MALFORMED_REQUEST'],
+    [{ ...retryInput(failed), reason: '   ' }, 'MALFORMED_REQUEST'],
+    [{ ...retryInput(failed), expected_revision: failed.revision - 1 }, 'REVISION_CONFLICT'],
+    [{ ...retryInput(failed), turn_id: randomUUID() }, 'REVISION_CONFLICT'],
+    [{ ...retryInput(failed), execution_id: randomUUID() }, 'RESOURCE_NOT_FOUND'],
+    [{ ...retryInput(failed), task_id: randomUUID() }, 'RESOURCE_NOT_FOUND'],
+  ]) {
+    const response = await host.call('tasks.retry', forged, metadata('rejected-' + code + '-' + Math.random()))
+    assert.equal(response.error.code, code, JSON.stringify(forged))
+  }
+  assert.equal(env.lookups(), probes)
+  assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+
+  // A failed probe never writes an accepted retry; the same key can succeed once access recovers.
+  env.useProbe(async () => ({ runtime: { status: 'ready', version: '1.10.0' }, gateway: { status: 'unavailable', routes: [] } }))
+  const unavailable = await host.call('tasks.retry', retryInput(failed), metadata('probe-down'))
+  assert.equal(unavailable.error.code, 'MODEL_ACCESS_RESTRICTED')
+  assert.deepEqual(env.counts(), [1, 1, 1, 1, 4, 1, 1, 1])
+  env.useProbe(async () => catalogReady)
+  const accepted = await host.call('tasks.retry', retryInput(failed), metadata('probe-down'))
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.error))
+  assert.equal(accepted.data.attempt_no, 2)
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
+
+  // Once a new attempt is current, the old execution id and revision are stale for retries and stops.
+  const next = (await host.call('tasks.get', { task_id: first.task_id })).data
+  assert.equal((await host.call('tasks.retry', retryInput(failed), metadata('old-exec'))).error.code, 'REVISION_CONFLICT')
+  assert.equal((await host.call('tasks.retry', { ...retryInput(next), execution_id: first.execution_id }, metadata('stale-exec'))).error.code,
+    'EXECUTION_MISMATCH')
+  assert.equal((await host.call('tasks.retry', { ...retryInput(next), expected_revision: failed.revision }, metadata('old-rev'))).error.code,
+    'REVISION_CONFLICT')
+  const stopped = await host.call('tasks.cancel', {
+    task_id: first.task_id, execution_id: first.execution_id, expected_revision: next.revision,
+  }, metadata('old-stop'))
+  assert.equal(stopped.error.code, 'EXECUTION_MISMATCH')
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
+
+  // Cross-principal retries cannot see or rerun the task.
+  const secondActor = randomUUID()
+  env.sql(db => db.transaction(() => {
+    const account = db.prepare('SELECT credential_ref FROM users LIMIT 1').get()
+    db.prepare(`INSERT INTO users (id, login_name, display_name, credential_ref, status, auth_version, revision, created_at)
+      VALUES (?, 'second', '第二用户', ?, 'active', 1, 1, ?)`)
+      .run(secondActor, account.credential_ref, Date.UTC(2026, 11, 15))
+    db.prepare('INSERT INTO user_roles (user_id, role, assigned_by, assigned_at) VALUES (?, ?, ?, ?)')
+      .run(secondActor, 'Member', secondActor, Date.UTC(2026, 11, 15))
+    db.prepare('UPDATE platform_state SET first_admin_id = ?').run(secondActor)
+  })())
+  const secondSession = host.authenticate()
+  assert.ok(secondSession)
+  const cross = await host.call('tasks.retry', retryInput(next), metadata('cross-principal'), secondSession)
+  assert.equal(cross.error.code, 'RESOURCE_NOT_FOUND')
+})
+
+test('concurrent retries accept one attempt, share same-key receipts and reconcile lost receipts', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const secondHost = env.open()
+  const input = await taskInput(host)
+  const first = (await host.call('tasks.submit', input, metadata('submit'))).data
+  fakeTerminal(env.sql, first, 'TimedOut')
+  env.advance(10)
+  const view = (await host.call('tasks.get', { task_id: first.task_id })).data
+
+  // Different keys racing on one revision: one attempt wins, the other sees a stale revision.
+  const [left, right] = await Promise.all([
+    host.call('tasks.retry', retryInput(view), metadata('race-a')),
+    secondHost.call('tasks.retry', retryInput(view), metadata('race-b')),
+  ])
+  const outcomes = [left, right]
+  assert.equal(outcomes.filter(outcome => outcome.ok).length, 1)
+  const winner = outcomes.find(outcome => outcome.ok).data
+  const loser = outcomes.find(outcome => !outcome.ok)
+  assert.equal(loser.error.code, 'REVISION_CONFLICT')
+  assert.equal(winner.attempt_no, 2)
+  assert.deepEqual(env.counts(), [2, 1, 1, 2, 8, 2, 2, 2])
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM executions WHERE turn_id = ?').get(first.turn_id)).n, 2)
+
+  // Same key racing: both callers share the single queued attempt.
+  const same = await host.call('tasks.submit', input, metadata('submit-2'))
+  assert.equal(same.ok, true)
+  fakeTerminal(env.sql, same.data, 'Interrupted')
+  env.advance(10)
+  const secondView = (await host.call('tasks.get', { task_id: same.data.task_id })).data
+  const [sharedA, sharedB] = await Promise.all([
+    host.call('tasks.retry', retryInput(secondView), metadata('shared-key')),
+    secondHost.call('tasks.retry', retryInput(secondView), metadata('shared-key')),
+  ])
+  assert.equal(sharedA.ok, true, JSON.stringify(sharedA.error))
+  assert.equal(sharedB.ok, true, JSON.stringify(sharedB.error))
+  assert.deepEqual(sharedA.data, sharedB.data)
+  assert.equal(sharedA.data.attempt_no, 2)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM executions WHERE turn_id = ?').get(secondView.turn_id)).n, 2)
+
+  // Replays return the original receipt without probing and reject a different body for the same key.
+  env.useProbe(async () => { assert.fail('Replays must not probe') })
+  const probes = env.lookups()
+  assert.deepEqual((await host.call('tasks.retry', retryInput(view), metadata('race-a'))).data, winner)
+  assert.deepEqual((await host.call('tasks.retry', retryInput(secondView), metadata('shared-key'))).data, sharedA.data)
+  assert.equal(env.lookups(), probes)
+  assert.equal((await host.call('tasks.retry', retryInput(view, { reason: '不同内容' }), metadata('race-a'))).error.code,
+    'KEY_CONFLICT')
+  assert.deepEqual((await host.call('requests.lookup', { operation: 'tasks.retry', idempotency_key: 'shared-key' })).data,
+    { status: 'found', resource: {
+      operation: 'tasks.retry', task_id: secondView.task_id, turn_id: secondView.turn_id,
+      execution_id: sharedA.data.execution_id,
+    } })
+
+  // A storage failure at the last step rolls back the whole retry graph so the same key can be retried.
+  env.useProbe(async () => catalogReady)
+  const third = (await host.call('tasks.submit', input, metadata('submit-3'))).data
+  fakeTerminal(env.sql, third, 'Cancelled')
+  env.advance(10)
+  const thirdView = (await host.call('tasks.get', { task_id: third.task_id })).data
+  const beforeFailure = env.counts()
+  env.sql(db => db.exec("CREATE TRIGGER reject_retry_start BEFORE INSERT ON commands BEGIN SELECT RAISE(ABORT, 'private data'); END"))
+  const rolled = await host.call('tasks.retry', retryInput(thirdView), metadata('rollback-retry'))
+  assert.equal(rolled.error.code, 'INTERNAL_ERROR')
+  assert.doesNotMatch(JSON.stringify(rolled), /private data/)
+  assert.deepEqual(env.counts(), beforeFailure)
+  env.sql(db => db.exec('DROP TRIGGER reject_retry_start'))
+  const recovered = await host.call('tasks.retry', retryInput(thirdView), metadata('rollback-retry'))
+  assert.equal(recovered.ok, true, JSON.stringify(recovered.error))
+  assert.equal(recovered.data.attempt_no, 2)
+})

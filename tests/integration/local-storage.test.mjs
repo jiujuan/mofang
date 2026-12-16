@@ -121,7 +121,7 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 2)
-  assert.equal(count(db, '__drizzle_migrations'), 10)
+  assert.equal(count(db, '__drizzle_migrations'), 11)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
   assert.equal(tables.length, 30)
@@ -288,7 +288,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 10)
+  assert.equal(count(db, '__drizzle_migrations'), 11)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -363,7 +363,7 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 10)
+  assert.equal(count(upgraded, '__drizzle_migrations'), 11)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
@@ -396,7 +396,8 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
     .all().map(row => row.name))
   for (const name of [
     'turns_by_task', 'turns_session_id_turn_no_unique', 'messages_by_session', 'input_usage',
-    'execution_queue', 'executions_turn_id_attempt_no_unique', 'one_live_lease', 'stale_leases', 'occupied_slot',
+    'execution_queue', 'executions_turn_id_attempt_no_unique', 'one_active_attempt', 'one_live_lease',
+    'stale_leases', 'occupied_slot',
     'one_fixed_snapshot', 'tasks_recent', 'events_session_id_sequence_unique',
   ]) assert.equal(indexes.has(name), true, name)
   assert.equal(indexes.has('one_occupied_execution_slot'), false)
@@ -653,4 +654,56 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
     [['message-4', 4]])
   assert.equal(count(db, 'turn_inputs'), 3)
   assert.deepEqual(db.pragma('foreign_key_check'), [])
+})
+
+test('retry schema allows later attempts while keeping one active attempt per turn and event attempt numbers', async t => {
+  const { setup, connect } = await profile(t)
+  const { storage } = setup()
+  storage.close()
+  const db = connect()
+  const unique = { code: 'SQLITE_CONSTRAINT_UNIQUE' }
+  const check = { code: 'SQLITE_CONSTRAINT_CHECK' }
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U', 'owner', 'Owner', 'cred', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W', 'U', '空间', 1, 1, 1);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A', 'U', 'draft', 1);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV', 'A', 1, 'Pi', '{}', '{}', 'digest', 'U', 1);
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ', 'U', 'tasks.submit', 'key', 'hash', 'T', '{}', 1);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, result, diagnostic_id,
+      revision, accepted_at, updated_at)
+      VALUES ('T', 'REQ', 'U', 'W', 'AV', '目标', 'pending', 'DIAG', 1, 1, 1);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at) VALUES ('S', 'T', 1, 1, 1);
+    INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+      VALUES ('U1', 'T', 'S', 1, 'REQ', 'pending', 1);
+  `)
+  const insertExecution = (id, attemptNo, state, failurePhase = null) => db.prepare(`INSERT INTO executions
+    (id, task_id, session_id, turn_id, attempt_no, state, failure_phase, created_at)
+    VALUES (?, 'T', 'S', 'U1', ?, ?, ?, 1)`).run(id, attemptNo, state, failurePhase)
+  insertExecution('E1', 1, 'Queued')
+  // One turn may not hold two unsettled attempts, and attempt numbers stay unique and positive.
+  assert.throws(() => insertExecution('E2', 2, 'Queued'), unique)
+  assert.throws(() => insertExecution('E0', 0, 'Queued'), check)
+  db.prepare("UPDATE executions SET state = 'Failed', failure_phase = 'execution' WHERE id = 'E1'").run()
+  insertExecution('E2', 2, 'Queued')
+  assert.throws(() => insertExecution('E2-dup', 2, 'Queued'), unique)
+  assert.throws(() => insertExecution('E3', 3, 'Running'), unique)
+  db.prepare("UPDATE executions SET state = 'Cancelled' WHERE id = 'E2'").run()
+  insertExecution('E3', 3, 'Running')
+  assert.equal(count(db, 'executions'), 3)
+  assert.equal(db.prepare("SELECT max(attempt_no) AS n FROM executions WHERE turn_id = 'U1'").get().n, 3)
+
+  const insertEvent = db.prepare(`INSERT INTO events (id, session_id, execution_id, turn_id, sequence, task_revision,
+    event_type, source, source_key, payload_json, occurred_at, received_at)
+    VALUES (?, 'S', ?, 'U1', ?, 1, 'execution.state_changed', 'platform', ?, '{}', 1, 1)`)
+  insertEvent.run('EV1', 'E1', 1, 'EV1')
+  insertEvent.run('EV2', 'E2', 2, 'EV2')
+  assert.equal(db.prepare("SELECT attempt_no FROM events WHERE id = 'EV1'").get().attempt_no, 1)
+  assert.equal(db.prepare("SELECT attempt_no FROM events WHERE id = 'EV2'").get().attempt_no, 1)
+  db.prepare("UPDATE events SET attempt_no = 3 WHERE id = 'EV2'").run()
+  assert.equal(db.prepare("SELECT attempt_no FROM events WHERE id = 'EV2'").get().attempt_no, 3)
+  db.close()
 })

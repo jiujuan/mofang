@@ -14,6 +14,7 @@ const eventBaseSchema = z.object({
   task_id: idSchema,
   turn_id: idSchema.optional(),
   execution_id: idSchema,
+  attempt_no: z.int().positive().optional(),
   sequence: eventSequenceSchema,
   source: z.enum(['adapter', 'platform', 'collector']),
   occurred_at: timestampSchema,
@@ -28,6 +29,15 @@ export const sessionEventSchema = z.discriminatedUnion('event_type', [
   eventBaseSchema.extend({
     event_type: z.literal('execution.state_changed'),
     payload: z.object({ execution_state: executionStateSchema, task_result: taskResultSchema }),
+  }),
+  // A failed turn was retried: the turn stays fixed while a new attempt (execution) is queued.
+  eventBaseSchema.extend({
+    event_type: z.literal('task.retried'),
+    payload: z.object({
+      attempt_no: z.int().positive(),
+      previous_execution_id: idSchema,
+      execution_state: z.literal('Queued'),
+    }),
   }),
   eventBaseSchema.extend({
     event_type: z.literal('runtime.finished'),
@@ -180,6 +190,7 @@ export const turnTimelineSchema = z.strictObject({
   turn_no: z.int().positive(),
   status: taskResultSchema,
   execution_id: idSchema.nullable(),
+  attempt_no: z.int().positive().optional(),
   execution_state: executionStateSchema.nullable(),
   created_at: timestampSchema,
   messages: z.array(timelineMessageSchema),

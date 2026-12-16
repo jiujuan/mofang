@@ -7,6 +7,7 @@ export const events = sqliteTable('events', {
   sessionId: text('session_id').notNull(),
   executionId: text('execution_id').notNull(),
   turnId: text('turn_id').notNull(),
+  attemptNo: integer('attempt_no').notNull().default(1),
   sequence: integer('sequence').notNull(),
   taskRevision: integer('task_revision').notNull(),
   eventVersion: integer('event_version').notNull().default(1),

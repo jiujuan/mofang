@@ -125,6 +125,11 @@ test('request lookup exposes only resources for allowed idempotent commands', ()
   const continuationResource = { operation: 'tasks.continue', task_id: 'T-17', turn_id: 'U-2', execution_id: 'E-2' }
   const continuationOutput = { status: 'found', resource: continuationResource }
   assert.deepEqual(api.lookupRequestOperation.output.parse(continuationOutput), continuationOutput)
+  const retryLookup = { operation: 'tasks.retry', idempotency_key: 'retry-17-1' }
+  assert.deepEqual(api.lookupRequestOperation.input.parse(retryLookup), retryLookup)
+  const retryResource = { operation: 'tasks.retry', task_id: 'T-17', turn_id: 'U-2', execution_id: 'E-19' }
+  assert.deepEqual(api.lookupRequestOperation.output.parse({ status: 'found', resource: retryResource }),
+    { status: 'found', resource: retryResource })
   for (const field of ['turn_id', 'execution_id']) {
     const resource = { ...continuationResource }
     delete resource[field]

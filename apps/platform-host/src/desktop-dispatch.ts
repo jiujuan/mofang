@@ -3,7 +3,7 @@ import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation,
-  continueTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
+  continueTaskOperation, retryTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
   sessionMessagesOperation, taskTimelineOperation, createReviewOperation,
   publishAgentOperation, getAgentOperation, listAgentVersionsOperation, uploadInputsOperation,
   retryDeliveryOperation, artifactProvenanceOperation,
@@ -56,7 +56,7 @@ export function createDesktopDispatch(
     register(renameWorkspaceOperation, platform.renameWorkspace),
     register(lookupRequestOperation, (session, input) =>
       tasks && (input.operation === submitTaskOperation.name || input.operation === cancelTaskOperation.name ||
-        input.operation === continueTaskOperation.name)
+        input.operation === continueTaskOperation.name || input.operation === retryTaskOperation.name)
         ? tasks.lookupTaskRequest(session, input) : platform.lookupRequest(session, input)),
     ...(inputs ? [register(uploadInputsOperation, inputs.uploadInputs)] : []),
     ...(catalog ? [register(listAgentsOperation, catalog.listAgents),
@@ -73,6 +73,7 @@ export function createDesktopDispatch(
     ] : []),
     ...(tasks ? [
       register(submitTaskOperation, tasks.submitTask), register(continueTaskOperation, tasks.continueTask),
+      register(retryTaskOperation, tasks.retryTask),
       register(listTasksOperation, tasks.listTasks),
       register(recentTasksOperation, tasks.listRecentTasks),
       register(getTaskOperation, tasks.getTask), register(cancelTaskOperation, tasks.cancelTask),

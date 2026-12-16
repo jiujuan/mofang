@@ -31,6 +31,7 @@ export function turnSummaries(turns: TurnRecord[]): TurnSummary[] {
     turn_no: turn.turnNo,
     status: turn.status as TurnSummary['status'],
     execution_id: turn.executionId,
+    ...(turn.attemptNo === null ? {} : { attempt_no: turn.attemptNo }),
     created_at: new Date(turn.createdAt).toISOString(),
   }))
 }

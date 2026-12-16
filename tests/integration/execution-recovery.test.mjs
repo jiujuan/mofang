@@ -967,3 +967,138 @@ test('Pi runtime reports persist native session bindings without changing task I
   assert.equal(host.storage.transaction(tx => tx.context.bindingByNative('pi', 'pi-session-native-1').executionId),
     start.execution_id)
 })
+
+test('retried attempts survive restart while late old evidence, old stops and bindings stay isolated', async t => {
+  const env = await setup(t)
+  let host = env.open()
+  const task = await host.submit('同轮重跑隔离')
+  await host.advance()
+  const start1 = env.outgoing.find(command => command.command === 'start' && command.execution_id === task.execution_id)
+  assert.ok(start1)
+  host.report(start1, { state: 'running' }, 'run-old', { native_session_id: 'pi-session-old' })
+  const stopKey = metadata('stop-old')
+  const stopRequest = host.get(task)
+  const stopping = host.stop(stopRequest, stopKey)
+  assert.equal(stopping.execution_state, 'Interrupting')
+  await host.advance()
+  const interrupt1 = env.outgoing.find(command => command.command === 'interrupt' && command.execution_id === task.execution_id)
+  assert.ok(interrupt1)
+  host.report(interrupt1, { state: 'finished', evidence: {
+    evidence: 'settled_aborted', outcome: 'interrupted', interrupt_command_id: interrupt1.command_id,
+  } })
+  const failed = host.get(task)
+  assert.equal(failed.execution_state, 'Interrupted')
+  assert.deepEqual(failed.allowed_actions, ['retry'])
+  const oldRows = env.sql(db => ({
+    events: db.prepare('SELECT * FROM events WHERE execution_id = ? ORDER BY sequence').all(task.execution_id),
+    commands: db.prepare('SELECT * FROM commands WHERE execution_id = ? ORDER BY id').all(task.execution_id),
+    receipts: db.prepare('SELECT * FROM receipts WHERE execution_id = ? ORDER BY id').all(task.execution_id),
+    bindings: db.prepare('SELECT * FROM runtime_session_bindings WHERE execution_id = ?').all(task.execution_id),
+    snapshots: db.prepare('SELECT * FROM snapshots WHERE execution_id = ? ORDER BY kind').all(task.execution_id),
+  }))
+  assert.equal(oldRows.bindings.length, 1)
+  assert.equal(oldRows.bindings[0].native_session_id, 'pi-session-old')
+
+  env.elapse(10)
+  const retried = await host.api.retryTask(host.session, {
+    task_id: task.task_id, turn_id: task.turn_id, execution_id: task.execution_id,
+    expected_revision: failed.revision,
+  }, metadata('retry-1'))
+  assert.equal(retried.attempt_no, 2)
+  assert.notEqual(retried.execution_id, task.execution_id)
+  assert.equal(retried.turn_id, task.turn_id)
+  assert.equal(retried.session_id, task.session_id)
+  assert.equal(retried.execution_state, 'Queued')
+
+  // Restart from disk: only the queued new attempt is dispatched; old rows remain unchanged.
+  const outgoingBefore = env.outgoing.length
+  host.storage.close()
+  host = env.open()
+  await host.advance()
+  const freshCommands = env.outgoing.slice(outgoingBefore)
+  assert.deepEqual(freshCommands.map(command => [command.command, command.execution_id]), [['start', retried.execution_id]])
+  const start2 = freshCommands[0]
+  assert.equal(start2.plan.goal, '同轮重跑隔离')
+  assert.equal(start2.plan.context?.schema_version, 2)
+  assert.equal(host.get(task).execution_id, retried.execution_id)
+  assert.equal(host.get(task).execution_state, 'Starting')
+  assert.equal(host.get(task).attempt_no, 2)
+  assert.deepEqual(env.sql(db => ({
+    events: db.prepare('SELECT * FROM events WHERE execution_id = ? ORDER BY sequence').all(task.execution_id),
+    commands: db.prepare('SELECT * FROM commands WHERE execution_id = ? ORDER BY id').all(task.execution_id),
+    receipts: db.prepare('SELECT * FROM receipts WHERE execution_id = ? ORDER BY id').all(task.execution_id),
+    bindings: db.prepare('SELECT * FROM runtime_session_bindings WHERE execution_id = ?').all(task.execution_id),
+    snapshots: db.prepare('SELECT * FROM snapshots WHERE execution_id = ? ORDER BY kind').all(task.execution_id),
+  })), oldRows)
+
+  // The new attempt binds its own native session and never reuses the old thread.
+  host.report(start2, { state: 'running' }, 'run-new', { native_session_id: 'pi-session-new' })
+  const bindings = env.sql(db => db.prepare('SELECT execution_id, native_session_id, ended_at FROM runtime_session_bindings ORDER BY native_session_id').all())
+  assert.deepEqual(bindings, [
+    { execution_id: retried.execution_id, native_session_id: 'pi-session-new', ended_at: null },
+    { execution_id: task.execution_id, native_session_id: 'pi-session-old', ended_at: null },
+  ])
+  assert.equal(host.get(task).execution_state, 'Running')
+
+  // Late evidence, progress and replies from the old attempt are ignored by execution generation.
+  const countBeforeLate = env.sql(db => db.prepare('SELECT count(*) AS n FROM events').get().n)
+  const receiptBeforeLate = env.sql(db => db.prepare('SELECT count(*) AS n FROM receipts').get().n)
+  host.report(start1, { state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'owned_process_exited', exit_code: 1, signal: null,
+  } }, 'late-old-report')
+  host.execution.receive({
+    kind: 'worker.progress', version: 1, generation: start1.generation, command_id: start1.command_id,
+    execution_id: task.execution_id, revision: start1.revision, channel: 'answer', delta: '迟到输出',
+    source_key: 'late-old-progress', occurred_at: new Date(env.now()).toISOString(),
+  })
+  host.execution.receive({
+    kind: 'worker.response', version: 1, generation: start1.generation, command_id: start1.command_id,
+    command: 'start', execution_id: task.execution_id, revision: start1.revision, ok: true,
+  })
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM events').get().n), countBeforeLate)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM receipts').get().n), receiptBeforeLate)
+  assert.equal(host.get(task).execution_state, 'Running')
+  assert.equal(host.get(task).execution_id, retried.execution_id)
+
+  // Replaying the old stop intent reports the old attempt and never touches the new one.
+  const replayedStop = host.stop(stopRequest, stopKey)
+  assert.equal(replayedStop.execution_id, task.execution_id)
+  assert.equal(replayedStop.execution_state, 'Interrupted')
+  assert.equal(replayedStop.confirmed_stopped, true)
+  assert.equal(env.sql(db => db.prepare(
+    "SELECT count(*) AS n FROM commands WHERE execution_id = ? AND kind = 'interrupt'").get(retried.execution_id).n), 0)
+  assert.throws(() => host.stop({ ...failed, task_id: task.task_id, execution_id: task.execution_id,
+    revision: host.get(task).revision }, metadata('stop-old-direct')), { code: 'EXECUTION_MISMATCH' })
+
+  // Stopping the new attempt creates its own interrupt command bound to the new execution.
+  const current = host.get(task)
+  const stopNew = host.stop(current, metadata('stop-new'))
+  assert.equal(stopNew.execution_id, retried.execution_id)
+  assert.equal(stopNew.execution_state, 'Interrupting')
+  await host.advance()
+  const interrupt2 = env.outgoing.find(command => command.command === 'interrupt' && command.execution_id === retried.execution_id)
+  assert.ok(interrupt2)
+  assert.equal(interrupt2.command_id, stopNew.command_id)
+
+  // Timeline and session replay project both attempts under the same turn with their attempt numbers.
+  const timeline = host.timeline(task)
+  assert.equal(timeline.turns.length, 1)
+  const [turn] = timeline.turns
+  assert.equal(turn.turn_id, task.turn_id)
+  assert.equal(turn.attempt_no, 2)
+  assert.equal(turn.execution_id, retried.execution_id)
+  assert.equal(turn.execution_state, 'Interrupting')
+  assert.equal(turn.messages.length, 1)
+  const retriedFrame = turn.progress.find(frame => frame.event_type === 'task.retried')
+  assert.ok(retriedFrame)
+  assert.equal(retriedFrame.attempt_no, 2)
+  assert.equal(retriedFrame.execution_id, retried.execution_id)
+  assert.deepEqual(retriedFrame.payload, {
+    attempt_no: 2, previous_execution_id: task.execution_id, execution_state: 'Queued',
+  })
+  assert.ok(turn.progress.some(frame => frame.execution_id === task.execution_id && frame.attempt_no === 1))
+  assert.ok(turn.progress.some(frame => frame.execution_id === retried.execution_id && frame.attempt_no === 2))
+  const replay = host.events(task)
+  assert.ok(replay.frames.filter(frame => frame.kind === 'event').some(frame =>
+    frame.event.event_type === 'task.retried' && frame.event.attempt_no === 2))
+})

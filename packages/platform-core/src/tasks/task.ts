@@ -1,8 +1,8 @@
 import type { TaskReceipt, TaskView } from '@mofang/contracts/public'
 import type { TaskRecord } from './task-repo.js'
 import {
-  allowedTaskActions, canCancelBeforeSend, canContinue, continuationBlocker, isPendingConfirmationState,
-  isTerminalExecutionState, type ContinuationBlocker,
+  allowedTaskActions, canCancelBeforeSend, canContinue, canRetry, continuationBlocker, isPendingConfirmationState,
+  isTerminalExecutionState, retryBlocker, type ContinuationBlocker, type RetryBlocker,
 } from './task-policy.js'
 
 const terminalResults = {
@@ -51,11 +51,14 @@ export class Task {
   get turnNo() { return this.record.turn.turnNo }
   get execution() { return this.record.execution }
   get executionId() { return this.record.execution.id }
+  get attemptNo() { return this.record.execution.attemptNo }
   get executionState() { return this.record.execution.state as TaskReceipt['execution_state'] }
   get settled() { return isTerminalExecutionState(this.record.execution.state) }
   get needsConfirmation() { return isPendingConfirmationState(this.record.execution.state) }
   get blocker(): ContinuationBlocker | undefined { return continuationBlocker(this.record) }
   get continuable() { return canContinue(this.record) }
+  get retryBlocker(): RetryBlocker | undefined { return retryBlocker(this.record) }
+  get canRetry() { return canRetry(this.record) }
   get canCancelBeforeSend() { return canCancelBeforeSend(this.record) }
   get allowedActions() { return allowedTaskActions(this.record) }
   get connectionState() { return connectionStateForExecution(this.record.execution.state) }
@@ -66,7 +69,7 @@ export class Task {
   receipt(deliveryItems: TaskReceipt['delivery_items']): TaskReceipt {
     return {
       task_id: this.id, agent_version_id: this.agentVersionId, session_id: this.sessionId,
-      turn_id: this.turnId, turn_no: this.turnNo, execution_id: this.executionId,
+      turn_id: this.turnId, turn_no: this.turnNo, execution_id: this.executionId, attempt_no: this.attemptNo,
       revision: this.revision, execution_state: this.executionState,
       task_result: this.result, connection_state: this.connectionState,
       approval_summary: [], delivery_items: deliveryItems, allowed_actions: this.allowedActions,

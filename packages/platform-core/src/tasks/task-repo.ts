@@ -25,6 +25,7 @@ export interface TaskRecord {
   execution: {
     id: string
     turnId: string
+    attemptNo: number
     state: string
     revision: number
     createdAt: number
@@ -53,6 +54,7 @@ export interface TurnRecord {
   status: string
   createdAt: number
   executionId: string | null
+  attemptNo: number | null
 }
 
 export interface MessageRecord {
@@ -141,6 +143,39 @@ export interface ExecutionReceipt {
   confirmedStopped?: boolean
 }
 
+export interface RetrySnapshotSource {
+  kind: 'spec' | 'context' | 'policy' | 'environment'
+  sequence: number
+  schemaVersion: number
+  contentJson: string
+  digest: string
+}
+
+export interface RetryDeliverySource {
+  itemKey: string
+  required: boolean
+  ruleJson: string
+}
+
+// A retry copies the turn's fixed snapshots and delivery manifest onto a new attempt execution.
+export interface AcceptedRetryGraph {
+  requestId: string
+  taskId: string
+  ownerId: string
+  sessionId: string
+  turnId: string
+  previousExecutionId: string
+  expected: { revision: number; lastSequence: number }
+  execution: { id: string; attemptNo: number; createdAt: number }
+  snapshots: { id: string; kind: RetrySnapshotSource['kind']; sequence: number; schemaVersion: number;
+    contentJson: string; digest: string }[]
+  deliveries: { id: string; itemKey: string; required: boolean; ruleJson: string }[]
+  commandId: string
+  eventId: string
+  revision: number
+  sequence: number
+}
+
 export interface AcceptedTask {
   id: string
   requestId: string
@@ -218,6 +253,8 @@ export interface TasksRepo extends EventRepo {
   add(task: AcceptedTask): void
   addTurn(turn: AcceptedTurn): void
   acceptTurn(turn: AcceptedTurnGraph): void
+  acceptRetry(retry: AcceptedRetryGraph): void
+  retrySources(executionId: string): { snapshots: RetrySnapshotSource[]; deliveries: RetryDeliverySource[] }
   recordAssistantMessage(message: AssistantMessageRecord): boolean
   addReview(review: ReviewRecord): void
   executionEvidence(executionId: string, ids: readonly string[]): ExecutionEvidenceMatch[]

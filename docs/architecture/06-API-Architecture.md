@@ -148,6 +148,7 @@ W00 以 [公共 Zod 入口](../../packages/contracts/src/public/index.ts)和[可
 | P04 | `inputs.upload` | `POST /workspaces/{id}/inputs` | 受控多文件流，所属空间、数量、大小、类型及重名检查 | 201 `input_refs[]`，含名称、摘要、类型、字节数和期限 |
 | P04 | `tasks.submit` | `POST /tasks` | 必填空间、Agent、预期版本与非空首条消息或目标。`input_refs` 可为空 | 202 `TaskReceipt`，含任务、会话、首轮和执行编号 |
 | P05 | `tasks.continue` | `POST /tasks/{id}/turns` | `expected_turn_id, message, input_refs, artifact_refs`，使用幂等键 | 202 `TaskReceipt`，沿用任务和会话编号，返回新轮和新执行编号 |
+| P05 | `tasks.retry` | `POST /tasks/{id}/turns/{turn_id}/retries` | `execution_id, expected_revision, reason?`，使用幂等键；仅已结案的 `Failed` / `TimedOut` / `Interrupted` / `Cancelled` 轮次可重跑 | 202 `TaskReceipt`（含新 `execution_id` 与 `attempt_no`），沿用任务、会话和轮次编号 |
 | P03 | `tasks.list` | `GET /tasks` | `workspace_id?, status?, agent_id?, owner_id?, from?, to?` | 200 同一权限内的 `TaskSummary[]` 分页 |
 | P05 | `tasks.get` | `GET /tasks/{id}` | 任务读取权 | 200 `TaskView`，含最新可信状态与事件高水位 |
 | P05 | `tasks.cancel` | `POST /tasks/{id}/cancel` | 任务停止权，`expected_execution_id, reason?` | 200 原执行已取消或已结束，202 保留绑定原执行的停止意图等待证据 |

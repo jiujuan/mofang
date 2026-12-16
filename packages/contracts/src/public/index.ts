@@ -8,12 +8,14 @@ export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export { apiErrorSchema, operationFailure, type ApiError, type OperationErrorCode } from './errors.js'
 export {
-  submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, turnSummarySchema,
-  taskReceiptSchema, taskViewSchema, queueWaitSchema,
+  submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, retryTaskSchema, retryTaskReceiptSchema,
+  turnSummarySchema, taskReceiptSchema, taskViewSchema, queueWaitSchema,
   listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
   continueTaskOperation, continueTaskHttp, continueTaskHeadersSchema, continueTaskRequestSchema, continueTaskResponseSchema,
-  type SubmitTaskInput, type SubmitTask, type ContinueTaskInput, type ContinueTask, type TurnSummary,
+  retryTaskOperation, retryTaskHttp, retryTaskHeadersSchema, retryTaskRequestSchema, retryTaskResponseSchema,
+  type SubmitTaskInput, type SubmitTask, type ContinueTaskInput, type ContinueTask,
+  type RetryTaskInput, type RetryTask, type RetryTaskReceipt, type RetryTaskRequest, type RetryTaskResponse, type TurnSummary,
   type TaskReceipt, type TaskView, type QueueWait,
   type SubmitTaskRequest, type SubmitTaskResponse, type ContinueTaskRequest, type ContinueTaskResponse,
 } from './tasks.js'

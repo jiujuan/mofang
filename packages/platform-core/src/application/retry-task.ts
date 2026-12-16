@@ -1,0 +1,136 @@
+// Same-turn retry application service: idempotent acceptance that queues a new attempt execution
+// for a settled failed, timed out, interrupted or cancelled turn while keeping its fixed snapshots.
+import {
+  retryTaskOperation, retryTaskReceiptSchema, type CommandMetadata, type RetryTaskInput, type RetryTaskReceipt,
+} from '@mofang/contracts/public'
+import type { LocalTransaction } from '../dependencies.js'
+import type { LocalSession } from '../identity/local-identity.js'
+import { retryBlocker } from '../tasks/task-policy.js'
+import { PlatformError } from './platform-error.js'
+import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
+
+const requiredSnapshots = ['spec', 'context', 'policy', 'environment'] as const
+
+export function createRetryTask(deps: TaskAcceptanceDeps) {
+  const { clock, newId, hash } = deps
+  const { forMember, ownedTask, taskSpec, probeActiveBinding } = createTaskAcceptance(deps)
+
+  function target(tx: LocalTransaction, actorId: string, input: RetryTaskInput) {
+    const row = ownedTask(tx, actorId, input.task_id)
+    // Revision first: a concurrent retry bumps the task revision, so the loser reports a conflict.
+    if (row.task.revision !== input.expected_revision || row.turn.id !== input.turn_id) {
+      throw new PlatformError('REVISION_CONFLICT')
+    }
+    if (row.execution.id !== input.execution_id) {
+      // A stale attempt of the same task is an execution mismatch; foreign ids stay hidden.
+      const previous = tx.tasks.execution(input.execution_id)
+      if (previous && previous.task.id === row.task.id && previous.task.ownerId === actorId) {
+        throw new PlatformError('EXECUTION_MISMATCH')
+      }
+      throw new PlatformError('RESOURCE_NOT_FOUND')
+    }
+    const blocker = retryBlocker(row)
+    if (blocker === 'pending_confirmation') throw new PlatformError('TURN_AWAITING_CONFIRMATION')
+    if (blocker === 'unsettled') throw new PlatformError('TURN_NOT_SETTLED')
+    if (blocker === 'not_retryable') throw new PlatformError('EXECUTION_NOT_RETRYABLE')
+    const spec = taskSpec(row)
+    if (spec.binding.agent_version_id !== row.task.agentVersionId) throw new PlatformError('VERSION_CHANGED')
+    return { row, spec }
+  }
+
+  async function retryTask(session: LocalSession, input: RetryTaskInput, metadata: CommandMetadata): Promise<RetryTaskReceipt> {
+    const requestHash = hash(JSON.stringify([
+      input.task_id, input.turn_id, input.execution_id, input.expected_revision, input.reason ?? null,
+    ]))
+
+    function replay(tx: LocalTransaction, actorId: string): RetryTaskReceipt | undefined {
+      const prior = tx.requests.find(actorId, retryTaskOperation.name, metadata.idempotency_key)
+      if (!prior) return
+      if (prior.requestHash !== requestHash) throw new PlatformError('KEY_CONFLICT')
+      ownedTask(tx, actorId, prior.resourceId)
+      // Replays return the attempt queued by the original request even after later attempts exist.
+      return retryTaskReceiptSchema.parse(JSON.parse(prior.receiptJson))
+    }
+
+    // Dedupe and retry checks run before the model probe; only a fresh retry reaches the catalog.
+    const prepared = forMember(session, (tx, actorId) => {
+      const previous = replay(tx, actorId)
+      if (previous) return { kind: 'replayed' as const, receipt: previous }
+      const { spec } = target(tx, actorId, input)
+      return {
+        kind: 'new' as const,
+        selection: {
+          agent_id: spec.binding.agent_id,
+          agent_version_id: spec.binding.agent_version_id,
+          model_binding_id: spec.binding.model_binding_id,
+        },
+      }
+    })
+    if (prepared.kind === 'replayed') return prepared.receipt
+
+    const checked = await probeActiveBinding(session, prepared.selection)
+
+    // The immediate transaction serializes writers and rechecks any intent accepted during the probe.
+    return forMember(session, (tx, actorId) => {
+      const winner = replay(tx, actorId)
+      if (winner) return winner
+      const { row, spec } = target(tx, actorId, input)
+      if (!checked.ok) throw checked.error
+      const { resolved } = checked.verify(tx)
+      if (resolved.agent_version_id !== row.task.agentVersionId || resolved.agent_id !== spec.binding.agent_id) {
+        throw new PlatformError('VERSION_CHANGED')
+      }
+      // The retried attempt keeps the turn's fixed binding; a changed route must not silently rerun elsewhere.
+      if (resolved.model_binding_id !== spec.binding.model_binding_id) {
+        throw new PlatformError('INVALID_MODEL_BINDING')
+      }
+      if (resolved.route !== spec.binding.route || resolved.provider !== spec.binding.provider ||
+          resolved.model !== spec.binding.model || resolved.runtime !== spec.binding.runtime ||
+          resolved.runtime_profile_id !== spec.binding.runtime_profile_id ||
+          resolved.model_policy_id !== spec.binding.model_policy_id) {
+        throw new PlatformError('INVALID_MODEL_BINDING', [{ field: 'model_binding_id', code: 'binding_changed' }])
+      }
+
+      const sources = tx.tasks.retrySources(row.execution.id)
+      const kinds = new Set(sources.snapshots.map(snapshot => snapshot.kind))
+      if (!requiredSnapshots.every(kind => kinds.has(kind))) throw new PlatformError('INTERNAL_ERROR')
+
+      const now = clock()
+      const executionId = newId()
+      const commandId = newId()
+      const eventId = newId()
+      const requestId = newId()
+      const attemptNo = row.execution.attemptNo + 1
+      const sequence = row.session.lastSequence + 1
+      const revision = row.task.revision + 1
+      const deliveries = sources.deliveries.map(item => ({ id: newId(), ...item }))
+      const receipt: RetryTaskReceipt = {
+        task_id: row.task.id, session_id: row.session.id, turn_id: row.turn.id, turn_no: row.turn.turnNo,
+        execution_id: executionId, attempt_no: attemptNo, agent_version_id: resolved.agent_version_id, revision,
+        execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started', approval_summary: [],
+        delivery_items: deliveries.map(item => ({ key: item.itemKey, required: item.required, status: 'pending' })),
+        allowed_actions: ['cancel'], diagnostic_id: row.task.diagnosticId,
+        event_cursor: { sequence, event_id: eventId },
+      }
+      tx.requests.add({
+        id: requestId, actorId, operation: retryTaskOperation.name, idempotencyKey: metadata.idempotency_key,
+        requestHash, resourceId: row.task.id, acceptedAt: now, receiptJson: JSON.stringify(receipt),
+      })
+      tx.tasks.acceptRetry({
+        requestId, taskId: row.task.id, ownerId: actorId, sessionId: row.session.id, turnId: row.turn.id,
+        previousExecutionId: row.execution.id,
+        expected: { revision: row.task.revision, lastSequence: row.session.lastSequence },
+        execution: { id: executionId, attemptNo, createdAt: now },
+        // Snapshots are copied as new rows for the new execution; the failed attempt's records stay untouched.
+        snapshots: sources.snapshots.map(snapshot => ({
+          id: newId(), kind: snapshot.kind, sequence: snapshot.sequence, schemaVersion: snapshot.schemaVersion,
+          contentJson: snapshot.contentJson, digest: snapshot.digest,
+        })),
+        deliveries, commandId, eventId, revision, sequence,
+      })
+      return receipt
+    })
+  }
+
+  return { retryTask }
+}

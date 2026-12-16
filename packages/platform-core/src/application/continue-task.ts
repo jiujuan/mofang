@@ -108,7 +108,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
       })
       const receipt: TaskReceipt = {
         task_id: row.task.id, session_id: row.session.id, turn_id: turnId, turn_no: turnNo,
-        execution_id: executionId, agent_version_id: resolved.agent_version_id, revision,
+        execution_id: executionId, attempt_no: 1, agent_version_id: resolved.agent_version_id, revision,
         execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started',
         approval_summary: [], delivery_items: tx.tasks.deliveries(row.task.id),
         allowed_actions: ['cancel'], diagnostic_id: row.task.diagnosticId,

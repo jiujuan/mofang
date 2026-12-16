@@ -20,6 +20,9 @@ const samples = [
   [contracts.apiErrorSchema, fixtures.accessDenied],
   [contracts.agentRunSummarySchema, fixtures.piRunSummary],
   [contracts.continueTaskRequestSchema, fixtures.continue],
+  [contracts.retryTaskRequestSchema, fixtures.taskRetry],
+  [contracts.retryTaskReceiptSchema, fixtures.taskRetryReceipt],
+  [contracts.taskReceiptSchema, fixtures.taskRetryReceipt],
   [contracts.taskReceiptSchema, fixtures.continueReceipt],
   [contracts.taskViewSchema, fixtures.multiTurn],
   [contracts.sessionFrameSchema, fixtures.finishedWithTurn],
@@ -221,6 +224,30 @@ test('retransmission keeps the original execution and excludes private storage f
   assert.deepEqual(contracts.artifactSchema.parse({ ...artifact, object_ref: 'private' }), artifact)
   assert.equal(contracts.artifactSchema.safeParse({ ...artifact, size_bytes: -1 }).success, false)
   assert.equal(contracts.deliveryListSchema.safeParse({ ...delivered, items: [artifact] }).success, false)
+})
+
+test('retried turns carry the attempt number on receipts, events and timeline projections', () => {
+  const { taskRetryReceipt, taskTimeline } = fixtures
+  assert.equal(taskRetryReceipt.attempt_no, 2)
+  assert.equal(contracts.taskReceiptSchema.safeParse({ ...taskRetryReceipt, attempt_no: 0 }).success, false)
+  const retried = {
+    ...taskTimeline.turns[0],
+    attempt_no: 2,
+    progress: [{
+      ...taskTimeline.turns[0].progress[0],
+      attempt_no: 2,
+      event_type: 'task.retried',
+      payload: { attempt_no: 2, previous_execution_id: 'E-17', execution_state: 'Queued' },
+    }],
+  }
+  const parsed = contracts.turnTimelineSchema.parse(retried)
+  assert.equal(parsed.attempt_no, 2)
+  assert.equal(parsed.progress[0].attempt_no, 2)
+  // Old samples without attempt_no remain readable, and attempts must be positive.
+  assert.deepEqual(contracts.taskTimelineOperation.output.parse(taskTimeline), taskTimeline)
+  assert.equal(contracts.turnTimelineSchema.safeParse({ ...retried, attempt_no: 0 }).success, false)
+  const forged = { ...retried, progress: [{ ...retried.progress[0], attempt_no: 0 }] }
+  assert.equal(contracts.turnTimelineSchema.safeParse(forged).success, false)
 })
 
 test('assistant stream events carry bounded deltas and remain ordinary session frames', () => {

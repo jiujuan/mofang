@@ -15,7 +15,7 @@
 
 | 编号 | 优先级 | 任务与交付 | 直接前置 | 状态 |
 |---|---|---|---|---|
-| V21-T01 | P0 | [同轮重跑执行与尝试约束](tasks/01-same-turn-rerun.md) | 无 | 待开始 |
+| V21-T01 | P0 | [同轮重跑执行与尝试约束](tasks/01-same-turn-rerun.md) | 无 | 已完成 |
 | V21-T02 | P0 | [失败任务重试入口与界面](tasks/02-retry-entry-and-ui.md) | T01 | 待开始 |
 | V21-T03 | P0 | [上下文来源浏览](tasks/03-context-provenance-browser.md) | 无 | 待开始 |
 | V21-T04 | P1 | [运行诊断摘要](tasks/04-runtime-diagnostics.md) | 无 | 条件选入 |

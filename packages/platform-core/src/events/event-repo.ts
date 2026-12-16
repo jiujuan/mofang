@@ -3,6 +3,7 @@ export interface StoredEventRecord {
   sessionId: string
   executionId: string
   turnId: string
+  attemptNo: number
   sequence: number
   taskRevision: number
   eventVersion: number
@@ -32,6 +33,7 @@ export interface TimelineTurnRecord {
   status: string
   createdAt: number
   executionId: string | null
+  attemptNo: number | null
   executionState: string | null
 }
 

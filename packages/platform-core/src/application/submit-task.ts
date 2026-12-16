@@ -1,6 +1,7 @@
 // Task application operations: submission, listing, inspection, cancellation and review wiring.
 import {
-  cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema, submitTaskOperation, taskReceiptSchema,
+  cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema, retryTaskOperation, submitTaskOperation,
+  taskReceiptSchema,
   type CommandMetadata, type getTaskOperation, type listTasksOperation, type recentTasksOperation,
   type lookupRequestOperation, type OperationInput, type OperationOutput, type SubmitTaskInput,
   type TaskReceipt, type sessionEventsOperation, type sessionMessagesOperation, type taskTimelineOperation, type TaskView,
@@ -17,6 +18,7 @@ import { taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/tas
 import { acceptCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
 import { createExecutionReview } from './execution-review.js'
+import { createRetryTask } from './retry-task.js'
 import { PlatformError } from './platform-error.js'
 import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
 
@@ -36,6 +38,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
   const acceptance = createTaskAcceptance(deps)
   const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
   const { continueTask } = createContinueTask(deps)
+  const { retryTask } = createRetryTask(deps)
   const { createReview } = createExecutionReview(deps)
 
   async function submitTask(session: LocalSession, raw: SubmitTaskInput, metadata: CommandMetadata): Promise<TaskReceipt> {
@@ -79,7 +82,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       const diagnosticId = newId()
       const receipt: TaskReceipt = {
         task_id: taskId, session_id: sessionId, turn_id: turnId, turn_no: 1,
-        execution_id: executionId, agent_version_id: resolved.agent_version_id,
+        execution_id: executionId, attempt_no: 1, agent_version_id: resolved.agent_version_id,
         diagnostic_id: diagnosticId, event_cursor: { sequence: 1, event_id: eventId },
         execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started', revision: 1,
         approval_summary: [], allowed_actions: ['cancel'],
@@ -136,6 +139,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
   return {
     submitTask,
     continueTask,
+    retryTask,
     listTasks(session: LocalSession, input: OperationInput<typeof listTasksOperation>): OperationOutput<typeof listTasksOperation> {
       return forMember(session, (tx, actorId) => {
         ownedSpace(tx, actorId, input.workspace_id)
@@ -254,12 +258,14 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       return forMember(session, (tx, actorId) => {
         const { operation, idempotency_key } = input
         if (operation !== submitTaskOperation.name && operation !== cancelTaskOperation.name &&
-            operation !== continueTaskOperation.name) throw new PlatformError('CAPABILITY_REQUIRED')
+            operation !== continueTaskOperation.name && operation !== retryTaskOperation.name) {
+          throw new PlatformError('CAPABILITY_REQUIRED')
+        }
         const prior = tx.requests.find(actorId, operation, idempotency_key)
         if (!prior) return { status: 'not_found' }
         const row = tx.tasks.findOwned(actorId, prior.resourceId)
         if (!row || !tx.workspaces.findOwned(actorId, row.task.workspaceId)) return { status: 'not_found' }
-        if (operation === continueTaskOperation.name) {
+        if (operation === continueTaskOperation.name || operation === retryTaskOperation.name) {
           const { task_id, turn_id, execution_id } = taskReceiptSchema.parse(JSON.parse(prior.receiptJson))
           if (task_id !== row.task.id || turn_id === undefined) throw new PlatformError('INTERNAL_ERROR')
           return { status: 'found', resource: { operation, task_id, turn_id, execution_id } }

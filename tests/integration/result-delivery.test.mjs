@@ -671,3 +671,96 @@ test('path-escaping object references are rejected and never expose stored bytes
   assert.equal(listed.task_result, 'delivered')
   assert.throws(() => host.delivery.readArtifact(host.session, artifact.artifact_id), { code: 'ARTIFACT_UNAVAILABLE' })
 })
+
+test('same-turn retry delivers under the new execution without touching the failed attempt files or provenance', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const oldText = '# 旧尝试候选\n'
+  const newText = '# 新尝试结果\n'
+  env.failNextPublish(1)
+  const failed = await host.complete(oldText)
+  host.delivery.finishPending()
+  const oldView = host.tasks.getTask(host.session, { task_id: failed.task_id })
+  assert.equal(oldView.execution_state, 'Failed')
+  assert.equal(oldView.failure_phase, 'delivery')
+  assert.equal(oldView.task_result, 'delivery_failed')
+  assert.deepEqual(oldView.allowed_actions, ['retry'])
+  assert.equal(oldView.attempt_no, 1)
+
+  // The failed attempt keeps its sealed candidate and failed delivery attempt for inspection and retry.
+  const oldCandidate = env.paths(failed).candidate(hash(oldText))
+  assert.equal(await readFile(oldCandidate, 'utf8'), oldText)
+  const oldRecords = env.sql(db => ({
+    items: db.prepare('SELECT * FROM delivery_items WHERE execution_id = ? ORDER BY item_key').all(failed.execution_id),
+    attempts: db.prepare('SELECT * FROM delivery_attempts WHERE execution_id = ? ORDER BY id').all(failed.execution_id),
+    events: db.prepare('SELECT * FROM events WHERE execution_id = ? ORDER BY sequence').all(failed.execution_id),
+    snapshots: db.prepare('SELECT * FROM snapshots WHERE execution_id = ? ORDER BY kind').all(failed.execution_id),
+    artifacts: db.prepare('SELECT * FROM artifacts WHERE execution_id = ?').all(failed.execution_id),
+  }))
+  assert.equal(oldRecords.attempts.length, 1)
+  assert.equal(oldRecords.attempts[0].status, 'failed')
+  assert.equal(oldRecords.attempts[0].error_code, 'publish_failed')
+  assert.equal(oldRecords.artifacts.length, 0)
+
+  env.advance(10)
+  const retried = await host.tasks.retryTask(host.session, {
+    task_id: oldView.task_id, turn_id: oldView.turn_id, execution_id: failed.execution_id,
+    expected_revision: oldView.revision, reason: '交付失败后同轮重跑',
+  }, metadata())
+  assert.equal(retried.attempt_no, 2)
+  assert.notEqual(retried.execution_id, failed.execution_id)
+  assert.equal(retried.turn_id, failed.turn_id)
+  assert.equal(retried.turn_no, 1)
+  assert.equal(retried.diagnostic_id, oldView.diagnostic_id)
+
+  await host.execution.tick(host.session)
+  const start = env.starts.at(-1)
+  assert.equal(start.execution_id, retried.execution_id)
+  host.execution.receive({ kind: 'worker.report', version: 1, generation: start.generation,
+    command_id: start.command_id, execution_id: start.execution_id, revision: start.revision,
+    source_key: 'retry-finish', occurred_at: new Date(env.now()).toISOString(), run: { state: 'finished', evidence: {
+      outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: newText,
+    } } })
+  host.delivery.finishPending()
+  const delivered = host.tasks.getTask(host.session, { task_id: failed.task_id })
+  assert.equal(delivered.task_result, 'delivered')
+  assert.equal(delivered.execution_state, 'Succeeded')
+  assert.equal(delivered.execution_id, retried.execution_id)
+  assert.equal(delivered.attempt_no, 2)
+  assert.equal(delivered.turn_no, 1)
+  assert.equal(delivered.diagnostic_id, oldView.diagnostic_id)
+
+  // Old attempt rows, events, manifest and candidate bytes are unchanged; no artifact was added there.
+  assert.deepEqual(env.sql(db => ({
+    items: db.prepare('SELECT * FROM delivery_items WHERE execution_id = ? ORDER BY item_key').all(failed.execution_id),
+    attempts: db.prepare('SELECT * FROM delivery_attempts WHERE execution_id = ? ORDER BY id').all(failed.execution_id),
+    events: db.prepare('SELECT * FROM events WHERE execution_id = ? ORDER BY sequence').all(failed.execution_id),
+    snapshots: db.prepare('SELECT * FROM snapshots WHERE execution_id = ? ORDER BY kind').all(failed.execution_id),
+    artifacts: db.prepare('SELECT * FROM artifacts WHERE execution_id = ?').all(failed.execution_id),
+  })), oldRecords)
+  assert.equal(await readFile(oldCandidate, 'utf8'), oldText)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM artifacts WHERE execution_id = ?').get(retried.execution_id)).n, 1)
+
+  // The new delivery is bound to the new execution and the same turn, and its bytes do not overwrite the old attempt.
+  const listing = host.list(delivered)
+  assert.equal(listing.turns.length, 1)
+  assert.equal(listing.turns[0].turn_id, failed.turn_id)
+  assert.equal(listing.turns[0].turn_no, 1)
+  assert.equal(listing.turns[0].execution_id, retried.execution_id)
+  const [artifact] = listing.items[0].artifacts
+  assert.equal(artifact.execution_id, retried.execution_id)
+  assert.equal(artifact.turn_id, failed.turn_id)
+  assert.equal(artifact.sha256, hash(newText))
+  assert.equal(host.delivery.readArtifact(host.session, artifact.artifact_id).text, newText)
+  assert.equal(await readFile(join(env.objectRoot, retried.execution_id, 'result.md'), 'utf8'), newText)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM artifacts').get().n), 1)
+  const provenance = await host.dispatch(artifactProvenanceOperation, { artifact_id: artifact.artifact_id })
+  assert.equal(provenance.ok, true, JSON.stringify(provenance.error))
+  assert.equal(provenance.data.execution_id, retried.execution_id)
+  assert.equal(provenance.data.turn_no, 1)
+  assert.equal(provenance.data.sha256, hash(newText))
+  const freshSnapshot = env.sql(db => db.prepare(
+    "SELECT id FROM snapshots WHERE execution_id = ? AND kind = 'context'").get(retried.execution_id))
+  assert.equal(provenance.data.context_snapshot_id, freshSnapshot.id)
+  assert.notEqual(freshSnapshot.id, oldRecords.snapshots.find(row => row.kind === 'context').id)
+})

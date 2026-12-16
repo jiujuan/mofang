@@ -43,11 +43,22 @@ export const mvpContinueTaskSchema = continueTaskSchema.extend({
   artifact_refs: z.array(idSchema.regex(/^[^/\\:]+$/)).max(0).optional(),
 })
 
+// Retrying creates a new attempt of the same turn; task, session and turn identifiers stay fixed.
+export const retryTaskSchema = z.strictObject({
+  task_id: idSchema,
+  turn_id: idSchema,
+  execution_id: idSchema,
+  expected_revision: revisionSchema,
+  reason: z.string().trim().min(1).max(1000).optional(),
+})
+
+
 export const turnSummarySchema = z.object({
   turn_id: idSchema,
   turn_no: z.int().positive(),
   status: taskResultSchema,
   execution_id: idSchema.nullable(),
+  attempt_no: z.int().positive().optional(),
   created_at: timestampSchema,
 })
 
@@ -63,6 +74,7 @@ export const taskReceiptSchema = z.object({
   turn_id: idSchema.optional(),
   turn_no: z.int().positive().optional(),
   execution_id: idSchema,
+  attempt_no: z.int().positive().optional(),
   agent_version_id: idSchema,
   revision: revisionSchema,
   execution_state: executionStateSchema,
@@ -74,6 +86,9 @@ export const taskReceiptSchema = z.object({
   diagnostic_id: idSchema,
   event_cursor: eventCursorSchema,
 })
+
+// Retry receipts always state which attempt of the turn was queued.
+export const retryTaskReceiptSchema = taskReceiptSchema.extend({ attempt_no: z.int().positive() })
 
 export const taskViewSchema = taskReceiptSchema.extend({
   workspace_id: idSchema,
@@ -111,6 +126,15 @@ export const continueTaskOperation = {
   error: apiErrorSchema,
 } as const satisfies Operation
 
+export const retryTaskOperation = {
+  name: 'tasks.retry',
+  kind: 'command',
+  idempotency: 'required',
+  input: retryTaskSchema,
+  output: retryTaskReceiptSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
 // A mapping does not enable a route. The host registers each public endpoint explicitly.
 export const submitTaskHeadersSchema = z.object({
   'x-request-id': idSchema,
@@ -141,6 +165,21 @@ export const continueTaskHttp = {
 
 export const continueTaskRequestSchema = commandRequestSchema(continueTaskOperation)
 export const continueTaskResponseSchema = operationResponseSchema(continueTaskOperation)
+
+export const retryTaskHeadersSchema = z.object({
+  'x-request-id': idSchema,
+  'idempotency-key': idSchema,
+})
+export const retryTaskHttp = {
+  operation: retryTaskOperation,
+  method: 'POST',
+  path: '/api/v1/tasks/:task_id/turns/:turn_id/retries',
+  headers: retryTaskHeadersSchema,
+  successStatus: 202,
+} as const
+
+export const retryTaskRequestSchema = commandRequestSchema(retryTaskOperation)
+export const retryTaskResponseSchema = operationResponseSchema(retryTaskOperation)
 
 const taskInputSchema = z.strictObject({ task_id: idSchema })
 const taskListItemPick = {
@@ -205,3 +244,8 @@ export type SubmitTaskRequest = z.output<typeof submitTaskRequestSchema>
 export type SubmitTaskResponse = z.output<typeof submitTaskResponseSchema>
 export type ContinueTaskRequest = z.output<typeof continueTaskRequestSchema>
 export type ContinueTaskResponse = z.output<typeof continueTaskResponseSchema>
+export type RetryTaskInput = OperationInput<typeof retryTaskOperation>
+export type RetryTask = z.output<typeof retryTaskSchema>
+export type RetryTaskReceipt = OperationOutput<typeof retryTaskOperation>
+export type RetryTaskRequest = z.output<typeof retryTaskRequestSchema>
+export type RetryTaskResponse = z.output<typeof retryTaskResponseSchema>

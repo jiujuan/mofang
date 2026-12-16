@@ -17,6 +17,7 @@ export {
   createTaskOperations, type TaskOperations, type TaskOperationsDeps,
 } from './application/submit-task.js'
 export { createContinueTask } from './application/continue-task.js'
+export { createRetryTask } from './application/retry-task.js'
 export {
   createExecutionReview, type ExecutionReview, type ExecutionReviewDeps,
 } from './application/execution-review.js'
@@ -61,9 +62,9 @@ export {
 export {
   unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates, isUnsettledExecutionState,
   isPendingConfirmationState, isTerminalExecutionState, continuationBlocker, canContinue, canCancelBeforeSend,
-  canRequestCancel, cancelDecision, allowedTaskActions,
+  canRequestCancel, cancelDecision, allowedTaskActions, retryableExecutionStates, retryBlocker, canRetry,
   type UnsettledExecutionState, type PendingConfirmationState, type TerminalExecutionState,
-  type ContinuationBlocker, type CancelDecision,
+  type ContinuationBlocker, type CancelDecision, type RetryBlocker, type RetryableExecutionState,
 } from './tasks/task-policy.js'
 export {
   executionStates, inspectableExecutionStates, transitionOrigins, isExecutionState, isInspectableExecutionState,

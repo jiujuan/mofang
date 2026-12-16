@@ -122,7 +122,9 @@ export function createDeliveriesRepo(database: () => BetterSQLite3Database): Loc
         failurePhase: executions.failurePhase,
       }).from(turns)
         .innerJoin(tasks, eq(tasks.id, turns.taskId))
-        .innerJoin(executions, and(eq(executions.turnId, turns.id), eq(executions.attemptNo, 1)))
+        .innerJoin(executions, and(eq(executions.turnId, turns.id),
+          sql`${executions.attemptNo} = (select max(attempt_history.attempt_no) from executions attempt_history
+            where attempt_history.turn_id = ${turns.id})`))
         .where(eq(turns.taskId, taskId)).orderBy(asc(turns.turnNo)).all()
         .map(row => ({
           ...row,

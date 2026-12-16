@@ -11,6 +11,7 @@ import {
   validatorCompiler, type ZodTypeProvider,
 } from 'fastify-type-provider-zod'
 import { apiErrorSchema, healthResponseSchema } from '@mofang/contracts/public'
+import { createTaskRetryRoutes, type TaskRetryRouteDeps } from './task-retry.js'
 
 // Typed business failures are returned by their route. Only unexpected exceptions land here.
 const clientErrorCodes = new Map([
@@ -19,7 +20,8 @@ const clientErrorCodes = new Map([
 ])
 
 // This factory can be injected in tests or exported to OpenAPI without binding a port.
-export async function createHttpApp(routes?: FastifyPluginAsync) {
+// The retry command is always registered; hosts inject the session resolver and task service.
+export async function createHttpApp(routes?: FastifyPluginAsync, taskRetry?: TaskRetryRouteDeps) {
   const app = Fastify()
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
@@ -53,7 +55,10 @@ export async function createHttpApp(routes?: FastifyPluginAsync) {
       response: { 200: healthResponseSchema },
     },
   }, async () => ({ ok: true as const }))
+  await app.register(createTaskRetryRoutes(taskRetry))
   if (routes) await app.register(routes)
   await app.ready()
   return app
 }
+
+export { createTaskRetryRoutes, type TaskRetryRouteDeps } from './task-retry.js'
