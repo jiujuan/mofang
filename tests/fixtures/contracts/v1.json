@@ -816,6 +816,81 @@
       }
     ]
   },
+  "taskContext": {
+    "task_id": "T-17",
+    "turns": [
+      {
+        "turn_id": "U-2",
+        "turn_no": 2,
+        "execution_id": "E-17",
+        "attempt_no": 1,
+        "schema_version": 2,
+        "snapshot_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "captured_at": "2026-12-15T00:00:00.000Z",
+        "history_messages": [
+          {
+            "message_id": "M-1",
+            "turn_id": "U-1",
+            "role": "user",
+            "sequence": 1
+          }
+        ],
+        "input_refs": [
+          {
+            "input_id": "IN-1",
+            "version": 1,
+            "name": "report.csv",
+            "media_type": "text/csv",
+            "size_bytes": 120,
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "expires_at": "2026-12-16T00:00:00.000Z",
+            "authorization_conclusion": "allowed"
+          }
+        ],
+        "artifact_refs": [
+          {
+            "artifact_id": "AR-17",
+            "turn_id": "U-1",
+            "execution_id": "E-16",
+            "name": "summary.csv",
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "availability": "available"
+          }
+        ],
+        "authorization": {
+          "basis": "local_session",
+          "auth_version": 2,
+          "security_epoch": 3
+        },
+        "native_bindings": [
+          {
+            "runtime": "pi",
+            "bound_at": "2026-12-15T00:00:00.000Z",
+            "ended_at": null
+          }
+        ]
+      }
+    ]
+  },
+  "taskContextV1": {
+    "task_id": "T-17",
+    "turns": [
+      {
+        "turn_id": "U-1",
+        "turn_no": 1,
+        "execution_id": "E-16",
+        "attempt_no": 1,
+        "schema_version": 1,
+        "snapshot_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "captured_at": "2026-12-14T00:00:00.000Z",
+        "history_messages": [],
+        "input_refs": [],
+        "artifact_refs": [],
+        "authorization": null,
+        "native_bindings": []
+      }
+    ]
+  },
   "reviewInput": {
     "execution_id": "E-17",
     "expected_revision": 4,

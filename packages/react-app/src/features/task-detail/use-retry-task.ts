@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
 import type { TaskView, TurnTimeline } from '@mofang/contracts/public'
 import { createRetryFlow, idleRetry, type RetryPhase } from './retry-flow.js'
-import { deliveryKey, recentTasksKey, taskKey, taskListKey, timelineKey } from './use-tasks.js'
+import { contextKey, deliveryKey, recentTasksKey, taskKey, taskListKey, timelineKey } from './use-tasks.js'
 
 export function useRetryTask(client: PlatformClient) {
   const cache = useQueryClient()
@@ -20,6 +20,7 @@ export function useRetryTask(client: PlatformClient) {
       void cache.invalidateQueries({ queryKey: recentTasksKey })
       void cache.invalidateQueries({ queryKey: deliveryKey(taskId) })
       void cache.invalidateQueries({ queryKey: timelineKey(taskId) })
+      void cache.invalidateQueries({ queryKey: contextKey(taskId) })
     },
   }), [cache, client])
 

@@ -36,6 +36,8 @@ const samples = [
   [contracts.sessionMessageSchema, fixtures.sessionMessages.items[0]],
   [contracts.sessionMessagesOperation.output, fixtures.sessionMessages],
   [contracts.taskTimelineOperation.output, fixtures.taskTimeline],
+  [contracts.taskContextResultSchema, fixtures.taskContext],
+  [contracts.taskContextResultSchema, fixtures.taskContextV1],
   [contracts.createReviewOperation.input, fixtures.reviewInput],
   [contracts.createReviewOperation.output, fixtures.reviewRecord],
   [contracts.retryDeliveryOperation.input, fixtures.retryInput],
@@ -246,6 +248,45 @@ test('per-turn deliveries keep every attempt alongside the latest attempt fields
   ]) {
     assert.equal(contracts.deliveryTurnSchema.safeParse({ ...turn, ...bad }).success, false)
   }
+})
+
+test('tasks.context projects a strict source whitelist and keeps v1 snapshots minimal', () => {
+  const { taskContext, taskContextV1 } = fixtures
+  const [turn] = taskContext.turns
+  assert.equal(turn.schema_version, 2)
+  assert.equal(turn.input_refs[0].authorization_conclusion, 'allowed')
+  assert.equal(turn.authorization.basis, 'local_session')
+  assert.equal('native_session_id' in turn.native_bindings[0], false)
+  assert.equal(contracts.taskContextOperation.name, 'tasks.context')
+  assert.equal(contracts.taskContextOperation.kind, 'query')
+  assert.equal(contracts.taskContextOperation.idempotency, 'none')
+  assert.deepEqual(contracts.taskContextInputSchema.parse({ task_id: 'T-17', turn_id: 'U-2' }), { task_id: 'T-17', turn_id: 'U-2' })
+  assert.deepEqual(contracts.taskContextInputSchema.parse({ task_id: 'T-17', execution_id: 'E-17' }), { task_id: 'T-17', execution_id: 'E-17' })
+  const minimal = contracts.taskContextResultSchema.parse(taskContextV1)
+  assert.equal(minimal.turns[0].schema_version, 1)
+  assert.equal(minimal.turns[0].authorization, null)
+  assert.deepEqual(minimal.turns[0].history_messages, [])
+  assert.deepEqual(minimal.turns[0].input_refs, [])
+  assert.deepEqual(minimal.turns[0].artifact_refs, [])
+  for (const bad of [
+    { turns: [{ ...turn, content: 'private body' }] },
+    { turns: [{ ...turn, schema_version: 3 }] },
+    { turns: [{ ...turn, snapshot_digest: 'short' }] },
+    { turns: [{ ...turn, input_refs: [{ ...turn.input_refs[0], authorization_conclusion: 'denied' }] }] },
+    { turns: [{ ...turn, authorization: { ...turn.authorization, actor_id: 'U-1' } }] },
+    { turns: [{ ...turn, native_bindings: [{ ...turn.native_bindings[0], native_session_id: 'native-A' }] }] },
+    { turns: 'none' },
+  ]) {
+    assert.equal(contracts.taskContextResultSchema.safeParse(bad).success, false)
+  }
+  for (const bad of [{ task_id: 'T-17', owner_id: 'U-2' }, { task_id: '' }, { task_id: 'T-17', turn_id: 'U 1' }]) {
+    assert.equal(contracts.taskContextInputSchema.safeParse(bad).success, false)
+  }
+  assert.equal(contracts.taskContextQuerySchema.safeParse({ turn_id: 'U-2', execution_id: 'E-17' }).success, true)
+  assert.equal(contracts.taskContextQuerySchema.safeParse({ task_id: 'T-17' }).success, false)
+  assert.equal(contracts.taskContextHttp.method, 'GET')
+  assert.equal(contracts.taskContextHttp.path, '/api/v1/tasks/:task_id/context')
+  assert.equal(contracts.taskContextHttp.successStatus, 200)
 })
 
 test('retried turns carry the attempt number on receipts, events and timeline projections', () => {

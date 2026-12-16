@@ -54,6 +54,13 @@ export {
 } from './agents.js'
 export { lookupRequestOperation } from './requests.js'
 export {
+  taskContextInputSchema, taskContextMessageRefSchema, taskContextInputRefSchema, taskContextArtifactRefSchema,
+  taskContextAuthorizationSchema, taskContextNativeBindingSchema, taskContextTurnSchema, taskContextResultSchema,
+  taskContextOperation, taskContextQuerySchema, taskContextHttp,
+  type TaskContextInput, type TaskContextResult, type TaskContextTurn, type TaskContextMessageRef,
+  type TaskContextInputRef, type TaskContextArtifactRef, type TaskContextAuthorization, type TaskContextNativeBinding,
+} from './context.js'
+export {
   createReviewOperation, reviewConclusionSchema, reviewRecordSchema,
   type ReviewConclusion, type ReviewRecord,
 } from './reviews.js'

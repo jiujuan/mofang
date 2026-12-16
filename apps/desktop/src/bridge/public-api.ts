@@ -4,7 +4,7 @@ import {
   listWorkspacesOperation, lookupRequestOperation,
   cancelTaskOperation, continueTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, recentTasksOperation,
   retryTaskOperation,
-  sessionEventsOperation, sessionMessagesOperation, submitTaskOperation, taskTimelineOperation,
+  sessionEventsOperation, sessionMessagesOperation, submitTaskOperation, taskContextOperation, taskTimelineOperation,
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
   artifactProvenanceOperation, retryDeliveryOperation, inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation, type ApiError,
 } from '@mofang/contracts/public'
@@ -26,6 +26,7 @@ export const desktopOperations = {
   listSessionEvents: sessionEventsOperation,
   listSessionMessages: sessionMessagesOperation,
   taskTimeline: taskTimelineOperation,
+  taskContext: taskContextOperation,
   listDeliveries: listDeliveriesOperation,
   retryDelivery: retryDeliveryOperation,
   artifactProvenance: artifactProvenanceOperation,

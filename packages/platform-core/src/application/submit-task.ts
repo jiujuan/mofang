@@ -19,6 +19,7 @@ import { acceptCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
 import { createExecutionReview } from './execution-review.js'
 import { createRetryTask } from './retry-task.js'
+import { createTaskContext } from './task-context.js'
 import { PlatformError } from './platform-error.js'
 import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
 
@@ -40,6 +41,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
   const { continueTask } = createContinueTask(deps)
   const { retryTask } = createRetryTask(deps)
   const { createReview } = createExecutionReview(deps)
+  const { taskContext } = createTaskContext(deps)
 
   async function submitTask(session: LocalSession, raw: SubmitTaskInput, metadata: CommandMetadata): Promise<TaskReceipt> {
     const parsed = mvpSubmitTaskSchema.safeParse(raw)
@@ -140,6 +142,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
     submitTask,
     continueTask,
     retryTask,
+    taskContext,
     listTasks(session: LocalSession, input: OperationInput<typeof listTasksOperation>): OperationOutput<typeof listTasksOperation> {
       return forMember(session, (tx, actorId) => {
         ownedSpace(tx, actorId, input.workspace_id)

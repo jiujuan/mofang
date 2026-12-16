@@ -43,6 +43,7 @@ const desktop: DesktopBridge = {
   listSessionEvents: input => invoke(desktopOperations.listSessionEvents, input),
   listSessionMessages: input => invoke(desktopOperations.listSessionMessages, input),
   taskTimeline: input => invoke(desktopOperations.taskTimeline, input),
+  taskContext: input => invoke(desktopOperations.taskContext, input),
   listDeliveries: input => invoke(desktopOperations.listDeliveries, input),
   retryDelivery: (input, metadata) => invoke(desktopOperations.retryDelivery, input, metadata),
   artifactProvenance: input => invoke(desktopOperations.artifactProvenance, input),

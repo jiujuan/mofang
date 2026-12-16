@@ -26,6 +26,7 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     listSessionEvents: readEvents,
     listSessionMessages: input => unwrap(bridge.listSessionMessages(input)),
     taskTimeline: input => unwrap(bridge.taskTimeline(input)),
+    taskContext: input => unwrap(bridge.taskContext(input)),
     listDeliveries: input => unwrap(bridge.listDeliveries(input)),
     retryDelivery: (input, metadata) => unwrap(bridge.retryDelivery(input, metadata)),
     artifactProvenance: input => unwrap(bridge.artifactProvenance(input)),

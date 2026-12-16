@@ -14,6 +14,7 @@ import { DeliveryPanel } from '../features/deliveries/delivery-panel.js'
 import { DocumentViewer } from '../features/deliveries/document-viewer.js'
 import { useTaskDocument } from '../features/deliveries/use-task-document.js'
 import { ExecutionSummary, TaskProgress } from '../features/task-detail/task-details.js'
+import { ContextSourcePanel } from '../features/task-detail/context-source-panel.js'
 import { TaskConversation } from '../features/task-detail/task-conversation.js'
 import { TaskContinueComposer } from '../features/task-detail/task-continue-composer.js'
 import { WorkspaceTasks } from '../features/task-detail/task-list.js'
@@ -22,7 +23,7 @@ import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
 import { useContinueSubmission } from '../features/task-detail/use-continue-submission.js'
 import { useRetryTask } from '../features/task-detail/use-retry-task.js'
 import { commandForExecution } from '../features/task-detail/task-progress.js'
-import { recentTasksKey, taskKey, taskListKey, useTaskDetail, useTaskList, deliveryKey, timelineKey } from '../features/task-detail/use-tasks.js'
+import { recentTasksKey, taskKey, taskListKey, useTaskDetail, useTaskList, deliveryKey, timelineKey, contextKey } from '../features/task-detail/use-tasks.js'
 import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
 
@@ -77,6 +78,7 @@ function Workbench({ client, files }: AppProps) {
     void cache.invalidateQueries({ queryKey: taskKey(taskId) })
     void cache.invalidateQueries({ queryKey: deliveryKey(taskId) })
     void cache.invalidateQueries({ queryKey: timelineKey(taskId) })
+    void cache.invalidateQueries({ queryKey: contextKey(taskId) })
     if (workspaceId) void cache.invalidateQueries({ queryKey: taskListKey(workspaceId) })
     void cache.invalidateQueries({ queryKey: recentTasksKey })
   })
@@ -219,6 +221,7 @@ function Workbench({ client, files }: AppProps) {
                   )}
                 </ExecutionSummary>
                 <TaskProgress client={client} detail={detail} />
+                <ContextSourcePanel client={client} detail={detail} />
                 {task
                   ? <DeliveryPanel key={task.task_id} client={client} files={files} task={task} />
                   : <section className="space-y-2 rounded-lg border border-border p-3">

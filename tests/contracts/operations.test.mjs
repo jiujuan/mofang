@@ -4,6 +4,7 @@ import {
   continueTaskHttp, continueTaskOperation, continueTaskRequestSchema, continueTaskResponseSchema,
   inputRefSchema, retryTaskHttp, retryTaskOperation, retryTaskReceiptSchema, retryTaskRequestSchema,
   retryTaskResponseSchema, submitTaskHttp, submitTaskOperation, submitTaskRequestSchema, uploadInputsOperation,
+  taskContextHttp, taskContextOperation, taskContextResultSchema,
 } from '../../packages/contracts/dist/public/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
@@ -154,5 +155,26 @@ test('both transports require an attempt ID and an idempotency key', () => {
       assert.equal(submitTaskRequestSchema.safeParse({ ...submit, [field]: invalid }).success, false)
       assert.equal(submitTaskHttp.headers.safeParse({ ...headers, [header]: invalid }).success, false)
     }
+  }
+})
+
+test('tasks.context maps the read-only provenance query and its HTTP selectors', () => {
+  const { taskContext, taskContextV1, accessDenied } = fixtures
+  const operation = taskContextOperation
+  assert.equal(operation.name, 'tasks.context')
+  assert.equal(operation.kind, 'query')
+  assert.equal(operation.idempotency, 'none')
+  assert.deepEqual(operation.output.parse(taskContext), taskContext)
+  assert.deepEqual(operation.output.parse(taskContextV1), taskContextV1)
+  assert.equal(operation.error, submitTaskOperation.error)
+  assert.equal(taskContextHttp.operation, operation)
+  assert.equal(taskContextHttp.method, 'GET')
+  assert.equal(taskContextHttp.path, '/api/v1/tasks/:task_id/context')
+  assert.equal(taskContextHttp.successStatus, 200)
+  assert.deepEqual(taskContextHttp.query.parse({ turn_id: 'U-2', execution_id: 'E-17' }), { turn_id: 'U-2', execution_id: 'E-17' })
+  assert.equal(taskContextResultSchema.safeParse(taskContext).success, true)
+  assert.equal(operation.error.safeParse(accessDenied).success, true)
+  for (const bad of [{ turn_id: '' }, { execution_id: 'E 17' }, { task_id: 'T-17' }]) {
+    assert.equal(taskContextHttp.query.safeParse(bad).success, false)
   }
 })

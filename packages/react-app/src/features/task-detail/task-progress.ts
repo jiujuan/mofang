@@ -1,6 +1,6 @@
 // Task state presentation helpers: execution labels, event titles, assistant stream assembly and continuation gating.
 import type {
-  DeliveryTurn, DeliveryTurnAttempt, SessionEvent, SessionFrame, TaskReceipt, TaskView, TurnSummary, TurnTimeline,
+  DeliveryTurn, DeliveryTurnAttempt, SessionEvent, SessionFrame, TaskContextTurn, TaskReceipt, TaskView, TurnSummary, TurnTimeline,
 } from '@mofang/contracts/public'
 
 type EventFrame = Extract<SessionFrame, { kind: 'event' }>
@@ -120,6 +120,21 @@ export function deliveryAttempts(turn: DeliveryTurn): DeliveryTurnAttempt[] {
 
 export function deliveryAttemptLabel(attempt: Pick<DeliveryTurnAttempt, 'attempt_no' | 'execution_id'>, current: boolean) {
   return `第 ${attempt.attempt_no} 次尝试 · 执行 ${attempt.execution_id} · ${current ? '当前尝试' : '历史尝试'}`
+}
+
+// Context source card summaries keep reference counts and authorization readable without exposing bodies.
+export function shortDigest(digest: string, length = 12) {
+  return digest.length > length ? digest.slice(0, length) + '…' : digest
+}
+
+export function contextSourceSummary(
+  turn: Pick<TaskContextTurn, 'schema_version' | 'history_messages' | 'input_refs' | 'artifact_refs' | 'authorization'>,
+) {
+  return {
+    version: `快照 v${turn.schema_version}`,
+    counts: `历史消息 ${turn.history_messages.length} · 附件 ${turn.input_refs.length} · 产物 ${turn.artifact_refs.length}`,
+    authorization: turn.authorization ? `授权 ${turn.authorization.basis}` : '无授权依据',
+  }
 }
 
 // Command feedback belongs to the execution that produced it; an old turn's stop notice never carries into a new turn.

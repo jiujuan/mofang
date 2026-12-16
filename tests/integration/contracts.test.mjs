@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
 import {
   apiErrorSchema, retryTaskHttp, retryTaskReceiptSchema, submitTaskHttp, submitTaskRequestSchema,
-  submitTaskResponseSchema,
+  submitTaskResponseSchema, taskContextHttp, taskContextResultSchema,
 } from '../../packages/contracts/dist/public/index.js'
 import { PlatformError } from '../../packages/platform-core/dist/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
@@ -13,8 +13,10 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   t.after(() => app.close())
   // OpenAPI renders path parameters with braces while the contract keeps the Fastify :param form.
   const retryOpenApiPath = retryTaskHttp.path.replace(':task_id', '{task_id}').replace(':turn_id', '{turn_id}')
-  assert.deepEqual(Object.keys(app.swagger().paths), ['/health', retryOpenApiPath])
+  const contextOpenApiPath = taskContextHttp.path.replace(':task_id', '{task_id}')
+  assert.deepEqual(Object.keys(app.swagger().paths), ['/health', retryOpenApiPath, contextOpenApiPath])
   assert.equal(app.swagger().paths[retryOpenApiPath].post.operationId, retryTaskHttp.operation.name)
+  assert.equal(app.swagger().paths[contextOpenApiPath].get.operationId, taskContextHttp.operation.name)
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/tasks' })).statusCode, 404)
   // Without a wired task service the registered retry route fails closed with a typed error.
   const unconfigured = await app.inject({
@@ -23,7 +25,15 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   })
   assert.equal(unconfigured.statusCode, 403)
   assert.equal(apiErrorSchema.parse(unconfigured.json()).code, 'CAPABILITY_REQUIRED')
+  // The provenance query fails closed the same way until the host injects its service.
+  const unconfiguredContext = await app.inject({
+    method: taskContextHttp.method, url: taskContextRouteUrl(fixtures.taskContext.task_id),
+  })
+  assert.equal(unconfiguredContext.statusCode, 403)
+  assert.equal(apiErrorSchema.parse(unconfiguredContext.json()).code, 'CAPABILITY_REQUIRED')
 })
+
+const taskContextRouteUrl = taskId => taskContextHttp.path.replace(':task_id', taskId)
 
 const retryRouteUrl = input => retryTaskHttp.path
   .replace(':task_id', input.task_id).replace(':turn_id', input.turn_id)
@@ -73,6 +83,54 @@ test('the tasks.retry HTTP route accepts 202 receipts and maps platform errors t
   })
   assert.equal(denied.statusCode, 401)
   assert.equal(apiErrorSchema.parse(denied.json()).code, 'SESSION_EXPIRED')
+})
+
+test('the tasks.context HTTP route returns 200 provenance and maps errors', async t => {
+  const { taskContext } = fixtures
+  const calls = []
+  const session = { actorId: 'U-1' }
+  const app = await createHttpApp(undefined, undefined, {
+    resolveSession: () => session,
+    taskContext: (receivedSession, input) => {
+      calls.push({ session: receivedSession, input })
+      if (input.execution_id === 'E-missing') throw new PlatformError('RESOURCE_NOT_FOUND')
+      if (input.execution_id === 'E-denied') throw new PlatformError('ACCESS_DENIED')
+      return taskContext
+    },
+  })
+  t.after(() => app.close())
+  const url = taskContextRouteUrl(taskContext.task_id)
+  const response = await app.inject({
+    method: taskContextHttp.method, url, headers: { 'x-request-id': 'req-context' },
+  })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(taskContextResultSchema.parse(response.json()), taskContext)
+  assert.deepEqual(calls, [{ session, input: { task_id: taskContext.task_id } }])
+
+  // Selectors travel as query parameters and are validated before reaching the service.
+  const selected = await app.inject({
+    method: taskContextHttp.method, url: `${url}?turn_id=U-2&execution_id=E-17`,
+  })
+  assert.equal(selected.statusCode, 200)
+  assert.deepEqual(calls.at(-1).input, { task_id: taskContext.task_id, turn_id: 'U-2', execution_id: 'E-17' })
+  for (const [requestUrl, status, code] of [
+    [`${url}?owner_id=U-2`, 400, 'MALFORMED_REQUEST'],
+    [`${url}?turn_id=bad%20id`, 400, 'MALFORMED_REQUEST'],
+    [`${url}?execution_id=E-missing`, 404, 'RESOURCE_NOT_FOUND'],
+    [`${url}?execution_id=E-denied`, 403, 'ACCESS_DENIED'],
+  ]) {
+    const failure = await app.inject({ method: taskContextHttp.method, url: requestUrl })
+    assert.equal(failure.statusCode, status)
+    assert.equal(apiErrorSchema.parse(failure.json()).code, code)
+  }
+
+  const noSession = await createHttpApp(undefined, undefined, {
+    resolveSession: () => undefined, taskContext: () => taskContext,
+  })
+  t.after(() => noSession.close())
+  const expired = await noSession.inject({ method: taskContextHttp.method, url })
+  assert.equal(expired.statusCode, 401)
+  assert.equal(apiErrorSchema.parse(expired.json()).code, 'SESSION_EXPIRED')
 })
 
 test('an isolated HTTP route and IPC envelopes agree on v1 acceptance and errors', async t => {

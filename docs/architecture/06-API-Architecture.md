@@ -151,6 +151,7 @@ W00 以 [公共 Zod 入口](../../packages/contracts/src/public/index.ts)和[可
 | P05 | `tasks.retry` | `POST /tasks/{id}/turns/{turn_id}/retries` | `execution_id, expected_revision, reason?`，使用幂等键；仅已结案的 `Failed` / `TimedOut` / `Interrupted` / `Cancelled` 轮次可重跑 | 202 `TaskReceipt`（含新 `execution_id` 与 `attempt_no`），沿用任务、会话和轮次编号 |
 | P03 | `tasks.list` | `GET /tasks` | `workspace_id?, status?, agent_id?, owner_id?, from?, to?` | 200 同一权限内的 `TaskSummary[]` 分页 |
 | P05 | `tasks.get` | `GET /tasks/{id}` | 任务读取权 | 200 `TaskView`，含最新可信状态与事件高水位 |
+| P05 | `tasks.context` | `GET /tasks/{id}/context` | 任务读取权，`turn_id?` / `execution_id?` 限定轮次或指定执行 | 200 按轮返回快照版本与摘要、历史消息 / 附件 / 产物引用、授权依据与原生会话绑定摘要；不含正文、凭证、宿主路径或完整快照 JSON |
 | P05 | `tasks.cancel` | `POST /tasks/{id}/cancel` | 任务停止权，`expected_execution_id, reason?` | 200 原执行已取消或已结束，202 保留绑定原执行的停止意图等待证据 |
 | P06 | `sessions.messages` | `GET /sessions/{id}/messages` | `cursor?, limit?`，当前会话读取权 | 200 按轮次与消息顺序分页，含稳定消息 ID、所属轮、角色和授权可见内容 |
 | P06 | `sessions.events` | `GET /sessions/{id}/events` | `after_event_id?, limit?` | 200 事件页、下个游标、缺口及高水位 |

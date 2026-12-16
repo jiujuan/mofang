@@ -10,7 +10,7 @@ import type {
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
 import { deliveryAttemptLabel, deliveryAttempts, turnStatusLabel } from '../task-detail/task-progress.js'
-import { deliveryKey, recentTasksKey, taskKey, taskListKey, timelineKey } from '../task-detail/use-tasks.js'
+import { contextKey, deliveryKey, recentTasksKey, taskKey, taskListKey, timelineKey } from '../task-detail/use-tasks.js'
 import { useTaskDeliveries } from './use-task-document.js'
 
 const deliveryStatus: Record<DeliveryList['items'][number]['status'], string> = {
@@ -94,6 +94,7 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
       void cache.invalidateQueries({ queryKey: recentTasksKey })
       void cache.invalidateQueries({ queryKey: deliveryKey(task.task_id) })
       void cache.invalidateQueries({ queryKey: timelineKey(task.task_id) })
+      void cache.invalidateQueries({ queryKey: contextKey(task.task_id) })
     } catch (cause) {
       const parsed = apiErrorSchema.safeParse(cause)
       const reason = parsed.success ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id : '无法连接本机平台。'

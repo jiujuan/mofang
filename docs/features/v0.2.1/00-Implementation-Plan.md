@@ -17,7 +17,7 @@
 |---|---|---|---|---|
 | V21-T01 | P0 | [同轮重跑执行与尝试约束](tasks/01-same-turn-rerun.md) | 无 | 已完成 |
 | V21-T02 | P0 | [失败任务重试入口与界面](tasks/02-retry-entry-and-ui.md) | T01 | 已完成（桌面冒烟未验证） |
-| V21-T03 | P0 | [上下文来源浏览](tasks/03-context-provenance-browser.md) | 无 | 待开始 |
+| V21-T03 | P0 | [上下文来源浏览](tasks/03-context-provenance-browser.md) | 无 | 已完成（桌面冒烟未验证） |
 | V21-T04 | P1 | [运行诊断摘要](tasks/04-runtime-diagnostics.md) | 无 | 条件选入 |
 | V21-T05 | P1 | [会话关闭](tasks/05-session-close.md) | T02 | 条件选入 |
 | V21-T06 | P1 | [任务搜索](tasks/06-task-search.md) | 无 | 条件选入 |

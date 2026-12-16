@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
 import { apiErrorSchema } from '@mofang/contracts/public'
 import type { TaskView } from '@mofang/contracts/public'
-import { deliveryKey, taskKey, taskListKey, timelineKey } from './use-tasks.js'
+import { contextKey, deliveryKey, taskKey, taskListKey, timelineKey } from './use-tasks.js'
 import { newestSnapshot } from './task-progress.js'
 
 // Command feedback keeps its execution id so a stop result from an old turn never surfaces on a newer turn.
@@ -59,6 +59,7 @@ export function useTaskCommands(client: PlatformClient) {
       void cache.invalidateQueries({ queryKey: taskListKey(task.workspace_id) })
       void cache.invalidateQueries({ queryKey: deliveryKey(id) })
       void cache.invalidateQueries({ queryKey: timelineKey(id) })
+      void cache.invalidateQueries({ queryKey: contextKey(id) })
     }
   }
 

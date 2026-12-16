@@ -11,6 +11,7 @@ export const recentTasksKey = ['tasks', 'recent'] as const
 export const taskKey = (id: string | undefined) => ['tasks', 'detail', id] as const
 export const deliveryKey = (id: string | undefined) => ['deliveries', id] as const
 export const timelineKey = (id: string | undefined) => ['tasks', 'timeline', id] as const
+export const contextKey = (id: string | undefined) => ['tasks', 'context', id] as const
 const historyKey = (session: string | undefined) => ['sessions', 'history', session] as const
 
 export function taskAccessError(error: unknown) {
@@ -108,6 +109,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
       void cache.invalidateQueries({ queryKey: recentTasksKey })
       void cache.invalidateQueries({ queryKey: deliveryKey(id) })
       void cache.invalidateQueries({ queryKey: timelineKey(id) })
+      void cache.invalidateQueries({ queryKey: contextKey(id) })
     }
     // Continuation turns share the task session, so frames from any execution of this task belong to the open conversation.
     return client.watchSession({ session_id: session, after_event_id: initial.event_cursor.event_id }, frame => {
@@ -135,6 +137,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
           cache.removeQueries({ queryKey: historyKey(session) })
           cache.removeQueries({ queryKey: deliveryKey(id) })
           cache.removeQueries({ queryKey: timelineKey(id) })
+          cache.removeQueries({ queryKey: contextKey(id) })
           void cache.invalidateQueries({ queryKey: taskListKey(workspace) })
           void cache.invalidateQueries({ queryKey: recentTasksKey })
           break
