@@ -93,6 +93,14 @@ async function checkTaskWorkbench() {
       assert.equal(db.prepare("SELECT count(*) AS total FROM turns WHERE task_id = (SELECT id FROM tasks WHERE goal = '自建空间任务')").get().total, 3)
       assert.deepEqual(db.prepare("SELECT t.turn_no, count(ti.input_id) AS inputs FROM turns t JOIN tasks k ON k.id = t.task_id LEFT JOIN turn_inputs ti ON ti.turn_id = t.id WHERE k.goal = '自建空间任务' GROUP BY t.id ORDER BY t.turn_no").all(),
         [{ turn_no: 1, inputs: 0 }, { turn_no: 2, inputs: 1 }, { turn_no: 3, inputs: 0 }])
+      const customTask = db.prepare("SELECT id FROM tasks WHERE goal = '自建空间任务'").get()
+      const customSessions = db.prepare('SELECT id FROM sessions WHERE task_id = ?').all(customTask.id)
+      assert.equal(customSessions.length, 1)
+      const customTurns = db.prepare(`SELECT t.turn_no, e.id AS execution_id, e.session_id
+        FROM turns t JOIN executions e ON e.turn_id = t.id WHERE t.task_id = ? ORDER BY t.turn_no`).all(customTask.id)
+      assert.deepEqual(customTurns.map(row => row.turn_no), [1, 2, 3])
+      assert.equal(customTurns.every(row => row.session_id === customSessions[0].id), true)
+      assert.equal(new Set(customTurns.map(row => row.execution_id)).size, 3)
     } finally {
       db.close()
     }

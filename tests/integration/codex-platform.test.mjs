@@ -305,3 +305,62 @@ test('Codex execution persists native thread binding changes, files and session 
   const finalReport = f.tasks.getTask(f.session, { task_id: receipt.task_id })
   assert.equal(finalReport.turn_id, receipt.turn_id)
 })
+
+test('Codex multi-turn continuation keeps one task and session with distinct executions and per-turn files', async t => {
+  const f = await fixture(t, { scenario: 'per_process' })
+  const first = await f.submit('第一轮 Codex 目标')
+  await f.execution.tick(f.session)
+  const staged1 = await f.waitForState(first.task_id, ['Finalizing', 'Failed', 'Unknown'])
+  assert.equal(staged1.execution_state, 'Finalizing')
+  f.delivery.finishPending()
+  const firstView = f.tasks.getTask(f.session, { task_id: first.task_id })
+  assert.equal(firstView.task_result, 'delivered')
+  assert.equal(firstView.execution_state, 'Succeeded')
+  assert.equal(firstView.turn_no, 1)
+
+  const second = await f.tasks.continueTask(f.session, {
+    task_id: firstView.task_id, session_id: firstView.session_id, expected_turn_id: firstView.turn_id,
+    message: '第二轮 Codex 目标', input_refs: [],
+  }, metadata())
+  assert.equal(second.task_id, first.task_id)
+  assert.equal(second.session_id, first.session_id)
+  assert.equal(second.turn_no, 2)
+  assert.notEqual(second.turn_id, first.turn_id)
+  assert.notEqual(second.execution_id, first.execution_id)
+  await f.execution.tick(f.session)
+  const staged2 = await f.waitForState(first.task_id, ['Finalizing', 'Failed', 'Unknown'])
+  assert.equal(staged2.execution_state, 'Finalizing')
+  f.delivery.finishPending()
+  const final = f.tasks.getTask(f.session, { task_id: first.task_id })
+  assert.equal(final.task_result, 'delivered')
+  assert.equal(final.turn_no, 2)
+  assert.equal(final.execution_id, second.execution_id)
+  assert.deepEqual(final.turn_summaries.map(turn => [turn.turn_no, turn.turn_id, turn.execution_id, turn.status]), [
+    [1, first.turn_id, first.execution_id, 'delivered'],
+    [2, second.turn_id, second.execution_id, 'delivered'],
+  ])
+
+  assert.equal(f.starts.length, 2)
+  const [firstStart, secondStart] = f.starts
+  assert.equal(firstStart.plan.context.turn_no, 1)
+  assert.equal(secondStart.plan.runtime, 'codex')
+  assert.equal(secondStart.plan.context.turn_no, 2)
+  assert.deepEqual(secondStart.plan.context.messages.map(message => [message.role, message.content]), [
+    ['user', '第一轮 Codex 目标'], ['assistant', '收到 😀'], ['user', '第二轮 Codex 目标'],
+  ])
+  assert.equal(await readFile(join(f.objectRoot, first.execution_id, 'result.md'), 'utf8'), '收到 😀')
+  assert.equal(await readFile(join(f.objectRoot, second.execution_id, 'result.md'), 'utf8'), '收到 😀')
+  assert.deepEqual((await f.messages(first.session_id)).map(message => [message.role, message.content]), [
+    ['user', '第一轮 Codex 目标'], ['assistant', '收到 😀'],
+    ['user', '第二轮 Codex 目标'], ['assistant', '收到 😀'],
+  ])
+  for (const executionId of [first.execution_id, second.execution_id]) {
+    const bindings = f.storage.transaction(tx => tx.context.bindings(executionId))
+    assert.equal(bindings.length, 1)
+    assert.equal(bindings[0].runtime, 'codex')
+  }
+  assert.notEqual(
+    f.storage.transaction(tx => tx.context.currentBinding(first.execution_id)).nativeSessionId,
+    f.storage.transaction(tx => tx.context.currentBinding(second.execution_id)).nativeSessionId,
+  )
+})

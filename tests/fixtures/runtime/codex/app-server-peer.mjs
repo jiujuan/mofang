@@ -21,7 +21,7 @@ record({
 
 if (scenario === 'normal') process.stderr.write('x'.repeat(20_000) + 'opaque private stderr')
 
-let threadId = 'thread-fixture-1'
+let threadId = scenario === 'per_process' ? 'thread-fixture-' + process.pid : 'thread-fixture-1'
 const turnId = 'turn-fixture-1'
 
 function agentMessage(text, delta = true) {
@@ -42,7 +42,7 @@ function complete(status = 'completed') {
 }
 
 function afterTurnStart() {
-  if (scenario === 'normal') {
+  if (scenario === 'normal' || scenario === 'per_process') {
     setTimeout(() => {
       send({ jsonrpc: '2.0', method: 'turn/started', params: { threadId, turnId, turn: { id: turnId } } })
       agentMessage('收到 😀')

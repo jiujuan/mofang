@@ -876,6 +876,59 @@ test('uploaded attachments enter accepted snapshots, reject duplicate or unavail
   assert.deepEqual(env.counts(), expired)
 })
 
+test('authorization revoked before dispatch blocks a queued continuation with attachments and emits no start command', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const b64 = value => Buffer.from(value).toString('base64')
+  const upload = (files, key) => host.call('inputs.upload', { workspace_id: host.workspace, files }, metadata(key))
+  const firstUpload = await upload([
+    { name: 'history.csv', content_base64: b64('name,value\nHISTORY-SECRET-1,1\n') },
+  ], 'revoke-history')
+  assert.equal(firstUpload.ok, true, JSON.stringify(firstUpload.error))
+  const historyRef = firstUpload.data.input_refs[0]
+  const initial = await taskInput(host, cn25, '首轮分析历史资料')
+  const accepted = await host.call('tasks.submit', { ...initial, input_refs: [historyRef.input_id] }, metadata('revoke-submit'))
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.error))
+  const first = accepted.data
+  fakeFinish(env.sql, first)
+  env.advance(10)
+
+  const secondUpload = await upload([
+    { name: 'followup.txt', content_base64: b64('REVOKE-SECRET-2') },
+  ], 'revoke-followup')
+  assert.equal(secondUpload.ok, true, JSON.stringify(secondUpload.error))
+  const followRef = secondUpload.data.input_refs[0]
+  const continued = await host.call('tasks.continue', {
+    ...continueInput(first, '基于历史资料继续'), input_refs: [followRef.input_id],
+  }, metadata('revoke-continue'))
+  assert.equal(continued.ok, true, JSON.stringify(continued.error))
+  const second = continued.data
+  assert.equal(second.execution_state, 'Queued')
+
+  const snapshotText = env.sql(db => db.prepare("SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'context'")
+    .get(second.execution_id).content_json)
+  assert.equal(snapshotText.includes('REVOKE-SECRET-2'), false)
+  assert.equal(JSON.parse(snapshotText).input_refs.some(ref => ref.input_id === followRef.input_id), true)
+
+  // Revoke the account authorization after acceptance but before dispatch; persisted context must be rechecked.
+  env.sql(db => db.prepare('UPDATE users SET auth_version = auth_version + 1 WHERE id = ?').run(host.session.actorId))
+  const newSession = host.authenticate()
+  assert.ok(newSession)
+  const sink = receiver()
+  assert.equal(await host.queue.dispatchNext(host.session, sink), undefined, 'stale session must not claim work')
+  assert.equal(await host.queue.dispatchNext(newSession, sink), undefined)
+  assert.equal(sink.sent.length, 0)
+  assert.deepEqual(env.sql(db => db.prepare('SELECT state, failure_phase, error_code FROM executions WHERE id = ?')
+    .get(second.execution_id)), { state: 'Failed', failure_phase: 'preparation', error_code: 'ACCESS_DENIED' })
+  assert.equal(env.sql(db => db.prepare('SELECT phase FROM commands WHERE execution_id = ?').get(second.execution_id)).phase, 'voided')
+  assert.equal(env.sql(db => db.prepare("SELECT count(*) AS n FROM commands WHERE execution_id = ? AND kind = 'start' AND phase != 'voided'")
+    .get(second.execution_id).n), 0)
+  const view = host.task.getTask(newSession, { task_id: first.task_id })
+  assert.equal(view.turn_no, 2)
+  assert.equal(view.execution_state, 'Failed')
+  assert.equal(view.turn_summaries[1].status, 'execution_failed')
+})
+
 test('reviews.create is wired through desktop dispatch and applies evidence-backed transitions', async t => {
   const env = await fixture(t)
   const host = env.open()
