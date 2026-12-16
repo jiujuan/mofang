@@ -71,6 +71,10 @@ export {
   type ExecutionState, type ExecutionTransitionEvent, type InspectableExecutionState,
 } from './execution/state-machine.js'
 export {
+  stopConfirmedExecutionStates, stopNotAppliedExecutionStates, isStopConfirmedExecutionState,
+  isStopNotAppliedExecutionState, type StopConfirmedExecutionState, type StopNotAppliedExecutionState,
+} from './execution/state-machine.js'
+export {
   createScheduler, type Scheduler, type SchedulerDeps, type StartReceiver,
 } from './execution/scheduler.js'
 export { createTaskQueue } from './execution/task-queue.js'

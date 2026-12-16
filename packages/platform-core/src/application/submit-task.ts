@@ -10,6 +10,7 @@ import {
 } from '../events/index.js'
 import type { LocalTransaction } from '../dependencies.js'
 import type { ExecutionControl } from '../execution/execution-control.js'
+import { isStopConfirmedExecutionState, isStopNotAppliedExecutionState } from '../execution/state-machine.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { cancelDecision } from '../tasks/task-policy.js'
 import { taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
@@ -21,6 +22,13 @@ import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance
 
 export interface TaskOperationsDeps extends TaskAcceptanceDeps {
   execution?: Pick<ExecutionControl, 'inspect' | 'stageCandidate'>
+}
+
+// Stop confirmation is derived from the state machine so cancel views and replay receipts stay aligned.
+function confirmedStopped(state: string): boolean | null {
+  if (isStopConfirmedExecutionState(state)) return true
+  if (isStopNotAppliedExecutionState(state)) return false
+  return null
 }
 
 export function createTaskOperations(deps: TaskOperationsDeps) {
@@ -112,13 +120,11 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
   }
 
   function cancelView(tx: LocalTransaction, row: ReturnType<typeof ownedTask>): OperationOutput<typeof cancelTaskOperation> {
-    const cancelled = row.execution.state === 'Cancelled'
     return {
       task_id: row.task.id, execution_id: row.execution.id, execution_state: row.execution.state as TaskView['execution_state'],
       revision: row.task.revision, diagnostic_id: row.task.diagnosticId, accepted: true,
       command_id: tx.tasks.interrupt(row.execution.id)?.id ?? null,
-      confirmed_stopped: cancelled || row.execution.state === 'Interrupted' || row.execution.state === 'TimedOut' ? true
-        : ['Finalizing', 'Succeeded', 'Failed'].includes(row.execution.state) ? false : null,
+      confirmed_stopped: confirmedStopped(row.execution.state),
     }
   }
   const getTask = (session: LocalSession, input: OperationInput<typeof getTaskOperation>) =>
@@ -218,8 +224,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           return {
             ...stored, execution_state: state,
             command_id: tx.tasks.interrupt(old.execution.id)?.id ?? null,
-            confirmed_stopped: ['Cancelled', 'Interrupted', 'TimedOut'].includes(state) ? true
-              : ['Finalizing', 'Succeeded', 'Failed'].includes(state) ? false : null,
+            confirmed_stopped: confirmedStopped(state),
           }
         },
         now => {

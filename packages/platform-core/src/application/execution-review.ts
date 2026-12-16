@@ -5,13 +5,12 @@ import {
   createReviewOperation, type CommandMetadata, type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
 import type { ExecutionControl } from '../execution/execution-control.js'
+import { isPendingConfirmationState } from '../execution/state-machine.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
 import { acceptCommand } from './accept-command.js'
 import { PlatformError } from './platform-error.js'
 import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
-
-const reviewableStates = ['Unknown', 'NeedsAttention'] as const
 
 export interface ExecutionReviewDeps extends TaskAcceptanceDeps {
   execution?: Pick<ExecutionControl, 'stageCandidate'>
@@ -55,7 +54,7 @@ export function createExecutionReview(deps: ExecutionReviewDeps) {
       if (target.task.revision !== input.expected_revision) {
         throw new PlatformError('REVISION_CONFLICT', [{ field: 'expected_revision', code: 'stale' }])
       }
-      if (!reviewableStates.includes(target.execution.state as typeof reviewableStates[number])) {
+      if (!isPendingConfirmationState(target.execution.state)) {
         throw new PlatformError('REVIEW_NOT_ALLOWED', [{ field: 'execution_id', code: 'state_not_reviewable' }])
       }
 

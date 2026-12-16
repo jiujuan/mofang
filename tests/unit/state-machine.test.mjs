@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { executionStateSchema } from '../../packages/contracts/dist/public/executions.js'
 import {
   canTransitionExecution, executionStates, executionTransitionEvent, holdsSlots, inspectableExecutionStates,
-  isExecutionState, isInspectableExecutionState, slotHoldingStates, transitionOrigins,
+  isExecutionState, isInspectableExecutionState, isStopConfirmedExecutionState, isStopNotAppliedExecutionState,
+  slotHoldingStates, stopConfirmedExecutionStates, stopNotAppliedExecutionStates, transitionOrigins,
 } from '../../packages/platform-core/dist/execution/state-machine.js'
 
 test('execution state sets classify capacity, terminal and inspectable states', () => {
@@ -23,6 +25,29 @@ test('execution state sets classify capacity, terminal and inspectable states', 
   ])
   for (const state of executionStates) {
     assert.equal(isInspectableExecutionState(state), inspectableExecutionStates.includes(state), state)
+  }
+})
+
+test('execution state vocabulary stays aligned with the public contract schema', () => {
+  assert.deepEqual(executionStateSchema.options, [...executionStates])
+  assert.deepEqual(Object.keys(transitionOrigins).sort(), [...executionStates].sort())
+})
+
+test('stop confirmation predicates classify confirmed, not-applied and pending states', () => {
+  assert.deepEqual(stopConfirmedExecutionStates, ['Cancelled', 'Interrupted', 'TimedOut'])
+  assert.deepEqual(stopNotAppliedExecutionStates, ['Finalizing', 'Succeeded', 'Failed'])
+  for (const state of stopConfirmedExecutionStates) {
+    assert.equal(isStopConfirmedExecutionState(state), true, state)
+    assert.equal(isStopNotAppliedExecutionState(state), false, state)
+  }
+  for (const state of stopNotAppliedExecutionStates) {
+    assert.equal(isStopConfirmedExecutionState(state), false, state)
+    assert.equal(isStopNotAppliedExecutionState(state), true, state)
+  }
+  for (const state of ['Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting',
+    'Recovering', 'Unknown', 'NeedsAttention', 'FutureState']) {
+    assert.equal(isStopConfirmedExecutionState(state), false, state)
+    assert.equal(isStopNotAppliedExecutionState(state), false, state)
   }
 })
 

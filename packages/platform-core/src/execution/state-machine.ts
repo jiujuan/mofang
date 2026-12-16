@@ -23,6 +23,15 @@ export type UnsettledExecutionState = typeof unsettledExecutionStates[number]
 export type PendingConfirmationState = typeof pendingConfirmationStates[number]
 export type TerminalExecutionState = typeof terminalExecutionStates[number]
 
+// States where a stop request is confirmed to have taken effect.
+export const stopConfirmedExecutionStates = ['Cancelled', 'Interrupted', 'TimedOut'] as const
+
+// States where the execution already ended or entered delivery, so a stop request no longer applies.
+export const stopNotAppliedExecutionStates = ['Finalizing', 'Succeeded', 'Failed'] as const
+
+export type StopConfirmedExecutionState = typeof stopConfirmedExecutionStates[number]
+export type StopNotAppliedExecutionState = typeof stopNotAppliedExecutionStates[number]
+
 // States that still occupy runtime capacity. WaitingApproval keeps slots, and Unknown /
 // NeedsAttention keep slots until confirmed cleanup or a terminal transition (EX-013).
 export const slotHoldingStates = [
@@ -41,6 +50,8 @@ export type InspectableExecutionState = typeof inspectableExecutionStates[number
 const unsettledSet = new Set<string>(unsettledExecutionStates)
 const pendingConfirmationSet = new Set<string>(pendingConfirmationStates)
 const terminalSet = new Set<string>(terminalExecutionStates)
+const stopConfirmedSet = new Set<string>(stopConfirmedExecutionStates)
+const stopNotAppliedSet = new Set<string>(stopNotAppliedExecutionStates)
 const slotHoldingSet = new Set<string>(slotHoldingStates)
 const inspectableSet = new Set<string>(inspectableExecutionStates)
 
@@ -58,6 +69,14 @@ export function isPendingConfirmationState(state: string): state is PendingConfi
 
 export function isTerminalExecutionState(state: string): state is TerminalExecutionState {
   return terminalSet.has(state)
+}
+
+export function isStopConfirmedExecutionState(state: string): state is StopConfirmedExecutionState {
+  return stopConfirmedSet.has(state)
+}
+
+export function isStopNotAppliedExecutionState(state: string): state is StopNotAppliedExecutionState {
+  return stopNotAppliedSet.has(state)
 }
 
 export function holdsSlots(state: string): state is SlotHoldingState {
