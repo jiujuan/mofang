@@ -137,7 +137,7 @@ lines.on('line', line => {
       } else {
         send({
           jsonrpc: '2.0', id,
-          result: { userAgent: 'codex-fixture/0.50.0', protocolVersion: scenario === 'bad_protocol' ? '2' : '1' },
+          result: { userAgent: 'codex-fixture/0.171.0', protocolVersion: scenario === 'bad_protocol' ? '2' : '1' },
         })
       }
       return

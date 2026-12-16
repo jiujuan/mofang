@@ -30,28 +30,78 @@ export const runtimeProbeInfoFields = {
 
 export const runtimeProbeInfoSchema = z.strictObject(runtimeProbeInfoFields)
 
-export const runtimeMatrixByKind = {
-  pi: {
-    runtime: 'pi',
-    engine: 'pi_rpc',
-    engine_version: '1.10.0',
-    adapter_version: '1.0.0',
-    protocol_version: '1',
-    capabilities: {
-      input: 'native', events: 'native', interrupt: 'native', file_delivery: 'native',
-      session_binding: 'degraded', approval: 'unsupported', tools: 'unsupported',
-    },
-  },
+/**
+ * 引擎公共配置的唯一人工编辑源：Codex / Pi / 未来引擎的版本、协议与能力声明都在这里维护。
+ *
+ * 背景：一次 Codex 版本升级曾要在门控、契约、探测兜底与测试夹具里同步改五处，漏改任何一处
+ * 都会让 matrix 与 runtime 行为不一致。这里收敛为一份，其余模块只做派生引用，不允许再写
+ * 第二份字面量。测试里的反例值（如 0.51.0）是刻意保留的独立样本，用于反向验证漂移，不得引用本对象。
+ *
+ * 字段含义：
+ * - engine：进程探测返回的引擎标识；平台据此判定引擎身份是否匹配矩阵，错配即拒绝执行。
+ * - engineVersion：固定兼容矩阵认可的三段式引擎版本。它驱动启动门控、探测的 compatible 判定
+ *   和目录可用性，不是「本机装了什么」的动态值。升级前必须先用只读 initialize 握手确认
+ *   目标版本仍支持 protocolVersion，再改这里；未验证的版本不能写进矩阵。
+ * - adapterVersion：随 initialize 上报的适配器版本；变更表示客户端与引擎的交互语义变化，
+ *   会同时影响启动与只读探测。
+ * - protocolVersion：JSON-RPC 握手协议版本，按字符串严格比较；引擎返回其它值时拒绝启动，
+ *   因为输入事件与交付语义绑定在该协议上，不做隐式降级。
+ * - capabilities：适配器实际提供的能力状态；native 之外的 emulated / degraded 都视为不满足必需能力。
+ * - magpieVersion / routes：仅 Pi 使用。网关版本不匹配会让目录探测降级为 incompatible；
+ *   routes 是允许进入候选目录的模型清单，决定哪些路由可被选中。
+ */
+export const engineConfig = {
   codex: {
-    runtime: 'codex',
     engine: 'codex_app_server',
-    engine_version: '0.50.0',
-    adapter_version: '1.0.0',
-    protocol_version: '1',
+    // 2026-12-16 更新为本机探测到的最新版：Roaming 全局包 0.171.0 与其 vendored 二进制一致。
+    // E: 盘的 0.92.0（PATH 首个命中）与独立 exe 0.132.0 都是旧安装，不再作为交付基线。
+    engineVersion: '0.171.0',
+    adapterVersion: '1.0.0',
+    protocolVersion: '1',
     capabilities: {
       input: 'native', events: 'native', interrupt: 'native', file_delivery: 'native',
       session_binding: 'native', approval: 'unsupported', tools: 'unsupported',
     },
+  },
+  pi: {
+    engine: 'pi_rpc',
+    // Pi CLI 版本由 findPi() 精确匹配，不用「大于等于」；本机实测为 1.10.0。
+    engineVersion: '1.10.0',
+    adapterVersion: '1.0.0',
+    protocolVersion: '1',
+    capabilities: {
+      input: 'native', events: 'native', interrupt: 'native', file_delivery: 'native',
+      // Pi 的会话绑定依赖网关透传，按降级处理，不进入必需能力集合。
+      session_binding: 'degraded', approval: 'unsupported', tools: 'unsupported',
+    },
+    magpieVersion: '0.1.6378',
+    routes: [
+      'deepseek/deepseek-flash', 'deepseek/deepseek-v4-flash',
+      'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro[1M]',
+      'agnes-cn/agnes-2.5-flash', 'agnes-cn/agnes-3.0-flash', 'agnes/agnes-3.0-flash',
+      'agnes-plugin/agnes-2.5-flash', 'agnes-plugin/agnes-3.0-flash',
+    ],
+  },
+} as const
+
+// 固定兼容矩阵由 engineConfig 派生，保持原有 snake_case 对外形状不变。
+// compatible 恒为 true：这里列出的就是经过验证、允许生产执行的组合，不表达「任意版本可用」。
+export const runtimeMatrixByKind = {
+  pi: {
+    runtime: 'pi',
+    engine: engineConfig.pi.engine,
+    engine_version: engineConfig.pi.engineVersion,
+    adapter_version: engineConfig.pi.adapterVersion,
+    protocol_version: engineConfig.pi.protocolVersion,
+    capabilities: engineConfig.pi.capabilities,
+  },
+  codex: {
+    runtime: 'codex',
+    engine: engineConfig.codex.engine,
+    engine_version: engineConfig.codex.engineVersion,
+    adapter_version: engineConfig.codex.adapterVersion,
+    protocol_version: engineConfig.codex.protocolVersion,
+    capabilities: engineConfig.codex.capabilities,
   },
 } as const
 
@@ -60,6 +110,7 @@ export const runtimeCompatibilityMatrix = Object.freeze([
   Object.freeze({ ...runtimeMatrixByKind.codex, compatible: true }),
 ])
 
+// 执行前逐项核对的能力下限：emulated / degraded / unknown 一律拒绝，不是全部能力枚举。
 export const requiredRuntimeCapabilities = ['input', 'events', 'interrupt', 'file_delivery'] as const
 
 export type RuntimeKind = z.output<typeof runtimeKindSchema>

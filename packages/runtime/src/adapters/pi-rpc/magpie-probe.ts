@@ -1,14 +1,16 @@
 import { stripVTControlCharacters } from 'node:util'
-import { gatewayRouteSchema, runtimeMatrixByKind, type PiCatalogProbe, type RuntimeProbeContract } from '@mofang/contracts/internal'
+import { engineConfig, gatewayRouteSchema, runtimeMatrixByKind, type PiCatalogProbe, type RuntimeProbeContract } from '@mofang/contracts/internal'
 import { probeCodexSummary } from '../codex/codex-app-server.mjs'
 import { discoverMagpie, getJson, magpieCommand } from './magpie-discovery.mjs'
 import { findPi, routes, runPi, supportedPiVersion } from './pi-probe-rpc.mjs'
 
-const magpieVersion = '0.1.6378'
+// 网关版本与 Codex 兜底版本都从唯一配置源派生，不再写第二份字面量。
+const magpieVersion = engineConfig.pi.magpieVersion
 const flashRoutes = new Set<string>(routes)
 const cliText = (value: string) => stripVTControlCharacters(value).trim()
 const piProbeMeta = {
-  engine: 'pi_rpc' as const, adapter_version: '1.0.0', protocol_version: '1',
+  engine: engineConfig.pi.engine, adapter_version: engineConfig.pi.adapterVersion,
+  protocol_version: engineConfig.pi.protocolVersion,
   capabilities: runtimeMatrixByKind.pi.capabilities,
 }
 
@@ -104,8 +106,9 @@ export async function probePiCatalog({
     })),
     probeGateway(run, get).catch(() => ({ status: 'unavailable' as const, reason: 'status_unavailable' as const })),
     codex().catch(() => ({
-      status: 'unavailable' as const, engine: 'codex_app_server' as const, engine_version: '0.50.0',
-      adapter_version: '1.0.0', protocol_version: '1', capabilities: runtimeMatrixByKind.codex.capabilities,
+      status: 'unavailable' as const, engine: engineConfig.codex.engine, engine_version: engineConfig.codex.engineVersion,
+      adapter_version: engineConfig.codex.adapterVersion, protocol_version: engineConfig.codex.protocolVersion,
+      capabilities: runtimeMatrixByKind.codex.capabilities,
       health: 'unavailable' as const, compatible: true,
     })),
   ])

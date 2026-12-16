@@ -6,7 +6,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
 import { parseArguments, readOnlyProbe } from '../../tooling/probes/codex-app-server.mjs'
 import {
-  compatibilityMatrix, parseCodexRecord, probeCodexSummary, runCodexProbe,
+  compatibilityMatrix, compareEngineVersions, parseCodexRecord, probeCodexSummary, runCodexProbe,
 } from '../../tooling/probes/codex-rpc.mjs'
 
 const codexPeer = fileURLToPath(new URL('../fixtures/runtime/codex/app-server-peer.mjs', import.meta.url))
@@ -34,7 +34,7 @@ test('Codex compatibility matrix pins engine, adapter, protocol and capability s
   const [codex] = compatibilityMatrix
   assert.equal(codex.runtime, 'codex')
   assert.equal(codex.engine, 'codex_app_server')
-  assert.equal(codex.engine_version, '0.50.0')
+  assert.equal(codex.engine_version, '0.171.0')
   assert.equal(codex.adapter_version, '1.0.0')
   assert.equal(codex.protocol_version, '1')
   assert.equal(codex.compatible, true)
@@ -45,6 +45,20 @@ test('Codex compatibility matrix pins engine, adapter, protocol and capability s
   assert.equal(codex.capabilities.session_binding, 'native')
   assert.equal(codex.capabilities.approval, 'unsupported')
   assert.equal(codex.capabilities.tools, 'unsupported')
+})
+
+test('Codex versions compare numerically across multiple trusted installs', () => {
+  assert.equal(compareEngineVersions('0.92.0', '0.171.0'), -79)
+  assert.equal(compareEngineVersions('0.171.0', '0.171.0'), 0)
+  assert.equal(compareEngineVersions('1.10.0', '0.171.0'), 1)
+  const found = [
+    { entry: 'a', version: '0.92.0' },
+    { entry: 'b', version: '0.171.0' },
+    { entry: 'c', version: '0.100.0' },
+  ]
+  const newest = found.reduce((best, item) =>
+    !best || compareEngineVersions(item.version, best.version) > 0 ? item : best, null)
+  assert.equal(newest.version, '0.171.0')
 })
 
 test('Codex JSON-RPC records are strict about correlation fields', () => {
@@ -67,12 +81,12 @@ test('Codex JSON-RPC records are strict about correlation fields', () => {
 test('Codex probe handshakes read-only without creating threads or turns', async t => {
   const f = await probeFixture(t, 'normal')
   const result = await readOnlyProbe({
-    find: async () => ({ entry: codexPeer, version: '0.50.0' }),
+    find: async () => ({ entry: codexPeer, version: '0.171.0' }),
     check: codex => runCodexProbe(codex, { parent: f.parent, signal: AbortSignal.timeout(3000) }),
   })
   assert.equal(result.codex.status, 'ready')
   assert.equal(result.codex.engine, 'codex_app_server')
-  assert.equal(result.codex.engine_version, '0.50.0')
+  assert.equal(result.codex.engine_version, '0.171.0')
   assert.equal(result.codex.adapter_version, '1.0.0')
   assert.equal(result.codex.protocol_version, '1')
   assert.equal(result.codex.health, 'available')
@@ -108,14 +122,14 @@ test('Codex probe reports missing, incompatible and failed handshakes without in
   assert.equal(incompatible.compatible, false)
   assert.equal(incompatible.health, 'degraded')
   await assert.rejects(
-    runCodexProbe({ entry: codexPeer, version: '0.50.0' }, { parent: f.parent, signal: AbortSignal.timeout(3000) }),
+    runCodexProbe({ entry: codexPeer, version: '0.171.0' }, { parent: f.parent, signal: AbortSignal.timeout(3000) }),
     { code: 'unsupported_protocol_version' },
   )
   const observed = await f.observed()
   assert.deepEqual(observed.filter(item => item.type === 'request').map(item => item.method), ['initialize'])
   assert.equal(observed.some(item => ['thread/start', 'turn/start'].includes(item.method)), false)
   const failed = await probeCodexSummary({
-    find: async () => ({ entry: codexPeer, version: '0.50.0' }),
+    find: async () => ({ entry: codexPeer, version: '0.171.0' }),
     check: codex => runCodexProbe(codex, { parent: f.parent, signal: AbortSignal.timeout(3000) }),
   })
   assert.equal(failed.status, 'unavailable')

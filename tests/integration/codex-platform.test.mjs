@@ -37,7 +37,7 @@ const hash = content => createHash('sha256').update(content).digest('hex')
 const metadata = () => ({ request_id: randomUUID(), idempotency_key: randomUUID() })
 
 function engineProbe(runtime, patch = {}) {
-  const version = runtime === 'pi' ? '1.10.0' : '0.50.0'
+  const version = runtime === 'pi' ? '1.10.0' : '0.171.0'
   return {
     status: 'ready', version, engine: runtime === 'pi' ? 'pi_rpc' : 'codex_app_server',
     engine_version: version, adapter_version: '1.0.0', protocol_version: '1',
@@ -143,7 +143,7 @@ async function fixture(t, { scenario = 'normal' } = {}) {
     stage: (id, text, digest) => stageCandidate(dbRoot, id, text, digest),
   })
   worker = createRuntimeWorker(generation, report => execution.receive(report), {
-    execution: { codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.50.0' }) } },
+    execution: { codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.171.0' }) } },
     onProgress: progress => execution.receive(progress),
   })
   closeables.push(async () => { await worker.close() }, () => storage.close())

@@ -11,7 +11,7 @@ export {
   type PiDeliverySpecItem,
 } from './model-policy.js'
 export {
-  capabilityStateSchema, healthStateSchema, requiredRuntimeCapabilities, runtimeCapabilitiesSchema,
+  capabilityStateSchema, engineConfig, healthStateSchema, requiredRuntimeCapabilities, runtimeCapabilitiesSchema,
   runtimeCompatibilityMatrix, runtimeEngineSchema, runtimeKindSchema, runtimeMatrixByKind, runtimeProbeInfoSchema,
   versionTextSchema,
   type CapabilityState, type HealthState, type RequiredRuntimeCapability, type RuntimeCapabilities, type RuntimeEngine,

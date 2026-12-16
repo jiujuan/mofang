@@ -44,7 +44,7 @@ async function codexFixture(t, scenario, { found, find, codex: codexOverrides = 
     execution: {
       codex: {
         parent,
-        ...(find ? { find } : { find: async () => found ?? { entry: codexPeer, version: '0.50.0' } }),
+        ...(find ? { find } : { find: async () => found ?? { entry: codexPeer, version: '0.171.0' } }),
         launch: launchCodex,
         ...codexOverrides,
       },
@@ -226,7 +226,7 @@ test('Codex stops before prompt and isolates stop to one execution across engine
   await t.test('stop before prompt', async t => {
     const f = await codexFixture(t, 'normal', {
       find: () => new Promise(resolve => {
-        const timer = setTimeout(() => resolve({ entry: codexPeer, version: '0.50.0' }), 200)
+        const timer = setTimeout(() => resolve({ entry: codexPeer, version: '0.171.0' }), 200)
         timer.unref?.()
       }),
     })
@@ -256,7 +256,7 @@ test('Codex stops before prompt and isolates stop to one execution across engine
         parent: piParent,
         find: async () => ({ entry: piPeer, version: '1.10.0' }),
         locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }),
-        codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.50.0' }) },
+        codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.171.0' }) },
       },
     })
     t.after(async () => {

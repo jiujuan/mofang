@@ -8,9 +8,11 @@ import { performance } from 'node:perf_hooks'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { URL } from 'node:url'
+import { engineConfig } from '@mofang/contracts/internal'
 
 export const piProvider = 'mofang-magpie'
-export const supportedPiVersion = '1.10.0'
+// Pi 版本从唯一配置源派生；findPi() 与启动门控共享同一值。
+export const supportedPiVersion = engineConfig.pi.engineVersion
 const probeKey = 'mofang-loopback-probe'
 const maxBytes = 2 * 1024 * 1024
 const isolationFlags = [
@@ -18,12 +20,11 @@ const isolationFlags = [
   '--no-prompt-templates', '--no-themes', '--no-context-files', '--no-approve', '--offline',
 ]
 
-export const routes = Object.freeze([
-  'deepseek/deepseek-flash', 'deepseek/deepseek-v4-flash',
-  'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro[1M]',
-  'agnes-cn/agnes-2.5-flash', 'agnes-cn/agnes-3.0-flash', 'agnes/agnes-3.0-flash',
-  'agnes-plugin/agnes-2.5-flash', 'agnes-plugin/agnes-3.0-flash',
-])
+// 候选路由同样来自唯一配置源，避免探测与网关目录判定使用不同清单。
+// 显式放松为 string[]：调用方传入的是公共契约里的普通 string route，
+// 若保留 as const 的字面量联合，会让 includes(plan.route) 在 TS 侧误报类型不匹配。
+/** @type {readonly string[]} */
+export const routes = Object.freeze(engineConfig.pi.routes.map(route => route))
 
 export function probeError(code) {
   return Object.assign(new Error(code), { code })
