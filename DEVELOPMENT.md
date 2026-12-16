@@ -42,7 +42,7 @@ pnpm --filter @mofang/desktop exec node smoke.mjs ./out/Mofang-win32-x64/Mofang.
 
 ### Windows 发布包验收
 
-Windows 包内置 Electron 的 Node 运行时。执行需要 PATH 可发现 Pi 1.10.0 的 npm 包和 Magpie 0.1.6378 的 `magpie.com`。Node.js 和 pnpm 用于从源码构建以及运行仓库的验收脚本。请从普通终端检查 `pi --version`、`magpie --version` 和 `magpie status`，再从解包目录启动应用。
+Windows 包内置 Electron 的 Node 运行时。执行需要 PATH 可发现 Pi 1.10.0 的 npm 包和 Magpie `magpie.com`（版本须不低于 `engineConfig.pi.minimumMagpieVersion` 且不在黑名单；身份、目录与命令格式契约通过即放行，升级通常无需改配置）。Node.js 和 pnpm 用于从源码构建以及运行仓库的验收脚本。请从普通终端检查 `pi --version`、`magpie --version` 和 `magpie status`，再从解包目录启动应用。
 
 界面显示未检测到 Pi 时，检查安装版本和 Windows 用户 PATH。显示 Magpie 不可用时，启动本机网关并复查 `magpie status`，然后在工作台刷新模型目录。若刚修改了 PATH，请从能看到新 PATH 的进程重新启动应用。运行环境不可用时仍可访问本机历史成果。
 

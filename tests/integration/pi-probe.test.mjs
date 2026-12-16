@@ -24,13 +24,13 @@ test('discovery reads only identity and models and reports unavailable gateways'
   const missing = async () => { throw Object.assign(new Error(), { code: 'ENOENT' }) }
   assert.equal((await discoverMagpie({ run: missing })).status, 'not_installed')
   const runFor = status => async ([cmd]) => ({
-    '--version': 'magpie 0.1.6378', models: routes.join('\n'), status,
+    '--version': 'magpie 0.1.6465', models: routes.join('\n'), status,
   })[cmd]
-  const status = url => JSON.stringify({ running: true, version: '0.1.6378', url })
+  const status = url => JSON.stringify({ running: true, version: '0.1.6465', url })
   const requests = []
   const get = async (_origin, path) => {
     requests.push(path)
-    if (path === '/api/hello') return { name: 'magpie', version: '0.1.6378' }
+    if (path === '/api/hello') return { name: 'magpie', version: '0.1.6465' }
     return { data: [...routes, 'auto/agnes-2.5-flash'].map(id => ({ id })) }
   }
   for (const [input, reason] of [

@@ -26,6 +26,23 @@ const isolationFlags = [
 /** @type {readonly string[]} */
 export const routes = Object.freeze(engineConfig.pi.routes.map(route => route))
 
+// Magpie 契约制的版本闸门：只划下限并排除已知坏版本，精确兼容性交给行为探测。
+// 三段式按数值逐段比较（与 Codex 的 compareEngineVersions 同语义），避免字符串比较把 0.1.9 排在 0.1.10 之后。
+export function compareMagpieVersions(left, right) {
+  const a = String(left).split('.').map(Number)
+  const b = String(right).split('.').map(Number)
+  for (let index = 0; index < 3; index += 1) {
+    if (a[index] !== b[index]) return a[index] - b[index]
+  }
+  return 0
+}
+
+export function magpieVersionAllowed(version, config = engineConfig.pi) {
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) return false
+  if (compareMagpieVersions(version, config.minimumMagpieVersion) < 0) return false
+  return !config.excludedMagpieVersions.includes(version)
+}
+
 export function probeError(code) {
   return Object.assign(new Error(code), { code })
 }

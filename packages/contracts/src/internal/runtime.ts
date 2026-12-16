@@ -47,7 +47,8 @@ export const runtimeProbeInfoSchema = z.strictObject(runtimeProbeInfoFields)
  * - protocolVersion：JSON-RPC 握手协议版本，按字符串严格比较；引擎返回其它值时拒绝启动，
  *   因为输入事件与交付语义绑定在该协议上，不做隐式降级。
  * - capabilities：适配器实际提供的能力状态；native 之外的 emulated / degraded 都视为不满足必需能力。
- * - magpieVersion / routes：仅 Pi 使用。网关版本不匹配会让目录探测降级为 incompatible；
+ * - minimumMagpieVersion / excludedMagpieVersions / routes：仅 Pi 使用。网关版本只作下限与
+ *   已知坏版本黑名单，不再是精确 pin；是否可用由身份、目录与命令格式契约决定。
  *   routes 是允许进入候选目录的模型清单，决定哪些路由可被选中。
  */
 export const engineConfig = {
@@ -74,7 +75,12 @@ export const engineConfig = {
       // Pi 的会话绑定依赖网关透传，按降级处理，不进入必需能力集合。
       session_binding: 'degraded', approval: 'unsupported', tools: 'unsupported',
     },
-    magpieVersion: '0.1.6378',
+    // Magpie 从「精确版本 pin」改为契约制：版本只划下限，是否放行由行为契约决定。
+    // 下限取已知支持该契约的最早版本；低于它的网关连身份/目录契约都可能不同，直接拒绝。
+    // 升级 Magpie 时通常无需改这里：新版只要通过身份、目录、命令格式与路由契约即自动可用。
+    // 只有确认某个具体版本破坏了契约（且无法靠探测识别）才加入 excludedMagpieVersions。
+    minimumMagpieVersion: '0.1.6378',
+    excludedMagpieVersions: [] as readonly string[],
     routes: [
       'deepseek/deepseek-flash', 'deepseek/deepseek-v4-flash',
       'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro[1M]',

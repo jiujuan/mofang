@@ -264,7 +264,7 @@ test('trusted failures and time evidence drive persisted route, group and gatewa
 test('Worker read-only discovery follows port changes, keeps a distinct routing state and sends zero inference requests', async t => {
   let modelIds = [cn25, cn30, agnes30, plugin25, plugin30, cn25, 'auto/agnes-3.0-flash', 'agnes/agnes-2.5-flash', 'a/?b']
   const methods = []
-  let version = '0.1.6378'
+  let version = '0.1.6465'
   let rewrite = false
   let fallback = false
   let accountCount = 1
@@ -326,8 +326,13 @@ test('Worker read-only discovery follows port changes, keeps a distinct routing 
   oversized = true
   assert.equal((await probe()).gateway.reason, 'catalog_unavailable')
   oversized = false
-  version = '0.1.6379'
+  // 契约制：高于下限的未知新版本无需改代码即自动放行，身份/目录契约仍由探测判定。
+  version = '0.1.9999'
+  assert.equal((await probe()).gateway.status, 'ready')
+  // 低于下限或缺省版本仍被拒绝，保留兼容性边界。
+  version = '0.1.6377'
   assert.equal((await probe()).gateway.reason, 'unsupported_version')
+  version = '0.1.6465'
   const contacted = methods.length
   origin = 'http://127.0.0.1@outside.invalid:3425'
   assert.equal((await probe()).gateway.reason, 'unsafe_address')

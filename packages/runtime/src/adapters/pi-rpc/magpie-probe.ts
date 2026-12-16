@@ -2,10 +2,8 @@ import { stripVTControlCharacters } from 'node:util'
 import { engineConfig, gatewayRouteSchema, runtimeMatrixByKind, type PiCatalogProbe, type RuntimeProbeContract } from '@mofang/contracts/internal'
 import { probeCodexSummary } from '../codex/codex-app-server.mjs'
 import { discoverMagpie, getJson, magpieCommand } from './magpie-discovery.mjs'
-import { findPi, routes, runPi, supportedPiVersion } from './pi-probe-rpc.mjs'
+import { findPi, magpieVersionAllowed, routes, runPi, supportedPiVersion } from './pi-probe-rpc.mjs'
 
-// 网关版本与 Codex 兜底版本都从唯一配置源派生，不再写第二份字面量。
-const magpieVersion = engineConfig.pi.magpieVersion
 const flashRoutes = new Set<string>(routes)
 const cliText = (value: string) => stripVTControlCharacters(value).trim()
 const piProbeMeta = {
@@ -51,7 +49,8 @@ async function probeGateway(run: typeof magpieCommand, get: typeof getJson, canc
     reason: ['invalid_catalog', 'catalog_unavailable'].includes(found.status) || found.status?.startsWith('http_')
       ? 'catalog_unavailable' : 'status_unavailable',
   }
-  if (found.version !== magpieVersion) return { status: 'incompatible', reason: 'unsupported_version' }
+  // 契约制：版本只划下限并排除已知坏版本；身份、目录与命令格式已由 discoverMagpie 验证。
+  if (!magpieVersionAllowed(found.version)) return { status: 'incompatible', reason: 'unsupported_version' }
   const visible = [...new Set<string>(found.routes)].filter(route =>
     gatewayRouteSchema.safeParse(route).success && flashRoutes.has(route))
   const signal = budget()

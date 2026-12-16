@@ -6,7 +6,7 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { URL, pathToFileURL } from 'node:url'
-import { findPi, listen, probeError, readBounded, routes, runPi } from './pi-rpc.mjs'
+import { findPi, listen, magpieVersionAllowed, probeError, readBounded, routes, runPi } from './pi-rpc.mjs'
 
 import { discoverMagpie, getJson } from '../../packages/runtime/src/adapters/pi-rpc/magpie-discovery.mjs'
 
@@ -49,7 +49,7 @@ export async function liveProbe(pi, gateway, route, signal) {
   const evidence = { route, outboundRequests: 0, rejectedRequests: 0, actualRoute: null }
   let server
   try {
-    if (gateway.version !== '0.1.6378') throw probeError('unsupported_magpie_live_version')
+    if (!magpieVersionAllowed(gateway.version)) throw probeError('unsupported_magpie_live_version')
     if (!gateway.routes.includes(route)) throw probeError('route_not_catalogued')
     const [provider] = route.split('/')
     const accounts = await getJson(gateway.origin, '/v1/magpie/accounts?provider=' + provider, signal)
@@ -168,7 +168,7 @@ export function parseArguments(args) {
 
 async function desktopTrace({ route, execution }, signal) {
   const gateway = await discoverMagpie({ signal, cliCatalog: false })
-  if (gateway.status !== 'ready' || gateway.version !== '0.1.6378') throw probeError('desktop_trace_gateway_unavailable')
+  if (gateway.status !== 'ready' || !magpieVersionAllowed(gateway.version)) throw probeError('desktop_trace_gateway_unavailable')
   const [provider] = route.split('/')
   const { data } = await getJson(gateway.origin, '/v1/magpie/accounts?provider=' + provider, signal)
   const enabled = Array.isArray(data) ? data.filter(account => account?.provider === provider && account.on === true) : []
