@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { Box, ChevronDown, ChevronRight, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
+import { Box, Boxes, ChevronDown, ChevronRight, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../ui/button.js'
 import { Modal } from '../ui/modal.js'
@@ -12,6 +12,7 @@ const compactIcon = 'size-8 shrink-0 px-0 py-0'
 
 // 栏宽边界与 grip 尺寸和 app.css 的 grid 列保持一致；中栏至少留出 composer 的空间。
 const WIDTH_STORAGE_KEY = 'mofang:panel-widths'
+const SIDEBAR_STATE_KEY = 'mofang:sidebar-collapsed'
 const GRIP_SIZE = 8
 const RAIL_WIDTH = 58
 const MAIN_MIN = 400
@@ -45,6 +46,14 @@ function readWidths(): PanelWidths {
     }
   } catch {
     return emptyWidths
+  }
+}
+
+function readSidebarCollapsed() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STATE_KEY) === 'true'
+  } catch {
+    return false
   }
 }
 
@@ -99,12 +108,17 @@ export function WorkbenchLayout({
   const contextCompact = useCompactPanel(contextMedia)
   const viewportWidth = useViewportWidth()
   const [widths, setWidths] = useState<PanelWidths>(readWidths)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed)
   const [contextHidden, setContextHidden] = useState(false)
   const [contextDrawer, setContextDrawer] = useState(false)
   const contextButton = useRef<HTMLButtonElement>(null)
   const contextCloseButton = useRef<HTMLButtonElement>(null)
+  const railWorkspaceButton = useRef<HTMLButtonElement>(null)
+  const sidebarCollapseButton = useRef<HTMLButtonElement>(null)
+  const skipSidebarFocus = useRef(true)
   const sidebarTitle = useId()
   const contextTitleId = useId()
+  const showSidebar = !sidebarCompact && !sidebarCollapsed
   const showContext = !contextCompact && !contextHidden
 
   // 默认宽度随断点变化（对齐原 app.css 的 1440px 规则），用户拖过的栏位优先。
@@ -113,7 +127,7 @@ export function WorkbenchLayout({
   const defaultContext = wide ? 320 : 292
   const contextMin = documentOpen && viewportWidth >= 1280 ? DOCUMENT_MIN : CONTEXT_MIN
   const railWidth = sidebarCompact ? 48 : RAIL_WIDTH
-  const gripCount = (!sidebarCompact ? 1 : 0) + (showContext ? 1 : 0)
+  const gripCount = (showSidebar ? 1 : 0) + (showContext ? 1 : 0)
   const budget = viewportWidth - railWidth - gripCount * GRIP_SIZE - MAIN_MIN
   // 先定右栏再定左栏，避免两者互相挤占时用上一帧的值造成抖动。
   const contextMax = Math.max(contextMin, Math.min(CONTEXT_MAX, budget - (widths.sidebar ?? defaultSidebar)))
@@ -140,6 +154,32 @@ export function WorkbenchLayout({
       // 存储不可用时仅保留本次会话内的宽度。
     }
   }, [widths])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STATE_KEY, String(sidebarCollapsed))
+    } catch {
+      // 存储不可用时仅保留本次会话内的折叠状态。
+    }
+  }, [sidebarCollapsed])
+
+  // 折叠后两个按钮分别只在对应状态渲染，必须等 state 提交、ref 就位后再移动焦点。
+  useEffect(() => {
+    if (skipSidebarFocus.current) {
+      skipSidebarFocus.current = false
+      return
+    }
+    const target = sidebarCollapsed ? railWorkspaceButton.current : sidebarCollapseButton.current
+    target?.focus()
+  }, [sidebarCollapsed])
+
+  function collapseSidebar() {
+    setSidebarCollapsed(true)
+  }
+
+  function expandSidebar() {
+    setSidebarCollapsed(false)
+  }
 
   const panelStyle = {
     '--sidebar-width': `${sidebarWidth}px`,
@@ -198,6 +238,12 @@ export function WorkbenchLayout({
               <Plus size={12} aria-hidden />
             </Button>
           )}
+          {!sidebarCompact && (
+            <Button ref={sidebarCollapseButton} type="button" className="size-7 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground hover:bg-hover hover:text-foreground"
+              aria-label="折叠工作空间栏" title="折叠工作空间栏" onClick={collapseSidebar}>
+              <PanelRight size={14} aria-hidden />
+            </Button>
+          )}
           {sidebarCompact && (
             <Button type="button" className={compactIcon} data-initial-focus aria-label="关闭工作空间" title="关闭工作空间"
               onClick={() => onWorkspaceDrawer(false)}>
@@ -224,14 +270,31 @@ export function WorkbenchLayout({
   )
 
   return (
-    <div className="workbench" data-ready={ready} data-context-visible={showContext} data-document-open={documentOpen} style={panelStyle}>
+    <div className="workbench" data-ready={ready} data-sidebar-collapsed={!sidebarCompact && sidebarCollapsed} data-context-visible={showContext} data-document-open={documentOpen} style={panelStyle}>
       <nav aria-label="全局导航" className="workbench-rail">
         <span className="grid size-9 place-items-center rounded-lg bg-selected text-primary" aria-current="page" title="Mofang 工作台">
           <Box size={20} aria-hidden /><span className="sr-only">Mofang 工作台</span>
         </span>
+        {sidebarCompact ? (
+          <button type="button" className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+            aria-label="工作空间" title="工作空间" aria-haspopup="dialog"
+            onClick={() => onWorkspaceDrawer(true)}>
+            <Boxes size={20} aria-hidden />
+          </button>
+        ) : sidebarCollapsed ? (
+          <button ref={railWorkspaceButton} type="button" className="grid size-9 place-items-center rounded-lg bg-selected text-primary focus-visible:outline-2 focus-visible:outline-primary"
+            aria-label="工作空间" title="展开工作空间栏" aria-expanded={false} aria-controls="workbench-sidebar-panel"
+            onClick={expandSidebar}>
+            <Boxes size={20} aria-hidden />
+          </button>
+        ) : (
+          <span className="grid size-9 place-items-center rounded-lg text-muted-foreground/40" title="工作空间" aria-hidden>
+            <Boxes size={20} aria-hidden />
+          </span>
+        )}
       </nav>
-      {!sidebarCompact && <aside className="workbench-sidebar" aria-labelledby={sidebarTitle}>{sidebarPanel}</aside>}
-      {!sidebarCompact && (
+      {showSidebar && <aside id="workbench-sidebar-panel" className="workbench-sidebar" aria-labelledby={sidebarTitle}>{sidebarPanel}</aside>}
+      {showSidebar && (
         <ResizeGrip
           label="调整工作空间栏宽度"
           value={sidebarWidth}

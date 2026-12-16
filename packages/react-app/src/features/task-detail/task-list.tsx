@@ -44,7 +44,7 @@ export function TaskRow({ task, selected, indent = false, onSelect }: TaskRowPro
       title={task.goal} onClick={onSelect}
       className={cn('w-full min-w-0 justify-start gap-2 border-transparent bg-transparent py-1.5 text-left', indent ? 'pl-8 pr-2' : 'px-2', selected ? 'bg-selected text-primary hover:bg-selected' : 'hover:bg-hover')}>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-xs font-medium">{task.goal}</span>
+        <span className="block truncate text-[12px] font-medium">{task.goal}</span>
       </span>
       <span role="img" aria-label={`状态：${status}`} title={detail} data-status-tone={tone}
         className="grid size-3.5 shrink-0 place-items-center">

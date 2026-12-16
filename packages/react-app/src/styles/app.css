@@ -64,9 +64,20 @@ select:disabled {
   grid-template-columns: var(--rail-width) var(--sidebar-width) var(--grip-width) minmax(0, 1fr);
 }
 
+/* 侧栏折叠：侧栏与其 grip 都不渲染，主区吸收多余空间；宽度变量保留，展开时原样恢复。 */
+.workbench[data-sidebar-collapsed="true"] {
+  grid-template-columns: var(--rail-width) minmax(0, 1fr) var(--grip-width) var(--context-width);
+}
+
+.workbench[data-sidebar-collapsed="true"][data-context-visible="false"] {
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+}
+
 .workbench-rail {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
   padding-block: 0.75rem;
   border-inline-end: 1px solid var(--border);
   background: var(--muted);

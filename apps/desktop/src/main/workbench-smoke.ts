@@ -213,6 +213,26 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   await waitFor("document.querySelector('aside.workbench-sidebar').clientWidth === 220", 'double click resets widths')
   assert.equal((await evaluate<{ context: number }>(paneWidths)).context, 292, 'reset restores context width')
 
+  // 侧栏折叠：标题行的折叠按钮收起整栏，rail 入口负责展开，宽度记忆不丢，状态持久化。
+  const collapseButton = button('折叠工作空间栏')
+  const railWorkspace = button('工作空间')
+  await click(collapseButton)
+  await waitFor("!document.querySelector('aside.workbench-sidebar') && document.querySelector('.workbench').dataset.sidebarCollapsed === 'true'", 'sidebar collapsed')
+  const collapsed = await evaluate<{ canvas: number, expanded: string | null, stored: string | null, railFocused: boolean }>(`({
+    canvas: document.querySelector('.workbench-main').clientWidth,
+    expanded: document.querySelector(${JSON.stringify(railWorkspace)})?.getAttribute('aria-expanded') ?? null,
+    stored: localStorage.getItem('mofang:sidebar-collapsed'),
+    railFocused: document.activeElement === document.querySelector(${JSON.stringify(railWorkspace)}),
+  })`)
+  assert.equal(collapsed.canvas, dimensions.canvas + 220 + 8, 'collapsed sidebar hands its track to main')
+  assert.equal(collapsed.expanded, 'false', 'rail entry reports collapsed state')
+  assert.equal(collapsed.stored, 'true', 'collapsed state persisted')
+  assert.equal(collapsed.railFocused, true, 'focus moves to rail entry on collapse')
+  await click(railWorkspace)
+  await waitFor("document.querySelector('aside.workbench-sidebar')?.clientWidth === 220", 'sidebar restored from rail')
+  assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(railWorkspace)})?.getAttribute('aria-expanded') ?? 'expanded'`), 'expanded', 'rail entry absent when expanded')
+  assert.equal(await evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(collapseButton)})`), true, 'focus returns to collapse button on expand')
+
   await drag(contextGrip, -50)
   await waitFor("document.querySelector('aside.workbench-context').clientWidth > 320", 'context widened by left drag')
   await evaluate(`document.querySelector(${JSON.stringify(contextGrip)}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
