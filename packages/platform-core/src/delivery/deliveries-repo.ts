@@ -70,6 +70,7 @@ export interface RegisteredResult extends ResultSource {
   sizeBytes: number
   objectRef: string
   name: string
+  mediaType: string
   availability: string
   expiresAt: number | null
 }

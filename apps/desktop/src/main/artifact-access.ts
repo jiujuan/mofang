@@ -65,7 +65,7 @@ export function createArtifactAccess({ profile, invoke, chooseDestination, write
     const current = () => !signal.aborted && isCurrent()
     const denied = () => operationFailure(trace, trace, 'ACCESS_DENIED', 'transport')
     if (!current()) return denied()
-    const action = key === 'saveArtifactAs' ? 'save_as' : 'preview'
+    const action = key === 'saveArtifactAs' ? 'save_as' : key === 'copyArtifact' ? 'copy' : 'preview'
     const success = (data: unknown) => ({
       request_id: trace, trace_id: trace, ok: true as const,
       data: spec.output.parse(data) as ReturnType<(typeof desktopFileOperations)[T]['output']['parse']>,

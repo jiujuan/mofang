@@ -215,7 +215,7 @@ export function createDeliveriesRepo(database: () => BetterSQLite3Database): Loc
       return database().select({
         id: artifacts.id, executionId: artifacts.executionId, sha256: artifacts.sha256, sourceEventId: artifacts.sourceEventId,
         workspaceId: tasks.workspaceId, sizeBytes: artifacts.sizeBytes, objectRef: artifacts.objectRef, name: artifacts.name,
-        availability: artifacts.availability, expiresAt: artifacts.expiresAt,
+        mediaType: artifacts.mediaType, availability: artifacts.availability, expiresAt: artifacts.expiresAt,
       }).from(artifacts)
         .innerJoin(deliveryAttempts, and(eq(deliveryAttempts.id, artifacts.attemptId), eq(deliveryAttempts.status, 'verified')))
         .innerJoin(tasks, eq(tasks.id, deliveryAttempts.taskId))

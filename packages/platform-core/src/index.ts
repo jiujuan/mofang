@@ -87,8 +87,12 @@ export {
   type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits, type SlotScopeKind,
 } from './execution/lease.js'
 export { createExecutionControl } from './execution/execution-control.js'
-export { createResultDelivery, ResultFileError, type ResultDelivery } from './delivery/result-delivery.js'
+export { createResultDelivery, ResultFileError, type ArtifactContent, type ResultDelivery } from './delivery/result-delivery.js'
 export type { ResultSource, RegisteredResult } from './delivery/deliveries-repo.js'
+export {
+  PreviewLimitError, PreviewProbeError, formatPreviewJson, previewKindFor, previewLineCount, renderPreviewText,
+  type PreviewRenderLimits,
+} from './delivery/artifact-preview.js'
 
 export interface Platform {
   getStatus(): ReturnType<typeof getStatus>

@@ -1,6 +1,6 @@
 // Result delivery service: per-turn manifests, immutable artifacts, retry and provenance-aware downloads.
 import {
-  deliveryListSchema, retryDeliveryOperation,
+  artifactPreviewLimits, deliveryListSchema, retryDeliveryOperation,
   type artifactProvenanceOperation, type listDeliveriesOperation, type ArtifactPreview, type ArtifactProvenance,
   type CommandMetadata, type DeliveryAttempt, type DeliveryList, type DeliveryTurn, type DeliveryTurnAttempt,
   type OperationInput, type OperationOutput,
@@ -9,12 +9,19 @@ import { PlatformError } from '../application/platform-error.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { taskResultForExecution } from '../tasks/task.js'
+import { PreviewLimitError, previewKindFor, previewLineCount, renderPreviewText } from './artifact-preview.js'
 import type {
   DeliveryItemRecord, NewAttempt, RegisteredResult, ResultFailure, ResultSource,
 } from './deliveries-repo.js'
 
 export class ResultFileError extends Error {
   constructor(readonly failure: ResultFailure) { super(failure.reason) }
+}
+
+export interface ArtifactContent {
+  name: string
+  size_bytes: number
+  text: string
 }
 
 type DeliverySource = ResultSource & { objectRef: string }
@@ -368,7 +375,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
       transaction(tx => { available(tx, session, artifactId) })
     },
 
-    readArtifact(session: LocalSession, artifactId: string): ArtifactPreview {
+    readArtifact(session: LocalSession, artifactId: string): ArtifactContent {
       const file = transaction(tx => available(tx, session, artifactId))
       try {
         const text = files.read(file)
@@ -376,6 +383,36 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
       } catch {
         transaction(({ deliveries }) => { deliveries.markUnavailable(artifactId) })
         throw new PlatformError('ARTIFACT_UNAVAILABLE')
+      }
+    },
+
+    previewArtifact(session: LocalSession, artifactId: string): ArtifactPreview {
+      const file = transaction(tx => available(tx, session, artifactId))
+      const kind = previewKindFor(file.name, file.mediaType)
+      if (!kind) throw new PlatformError('ARTIFACT_PREVIEW_UNSUPPORTED')
+      if (file.sizeBytes > artifactPreviewLimits.maxBytes) throw new PlatformError('ARTIFACT_PREVIEW_TOO_LARGE')
+
+      let raw: string
+      try {
+        raw = files.read(file)
+      } catch {
+        transaction(({ deliveries }) => { deliveries.markUnavailable(artifactId) })
+        throw new PlatformError('ARTIFACT_UNAVAILABLE')
+      }
+      // Probe failures reject this preview only; the verified artifact stays available for download.
+      let text: string
+      try {
+        text = renderPreviewText(kind, raw, { maxLines: artifactPreviewLimits.maxLines })
+      } catch (error) {
+        if (error instanceof PreviewLimitError) throw new PlatformError('ARTIFACT_PREVIEW_TOO_LARGE')
+        throw new PlatformError('ARTIFACT_PREVIEW_UNSUPPORTED')
+      }
+      if (previewLineCount(text) > artifactPreviewLimits.maxLines) {
+        throw new PlatformError('ARTIFACT_PREVIEW_TOO_LARGE')
+      }
+      return {
+        name: file.name, size_bytes: file.sizeBytes, kind, text,
+        limits: { max_bytes: artifactPreviewLimits.maxBytes, max_lines: artifactPreviewLimits.maxLines },
       }
     },
   }

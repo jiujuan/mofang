@@ -5,7 +5,7 @@ import type { OperationInput } from '@mofang/contracts/public'
 type Issue = OperationInput<typeof desktopIssueArtifactTicket>
 type Consume = OperationInput<typeof desktopConsumeArtifactTicket>
 
-export function createArtifactTickets(delivery: Pick<ResultDelivery, 'authorizeArtifact' | 'readArtifact'>,
+export function createArtifactTickets(delivery: Pick<ResultDelivery, 'authorizeArtifact' | 'readArtifact' | 'previewArtifact'>,
   clock: () => number, newId: () => string) {
   const tickets = new Map<string, { input: Issue; session: LocalSession; expiresAt: number }>()
   return {
@@ -31,7 +31,9 @@ export function createArtifactTickets(delivery: Pick<ResultDelivery, 'authorizeA
         throw new PlatformError('ARTIFACT_TICKET_INVALID')
       }
       tickets.delete(input.ticket)
-      return delivery.readArtifact(session, input.artifact_id)
+      return input.action === 'preview'
+        ? delivery.previewArtifact(session, input.artifact_id)
+        : delivery.readArtifact(session, input.artifact_id)
     },
   }
 }
