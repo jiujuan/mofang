@@ -7,10 +7,10 @@ export { markdownArtifactOf, type MarkdownArtifact } from './markdown-artifact.j
 
 export const artifactPreviewKey = (id: string | undefined) => ['artifacts', 'preview', id] as const
 
-export function useTaskDeliveries(client: PlatformClient, taskId: string | undefined) {
+export function useTaskDeliveries(client: PlatformClient, taskId: string | undefined, enabled = true) {
   return useQuery({
     queryKey: deliveryKey(taskId),
-    enabled: !!taskId,
+    enabled: enabled && !!taskId,
     retry: false,
     queryFn: () => {
       if (!taskId) throw new Error('Missing task')
@@ -20,13 +20,13 @@ export function useTaskDeliveries(client: PlatformClient, taskId: string | undef
 }
 
 // Shares the verified Markdown document and its preview between the middle answer and the right panel.
-export function useTaskDocument(client: PlatformClient, files: HostFiles, taskId: string | undefined) {
-  const deliveries = useTaskDeliveries(client, taskId)
+export function useTaskDocument(client: PlatformClient, files: HostFiles, taskId: string | undefined, enabled = true) {
+  const deliveries = useTaskDeliveries(client, taskId, enabled)
   const markdown = markdownArtifactOf(deliveries.data)
   const artifactId = markdown?.artifact.artifact_id
   const preview = useQuery({
     queryKey: artifactPreviewKey(artifactId),
-    enabled: !!artifactId,
+    enabled: enabled && !!artifactId,
     retry: false,
     queryFn: () => {
       if (!artifactId) throw new Error('Missing artifact')

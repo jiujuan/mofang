@@ -4,10 +4,10 @@ import type { PlatformClient } from '@mofang/client'
 import type { TaskView } from '@mofang/contracts/public'
 import { timelineKey } from './use-tasks.js'
 
-export function useTaskTimeline(client: PlatformClient, task: TaskView | undefined) {
+export function useTaskTimeline(client: PlatformClient, task: TaskView | undefined, enabled = true) {
   return useQuery({
     queryKey: timelineKey(task?.task_id),
-    enabled: !!task,
+    enabled: enabled && !!task,
     retry: false,
     queryFn: () => {
       if (!task) throw new Error('Missing task')

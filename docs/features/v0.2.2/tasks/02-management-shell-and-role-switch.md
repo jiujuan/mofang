@@ -1,6 +1,6 @@
 # V22-T02 管理区导航壳层与角色切换
 
-> 计划日期 2026-12-18 · 状态 待实施 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-18 · 状态 已完成 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置 V22-T01；基线为 v0.2.1。追踪需求 WB-002、IAM-002。界面细节见 [UI 设计 §2](../ui-design.md#2-信息架构与导航)。
 
@@ -43,10 +43,10 @@
 
 ## 7. 完成标准(DoD)
 
-- [ ] 左轨「管理」入口、管理侧栏与角色切换器可用，菜单按角色过滤。
-- [ ] 角色切换、无权限页与缓存清理有测试覆盖。
-- [ ] 工作台原有四栏布局与交互无回归。
-- [ ] `pnpm check` 通过；桌面冒烟在 T12 统一验证。
+- [x] 左轨「管理」入口、管理侧栏与角色切换器可用，菜单按角色过滤。
+- [x] 角色切换、无权限页与缓存清理有测试覆盖。
+- [x] 工作台原有四栏布局与交互无回归。
+- [x] `pnpm check` 通过；桌面冒烟在 T12 统一验证。
 
 ## 8. 验收方式
 
@@ -61,9 +61,9 @@ pnpm check
 
 | 记录项 | 实施结果 |
 |---|---|
-| 实施日期、分支和提交 | 待实施。 |
-| 实际修改与关键决策 | 待实施。 |
-| 数据库与迁移 | 待实施。 |
-| 仓储与投影 | 待实施。 |
-| 验证命令、结果与证据 | 待实施。 |
-| 偏差、未验证项及后续处理 | 待实施。 |
+| 实施日期、分支和提交 | 2026-12-18，`main`，基线 `a66c5a5`；V22-T02 实现提交（保留工作区既有 `docs/design/workbench-ui.html` 改动）。 |
+| 实际修改与关键决策 | **管理菜单与可见性模型**：新增 `features/admin/admin-menu.ts`，菜单与能力固定映射（Agent 中心 → `agents.manage`、能力与运行环境 → `runtime.manage`、授权与审批 → `approval.review`、诊断与审计 → `audit.read`、角色与权限 → `identity.manage`）；`visibleAdminMenus` 按服务端 `identity.current.capabilities` 取并集过滤，任一管理能力存在才显示左轨「管理」入口，纯 Member 隐藏入口与全部管理菜单；`resolveAdminView` 处理默认落地、无权限深链（保留无权限页而非回退）与未知 section；`resolveRoleSwitchNavigation` 规定角色切换后当前管理菜单不可用时退回工作台并提示「当前角色无权访问该管理页」。<br>**壳层与 rail**：新增 `layouts/app-rail.tsx` 抽取共享 `nav[aria-label="全局导航"]`，`WorkbenchLayout` 保留原工作台 rail 顶部「工作空间」折叠/展开按钮与四栏布局，仅底部追加「管理」入口（选中态 `bg-selected text-primary`）与角色切换器；新增 `features/admin/admin-layout.tsx`（Rail / 管理侧栏 / 内容区、面包屑「管理 / 菜单名」、当前角色 chip、返回工作台、窄屏管理抽屉、菜单角标 `renderBadge` 插槽、内容错误边界）、`admin-placeholder.tsx`（T05/T06/T08/T09 占位空态）、`no-permission.tsx`（原因、可访问菜单与返回入口）、`roles-and-permissions.tsx`（当前账户卡片、持有角色、活动角色、能力列表、与左轨同源的切换入口、`capability-matrix.ts` 的 §2.3 只读能力矩阵与单账户高风险不可自批说明）。<br>**角色切换流程**：新增 `features/admin/use-identity.ts`（`identity.current` 查询 + `identity.switchRole` 命令，`expected_revision` 取当前 `identity.current.revision`，每次尝试唯一 `request_id` / `idempotency_key`，pending 时禁用重复点击，成功后写回身份并重置缓存）、`role-switch.ts`（成功/失败/`REVISION_CONFLICT` 状态映射：仅成功清除 `openDocument` 并失效角色缓存，失败保持原角色，`REVISION_CONFLICT` 重新拉取 `identity.current`）、`role-cache.ts`（`invalidate`：identity、platform status、agents 列表与 run-summary、workspaces；`remove`：tasks 列表/最近/详情/timeline/context、deliveries、artifact preview、approvals、audit、runtime、sessions，受限数据用 `removeQueries` 清理；本地预览状态由 `openDocument` 清空）。切换前经 `RoleSwitchDialog` 二次确认并展示服务端错误，确认框使用现有 `Modal` 焦点管理与 Esc 关闭。<br>**Admin / Approver 无 `workbench.use`**：`app.tsx` 将 `view: 'workbench' \| 'admin'` 与 `adminSection` 提升到壳层状态并与工作台状态分离，`Workbench` 组件常驻使返回工作台保留空间、选中任务、搜索与展开状态；为 `useWorkbenchStatus`、`useWorkspaces`、`useTaskList`、`useTaskDetail`、`useTaskTimeline`、`useTaskDocument` 增加 `enabled` 门控，管理区或当前角色缺少 `workbench.use` 时不再发出会被平台以 `ROLE_FORBIDDEN` 拒绝的工作台查询，改为 `WorkbenchUnavailable` 明确说明当前角色无工作台能力并保留左轨角色切换器与「进入管理」入口（仅按 capabilities 做展示层提示，动作与数据仍由平台裁决）。支持可选 `initialAdminSection` prop 与状态模拟无权限深链。样式在 `styles/app.css` 增加管理三栏、单栏无工作台壳层、窄屏抽屉与角色 chip 令牌用法，未引入新设计系统、包或进程模型。 |
+| 数据库与迁移 | 无改动；复用 V22-T01 已落地的账户活动角色与能力裁决。 |
+| 仓储与投影 | 无改动；复用已注册的 `identity.current` / `identity.switchRole` 公共契约、client、Preload、桌面分发与 HTTP 路由，未修改 `tests/fixtures/contracts/v1.json`。 |
+| 验证命令、结果与证据 | `node --test tests/unit/admin-navigation.test.mjs`：7 项通过（菜单可见性矩阵、纯 Member 无入口、Builder / Approver / Admin 过滤、能力并集、固定能力映射、无权限深链与未知 section、角色切换成功/失败/`REVISION_CONFLICT` 映射、无权限切换回退规则、缓存失效键集合与 `resetRoleCache` 调用、§2.3 能力矩阵）；`node --test tests/unit/*.test.mjs`：88 项通过；`node --test tests/integration/contracts.test.mjs`：6 项通过；`pnpm --filter @mofang/react-app build`：退出 0；`pnpm check`：退出 0（ESLint、依赖边界、类型检查、构建与单元/契约/集成测试通过，集成 212 项通过）。 |
+| 偏差、未验证项及后续处理 | 公共契约、后端、数据库、client/Preload/桌面分发均未改动，因此未运行 `pnpm api:export` 与 `pnpm db:generate`。未修改桌面冒烟脚本：`workbench-smoke.ts` 与 `task-smoke.ts` 依赖的 rail「工作空间」选择器与四栏结构保留。按任务约定未运行 `pnpm test:e2e:desktop` 或 Electron 人工操作，桌面端管理入口、侧栏/抽屉、角色切换确认与 Admin/Approver 无工作台提示的目视与冒烟验证留待 V22-T12 统一验证；T06 / T08 / T09 / T05 的具体管理页仍为占位，菜单待确认角标由 T06 通过 `AdminLayout` 的 `renderBadge` 插槽接入。 |

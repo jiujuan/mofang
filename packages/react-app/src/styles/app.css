@@ -258,3 +258,66 @@ select:disabled {
     grid-template-columns: var(--rail-width) minmax(0, 1fr);
   }
 }
+
+/* 角色缺少工作台能力时的单栏外壳：保留左轨与角色切换器，只展示说明内容。 */
+.workbench.workbench-single {
+  --rail-width: 58px;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+}
+
+/* 管理区三栏：复用 rail 与 header 样式，内容区独立滚动。 */
+.admin-shell {
+  --rail-width: 58px;
+  --admin-sidebar-width: 220px;
+  display: grid;
+  grid-template-columns: var(--rail-width) var(--admin-sidebar-width) minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.admin-shell[data-admin-sidebar-compact="true"] {
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+}
+
+.admin-sidebar, .admin-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.admin-sidebar {
+  background: var(--sidebar);
+  border-inline-end: 1px solid var(--border);
+}
+
+.admin-sidebar .workbench-header,
+.admin-sidebar-drawer .workbench-header {
+  border-bottom: 1px solid var(--border);
+  min-height: 3rem;
+}
+
+.admin-content-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1.25rem 1.5rem;
+}
+
+.workbench-drawer.admin-sidebar-drawer {
+  inset: 0 auto 0 0;
+  width: min(18rem, calc(100vw - 2rem));
+  background: var(--sidebar);
+}
+
+.workbench-drawer.admin-sidebar-drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 768px) {
+  .workbench.workbench-single,
+  .admin-shell {
+    --rail-width: 48px;
+  }
+}

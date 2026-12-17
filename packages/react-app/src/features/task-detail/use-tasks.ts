@@ -19,9 +19,9 @@ export function taskAccessError(error: unknown) {
   }
 }
 
-export function useTaskList(client: PlatformClient, workspace: string | undefined, query?: string | undefined) {
+export function useTaskList(client: PlatformClient, workspace: string | undefined, query?: string | undefined, enabled = true) {
   return useInfiniteQuery({
-    queryKey: taskListKey(workspace, query), enabled: !!workspace, initialPageParam: null as string | null,
+    queryKey: taskListKey(workspace, query), enabled: enabled && !!workspace, initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
       if (!workspace) throw new Error('Missing workspace')
       return client.listTasks({
@@ -76,7 +76,7 @@ interface StreamState {
 }
 const initialStream: StreamState = { events: [], gap: false }
 
-export function useTaskDetail(client: PlatformClient, workspace: string | undefined, id: string | undefined) {
+export function useTaskDetail(client: PlatformClient, workspace: string | undefined, id: string | undefined, enabled = true) {
   const cache = useQueryClient()
   const [scopedStream, setScopedStream] = useState<{ id: string | undefined; state: StreamState }>()
   const stream = scopedStream?.id === id ? scopedStream?.state ?? initialStream : initialStream
@@ -85,7 +85,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
   }
   const [retry, setRetry] = useState(0)
   const query = useQuery({
-    queryKey: taskKey(id), enabled: !!workspace && !!id, retry: false,
+    queryKey: taskKey(id), enabled: enabled && !!workspace && !!id, retry: false,
     async queryFn() {
       if (!id || !workspace) throw new Error('Missing task selection')
       const snapshot = await client.getTask({ task_id: id })
@@ -95,17 +95,17 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
     structuralSharing: (previous, next) => newestSnapshot(previous as TaskView | undefined, next as TaskView),
   })
   const revoked = stream.revoked ?? taskAccessError(query.error)
-  const task = revoked || query.data?.workspace_id !== workspace ? undefined : query.data
+  const task = !enabled || revoked || query.data?.workspace_id !== workspace ? undefined : query.data
   const session = task?.session_id
   const history = useQuery({
-    queryKey: historyKey(session), enabled: !!task, retry: false,
+    queryKey: historyKey(session), enabled: enabled && !!task, retry: false,
     queryFn: ({ signal }) => {
       if (!task) throw new Error('Missing task')
       return loadHistory(client, task, signal)
     },
   })
   useEffect(() => {
-    if (!session || !id || !workspace) return
+    if (!enabled || !session || !id || !workspace) return
     const taskId = id
     const scope = { taskId, workspaceId: workspace }
     const initial = cache.getQueryData<TaskView>(taskKey(taskId))
@@ -147,7 +147,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
           break
       }
     })
-  }, [cache, client, id, retry, session, workspace])
+  }, [cache, client, enabled, id, retry, session, workspace])
 
   return {
     query, task, stream, revoked,

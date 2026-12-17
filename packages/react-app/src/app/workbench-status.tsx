@@ -14,10 +14,11 @@ export interface AgentRunState {
   error: unknown
 }
 
-export function useWorkbenchStatus(client: PlatformClient) {
+export function useWorkbenchStatus(client: PlatformClient, enabled = true) {
   const cache = useQueryClient()
   const connection = useQuery({
     queryKey: ['platform', 'status'],
+    enabled,
     queryFn: () => client.getStatus(),
     retry: false,
     refetchInterval: query => {
@@ -28,14 +29,14 @@ export function useWorkbenchStatus(client: PlatformClient) {
   const localReady = !connection.isError && connection.data?.database === 'ready' && connection.data.initialized
   const workerReady = localReady && connection.data?.worker === 'ready'
   const agents = useQuery({
-    queryKey: ['agents', 'list'], enabled: localReady, queryFn: () => client.listAgents({}), retry: false,
+    queryKey: ['agents', 'list'], enabled: enabled && localReady, queryFn: () => client.listAgents({}), retry: false,
   })
   const items = agents.data?.items ?? []
   // Every published agent gets its own run summary so engine limits and model access come only from platform data.
   const summaryQueries = useQueries({
     queries: items.map(agent => ({
       queryKey: ['agents', agent.agent_id, agent.agent_version_id, 'run-summary'],
-      enabled: workerReady && !agents.isError,
+      enabled: enabled && workerReady && !agents.isError,
       queryFn: () => client.getAgentRunSummary({ agent_id: agent.agent_id, refresh: true }),
       staleTime: 30_000,
       retry: false,

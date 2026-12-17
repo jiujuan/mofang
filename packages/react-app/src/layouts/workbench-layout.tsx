@@ -5,6 +5,7 @@ import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../ui/button.js'
 import { MofangLogo } from '../ui/mofang-logo.js'
 import { Modal } from '../ui/modal.js'
+import { AppRail } from './app-rail.js'
 import { ResizeGrip } from './resize-grip.js'
 
 const sidebarMedia = '(max-width: 768px)'
@@ -99,12 +100,15 @@ interface WorkbenchLayoutProps {
   contextTitle?: string
   documentOpen?: boolean
   revealContextSignal?: number
+  canAdmin: boolean
+  onAdmin(): void
+  roleSwitcher: ReactNode
 }
 
 export function WorkbenchLayout({
   ready, workspace, taskTitle, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, workspacesCollapsed, onToggleWorkspaces,
   workspaceCount, sidebar, children, status, composer, context, contextTitle = '任务详情', documentOpen = false,
-  revealContextSignal = 0,
+  revealContextSignal = 0, canAdmin, onAdmin, roleSwitcher,
 }: WorkbenchLayoutProps) {
   const sidebarCompact = useCompactPanel(sidebarMedia)
   const contextCompact = useCompactPanel(contextMedia)
@@ -272,32 +276,38 @@ export function WorkbenchLayout({
     </>
   )
 
+  const workspaceRail = (
+    <>
+      {/* 工作台暂无独立页面，保持不可交互的禁用态，避免误导为可切换入口。 */}
+      <span className="grid size-9 cursor-default place-items-center rounded-lg" title="Mofang 工作台" aria-disabled="true">
+        <MofangLogo size={24} /><span className="sr-only">Mofang 工作台</span>
+      </span>
+      {sidebarCompact ? (
+        <button type="button" className={`grid size-9 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary ${workspaceDrawer ? 'bg-selected text-primary' : 'text-muted-foreground hover:bg-hover hover:text-foreground'}`}
+          aria-label="工作空间" title="工作空间" aria-haspopup="dialog"
+          onClick={() => onWorkspaceDrawer(true)}>
+          <Boxes size={20} aria-hidden />
+        </button>
+      ) : sidebarCollapsed ? (
+        <button ref={railWorkspaceButton} type="button" className="grid size-9 place-items-center rounded-lg bg-selected text-primary focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="工作空间" title="展开工作空间栏" aria-expanded={false} aria-controls="workbench-sidebar-panel"
+          onClick={expandSidebar}>
+          <Boxes size={20} aria-hidden />
+        </button>
+      ) : (
+        // 展开时工作空间栏处于激活态，导航入口保持选中色以指示当前所在区域。
+        <span className="grid size-9 place-items-center rounded-lg bg-selected text-primary" title="工作空间" aria-current="true">
+          <Boxes size={20} aria-hidden /><span className="sr-only">工作空间</span>
+        </span>
+      )}
+    </>
+  )
+
   return (
     <div className="workbench" data-ready={ready} data-sidebar-collapsed={!sidebarCompact && sidebarCollapsed} data-context-visible={showContext} data-document-open={documentOpen} style={panelStyle}>
-      <nav aria-label="全局导航" className="workbench-rail">
-        {/* 工作台暂无独立页面，保持不可交互的禁用态，避免误导为可切换入口。 */}
-        <span className="grid size-9 cursor-default place-items-center rounded-lg" title="Mofang 工作台" aria-disabled="true">
-          <MofangLogo size={24} /><span className="sr-only">Mofang 工作台</span>
-        </span>
-        {sidebarCompact ? (
-          <button type="button" className={`grid size-9 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary ${workspaceDrawer ? 'bg-selected text-primary' : 'text-muted-foreground hover:bg-hover hover:text-foreground'}`}
-            aria-label="工作空间" title="工作空间" aria-haspopup="dialog"
-            onClick={() => onWorkspaceDrawer(true)}>
-            <Boxes size={20} aria-hidden />
-          </button>
-        ) : sidebarCollapsed ? (
-          <button ref={railWorkspaceButton} type="button" className="grid size-9 place-items-center rounded-lg bg-selected text-primary focus-visible:outline-2 focus-visible:outline-primary"
-            aria-label="工作空间" title="展开工作空间栏" aria-expanded={false} aria-controls="workbench-sidebar-panel"
-            onClick={expandSidebar}>
-            <Boxes size={20} aria-hidden />
-          </button>
-        ) : (
-          // 展开时工作空间栏处于激活态，导航入口保持选中色以指示当前所在区域。
-          <span className="grid size-9 place-items-center rounded-lg bg-selected text-primary" title="工作空间" aria-current="true">
-            <Boxes size={20} aria-hidden /><span className="sr-only">工作空间</span>
-          </span>
-        )}
-      </nav>
+      <AppRail mode="workbench" canAdmin={canAdmin} onAdmin={onAdmin} roleSwitcher={roleSwitcher}>
+        {workspaceRail}
+      </AppRail>
       {showSidebar && <aside id="workbench-sidebar-panel" className="workbench-sidebar" aria-labelledby={sidebarTitle}>{sidebarPanel}</aside>}
       {showSidebar && (
         <ResizeGrip
