@@ -4,7 +4,7 @@ import type { PlatformClient } from '@mofang/client'
 import type { TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import {
-  eventTitle, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel, turnStatusTone,
+  eventTitle, failureHint, failureMessage, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel, turnStatusTone,
 } from './task-progress.js'
 import { StatusLabel } from './status-label.js'
 import { useTaskTimeline } from './use-task-timeline.js'
@@ -56,7 +56,7 @@ export function TaskProgress({ client, detail }: { client: PlatformClient; detai
                 <div className="mt-1.5 space-y-1.5">
                   {turn.errors.map(error => (
                     <p key={error.event_id} role="alert" className="text-muted-foreground">
-                      执行失败 · {error.code}（{ { preparation: '准备', execution: '执行', delivery: '交付' }[error.failure_phase] }）诊断编号 {error.diagnostic_id}
+                      执行失败 · {failureMessage(error)}诊断编号 {error.diagnostic_id}
                     </p>
                   ))}
                   {progress.length > 0 ? (
@@ -88,15 +88,21 @@ export function TaskProgress({ client, detail }: { client: PlatformClient; detai
   )
 }
 
-export function ExecutionSummary({ task, children }: { task: TaskView | undefined; children?: React.ReactNode }) {
+export function ExecutionSummary({ task, failureCode, children }: {
+  task: TaskView | undefined
+  failureCode?: string | undefined
+  children?: React.ReactNode
+}) {
   const route = task?.selected_model?.requested_route
   const actualRoute = task?.selected_model?.actual_route
+  const hint = failureHint(failureCode)
   return (
     <section className="space-y-2 rounded-lg border border-border p-3 text-xs wrap-anywhere" aria-labelledby="execution-summary">
       <h3 id="execution-summary" className="flex items-center gap-2 text-sm font-semibold"><Activity size={16} aria-hidden />执行摘要</h3>
       {task ? (
         <>
           <p className="font-medium">{taskStatus(task)}</p>
+          {hint && <p role="alert" className="text-red-600">失败原因：{hint}（{failureCode}）</p>}
           <dl className="space-y-1 text-muted-foreground">
             {route && <><dt className="inline font-medium">请求模型 </dt><dd className="inline">{route.provider_label} / {route.model_label}</dd></>}
             {actualRoute && <div><dt className="inline font-medium">实际模型 </dt><dd className="inline">{actualRoute.route}</dd></div>}

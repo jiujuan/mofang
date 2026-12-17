@@ -295,7 +295,7 @@ test('timeout requires correlated cessation and missing stop evidence retains th
       await host.advance()
       host.report(env.outgoing[0], { state: 'running' })
       const second = await host.submit()
-      env.elapse(120_001)
+      env.elapse(300_001)
       await host.advance()
       await host.advance()
       const interrupt = env.outgoing[1]
@@ -869,7 +869,7 @@ test('multi-turn timeout stops only its own execution and review resolves pendin
   const third = await host.submit('等待名额')
   await host.advance()
   assert.equal(host.get(third).execution_state, 'Queued')
-  env.elapse(120_001)
+  env.elapse(300_001)
   await host.advance()
   await host.advance()
   const interrupt = env.outgoing.find(command => command.command === 'interrupt' && command.execution_id === second.execution_id)

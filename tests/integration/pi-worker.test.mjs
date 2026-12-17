@@ -119,7 +119,7 @@ test('start deduplicates once per execution, resolves early events and uses a fr
     const harnessKeys = /^(LSBOX_|SANDBOX_IPC_TRACE_)/
     assert.deepEqual(run.env.filter(key => !allowedKeys.test(key) && !harnessKeys.test(key)), [])
     assert.equal(run.privateEnvironment, true)
-    assert.deepEqual(run.settings.retry, { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 100000 } })
+    assert.deepEqual(run.settings.retry, { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 300000 } })
     assert.equal(run.settings.compaction.enabled, false)
     const providers = Object.entries(run.models.providers)
     assert.equal(providers.length, 1)

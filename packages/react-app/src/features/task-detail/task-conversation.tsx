@@ -10,8 +10,8 @@ import { ThinkingIcon } from '../../ui/thinking-icon.js'
 import type { MarkdownArtifact } from '../deliveries/markdown-artifact.js'
 import type { TaskDocument } from '../deliveries/use-task-document.js'
 import {
-  assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, mergeTurnProgress, progressTitle,
-  taskStatus, turnStatusLabel,
+  assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, failureMessage, mergeTurnProgress,
+  progressTitle, taskStatus, turnStatusLabel,
 } from './task-progress.js'
 import type { AssistantPhase, AssistantToolCall, AssistantToolCallStatus } from './task-progress.js'
 import { RetryAction } from './retry-action.js'
@@ -297,7 +297,7 @@ export function TaskConversation({
               {turn.errors.map(error => (
                 <div key={error.event_id} className="space-y-1">
                   <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">
-                    本轮执行失败 · {error.code}（{ { preparation: '准备', execution: '执行', delivery: '交付' }[error.failure_phase] }）诊断编号 {error.diagnostic_id}
+                    本轮执行失败 · {failureMessage(error)}诊断编号 {error.diagnostic_id}
                   </p>
                   <DiagnosticSummary client={client} diagnosticId={error.diagnostic_id} />
                 </div>

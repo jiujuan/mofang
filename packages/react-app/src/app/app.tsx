@@ -23,8 +23,9 @@ import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
 import { useContinueSubmission } from '../features/task-detail/use-continue-submission.js'
 import { useRetryTask } from '../features/task-detail/use-retry-task.js'
 import { invalidateTaskLists, invalidateTaskViews } from '../lib/task-cache.js'
-import { commandForExecution } from '../features/task-detail/task-progress.js'
+import { commandForExecution, failureCodeFromTurns } from '../features/task-detail/task-progress.js'
 import { useTaskDetail, useTaskList } from '../features/task-detail/use-tasks.js'
+import { useTaskTimeline } from '../features/task-detail/use-task-timeline.js'
 import { normalizeTaskSearch } from '../features/task-detail/task-search.js'
 import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
@@ -72,6 +73,8 @@ function Workbench({ client, files }: AppProps) {
   }, refreshCatalog)
   const draft = (workspaceId ? submission.drafts[workspaceId] : undefined) ?? emptyDraft
   const task = detail.task
+  const timeline = useTaskTimeline(client, task)
+  const failureCode = failureCodeFromTurns(timeline.data?.turns, task?.diagnostic_id)
   // Fall back to the list cache so the middle header keeps the title while the task view is loading.
   const taskTitle = task?.goal ?? (selectedTask
     ? list.data?.pages.flatMap(page => page.items).find(item => item.task_id === selectedTask)?.goal
@@ -221,7 +224,7 @@ function Workbench({ client, files }: AppProps) {
             )
           : (
               <div className="workbench-context-scroll min-h-0 flex-1 space-y-3 overflow-auto p-4">
-                <ExecutionSummary task={task}>
+                <ExecutionSummary task={task} failureCode={failureCode}>
                   {task && (
                     <div className="space-y-2">
                       {command?.message && <p role="alert">{command.message}</p>}

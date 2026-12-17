@@ -60,7 +60,7 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
 
 export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: Phase) => void, {
   find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent, onProgress, onNativeSession,
-  setupMs = 15_000, executionMs = 120_000, stopMs = 5_000, exitGraceMs = 1500,
+  setupMs = 15_000, executionMs = 300_000, stopMs = 5_000, exitGraceMs = 1500,
 }: PiExecutionDependencies = {}) {
   const cancel = new AbortController()
   let rpc: ReturnType<typeof connectPiRpc> | undefined
@@ -178,7 +178,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     // launch owns its cleanup on a failed or cancelled setup.
     const launched = await launch(pi, {
       origin: gateway.origin, route: plan.route, signal: setup, stderr: 'pipe', parent,
-      switchTo: undefined, localKey: 'mofang-local', maxTokens: 4096,
+      switchTo: undefined, localKey: 'mofang-local', maxTokens: 16_384,
       headers: { 'x-magpie-account': gateway.accountPin, 'x-magpie-session': 'mofang-' + execution_id },
     })
     cleanup = launched.cleanup

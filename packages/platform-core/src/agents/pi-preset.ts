@@ -23,7 +23,7 @@ const defaultPolicy = {
 
 const profile = piProfileSchema.parse({
   schema_version: 1, runtime: 'pi', gateway: 'magpie', supports_interrupt: true,
-  approval_mode: 'none', allowed_tools: [], network: 'gateway_only', execution_timeout_ms: 120_000,
+  approval_mode: 'none', allowed_tools: [], network: 'gateway_only', execution_timeout_ms: 300_000,
 })
 const deliveries = piDeliverySpecSchema.parse([{ key: 'result', name: 'result.md', required: true }])
 

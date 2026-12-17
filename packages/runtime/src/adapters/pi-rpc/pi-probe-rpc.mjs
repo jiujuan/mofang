@@ -144,13 +144,13 @@ export async function launchPi(pi, {
     // Wait for both writes before cleaning up on a partial failure.
     const files = await Promise.allSettled([
       writeFile(join(agentDir, 'settings.json'), JSON.stringify({
-        retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 100_000 } },
+        retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 300_000 } },
         compaction: { enabled: false },
       }), { mode: 0o600 }),
       writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { [piProvider]: {
         baseUrl, api: 'openai-completions', apiKey: localKey, ...(headers ? { headers } : {}),
         models: [...new Set([route, switchTo].filter(Boolean))]
-          .map(id => ({ id, name: id, input: ['text'], maxTokens, contextWindow: 32000 })),
+          .map(id => ({ id, name: id, input: ['text'], maxTokens, contextWindow: 65536 })),
       } } }), { mode: 0o600 }),
     ])
     if (files.some(file => file.status === 'rejected')) throw probeError('pi_configuration_failed')

@@ -156,7 +156,7 @@ test('parallel same-key requests share one graph and reconcile a lost receipt af
     }))
     assert.equal(rows.find(row => row.kind === 'context').schema_version, 2)
     assert.deepEqual(fixed.policy.profile.allowed_tools, [])
-    assert.equal(fixed.policy.profile.execution_timeout_ms, 120_000)
+    assert.equal(fixed.policy.profile.execution_timeout_ms, 300_000)
     assert.equal(fixed.policy.deliveries[0].name, 'result.md')
     assert.equal(fixed.context.schema_version, 2)
     assert.equal(fixed.context.actor_id, host.session.actorId)

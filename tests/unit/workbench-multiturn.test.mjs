@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import { isInProgressExecutionState } from '../../packages/contracts/dist/public/executions.js'
 import {
   assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, commandForExecution, continuationGate,
-  deliveryAttemptLabel, deliveryAttempts, mergeTurnProgress, progressTitle, retryAttemptLabel, retryGate,
-  stopActionGate, summarizeTurns, turnStatusLabel, turnStatusTone,
+  deliveryAttemptLabel, deliveryAttempts, failureCodeFromTurns, failureHint, failureMessage, mergeTurnProgress,
+  progressTitle, retryAttemptLabel, retryGate, stopActionGate, summarizeTurns, turnStatusLabel, turnStatusTone,
 } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
 import { createRetryFlow } from '../../packages/react-app/dist/features/task-detail/retry-flow.js'
 import {
@@ -326,6 +326,26 @@ test('assistant phase drives header label, hint and tooltip text', () => {
   assert.match(assistantPhaseHints.thinking, /思考/)
   assert.match(assistantPhaseHints.answering, /生成回答/)
   assert.match(assistantPhaseHints.done, /完成/)
+})
+
+test('runtime failure codes map to user-facing reasons and keep unknown codes', () => {
+  assert.equal(failureHint('stream_incomplete'), '回答达到长度上限被截断')
+  assert.equal(failureHint('request_failed'), '模型请求失败')
+  assert.equal(failureHint('X'), undefined)
+  assert.equal(failureHint(undefined), undefined)
+  assert.equal(failureMessage({ code: 'stream_incomplete', failure_phase: 'execution' }),
+    '回答达到长度上限被截断（stream_incomplete · 执行）')
+  assert.equal(failureMessage({ code: 'X', failure_phase: 'preparation' }), 'X（准备）')
+  assert.equal(progressTitle(event('e', 'runtime.failed', 2, 'U-1',
+    { code: 'stream_incomplete', diagnostic_id: 'd', failure_phase: 'execution' }).event), '执行失败 · 回答达到长度上限被截断')
+  const turns = [
+    { errors: [{ event_id: '1', code: 'invalid_answer', diagnostic_id: 'd1', failure_phase: 'execution', occurred_at: '2026-12-15T02:00:00Z' }] },
+    { errors: [{ event_id: '2', code: 'stream_incomplete', diagnostic_id: 'd2', failure_phase: 'execution', occurred_at: '2026-12-15T02:00:00Z' }] },
+  ]
+  assert.equal(failureCodeFromTurns(turns, 'd2'), 'stream_incomplete')
+  assert.equal(failureCodeFromTurns(turns, 'missing'), undefined)
+  assert.equal(failureCodeFromTurns(undefined, 'd2'), undefined)
+  assert.equal(failureCodeFromTurns(turns, null), undefined)
 })
 
 test('reserved tool-call events assemble leniently without breaking assistant streams', () => {

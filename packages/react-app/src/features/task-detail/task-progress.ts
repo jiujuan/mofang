@@ -168,7 +168,7 @@ export function progressTitle(event: SessionEvent) {
     case 'task.retried': return `重试已受理 · 第 ${event.payload.attempt_no} 次尝试`
     case 'execution.state_changed': return taskStatus(event.payload)
     case 'runtime.finished': return { normal: '执行引擎已完成', failed: '执行引擎报告失败', interrupted: '执行引擎已停止', unknown: '执行结束状态待核查' }[event.payload.outcome]
-    case 'runtime.failed': return '执行失败 · ' + event.payload.code
+    case 'runtime.failed': return '执行失败 · ' + (failureHint(event.payload.code) ?? event.payload.code)
     case 'delivery.updated': return event.payload.item.status === 'verified' ? '成果已通过核验' : '成果交付状态已更新'
     case 'assistant.thinking': return 'AI 思考过程'
     case 'assistant.answer': return 'AI 回答'
@@ -257,4 +257,37 @@ export const assistantPhaseLabels: Record<AssistantPhase, string> = {
 
 export const assistantPhaseHints: Record<AssistantPhase, string> = {
   preparing: '模型正在准备回答', thinking: '模型正在思考', answering: '模型正在生成回答', done: '思考已完成',
+}
+
+const failureHints: Record<string, string> = {
+  stream_incomplete: '回答达到长度上限被截断',
+  invalid_answer: '模型返回的回答无法交付',
+  request_failed: '模型请求失败',
+  authentication_failed: '模型认证失败',
+  permission_denied: '模型访问被拒绝',
+  rate_limited: '模型请求受限',
+  quota_exhausted: '模型额度已用尽',
+  model_unavailable: '模型当前不可用',
+}
+
+// Maps runtime failure codes to a short user-facing reason; unknown codes stay visible as-is.
+export function failureHint(code: string | null | undefined) {
+  return code ? failureHints[code] : undefined
+}
+
+const failurePhases = { preparation: '准备', execution: '执行', delivery: '交付' } as const
+
+export function failureMessage(error: Pick<TurnTimeline['errors'][number], 'code' | 'failure_phase'>) {
+  const hint = failureHint(error.code)
+  const phase = failurePhases[error.failure_phase]
+  return hint ? `${hint}（${error.code} · ${phase}）` : `${error.code}（${phase}）`
+}
+
+// The error bound to the task's current diagnostic id identifies why the turn failed.
+export function failureCodeFromTurns(turns: TurnTimeline[] | undefined, diagnosticId: string | null | undefined) {
+  if (!diagnosticId) return undefined
+  for (const turn of turns ?? []) {
+    for (const error of turn.errors) if (error.diagnostic_id === diagnosticId) return error.code
+  }
+  return undefined
 }
