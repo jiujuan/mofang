@@ -1,9 +1,8 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, RefreshCw } from 'lucide-react'
-import { apiErrorSchema } from '@mofang/contracts/public'
 import type { AgentRunSummary } from '@mofang/contracts/public'
 import type { PlatformClient } from '@mofang/client'
-import { withDiagnostic } from '../lib/command-error.js'
+import { formatApiError, parseApiError } from '../lib/command-error.js'
 import type { useWorkspaces } from '../features/workspaces/use-workspaces.js'
 import { Button } from '../ui/button.js'
 
@@ -120,13 +119,13 @@ function Loading({ children }: { children: string }) {
 }
 
 function LoadError({ title, error, message, onRetry }: { title: string, error?: unknown, message?: string, onRetry(): void }) {
-  const parsed = apiErrorSchema.safeParse(error)
+  const apiError = parseApiError(error)
   return (
     <div className="space-y-3 px-6 py-5 text-sm">
       <div role="alert" className="space-y-1 wrap-anywhere">
         <p className="font-semibold">{title}</p>
         {message && <p className="text-muted-foreground">{message}</p>}
-        {parsed.success && <p className="text-muted-foreground">{withDiagnostic(parsed.data.message, parsed.data.diagnostic_id)}</p>}
+        {apiError && <p className="text-muted-foreground">{formatApiError(apiError)}</p>}
       </div>
       <Button onClick={onRetry}><RefreshCw size={15} aria-hidden />重试</Button>
     </div>

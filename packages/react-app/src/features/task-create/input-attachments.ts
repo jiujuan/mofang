@@ -1,6 +1,6 @@
 // Controlled attachment helpers: upload error classification, safe merging and expiry/format presentation.
-import { apiErrorSchema, type InputRef } from '@mofang/contracts/public'
-import { withDiagnostic } from '../../lib/command-error.js'
+import type { InputRef } from '@mofang/contracts/public'
+import { parseApiError, withDiagnostic } from '../../lib/command-error.js'
 
 export interface AttachmentProblem {
   code: string
@@ -18,9 +18,9 @@ const inputErrorTitles: Record<string, string> = {
 }
 
 export function describeInputError(error: unknown): AttachmentProblem {
-  const parsed = apiErrorSchema.safeParse(error)
-  if (!parsed.success) return { code: 'NETWORK', message: '无法连接本机平台，请稍后重试上传。' }
-  const { code, message, diagnostic_id, field_errors: fields } = parsed.data
+  const apiError = parseApiError(error)
+  if (!apiError) return { code: 'NETWORK', message: '无法连接本机平台，请稍后重试上传。' }
+  const { code, message, diagnostic_id, field_errors: fields } = apiError
   const title = inputErrorTitles[code]
   const detail = fields?.length ? '（' + fields.map(item => item.field + '：' + item.code).join('，') + '）' : ''
   return { code, message: withDiagnostic((title ? title + '：' : '') + message + detail, diagnostic_id) }

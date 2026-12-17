@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
-import { apiErrorSchema } from '@mofang/contracts/public'
 import type { SessionFrame, TaskView } from '@mofang/contracts/public'
-import { withDiagnostic } from '../../lib/command-error.js'
+import { parseApiError, withDiagnostic } from '../../lib/command-error.js'
 import { invalidateTaskViews, removeTaskViews } from '../../lib/task-cache.js'
 import { mergeEvents, newestSnapshot } from './task-progress.js'
 
@@ -14,9 +13,9 @@ export {
 import { taskListKey, recentTasksKey, taskKey, historyKey } from './query-keys.js'
 
 export function taskAccessError(error: unknown) {
-  const parsed = apiErrorSchema.safeParse(error)
-  if (parsed.success && ['SESSION_EXPIRED', 'RESOURCE_NOT_FOUND', 'ACCESS_DENIED'].includes(parsed.data.code)) {
-    return parsed.data.message
+  const apiError = parseApiError(error)
+  if (apiError && ['SESSION_EXPIRED', 'RESOURCE_NOT_FOUND', 'ACCESS_DENIED'].includes(apiError.code)) {
+    return apiError.message
   }
 }
 

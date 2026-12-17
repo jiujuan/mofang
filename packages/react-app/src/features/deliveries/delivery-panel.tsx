@@ -3,11 +3,10 @@ import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Copy, Download, FileText, RotateCw, ShieldCheck } from 'lucide-react'
 import type { HostFiles, PlatformClient } from '@mofang/client'
-import { apiErrorSchema } from '@mofang/contracts/public'
 import type {
   ArtifactPreview, ArtifactProvenance, DeliveryList, DeliveryTurn, TaskView,
 } from '@mofang/contracts/public'
-import { describeCommandError } from '../../lib/command-error.js'
+import { describeCommandError, diagnosticSuffix, parseApiError } from '../../lib/command-error.js'
 import { invalidateTaskViews } from '../../lib/task-cache.js'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
@@ -49,8 +48,8 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
   const [retrying, setRetrying] = useState<string>()
   const [pendingRetries, setPendingRetries] = useState<Record<string, RetryPending>>({})
   const active = useRef(false)
-  const error = apiErrorSchema.safeParse(query.error)
-  const revoked = error.success && ['SESSION_EXPIRED', 'RESOURCE_NOT_FOUND', 'ACCESS_DENIED'].includes(error.data.code)
+  const apiError = parseApiError(query.error)
+  const revoked = !!apiError && ['SESSION_EXPIRED', 'RESOURCE_NOT_FOUND', 'ACCESS_DENIED'].includes(apiError.code)
 
   async function run(action: FileAction, artifact: DeliveryArtifact) {
     if (active.current) return
@@ -189,7 +188,7 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
     <section className="space-y-2 rounded-lg border border-border p-3 text-xs wrap-anywhere" aria-labelledby="deliveries-title">
       <h3 id="deliveries-title" className="flex items-center gap-2 text-sm font-semibold"><FileText size={16} aria-hidden />交付物</h3>
       {query.isPending && <p role="status">正在读取交付清单…</p>}
-      {query.isError && <div><p role="alert">无法读取交付清单。{error.success && ' 诊断编号 ' + error.data.diagnostic_id}</p>
+      {query.isError && <div><p role="alert">无法读取交付清单。{apiError && diagnosticSuffix(apiError.diagnostic_id)}</p>
         <Button type="button" className="mt-1 px-2 py-1 text-xs" onClick={() => void query.refetch()}>刷新交付清单</Button></div>}
       {!revoked && turns.map(turn => (
         <details key={turn.turn_id} data-delivery-turn={turn.turn_no} aria-label={`第 ${turn.turn_no} 轮交付物`}
