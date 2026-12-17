@@ -1,6 +1,6 @@
 # V21-T07 受限在线预览增强
 
-> 计划日期 2026-12-16 · 状态 条件选入 · [v0.2.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-16 · 状态 已完成（桌面冒烟未验证） · [v0.2.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 无前置任务；基线为已验收的 v0.2.0（V02-T12）。追踪需求 AR-008。试点需要预览非 Markdown 产物时选入。
 
@@ -41,7 +41,7 @@ v0.1 已有受限 Markdown 预览与系统另存下载，v0.2.0 的右栏可查�
 
 ## 7. 完成标准(DoD)
 
-- [ ] 白名单、隔离与大小限制有正反例测试。
+- [x] 白名单、隔离与大小限制有正反例测试。
 - [ ] 预览不绕过交付授权，桌面冒烟通过。
 
 ## 8. 验收方式
@@ -55,4 +55,31 @@ pnpm test:e2e:desktop
 
 ## 9. 实现记录
 
-待实施（条件选入后填写）。
+### 已确认实现方案
+
+- 预览类型枚举为 `markdown | text | json | csv | tsv`；`.md/.txt/.json/.csv/.tsv` 分别匹配对应 media_type，扩展名、存储 media_type 与内容探测三重判定，探测失败不返回正文、也不把成果标为不可用。CSV/TSV 按纯文本渲染。
+- 预览上限为 `256 KiB / 2000 行`（`artifactPreviewLimits`），字节上限在读取前判断，行数上限按最终渲染文本（JSON 美化后）判断；超限抛 `ARTIFACT_PREVIEW_TOO_LARGE` 并提示另存，不截断。JSON 格式化器内置行数与字符上限保护，避免深层嵌套缩进膨胀。
+- JSON 使用保留原始 token 的缩进器（只插入换行/空格，不重新序列化），大整数、重复键与转义序列保持原样；前端使用 React 文本节点转义显示。
+- `readArtifact` 继续服务另存与复制并返回原始内容；新增 `ResultDelivery.previewArtifact` 在票据消费后按 action 分流。复制使用独立的 `action=copy`，预览、下载、复制三者各自领票且互不授予。
+- 查看器按类型显示标题、类型、大小与「已核验」，Markdown 复用 `MarkdownContent` 安全规则（跳过原始 HTML、链接不可跳转、图片占位），文本/CSV/TSV/JSON 使用转义后的 `<pre>`。非白名单或超字节上限的成果禁用「预览」按钮并提示「仅支持另存下载」/「超出预览上限，请另存下载」。
+- 新增错误码 `ARTIFACT_PREVIEW_UNSUPPORTED`、`ARTIFACT_PREVIEW_TOO_LARGE`；不记录预览正文到日志或诊断。
+
+### 改动落点
+
+- 契约：`packages/contracts/src/public/artifact-access.ts` 新增类型枚举、`artifactPreviewLimits`、预览 schema 与 `artifactPreviewKindFor`；`errors.ts` 新增两个预览错误码；`public/index.ts` 导出；`internal/artifact-ticket.ts` 增加 `copy` action 与预览/原文联合响应。
+- 平台与存储：新增 `packages/platform-core/src/delivery/artifact-preview.ts`（探测、行数、JSON 格式化）；`result-delivery.ts` 新增 `previewArtifact`、`readArtifact` 改为原文 `ArtifactContent`；`deliveries-repo.ts` 与 `packages/storage/src/sqlite/deliveries-repo.ts` 补充 `mediaType`；`apps/platform-host/src/artifact-tickets.ts` 按 action 分流；`apps/desktop/src/main/artifact-access.ts` 复制改为独立 action。
+- 界面：新增 `artifact-preview.tsx`（三类渲染路径）与 `preview-policy.ts`（禁用/文案纯函数）；`delivery-panel.tsx` 弹窗与禁用提示；`document-viewer.tsx` 复用内容组件。
+- 测试：新增 `tests/unit/artifact-preview.test.mjs`；更新 `tests/contracts/mvp.test.mjs`、`tests/contracts/public.test.mjs`、`tests/fixtures/contracts/v1.json`（新增 `artifactPreview` 样本）；`tests/integration/result-delivery.test.mjs` 更新原预览断言并新增文本 / JSON / CSV / TSV、非白名单、media_type 不匹配、JSON 探测失败、字节/行数超限、JSON 格式化行数超限、票据单次消费与三项授权独立用例；更新 `apps/desktop/src/main/task-smoke.ts`、`workbench-smoke.ts`、`index.ts` 的预览断言。
+
+### 验收记录（2026-12-17）
+
+- `node --test tests/unit/artifact-preview.test.mjs`：6 项通过。
+- `node --test tests/contracts/*.test.mjs`：48 项通过。
+- `node --test tests/integration/result-delivery.test.mjs`：23 项通过（含嵌套子用例）。
+- `pnpm check`：通过（lint、依赖边界、类型检查、构建、单元、契约、集成；完整测试 197 项通过）。
+- `pnpm test:e2e:desktop`：首次因环境继承 `ELECTRON_RUN_AS_NODE=1` 失败；清除后 `--mofang-smoke-artifact` 的预览 IPC 检查通过（含新增 `kind`/`limits` 断言，输出 `Mofang artifact provenance and preview IPC checked`），但随后在既有工作台布局键盘检查 `Tab through the workspace drawer` 超时，桌面任务冒烟未完成，相关预览渲染断言待桌面环境复跑。
+
+### 已知风险
+
+- 桌面冒烟在既有 `checkLayouts` 的窗口最小尺寸键盘焦点检查处超时，未执行到任务工作台的预览弹窗断言；需要在可正常聚焦的桌面环境重跑 `pnpm test:e2e:desktop`。预览渲染安全已有单元/集成断言，真实 Electron DOM 渲染断言仍需该冒烟确认。
+- JSON 美化后行数计入 2000 行上限，单行超长 minified JSON 可能因此被拒绝预览，需另存查看；如试点反馈过严可调整上限。

@@ -21,7 +21,7 @@
 | V21-T04 | P1 | [运行诊断摘要](tasks/04-runtime-diagnostics.md) | 无 | 已完成（桌面冒烟未验证） |
 | V21-T05 | P1 | [会话关闭](tasks/05-session-close.md) | T02 | 已取消（改为输入框停止生成入口） |
 | V21-T06 | P1 | [任务搜索](tasks/06-task-search.md) | 无 | 条件选入 |
-| V21-T07 | P1 | [受限在线预览增强](tasks/07-restricted-preview.md) | 无 | 条件选入 |
+| V21-T07 | P1 | [受限在线预览增强](tasks/07-restricted-preview.md) | 无 | 已完成（桌面冒烟未验证） |
 | V21-T08 | 已选入 | [引擎兼容契约制（Magpie 试点与配置单一源）](tasks/08-engine-config-single-source.md) | 无 | Magpie 试点完成，Pi/Codex 待推广 |
 
 ## 3. 依赖关系与执行顺序
