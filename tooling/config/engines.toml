@@ -1,0 +1,56 @@
+# 引擎公共配置唯一人工编辑源：Codex / Pi / 未来引擎的版本、协议与能力声明都在这里维护。
+# 修改后无需手工生成：pnpm build / build:desktop / typecheck / check 会自动重新生成
+# packages/contracts/src/internal/engines.generated.ts 与 packages/runtime/src/engines.generated.mjs。
+# 运行时与 Electron 产物不解析本文件；生成物为构建期产物，请勿手改。
+#
+# 字段含义：
+# - minimum_version：行为契约验证通过后允许启动的版本下限；三段式数值比较，不再精确 pin。
+# - excluded_versions：确认破坏行为契约且探测无法识别的已知坏版本黑名单。
+# - adapter_version / protocol_version：适配器版本与握手协议版本，仍按字符串严格比较。
+# - capabilities：适配器实际提供的能力状态；native 之外的 emulated / degraded 都视为不满足必需能力。
+# - minimum_magpie_version / excluded_magpie_versions / routes：仅 Pi 使用，网关版本只划下限与黑名单。
+
+[codex]
+engine = "codex_app_server"
+minimum_version = "0.171.0"
+excluded_versions = []
+adapter_version = "1.0.0"
+protocol_version = "1"
+
+[codex.capabilities]
+input = "native"
+events = "native"
+interrupt = "native"
+file_delivery = "native"
+session_binding = "native"
+approval = "unsupported"
+tools = "unsupported"
+
+[pi]
+engine = "pi_rpc"
+minimum_version = "1.10.0"
+excluded_versions = []
+adapter_version = "1.0.0"
+protocol_version = "1"
+minimum_magpie_version = "0.1.6378"
+excluded_magpie_versions = []
+routes = [
+  "deepseek/deepseek-flash",
+  "deepseek/deepseek-v4-flash",
+  "deepseek/deepseek-v4-pro",
+  "deepseek/deepseek-v4-pro[1M]",
+  "agnes-cn/agnes-2.5-flash",
+  "agnes-cn/agnes-3.0-flash",
+  "agnes/agnes-3.0-flash",
+  "agnes-plugin/agnes-2.5-flash",
+  "agnes-plugin/agnes-3.0-flash",
+]
+
+[pi.capabilities]
+input = "native"
+events = "native"
+interrupt = "native"
+file_delivery = "native"
+session_binding = "degraded"
+approval = "unsupported"
+tools = "unsupported"

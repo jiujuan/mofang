@@ -13,7 +13,7 @@ import electron from 'electron'
 import { stageCandidate } from '../platform-host/src/stage-candidate.ts'
 import { createExecutionControl, createPiCatalog, createTaskOperations, createTaskQueue } from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
-import { findPi } from '../../tooling/probes/pi-rpc.mjs'
+import { findPi, minimumPiVersion, piVersionAllowed } from '../../tooling/probes/pi-rpc.mjs'
 
 const profile = await mkdtemp(join(tmpdir(), 'mofang-smoke-'))
 const workbenchProfile = await mkdtemp(join(tmpdir(), 'mofang-workbench-smoke-'))
@@ -58,8 +58,9 @@ async function checkWorkbench() {
 }
 
 async function checkTaskWorkbench() {
-  if (executable || (await findPi())?.version !== '1.10.0') {
-    process.stdout.write('Loopback task workbench needs the source build and Pi 1.10.0\n')
+  const installedPi = executable ? null : await findPi()
+  if (executable || !installedPi || !piVersionAllowed(installedPi.version)) {
+    process.stdout.write(`Loopback task workbench needs the source build and Pi ${minimumPiVersion}+\n`)
     return
   }
   const data = await mkdtemp(join(tmpdir(), 'mofang-task-smoke-'))

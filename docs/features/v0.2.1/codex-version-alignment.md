@@ -25,18 +25,19 @@
 
 ## 3. 代码改动
 
-### 3.1 引擎配置单一源（本版采用的省方案）
+### 3.1 引擎配置单一源（已升级为 TOML 生成）
 
-- `packages/contracts/src/internal/runtime.ts`：新增 `engineConfig`，集中维护 Codex / Pi 的 engine、engineVersion、adapterVersion、protocolVersion、capabilities，以及 Pi 的 Magpie 版本策略与 routes；每个字段有中文注释说明用途、约束和改动前置条件。`runtimeMatrixByKind` / `runtimeCompatibilityMatrix` 由它派生，`requiredRuntimeCapabilities` 仍独立表达执行下限。Magpie 版本字段于同日按 [V21-T08](./tasks/08-engine-config-single-source.md) 拆为 `minimumMagpieVersion` + `excludedMagpieVersions`。
-- `packages/contracts/src/internal/index.ts`：公开导出 `engineConfig`。
-- `packages/runtime/src/adapters/codex/codex-app-server.mjs`：`codexEngine` / `supportedCodexVersion` / `supportedProtocolVersion` / `adapterVersion` / `codexCapabilities` / `compatibilityMatrix` 全部派生自 `engineConfig`，不再写第二份版本字面量。
-- `packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.mjs`：`supportedPiVersion` 与 `routes` 派生自同一配置；`routes` 显式标注 `readonly string[]`，避免 `as const` 元组收窄公共契约的 `string` route。
+- `tooling/config/engines.toml`：引擎公共配置的唯一人工编辑源，集中维护 Codex / Pi 的 engine、版本下限、黑名单、adapterVersion、protocolVersion、capabilities，以及 Pi 的 Magpie 版本策略与 routes。
+- `tooling/config/generate-engines.mjs`：构建期生成 `packages/contracts/src/internal/engines.generated.ts` 与 `packages/runtime/src/engines.generated.mjs`；`pnpm build` / `build:desktop` / `typecheck` / `check` 自动先运行生成器，`pnpm engines:check` 只校验不写盘，供 CI 一致性门禁使用。仍不做运行时 TOML 解析、不把 TOML 打进 Electron 产物。
+- `packages/contracts/src/internal/runtime.ts`：`engineConfig` 引用生成物并统一导出；Codex / Pi 版本字段拆为 `minimumEngineVersion` + `excludedEngineVersions`（Magpie 为 `minimumMagpieVersion` + `excludedMagpieVersions`）；新增 `compareEngineVersions()` / `engineVersionAllowed()`；`runtimeMatrixByKind` / `runtimeCompatibilityMatrix` 由它派生，`engine_version` 语义改为最低支持版本下限。
+- `packages/runtime/src/adapters/codex/codex-app-server.mjs`：`codexEngine` / `minimumCodexVersion` / `supportedProtocolVersion` / `adapterVersion` / `codexCapabilities` / `compatibilityMatrix` 全部派生自生成配置，不再写第二份版本字面量；`codexVersionAllowed()` 为启动、探测与执行共用门控。
+- `packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.mjs`：`minimumPiVersion`、`piVersionAllowed()` 与 `routes` 派生自同一配置；`routes` 显式标注 `readonly string[]`，避免 `as const` 元组收窄公共契约的 `string` route。
 - `packages/runtime/src/adapters/pi-rpc/magpie-probe.ts`：Magpie 版本、协议 / 适配器版本与 Codex 探测兜底派生自同一配置。
 - `tests/fixtures/runtime/codex/app-server-peer.mjs` 与三个 Codex 集成测试：正例同步到 `0.171.0`；反例如 `0.51.0` 保持独立写死，继续验证门控。
 
 ### 3.2 发现逻辑改为取最新版
 
-`findCodex()` 现在扫描全部可信安装并返回版本号最高的一项，新增 `compareEngineVersions()` 做三段式数值比较，并补集成测试（0.92.0 < 0.171.0、1.10.0 > 0.171.0）。这不会绕过门控：选中版本仍须与固定矩阵完全一致才允许启动或标记 ready。
+`findCodex()` 现在扫描全部可信安装并返回版本号最高的一项，新增 `compareEngineVersions()` 做三段式数值比较，并补集成测试（0.92.0 < 0.171.0、1.10.0 > 0.171.0）。这不会绕过门控：选中版本仍须通过下限/黑名单策略与 `initialize` 握手协议严格比较才允许启动或标记 ready。
 
 ### 3.3 文档
 
@@ -49,13 +50,13 @@ v0.2.0 的验收报告是历史记录，不回写；本次结论作为 v0.2.1 �
 
 ### 4.1 版本升级纪律
 
-Codex 仍用固定矩阵，不是「本机装了什么」的动态值。允许 bump 的充分条件是四步齐全：显式改 `engineConfig.codex.engineVersion` 一处 → 只读握手确认 `protocolVersion` 仍为 `1` → `pnpm check` 全绿 → 验收证据回写。禁止改成「接受任意版本」。
+引擎版本门控已统一为契约制：只编辑 `tooling/config/engines.toml` 的 `minimum_version` / `excluded_versions`，构建或检查脚本自动重新生成常量。允许调整下限的充分条件是四步齐全：改配置一处 → 只读握手确认 `protocolVersion` 仍为 `1` → `pnpm check` 全绿 → 验收证据回写。禁止改成「接受任意版本」。
 
-2026-12-16 Magpie 网关升级触发的误判已改走 [V21-T08 契约制](./tasks/08-engine-config-single-source.md)：版本只划下限并排除已知坏版本，是否放行由身份、目录与命令格式契约判定。契约制**不是**「接受任意版本」——低于下限、命中黑名单或契约失败仍拒，真实推理仍需授权与 Trace。Codex / Pi 的门控尚未推广到该模式，仍按上面的四步纪律执行；推广排期见 T08 第 5 节。
+2026-12-16 Magpie 网关升级触发的误判已改走 [V21-T08 契约制](./tasks/08-engine-config-single-source.md)：版本只划下限并排除已知坏版本，是否放行由身份、目录与命令格式契约判定。契约制**不是**「接受任意版本」——低于下限、命中黑名单或契约失败仍拒，真实推理仍需授权与 Trace。2026-12-18 已完成 Pi / Codex 推广与配置单一源生成，三引擎共用同一契约制门控。
 
-### 4.2 待选技术任务
+### 4.2 已实施技术任务
 
-[V21-T08](./tasks/08-engine-config-single-source.md) 已选入：Magpie 契约制试点完成，Magpie 升级无需改码。后续按该卡第 5 节推广 Pi / Codex 门控；若接入第三种引擎、或常量漂移再次造成排障成本，再选入 TOML 单一源：TOML 仅作人工编辑源，构建期生成类型化常量，CI 校验生成物无差异；不做运行时 TOML 解析、不把 TOML 打进 Electron 产物、不把测试反例值改成引用生成物。
+[V21-T08](./tasks/08-engine-config-single-source.md) 已完成：Magpie 契约制试点、Pi / Codex 推广与 TOML 生成单一源均已落地；`tooling/config/engines.toml` 为唯一人工编辑源，构建期生成类型化常量，`pnpm engines:check` 提供一致性门禁；不做运行时 TOML 解析、不把 TOML 打进 Electron 产物、不把测试反例值改成引用生成物。
 
 ### 4.3 未采纳建议
 

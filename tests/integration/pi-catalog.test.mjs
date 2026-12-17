@@ -340,6 +340,8 @@ test('Worker read-only discovery follows port changes, keeps a distinct routing 
   assert.ok(methods.every(([method, path]) => method === 'GET' &&
     ['/api/hello', '/v1/models', '/v1/magpie/accounts'].includes(path)))
   assert.equal((await probePiCatalog({ ...options, find: async () => null })).runtime.status, 'missing')
-  assert.equal((await probePiCatalog({ ...options, find: async () => ({ version: '1.11.0' }) })).runtime.status, 'incompatible')
+  // 契约制：高于下限的未知新版本自动 ready，低于下限仍 incompatible。
+  assert.equal((await probePiCatalog({ ...options, find: async () => ({ version: '1.11.0' }) })).runtime.status, 'ready')
+  assert.equal((await probePiCatalog({ ...options, find: async () => ({ version: '1.9.0' }) })).runtime.status, 'incompatible')
   assert.equal((await probePiCatalog({ ...options, check: async () => { throw new Error('rpc rejected') } })).runtime.status, 'unavailable')
 })

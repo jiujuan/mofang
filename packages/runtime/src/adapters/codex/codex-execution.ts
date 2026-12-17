@@ -5,7 +5,7 @@ import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contr
 import type { RuntimeAdapter, RuntimeExecution } from '../adapter.js'
 import { codexInputForPlan } from '../context.js'
 import {
-  abortable, adapterVersion, connectCodex, findCodex, launchCodex, supportedCodexVersion, supportedProtocolVersion,
+  abortable, adapterVersion, codexVersionAllowed, connectCodex, findCodex, launchCodex, supportedProtocolVersion,
 } from './codex-app-server.mjs'
 
 type StartCommand = Extract<WorkerCommand, { command: 'start' }>
@@ -247,7 +247,7 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
     if (!/^[A-Za-z0-9._-]+\/[^/\r\n]+$/.test(plan.route)) return notStarted('routing_unavailable')
     const setup = AbortSignal.any([cancel.signal, AbortSignal.timeout(setupMs)])
     const codex = await abortable(Promise.resolve().then(find), setup)
-    if (!codex || codex.version !== supportedCodexVersion) return notStarted('runtime_unavailable')
+    if (!codex || !codexVersionAllowed(codex.version)) return notStarted('runtime_unavailable')
     const launched = await launch(codex, {
       signal: setup, stderr: 'pipe', ...(parent !== undefined ? { parent } : {}),
     })

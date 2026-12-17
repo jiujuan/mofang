@@ -8,11 +8,12 @@ import { performance } from 'node:perf_hooks'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { URL } from 'node:url'
-import { engineConfig } from '@mofang/contracts/internal'
+import { compareEngineVersions, engineVersionAllowed } from '@mofang/contracts/internal'
+import { engineConfig } from '../../engines.generated.mjs'
 
 export const piProvider = 'mofang-magpie'
-// Pi 版本从唯一配置源派生；findPi() 与启动门控共享同一值。
-export const supportedPiVersion = engineConfig.pi.engineVersion
+// Pi 版本下限从唯一配置源派生；findPi() 与启动门控共享同一值。
+export const minimumPiVersion = engineConfig.pi.minimumEngineVersion
 const probeKey = 'mofang-loopback-probe'
 const maxBytes = 2 * 1024 * 1024
 const isolationFlags = [
@@ -26,21 +27,18 @@ const isolationFlags = [
 /** @type {readonly string[]} */
 export const routes = Object.freeze(engineConfig.pi.routes.map(route => route))
 
-// Magpie 契约制的版本闸门：只划下限并排除已知坏版本，精确兼容性交给行为探测。
-// 三段式按数值逐段比较（与 Codex 的 compareEngineVersions 同语义），避免字符串比较把 0.1.9 排在 0.1.10 之后。
-export function compareMagpieVersions(left, right) {
-  const a = String(left).split('.').map(Number)
-  const b = String(right).split('.').map(Number)
-  for (let index = 0; index < 3; index += 1) {
-    if (a[index] !== b[index]) return a[index] - b[index]
-  }
-  return 0
-}
+// 契约制版本闸门：三段式版本只划下限并排除已知坏版本，兼容性由隔离启动与 RPC 命令契约验证。
+export const compareMagpieVersions = compareEngineVersions
 
 export function magpieVersionAllowed(version, config = engineConfig.pi) {
-  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) return false
-  if (compareMagpieVersions(version, config.minimumMagpieVersion) < 0) return false
-  return !config.excludedMagpieVersions.includes(version)
+  return engineVersionAllowed('pi', version, {
+    minimumEngineVersion: config.minimumMagpieVersion,
+    excludedEngineVersions: config.excludedMagpieVersions,
+  })
+}
+
+export function piVersionAllowed(version) {
+  return engineVersionAllowed('pi', version, engineConfig.pi)
 }
 
 export function probeError(code) {
@@ -135,7 +133,7 @@ export async function launchPi(pi, {
   origin, route, switchTo, localKey = probeKey, signal, stderr = 'ignore', parent = tmpdir(), maxTokens = 128, headers,
 }) {
   if (!routes.includes(route) || (switchTo && !routes.includes(switchTo))) throw probeError('invalid_route')
-  if (pi.version !== supportedPiVersion || !isAbsolute(pi.entry)) throw probeError('unsupported_pi_version')
+  if (!piVersionAllowed(pi?.version) || !isAbsolute(pi.entry)) throw probeError('unsupported_pi_version')
   const baseUrl = loopbackOrigin(origin) + '/v1'
   const root = await mkdtemp(join(await realpath(parent), 'mofang-pi-'))
   const cleanup = () => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })

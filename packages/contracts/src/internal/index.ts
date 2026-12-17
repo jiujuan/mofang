@@ -11,11 +11,11 @@ export {
   type PiDeliverySpecItem,
 } from './model-policy.js'
 export {
-  capabilityStateSchema, engineConfig, healthStateSchema, requiredRuntimeCapabilities, runtimeCapabilitiesSchema,
-  runtimeCompatibilityMatrix, runtimeEngineSchema, runtimeKindSchema, runtimeMatrixByKind, runtimeProbeInfoSchema,
-  versionTextSchema,
-  type CapabilityState, type HealthState, type RequiredRuntimeCapability, type RuntimeCapabilities, type RuntimeEngine,
-  type RuntimeKind, type RuntimeProbeInfo,
+  capabilityStateSchema, compareEngineVersions, engineConfig, engineVersionAllowed, healthStateSchema,
+  requiredRuntimeCapabilities, runtimeCapabilitiesSchema, runtimeCompatibilityMatrix, runtimeEngineSchema,
+  runtimeKindSchema, runtimeMatrixByKind, runtimeProbeInfoSchema, versionTextSchema,
+  type CapabilityState, type EngineVersionPolicy, type HealthState, type RequiredRuntimeCapability,
+  type RuntimeCapabilities, type RuntimeEngine, type RuntimeKind, type RuntimeProbeInfo,
 } from './runtime.js'
 export { gatewayRouteSchema } from '../shared/fields.js'
 export {

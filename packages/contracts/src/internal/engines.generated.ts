@@ -1,0 +1,48 @@
+// 由 tooling/config/engines.toml 生成，请勿手工修改；修改源文件后运行 pnpm engines:generate。
+export const engineConfig = {
+  codex: {
+    engine: 'codex_app_server',
+    minimumEngineVersion: '0.171.0',
+    excludedEngineVersions: [] as readonly string[],
+    adapterVersion: '1.0.0',
+    protocolVersion: '1',
+    capabilities: {
+      input: 'native',
+      events: 'native',
+      interrupt: 'native',
+      file_delivery: 'native',
+      session_binding: 'native',
+      approval: 'unsupported',
+      tools: 'unsupported',
+    },
+  },
+  pi: {
+    engine: 'pi_rpc',
+    minimumEngineVersion: '1.10.0',
+    excludedEngineVersions: [] as readonly string[],
+    adapterVersion: '1.0.0',
+    protocolVersion: '1',
+    capabilities: {
+      input: 'native',
+      events: 'native',
+      interrupt: 'native',
+      file_delivery: 'native',
+      session_binding: 'degraded',
+      approval: 'unsupported',
+      tools: 'unsupported',
+    },
+    minimumMagpieVersion: '0.1.6378',
+    excludedMagpieVersions: [] as readonly string[],
+    routes: [
+      'deepseek/deepseek-flash',
+      'deepseek/deepseek-v4-flash',
+      'deepseek/deepseek-v4-pro',
+      'deepseek/deepseek-v4-pro[1M]',
+      'agnes-cn/agnes-2.5-flash',
+      'agnes-cn/agnes-3.0-flash',
+      'agnes/agnes-3.0-flash',
+      'agnes-plugin/agnes-2.5-flash',
+      'agnes-plugin/agnes-3.0-flash',
+    ] as readonly string[],
+  },
+} as const

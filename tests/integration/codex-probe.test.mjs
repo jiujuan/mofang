@@ -103,6 +103,17 @@ test('Codex probe handshakes read-only without creating threads or turns', async
   assert.equal(launch.codexHome, join(launch.cwd, 'codex-home'))
 })
 
+test('Codex contract gate accepts newer engine versions while keeping protocol strict', async t => {
+  const f = await probeFixture(t, 'normal')
+  const newer = await probeCodexSummary({
+    find: async () => ({ entry: codexPeer, version: '0.172.0' }),
+    check: codex => runCodexProbe(codex, { parent: f.parent, signal: AbortSignal.timeout(3000) }),
+  })
+  assert.equal(newer.status, 'ready')
+  assert.equal(newer.engine_version, '0.172.0')
+  assert.equal(newer.compatible, true)
+})
+
 test('Codex probe reports missing, incompatible and failed handshakes without inference', async t => {
   const missing = await probeCodexSummary({ find: async () => null })
   assert.deepEqual({

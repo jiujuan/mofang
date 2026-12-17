@@ -2,11 +2,11 @@
 
 > 2026-12-16 · 计划稿 R3 · 基线为 v0.2.0 已验收（V02-T12 完成，离线与打包通过、真实推理受限） · [版本路线图](./v0.2.1-dev-roadmap.md) · [任务索引](#2-任务索引)
 >
-> 本计划把 [v0.2.1 开发路线图](./v0.2.1-dev-roadmap.md) 的 P0 三项必交与 P1 四项条件选入拆成可独立实施的任务（V21-T01 至 V21-T07）。V21-T08 引擎兼容契约制已选入，Magpie 试点完成，Pi / Codex 推广与 TOML 配置生成分步排期。需求编号沿用[产品需求](../../product/01-Product-Requirements.md)，工作包对应[研发实施计划](../../product/04-Implementation-Plan.md)。原 V21-T01「验收收尾与发布证据」由 V02-T12 完成，已移除并重排编号。
+> 本计划把 [v0.2.1 开发路线图](./v0.2.1-dev-roadmap.md) 的 P0 三项必交与 P1 四项条件选入拆成可独立实施的任务（V21-T01 至 V21-T07）。V21-T08 引擎兼容契约制已选入并完成（Magpie 试点、Pi / Codex 推广与配置单一源生成）。需求编号沿用[产品需求](../../product/01-Product-Requirements.md)，工作包对应[研发实施计划](../../product/04-Implementation-Plan.md)。原 V21-T01「验收收尾与发布证据」由 V02-T12 完成，已移除并重排编号。
 
 ## 1. 计划范围与原则
 
-- **范围**：P0 为同轮重跑、失败重试入口、上下文来源浏览；P1 为运行诊断、会话关闭、任务搜索、受限在线预览；V21-T08 引擎兼容契约制已选入，Magpie 试点完成，Pi / Codex 推广分步排期。V1.1 与 V1.2 不在本计划内。
+- **范围**：P0 为同轮重跑、失败重试入口、上下文来源浏览；P1 为运行诊断、会话关闭、任务搜索、受限在线预览；V21-T08 引擎兼容契约制已完成。V1.1 与 V1.2 不在本计划内。
 - **依赖基线**：v0.2.0 的 V02-T01 至 V02-T12 全部完成；[发布验收](../v0.2.0/evidence/release-acceptance.md)结论为离线与打包通过、真实推理受限。受限项作为外部依赖记录，不作为本版门禁，也不重复发布动作。
 - **实现约束**：公共契约先行，Zod 严格 schema 与 v1 样本同步；平台复核权限与当前轮次，页面不直接访问 Node、Electron、数据库或执行进程；写事务内不等待模型、文件、进程或人工操作；命令重送保留幂等键并更新请求 ID。
 - **完成纪律**：每个任务在 §9 填写实施记录并同步 §2 状态；契约或行为变化同步路线图、[v1 样本](../../../tests/fixtures/contracts/v1.json)与相关架构文档；仅文档改动也要核对链接与实际实现。
@@ -22,7 +22,7 @@
 | V21-T05 | P1 | [会话关闭](tasks/05-session-close.md) | T02 | 已取消（改为输入框停止生成入口） |
 | V21-T06 | P1 | [任务搜索](tasks/06-task-search.md) | 无 | 条件选入 |
 | V21-T07 | P1 | [受限在线预览增强](tasks/07-restricted-preview.md) | 无 | 已完成（桌面冒烟未验证） |
-| V21-T08 | 已选入 | [引擎兼容契约制（Magpie 试点与配置单一源）](tasks/08-engine-config-single-source.md) | 无 | Magpie 试点完成，Pi/Codex 待推广 |
+| V21-T08 | 已选入 | [引擎兼容契约制（Magpie 试点与配置单一源）](tasks/08-engine-config-single-source.md) | 无 | 已完成 |
 
 ## 3. 依赖关系与执行顺序
 
@@ -40,7 +40,7 @@ flowchart LR
 1. **先 T01 → T02**：后端先定义重跑命令、尝试约束与事件，再接工作台入口与确认交互，避免界面先于语义。
 2. **T03 独立推进**：消费已有 context v2 快照，不阻塞重跑，可与 T01 并行。
 3. **P1 按证据插入**：T04 运行诊断已由真实推理受限暴露明确需求，建议优先选入；T05 依赖 T02 的入口语义；T06 / T07 按试点反馈决定，不进入关键路径。
-4. **T08 契约制**：Magpie 试点已落地（版本下限 + 黑名单 + 行为契约），升级无需改码；Pi / Codex 推广按任务卡第 5 节分步进行，TOML 配置生成仅在常量漂移再次造成排障成本时选入。
+4. **T08 契约制**：Magpie 试点、Pi / Codex 推广与配置单一源生成均已完成；三引擎共用下限 + 黑名单 + 行为契约门控，`tooling/config/engines.toml` 为唯一人工编辑源，`pnpm engines:check` 提供一致性门禁。
 
 ## 4. 工作包与需求映射
 
@@ -64,7 +64,7 @@ flowchart LR
 | 会话关闭 | `packages/contracts/src/public/`、`packages/platform-core/src/tasks/` | 删除历史、文件或事件；自动重开会话 |
 | 任务搜索 | `packages/contracts/src/public/tasks.ts`、`packages/storage/src/sqlite/tasks-repo.ts` | 新建索引表或检索服务；跨授权范围返回条目 |
 | 受限预览 | `packages/react-app/src/features/deliveries/` | 执行脚本 / HTML；绕过一次性票据与独立下载授权 |
-| 引擎兼容契约制（T08） | `packages/contracts/src/internal/runtime.ts`、`packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.mjs`、`magpie-probe.ts`、`tooling/probes/pi-magpie.mjs`、`tests/unit/pi-probe.test.mjs`；推广后再加 `tooling/config/engines.toml` 与生成物 | 运行时读取 TOML；把测试反例改成引用生产下限值；接受任意引擎版本；把契约通过等同真实推理通过 |
+| 引擎兼容契约制（T08） | `tooling/config/engines.toml`、`tooling/config/generate-engines.mjs`、`packages/contracts/src/internal/engines.generated.ts`、`packages/runtime/src/engines.generated.mjs`、`packages/contracts/src/internal/runtime.ts`、`packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.mjs`、`magpie-probe.ts`、`codex-app-server.mjs`、`packages/platform-core/src/catalog/runtime-compatibility.ts`、`tooling/probes/pi-magpie.mjs`、`tests/unit/engines-config.test.mjs` | 运行时读取 TOML；把测试反例改成引用生产下限值；接受任意引擎版本；把契约通过等同真实推理通过 |
 
 ## 6. 验收与风险
 

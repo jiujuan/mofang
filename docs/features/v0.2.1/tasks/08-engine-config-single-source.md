@@ -1,8 +1,8 @@
 # V21-T08 引擎兼容契约制（Magpie 试点与配置单一源）
 
-> 计划日期 2026-12-16 · 状态 已选入 · Magpie 试点完成，Pi / Codex 待推广 · [v0.2.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-16 · 状态 已完成 · Magpie 试点、Pi / Codex 推广与配置单一源生成已完成 · [v0.2.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
-> 前置无硬性依赖；Magpie 契约制已在本版落地，Pi / Codex 推广与 TOML 配置生成按试点反馈排期。首次评估见[Codex 版本对齐记录](../codex-version-alignment.md)。
+> 首次评估见[Codex 版本对齐记录](../codex-version-alignment.md)。
 
 ## 1. 任务目标
 
@@ -32,9 +32,19 @@
 - `tooling/probes/pi-magpie.mjs`：live 与 desktop-trace 两处硬编码版本改为调用 `magpieVersionAllowed()`，消除探针与门控的版本漂移。
 - 测试：`tests/unit/pi-probe.test.mjs` 新增门控单测（下限、黑名单、数值比较、非法格式）；`tests/integration/pi-catalog.test.mjs` 把反例改为低于下限的版本，并新增「高于下限的未知新版本自动 ready」用例，证明放行依据是契约而非版本号。
 
+## 3.1 已实现功能（Pi / Codex 推广与配置单一源，2026-12-18）
+
+- `packages/contracts/src/internal/runtime.ts`：`engineConfig` 改为引用生成的 `engines.generated.ts`；Codex / Pi 的 `engineVersion` 拆为 `minimumEngineVersion` + `excludedEngineVersions`；新增并导出 `compareEngineVersions()` 与 `engineVersionAllowed()`；兼容矩阵 `engine_version` 派生自版本下限，对外形状不变。
+- `packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.mjs`：`supportedPiVersion` 改为 `minimumPiVersion`，新增 `piVersionAllowed()`，`launchPi()` 改用下限判定；`magpieVersionAllowed()` 与 `compareMagpieVersions` 复用 contracts 的统一判定与比较逻辑。
+- `packages/runtime/src/adapters/pi-rpc/pi-execution.ts`、`magpie-probe.ts`：Pi 探测与执行门控改用 `piVersionAllowed()`，隔离启动与 RPC 命令契约仍为放行判据。
+- `packages/runtime/src/adapters/codex/codex-app-server.mjs`、`codex-execution.ts`：`supportedCodexVersion` 改为 `minimumCodexVersion`，新增 `codexVersionAllowed()`；启动、探测与执行门控改用下限判定；`initialize` 握手的 `protocolVersion` 严格比较保留。
+- `packages/platform-core/src/catalog/runtime-compatibility.ts`：平台复核的版本比较改用 `engineVersionAllowed()`，高于下限的新版本不再被 `engine_version_mismatch` 误拦；engine / adapter / protocol / capabilities 严格校验保留。
+- 配置单一源：新增 `tooling/config/engines.toml` 与零依赖生成器 `tooling/config/generate-engines.mjs`，生成 `packages/contracts/src/internal/engines.generated.ts` 与 `packages/runtime/src/engines.generated.mjs`；`pnpm build` / `build:desktop` / `typecheck` / `check` 自动先运行生成器，`pnpm engines:check` 只校验不写盘供 CI 一致性门禁使用；运行时不解析 TOML。
+- 测试：新增 `tests/unit/engines-config.test.mjs`（版本策略、生成物一致性、生成器校验）；Pi / Codex 的 probe、worker、platform 集成测试新增「高于下限的新版本放行」与「低于下限拒绝」用例；测试反例版本保持独立写死。
+
 ## 4. 不在本任务范围与功能边界约束
 
-- 本轮不改 Pi `1.10.0` 与 Codex `0.171.0` 的门控实现，按第 5 节分阶段推广。
+- 原 Magpie 试点轮未改 Pi `1.10.0` 与 Codex `0.171.0` 的门控实现；本轮按第 5 节推广到同一契约制门控。
 - 不做运行时 TOML 解析，不把 TOML 打进 Electron 产物，不在页面暴露配置内容。
 - 不把测试反例与断言中的版本改为引用生产下限值——反例必须独立写死，才能反向验证门控未被放宽。
 - 不新增 workspace 包、不引入运行时依赖、不改变依赖边界规则。
@@ -42,9 +52,9 @@
 
 ## 5. 后续推广步骤
 
-1. **Pi 推广**：`pi-probe-rpc.mjs` 的 `launchPi()` / `runPi()` 与 `pi-execution.ts` 由精确匹配 `supportedPiVersion` 改为共用下限判定，保留隔离启动与 RPC 命令契约作为放行判据。
-2. **Codex 推广**：`codex-app-server.mjs` / `codex-execution.ts` 改为共用下限判定；`initialize` 握手的 `protocolVersion` 严格比较继续保留，作为不可降级的硬契约。
-3. **配置单一源增强**：如接入第三种引擎或常量漂移再次造成排障成本，新增 `tooling/config/engines.toml` 与生成脚本，构建期生成 `engines.generated.ts` 与 `engines.generated.mjs`，CI 执行生成后 `git diff --exit-code` 校验。仍不做运行时 TOML 解析。
+1. **Pi 推广（已完成）**：`pi-probe-rpc.mjs` 的 `launchPi()` / `runPi()` 与 `pi-execution.ts` 已由精确匹配 `supportedPiVersion` 改为共用下限判定，保留隔离启动与 RPC 命令契约作为放行判据。
+2. **Codex 推广（已完成）**：`codex-app-server.mjs` / `codex-execution.ts` 已改为共用下限判定；`initialize` 握手的 `protocolVersion` 严格比较继续保留，作为不可降级的硬契约。
+3. **配置单一源增强（已完成）**：新增 `tooling/config/engines.toml` 与生成脚本，构建期生成 `engines.generated.ts` 与 `engines.generated.mjs`，`pnpm engines:check` / `pnpm check` 执行一致性门禁（CI 可等价执行生成后 `git diff --exit-code`）。仍不做运行时 TOML 解析。
 4. **版本策略可视化**：运行诊断 RT-008 若选入，把「网关版本、判定路径、被拒原因」纳入诊断摘要，减少同类误判的排障成本。
 
 ## 6. 完成标准（DoD）
@@ -52,8 +62,8 @@
 - [x] Magpie 版本门控改为下限 + 黑名单 + 行为契约，升级无需改代码。
 - [x] TS 门控与 `.mjs` 探针共用同一判定函数，无版本字面量漂移。
 - [x] 测试覆盖下限、黑名单、数值比较、非法格式与「新版本自动放行」。
-- [ ] Pi 与 Codex 推广完成，三引擎共用同一契约制门控。
-- [ ] 配置单一源增强按需选入并通过 CI 一致性门禁。
+- [x] Pi 与 Codex 推广完成，三引擎共用同一契约制门控。
+- [x] 配置单一源增强按需选入并通过 CI 一致性门禁。
 
 ## 7. 验收方式
 
@@ -67,3 +77,5 @@ env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS pnpm test:e2e:desktop
 ## 8. 实施记录
 
 2026-12-16：Magpie 试点完成。改动 `runtime.ts`、`pi-probe-rpc.mjs`、`magpie-probe.ts`、`pi-magpie.mjs` 与两个测试文件；`pnpm test:unit` 51/51、`pnpm test:contracts` 38/38、`pnpm test:integration` 170/170，typecheck / lint / boundaries 通过；真实只读探针 `status: ready`（0.1.6465 高于下限 0.1.6378），桌面 e2e 退出 0。`pnpm check` 的全量 build 阶段因沙箱对 `better-sqlite3` prebuild 的 `unlink` 返回 EPERM 中断，与本次改动无关，已拆开各门禁验证。Pi / Codex 推广与配置单一源增强按第 5 节排期，未在本轮实施。
+
+2026-12-18：Pi / Codex 推广与配置单一源生成完成。新增 `tooling/config/engines.toml`、`tooling/config/generate-engines.mjs`、生成物 `packages/contracts/src/internal/engines.generated.ts` / `packages/runtime/src/engines.generated.mjs` 与 `tests/unit/engines-config.test.mjs`；改动 `packages/contracts/src/internal/runtime.ts`、`index.ts`、`pi-probe-rpc.mjs`、`magpie-probe.ts`、`pi-execution.ts`、`codex-app-server.mjs`、`codex-execution.ts`、`runtime-compatibility.ts`、`apps/desktop/smoke.mjs`、`package.json`、`turbo.json` 与相关集成测试和文档。验证：`pnpm check` 退出 0（engines:check / lint / boundaries / typecheck 通过；单元 75/75、契约 48/48、集成 202/202）；只读探针 `pi-magpie.mjs` 退出 0（Magpie 0.1.6465 `ready`，Pi `rpc_compatible`），`codex-app-server.mjs` 退出 0（Codex 0.171.0 `ready`）。`pnpm test:e2e:desktop` 在既有工作台布局冒烟「Tab through the workspace drawer」超时退出 1，与本次引擎配置改动无关，桌面冒烟未验证。

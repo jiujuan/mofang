@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { engineConfig, gatewayRouteSchema, runtimeMatrixByKind, type PiCatalogProbe, type RuntimeProbeContract } from '@mofang/contracts/internal'
 import { probeCodexSummary } from '../codex/codex-app-server.mjs'
 import { discoverMagpie, getJson, magpieCommand } from './magpie-discovery.mjs'
-import { findPi, magpieVersionAllowed, routes, runPi, supportedPiVersion } from './pi-probe-rpc.mjs'
+import { findPi, magpieVersionAllowed, minimumPiVersion, piVersionAllowed, routes, runPi } from './pi-probe-rpc.mjs'
 
 const flashRoutes = new Set<string>(routes)
 const cliText = (value: string) => stripVTControlCharacters(value).trim()
@@ -15,9 +15,9 @@ const piProbeMeta = {
 async function probePi(find: typeof findPi, check: typeof runPi): Promise<PiCatalogProbe['runtime']> {
   const pi = await find()
   if (!pi) return {
-    status: 'missing', ...piProbeMeta, engine_version: supportedPiVersion, health: 'unavailable', compatible: false,
+    status: 'missing', ...piProbeMeta, engine_version: minimumPiVersion, health: 'unavailable', compatible: false,
   }
-  if (pi.version !== supportedPiVersion) return {
+  if (!piVersionAllowed(pi.version)) return {
     status: 'incompatible', ...piProbeMeta, engine_version: pi.version, health: 'degraded', compatible: false,
   }
   await check(pi, {
@@ -100,12 +100,13 @@ export async function probePiCatalog({
 } = {}): Promise<PiCatalogProbe> {
   const [runtime, gateway, codexProbe] = await Promise.all([
     probePi(find, check).catch(() => ({
-      status: 'unavailable' as const, ...piProbeMeta, engine_version: supportedPiVersion,
+      status: 'unavailable' as const, ...piProbeMeta, engine_version: minimumPiVersion,
       health: 'unavailable' as const, compatible: true,
     })),
     probeGateway(run, get).catch(() => ({ status: 'unavailable' as const, reason: 'status_unavailable' as const })),
     codex().catch(() => ({
-      status: 'unavailable' as const, engine: engineConfig.codex.engine, engine_version: engineConfig.codex.engineVersion,
+      status: 'unavailable' as const, engine: engineConfig.codex.engine,
+      engine_version: engineConfig.codex.minimumEngineVersion,
       adapter_version: engineConfig.codex.adapterVersion, protocol_version: engineConfig.codex.protocolVersion,
       capabilities: runtimeMatrixByKind.codex.capabilities,
       health: 'unavailable' as const, compatible: true,

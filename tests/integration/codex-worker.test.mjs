@@ -212,6 +212,15 @@ test('Codex rejects tool and approval paths, classifies failures and never leaks
       await f.clean()
     })
   }
+  await t.test('newer engine version above the floor runs', async t => {
+    const f = await codexFixture(t, 'normal', { found: { entry: codexPeer, version: '0.172.0' } })
+    const a = f.start()
+    assert.equal((await f.worker.handle(a)).ok, true)
+    const final = await f.waitReport(a)
+    assert.equal(final.run.state, 'finished')
+    assert.equal(final.run.evidence.outcome, 'normal')
+    await f.clean()
+  })
   await t.test('incompatible engine version never launches', async t => {
     const f = await codexFixture(t, 'normal', { found: { entry: codexPeer, version: '0.51.0' } })
     const a = f.start()

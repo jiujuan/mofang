@@ -4,7 +4,7 @@ import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contr
 import type { RuntimeAdapter } from '../adapter.js'
 import { piPromptForPlan } from '../context.js'
 import { locatePiGateway } from './magpie-probe.js'
-import { findPi, launchPi, piProvider, routes, supportedPiVersion } from './pi-probe-rpc.mjs'
+import { findPi, launchPi, piProvider, piVersionAllowed, routes } from './pi-probe-rpc.mjs'
 import { abortable, connectPiRpc } from './rpc-client.js'
 
 type StartCommand = Extract<WorkerCommand, { command: 'start' }>
@@ -173,7 +173,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     if (!routes.includes(plan.route)) return notStarted('routing_unavailable')
     const setup = AbortSignal.any([cancel.signal, AbortSignal.timeout(setupMs)])
     const [pi, gateway] = await abortable(Promise.all([find(), locateGateway(plan.route, setup)]), setup)
-    if (!pi || pi.version !== supportedPiVersion) return notStarted('runtime_unavailable')
+    if (!pi || !piVersionAllowed(pi.version)) return notStarted('runtime_unavailable')
     if (!gateway) return notStarted('routing_unavailable')
     // launch owns its cleanup on a failed or cancelled setup.
     const launched = await launch(pi, {

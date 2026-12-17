@@ -7,24 +7,31 @@ import { delimiter, isAbsolute, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { TextDecoder } from 'node:util'
-import { engineConfig } from '@mofang/contracts/internal'
+import { compareEngineVersions, engineVersionAllowed } from '@mofang/contracts/internal'
+import { engineConfig } from '../../engines.generated.mjs'
 
 const { AbortController, AbortSignal } = globalThis
+
+export { compareEngineVersions }
 
 // 这些导出值全部派生自 engineConfig（唯一人工编辑源），这里不再写第二份版本字面量。
 // 枚举值在 config 中用 as const 固定，解构后仍保留字面量类型，codex-execution.ts 可直接引用。
 export const codexEngine = engineConfig.codex.engine
-export const supportedCodexVersion = engineConfig.codex.engineVersion
+export const minimumCodexVersion = engineConfig.codex.minimumEngineVersion
 export const supportedProtocolVersion = engineConfig.codex.protocolVersion
 export const adapterVersion = engineConfig.codex.adapterVersion
 const maxLineBytes = 2 * 1024 * 1024
 
 export const codexCapabilities = Object.freeze({ ...engineConfig.codex.capabilities })
 
-// Fixed version combinations validated before production execution. Real inference is verified in T12.
+export function codexVersionAllowed(version) {
+  return engineVersionAllowed('codex', version, engineConfig.codex)
+}
+
+// 契约制兼容矩阵：engine_version 为最低支持版本下限，行为契约由握手与执行链路验证。
 export const compatibilityMatrix = Object.freeze([
   Object.freeze({
-    runtime: 'codex', engine: codexEngine, engine_version: supportedCodexVersion,
+    runtime: 'codex', engine: codexEngine, engine_version: minimumCodexVersion,
     adapter_version: adapterVersion, protocol_version: supportedProtocolVersion,
     capabilities: codexCapabilities, compatible: true,
   }),
@@ -52,16 +59,7 @@ function absoluteSearchDirectories() {
   return (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)
 }
 
-// 三段式版本号按数值逐段比较；清单在 findCodex 中已校验格式，这里只负责排序。
-export function compareEngineVersions(left, right) {
-  const a = String(left).split('.').map(Number)
-  const b = String(right).split('.').map(Number)
-  for (let index = 0; index < 3; index += 1) {
-    if (a[index] !== b[index]) return a[index] - b[index]
-  }
-  return 0
-}
-
+// 三段式版本号按数值逐段比较由 contracts 统一提供，避免与探针/平台门控漂移。
 /** @returns {Promise<{ entry: string, version: string } | null>} */
 export async function findCodex() {
   const packageName = '@openai/codex'
@@ -83,7 +81,7 @@ export async function findCodex() {
         const entry = await trustedPath(resolve(root, bin), cwd)
         if (!entry || !contains(root, entry)) continue
         // 本机存在多个可信全局安装时取版本最新的一项，而不是 PATH 中先出现的旧安装。
-        // 这不会绕过兼容门控：版本仍须与固定矩阵完全一致才允许启动或标记 ready。
+        // 这不会绕过兼容门控：版本仍须通过下限/黑名单策略与握手行为契约才允许启动或标记 ready。
         if (!newest || compareEngineVersions(manifest.version, newest.version) > 0) {
           newest = { entry, version: manifest.version }
         }
@@ -115,7 +113,7 @@ function safeEnvironment(root) {
  * @param {{ signal?: AbortSignal, stderr?: string, parent?: string }} [options]
  */
 export async function launchCodex(codex, { signal, stderr = 'pipe', parent = tmpdir() } = {}) {
-  if (codex?.version !== supportedCodexVersion || !isAbsolute(codex?.entry ?? '')) {
+  if (!codexVersionAllowed(codex?.version) || !isAbsolute(codex?.entry ?? '')) {
     throw probeError('unsupported_codex_version')
   }
   const root = await mkdtemp(join(await realpath(parent), 'mofang-codex-'))
@@ -340,9 +338,9 @@ const probeInfo = Object.freeze({
 export async function probeCodexSummary({ find = findCodex, check = runCodexProbe } = {}) {
   const codex = await find().catch(() => null)
   if (!codex) {
-    return { ...probeInfo, status: 'missing', engine_version: supportedCodexVersion, health: 'unavailable', compatible: false }
+    return { ...probeInfo, status: 'missing', engine_version: minimumCodexVersion, health: 'unavailable', compatible: false }
   }
-  if (codex.version !== supportedCodexVersion) {
+  if (!codexVersionAllowed(codex.version)) {
     return {
       ...probeInfo, status: 'incompatible', engine_version: codex.version,
       health: 'degraded', compatible: false,

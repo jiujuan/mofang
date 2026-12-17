@@ -235,6 +235,14 @@ test('Codex profiles publish and gate production execution on capability, health
     })
   }
 
+  await t.test('accepts a newer engine version above the floor', async () => {
+    await f.setCodex({ version: '0.172.0', engine_version: '0.172.0' })
+    const summary = await f.catalog.getAgentRunSummary(f.session, { agent_id: 'codex-agent', refresh: true })
+    assert.equal(summary.environment.runtime, 'ready')
+    assert.equal(summary.model_candidates[0].access.state, 'available')
+    await f.setCodex({})
+  })
+
   await t.test('unknown hard capability blocks submission without writes', async () => {
     await f.setCodex({ capabilities: { ...baseCaps, input: 'unknown' } })
     const tasksBefore = f.taskCount()

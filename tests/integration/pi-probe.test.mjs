@@ -79,6 +79,14 @@ test('RPC peer fixture exercises unknown events and mismatched responses without
   await assert.rejects(runPi(fixture, { origin, route: 'agnes-cn/agnes-3.0-flash' }), /rpc_correlation_mismatch/)
 })
 
+test('Pi contract gate accepts newer versions and rejects versions below the floor', async () => {
+  const entry = fileURLToPath(new URL('../fixtures/runtime/pi/rpc-peer.mjs', import.meta.url))
+  const origin = 'http://127.0.0.1:56789'
+  const newer = await runPi({ version: '1.11.0', entry }, { origin, route: routes[0], onRequest: true })
+  assert.equal(newer.outcome, 'normal')
+  await assert.rejects(runPi({ version: '1.9.0', entry }, { origin, route: routes[0] }), /unsupported_pi_version/)
+})
+
 test('installed Pi accepts full IDs, never sends from read-only setup, and streams one fixed request',
   { skip: !installedPi && 'Pi 1.10.0 required for the real RPC fixture' }, async t => {
     const gateway = await mockGateway('normal')

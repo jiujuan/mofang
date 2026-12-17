@@ -250,6 +250,22 @@ test('stop before prompt, stop timeout, close and cleanup failures retain distin
   })
 })
 
+test('Pi gate accepts newer versions and blocks versions below the floor without spawning', async t => {
+  const accepted = await fixture(t, 'normal', { find: async () => ({ entry: peer, version: '1.11.0' }) })
+  const a = accepted.start()
+  assert.equal((await accepted.worker.handle(a)).ok, true)
+  assert.equal((await accepted.waitReport(a)).run.state, 'finished')
+  await accepted.clean()
+
+  const rejected = await fixture(t, 'normal', { find: async () => ({ entry: peer, version: '1.9.0' }) })
+  const b = rejected.start()
+  await rejected.worker.handle(b)
+  assert.deepEqual((await rejected.waitReport(b)).run.evidence, {
+    outcome: 'failed', evidence: 'not_started', code: 'runtime_unavailable',
+  })
+  await assert.rejects(rejected.observed(), { code: 'ENOENT' })
+})
+
 test('Pi consumes the engine-independent turn context view for multi-turn prompts', async t => {
   const f = await fixture(t, 'normal')
   const context = {
