@@ -3,7 +3,7 @@ import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { createExecutionControl, createInputOperations, createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery,
-  createTaskOperations, createTaskQueue, initializePiPreset, workerUnavailable,
+  createTaskOperations, createTaskQueue, initializeCodexPreset, initializePiPreset, workerUnavailable,
   type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
 import { attachPort, hostMessage, hostSessionEvent, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
@@ -119,7 +119,10 @@ function start() {
           const authenticated = identity.authenticate(id, proof.data.proof)
           if (authenticated) {
             // The built-in publication is owned by the provisioned local administrator.
-            if (identity.authorize(authenticated, 'Admin')) initializePiPreset(services, authenticated)
+            if (identity.authorize(authenticated, 'Admin')) {
+              initializePiPreset(services, authenticated)
+              initializeCodexPreset(services, authenticated)
+            }
             session = authenticated
           }
         } catch {

@@ -203,15 +203,17 @@ async function checkCatalogBridge(window: BrowserWindow) {
   const evidence = await window.webContents.executeJavaScript(`(async () => {
     const api = window.desktop
     const listed = await api.listAgents({})
-    if (!listed.ok || listed.data.items.length !== 1 || listed.data.items[0].label !== 'Pi') return null
-    const input = { agent_id: listed.data.items[0].agent_id, refresh: true }
+    const pi = listed.ok ? listed.data.items.find(item => item.agent_id === 'pi') : undefined
+    const codex = listed.ok ? listed.data.items.find(item => item.agent_id === 'codex') : undefined
+    if (!listed.ok || listed.data.items.length !== 2 || pi?.label !== 'Pi' || codex?.label !== 'Codex') return null
+    const input = { agent_id: pi.agent_id, refresh: true }
     const [first, second, forged] = await Promise.all([
       api.getAgentRunSummary(input), api.getAgentRunSummary(input), api.getAgentRunSummary({ ...input, route: 'auto/flash' }),
     ])
     if (!first.ok || !second.ok || forged.ok || forged.error.code !== 'MALFORMED_REQUEST' ||
         JSON.stringify(first.data) !== JSON.stringify(second.data)) return null
     const summary = first.data
-    if (summary.agent_version_id !== listed.data.items[0].agent_version_id || summary.runtime !== 'pi' ||
+    if (summary.agent_version_id !== pi.agent_version_id || summary.runtime !== 'pi' ||
         summary.required_deliveries[0]?.name !== 'result.md' || summary.capabilities.allowed_tools.length !== 0 ||
         !summary.environment || !summary.providers) return null
     const allowed = ['deepseek/deepseek-flash', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4-pro',
@@ -243,7 +245,7 @@ async function checkTaskBridge(window: BrowserWindow, acceptNew: boolean): Promi
     const agents = await api.listAgents({})
     if (!spaces.ok || !agents.ok) return null
     const workspace = spaces.data.items[1]?.workspace_id
-    const agent = agents.data.items[0]
+    const agent = agents.data.items.find(item => item.agent_id === 'pi') ?? agents.data.items[0]
     if (!workspace || !agent) return null
     const goal = '验证任务受理和排队取消'
     const lookup = () => api.lookupRequest({ operation: 'tasks.submit', idempotency_key: 'smoke-task' })

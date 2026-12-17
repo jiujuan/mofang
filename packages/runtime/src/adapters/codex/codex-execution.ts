@@ -89,7 +89,7 @@ function itemText(item: Record<string, unknown> | undefined): string | undefined
 
 export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Phase) => void, {
   find = findCodex, launch = launchCodex, parent, onProgress, onNativeSession,
-  setupMs = 15_000, executionMs = 120_000, stopMs = 5_000, exitGraceMs = 1500,
+  setupMs = 15_000, executionMs = 300_000, stopMs = 5_000, exitGraceMs = 1500,
 }: CodexExecutionDependencies = {}): RuntimeExecution {
   const cancel = new AbortController()
   let rpc: ReturnType<typeof connectCodex> | undefined

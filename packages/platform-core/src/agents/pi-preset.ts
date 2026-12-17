@@ -7,7 +7,7 @@ export const piAgentId = 'pi'
 const profileEntryId = 'pi-rpc'
 const policyEntryId = 'pi-model-selection'
 
-const defaultPolicy = {
+export const defaultPresetPolicy = {
   schema_version: 1,
   default_binding_id: 'deepseek-v4-1-flash',
   candidates: [
@@ -30,7 +30,7 @@ const deliveries = piDeliverySpecSchema.parse([{ key: 'result', name: 'result.md
 export function initializePiPreset(
   deps: { transaction: RunTransaction; clock(): number; newId(): string; hash(content: string): string },
   session: LocalSession,
-  input: unknown = defaultPolicy,
+  input: unknown = defaultPresetPolicy,
 ) {
   const policy = modelSelectionPolicySchema.parse(input)
   const profileJson = JSON.stringify(profile)

@@ -4,6 +4,7 @@ import type { PlatformDependencies } from './dependencies.js'
 export { createLocalIdentity, type LocalProof, type LocalSession } from './identity/local-identity.js'
 export { PlatformError } from './application/platform-error.js'
 export { initializePiPreset } from './agents/pi-preset.js'
+export { initializeCodexPreset } from './agents/codex-preset.js'
 export {
   maxExecutionTimeoutMs, parseStoredRelease, toDeliveryItems, validatePublishConfig,
   type ParsedReleaseConfig, type ValidatedReleaseConfig,

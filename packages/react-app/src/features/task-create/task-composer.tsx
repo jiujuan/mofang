@@ -1,6 +1,6 @@
 // New-task composer: published agent/engine selection, model access restrictions, attachments and draft submission feedback.
 import type { RefObject } from 'react'
-import { ListChecks, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import type { HostFiles } from '@mofang/client'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
@@ -30,18 +30,20 @@ interface TaskComposerProps {
   onRefresh(): void
 }
 
-const toolbarButton = 'inline-flex shrink-0 items-center justify-center rounded-lg text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed'
-
 export function TaskComposer({
   inputRef, workspace, draft, agents, files, refreshing, submission, onChange, onSubmit, onReconcile, onRefresh,
 }: TaskComposerProps) {
   const attachments = useAttachmentField(files, workspace?.workspace_id, draft.inputRefs, refs => onChange({ inputRefs: refs }))
   if (!workspace) return null
-  const options = agents.map(({ agent, summary }) => ({
+  // Keep the built-in Pi agent first so the default selection stays stable when Codex is published alongside it.
+  const orderedAgents = [...agents].sort((left, right) =>
+    Number(right.agent.agent_id === 'pi') - Number(left.agent.agent_id === 'pi'))
+  const options = orderedAgents.map(({ agent, summary }) => ({
     id: agent.agent_id, label: agent.label, ...(summary ? { engine: runtimeLabel(summary.runtime) } : {}),
   }))
-  const selectedId = agents.some(item => item.agent.agent_id === draft.agent) ? draft.agent : agents[0]?.agent.agent_id
-  const selected = agents.find(item => item.agent.agent_id === selectedId)
+  const selectedId = orderedAgents.some(item => item.agent.agent_id === draft.agent)
+    ? draft.agent : orderedAgents[0]?.agent.agent_id
+  const selected = orderedAgents.find(item => item.agent.agent_id === selectedId)
   const summary = selected?.summary
   const models = summary?.model_candidates ?? []
   const model = summary && draft.version === summary.agent_version_id
@@ -79,10 +81,6 @@ export function TaskComposer({
             disabled={uploading || sending || uncertain}
             onAddFiles={() => void attachments.choose()}
           />
-          <button type="button" disabled aria-label="制定计划" title="暂不支持制定计划"
-            className={`${toolbarButton} gap-1.5 px-2 py-1.5 text-sm enabled:hover:bg-hover enabled:hover:text-foreground`}>
-            <ListChecks size={16} aria-hidden />制定计划
-          </button>
           <AgentPicker
             agents={options}
             selected={selectedId}
