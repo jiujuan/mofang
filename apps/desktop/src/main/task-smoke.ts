@@ -89,10 +89,16 @@ async function selectModel(ui: Ui, model: string, provider: string) {
 async function openTask(ui: Ui, goal: string, stage?: string) {
   const selectors = '[data-task-id]'
   const row = `[...document.querySelectorAll('${selectors}')].find(button => button.title === ${JSON.stringify(goal)})`
-  const status = `(${row})?.querySelector('[aria-label^="状态："]')?.getAttribute('aria-label').includes(${JSON.stringify(stage)})`
-  await ui.waitFor(stage ? status : row, goal + ' ' + (stage ?? ''))
+  await ui.waitFor(row, goal)
   await ui.evaluate(`${row}.click()`)
   await ui.waitFor(`document.querySelector('[data-open-task]')?.textContent.includes(${JSON.stringify(goal)})`, 'opened ' + goal)
+  if (stage) {
+    // Status hints live at the bottom of the assistant reply in the middle column.
+    await ui.waitFor(`(() => {
+      const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
+      return lines.length > 0 && lines[lines.length - 1].textContent.includes(${JSON.stringify(stage)})
+    })()`, goal + ' ' + stage)
+  }
 }
 
 // Creating another task in the current workspace swaps the shared bottom composer back from continuation to new-task mode.

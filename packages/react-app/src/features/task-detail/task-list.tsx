@@ -1,19 +1,10 @@
-// Left-panel task list: task goal, status dot, turn count hook and same-workspace queue notices.
+// Left-panel task list: task goal, turn count hook and same-workspace queue notices.
 import type { PlatformClient } from '@mofang/client'
 import type { QueueWait, TaskReceipt, TurnSummary } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { cn } from '../../lib/utils.js'
-import { taskStatus, taskStatusTone } from './task-progress.js'
-import type { TaskStatusTone } from './task-progress.js'
 import { taskAccessError, useTaskList } from './use-tasks.js'
 import { taskEmptyMessage, taskSearchTotal } from './task-search.js'
-
-const toneDot: Record<TaskStatusTone, string> = {
-  running: 'bg-primary',
-  success: 'bg-emerald-500',
-  danger: 'bg-red-500',
-  neutral: 'bg-muted-foreground/40',
-}
 
 type TaskRowItem = Pick<TaskReceipt, 'execution_state' | 'task_result'> & {
   task_id: string
@@ -30,15 +21,8 @@ interface TaskRowProps {
 }
 
 export function TaskRow({ task, selected, indent = false, onSelect }: TaskRowProps) {
-  const status = taskStatus(task)
-  const tone = taskStatusTone(task)
   const queued = task.execution_state === 'Queued'
-  const waitReason = queued && task.queue_wait
-    ? (task.queue_wait.reason === 'rate_limited' ? '请求受限，等待模型冷却' : '额度用尽，等待恢复')
-    : undefined
-  // The row keeps only the task goal; status detail stays in the dot's accessible label and tooltip.
-  const detail = (task.task_result === 'awaiting_input' ? '等待补充信息' : status)
-    + (waitReason ? ' · ' + waitReason : '')
+  // Status hints moved to the bottom of the assistant reply, so the row keeps only the task goal.
   return (
     <Button type="button" data-task-id={task.task_id} data-queued={queued || undefined} data-turn-count={task.turn_summaries?.length}
       aria-current={selected ? 'true' : undefined}
@@ -46,10 +30,6 @@ export function TaskRow({ task, selected, indent = false, onSelect }: TaskRowPro
       className={cn('w-full min-w-0 justify-start gap-2 border-transparent bg-transparent py-1.5 text-left', indent ? 'pl-8 pr-2' : 'px-2', selected ? 'bg-selected text-primary hover:bg-selected' : 'hover:bg-hover')}>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[12px] font-medium">{task.goal}</span>
-      </span>
-      <span role="img" aria-label={`状态：${status}`} title={detail} data-status-tone={tone}
-        className="grid size-3.5 shrink-0 place-items-center">
-        <span className={cn('size-1.5 rounded-full', toneDot[tone], tone === 'running' && 'animate-pulse')} />
       </span>
     </Button>
   )

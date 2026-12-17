@@ -11,9 +11,9 @@ import type { MarkdownArtifact } from '../deliveries/markdown-artifact.js'
 import type { TaskDocument } from '../deliveries/use-task-document.js'
 import {
   assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, failureMessage, mergeTurnProgress,
-  progressTitle, taskStatus, turnStatusLabel,
+  progressTitle, taskStatus, turnStatusLabel, turnStatusTone,
 } from './task-progress.js'
-import type { AssistantPhase, AssistantToolCall, AssistantToolCallStatus } from './task-progress.js'
+import type { AssistantPhase, AssistantToolCall, AssistantToolCallStatus, TaskStatusTone } from './task-progress.js'
 import { RetryAction } from './retry-action.js'
 import { DiagnosticSummary } from './diagnostic-summary.js'
 import { useTaskTimeline } from './use-task-timeline.js'
@@ -42,9 +42,16 @@ function documentSnippet(preview: ArtifactPreview | undefined) {
   return text.length > 96 ? text.slice(0, 96) + '…' : text
 }
 
-function AnswerPlaceholder({ text, failed = false }: { text: string; failed?: boolean }) {
+function AnswerPlaceholder({ text }: { text: string }) {
+  return <p role="status" className="text-sm text-muted-foreground">{text}</p>
+}
+
+// Turn status hint lives at the bottom of the assistant reply; failures use a red cross with 12px red text.
+function TurnStatusLine({ text, tone }: { text: string; tone: TaskStatusTone }) {
+  const failed = tone === 'danger'
   return (
-    <p role={failed ? 'alert' : 'status'} className={cn('flex items-start gap-1.5', failed ? 'text-xs text-red-600' : 'text-sm text-muted-foreground')}>
+    <p role={failed ? 'alert' : 'status'} data-turn-status-line={tone}
+      className={cn('flex items-start gap-1.5 text-xs wrap-anywhere', failed ? 'text-red-600' : 'text-muted-foreground')}>
       {failed && <CircleX size={12} className="mt-0.5 shrink-0" aria-hidden />}
       <span>{text}</span>
     </p>
@@ -185,7 +192,7 @@ function turnPlaceholder(turn: TurnTimeline, executionState: string | null | und
     if (executionState === 'Interrupting') return '正在停止本轮执行，已生成的内容会保留在这里。'
     return '本轮正在恢复或等待确认。'
   }
-  return `本轮未生成回答（${turnStatusLabel(turn)}）。`
+  return '本轮未生成回答。'
 }
 
 export function TaskConversation({
@@ -260,6 +267,15 @@ export function TaskConversation({
         const hasProgress = progress.length > 0
         const placeholder = turnPlaceholder(turn, executionState, document, isLatest, !!clarification)
         const showDocumentCard = isLatest && !!document.markdown
+        const statusLabel = turnStatusLabel({ status: turn.status, execution_state: executionState })
+        const statusTone = turnStatusTone({ status: turn.status, execution_state: executionState })
+        const waitReason = isLatest && executionState === 'Queued' && task.queue_wait
+          ? (task.queue_wait.reason === 'rate_limited' ? '请求受限，等待模型冷却' : '额度用尽，等待恢复')
+          : undefined
+        const partialNotice = answer.trim() && !running && turn.status !== 'delivered' && !clarification
+          ? `本轮未交付完整回答（${statusLabel}），以上为已生成的内容。`
+          : undefined
+        const statusText = partialNotice ?? (waitReason ? `${statusLabel} · ${waitReason}` : statusLabel)
         return (
           <article
             key={turn.turn_id}
@@ -316,15 +332,7 @@ export function TaskConversation({
               {stream.tools.length > 0 && <ToolCallList tools={stream.tools} />}
 
               {answer.trim() && <MarkdownContent>{answer}</MarkdownContent>}
-              {!answer.trim() && placeholder && (
-                <AnswerPlaceholder text={placeholder} failed={['execution_failed', 'delivery_failed', 'timed_out'].includes(turn.status)} />
-              )}
-
-              {answer.trim() && !running && turn.status !== 'delivered' && !clarification && (
-                <p role="status" className="text-xs text-muted-foreground">
-                  本轮未交付完整回答（{turnStatusLabel({ status: turn.status, execution_state: executionState })}），以上为已生成的内容。
-                </p>
-              )}
+              {!answer.trim() && placeholder && <AnswerPlaceholder text={placeholder} />}
 
               {turn.errors.map(error => (
                 <div key={error.event_id} className="space-y-1">
@@ -354,6 +362,8 @@ export function TaskConversation({
                   onOpen={() => onOpenDocument(document.markdown!.artifact.artifact_id)}
                 />
               )}
+
+              <TurnStatusLine text={statusText} tone={statusTone} />
             </section>
           </article>
         )
