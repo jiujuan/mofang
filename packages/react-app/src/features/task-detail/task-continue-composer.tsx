@@ -1,12 +1,15 @@
 // Continuation composer for the selected task: reuses the workbench bottom composer slot so a task shows a single input instead of a nested duplicate.
 import { useRef } from 'react'
+import { Bot } from 'lucide-react'
 import type { HostFiles } from '@mofang/client'
 import type { TaskView } from '@mofang/contracts/public'
+import type { AgentRunState } from '../../app/workbench-status.js'
 import { Button } from '../../ui/button.js'
 import { Composer } from '../../ui/composer.js'
 import { AttachmentList } from '../task-create/attachment-list.js'
+import { agentName } from '../task-create/agent-picker.js'
 import { ComposerAddMenu } from '../task-create/composer-add-menu.js'
-import { emptyContinueDraft, prepareContinuation, shouldSendOnEnter } from '../task-create/task-intent.js'
+import { emptyContinueDraft, prepareContinuation, runtimeLabel, shouldSendOnEnter } from '../task-create/task-intent.js'
 import { useAttachmentField } from '../task-create/use-attachment-field.js'
 import { continuationGate, stopActionGate } from './task-progress.js'
 import type { ContinueSubmission } from './use-continue-submission.js'
@@ -16,11 +19,12 @@ interface TaskContinueComposerProps {
   files: HostFiles
   workspaceId: string
   task: TaskView
+  agents: AgentRunState[]
   continueSubmission: ContinueSubmission
   commands: TaskCommands
 }
 
-export function TaskContinueComposer({ files, workspaceId, task, continueSubmission, commands }: TaskContinueComposerProps) {
+export function TaskContinueComposer({ files, workspaceId, task, agents, continueSubmission, commands }: TaskContinueComposerProps) {
   const continueInput = useRef<HTMLTextAreaElement>(null)
   const taskId = task.task_id
   const draft = continueSubmission.drafts[taskId] ?? emptyContinueDraft
@@ -42,6 +46,16 @@ export function TaskContinueComposer({ files, workspaceId, task, continueSubmiss
   const uploading = attachments.uploading
   const canSend = gate.canSend && !!prepared.input && !sending && !uncertain && !uploading
   const gateReason = gate.canSend ? undefined : gate.reason
+  // Continuation keeps the task's bound agent and model, so show the same controls as the new-task composer in a read-only state.
+  // Older hosts omit task.agent_id, so fall back to the version and binding that are already in the task view.
+  const bindingId = task.selected_model?.model_binding_id
+  const agent = agents.find(item => item.agent.agent_id === task.agent_id)
+    ?? agents.find(item => item.agent.agent_version_id === task.agent_version_id)
+    ?? (bindingId ? agents.find(item => item.summary?.model_candidates.some(candidate => candidate.model_binding_id === bindingId)) : undefined)
+  const agentLabel = agent ? agentName(agent.agent.label) : undefined
+  const agentEngine = agent?.summary ? runtimeLabel(agent.summary.runtime) : undefined
+  const model = task.selected_model?.requested_route
+  const bindingHint = '续聊沿用当前 Agent 与模型，不可切换'
   const hint = command?.message ??
     (stop ? 'AI 正在回答，可点击停止生成中断本轮；停止请求需等待事件确认。' : gateReason) ??
     (draft.message.trim() ? ('reason' in prepared ? prepared.reason : undefined) : undefined)
@@ -74,7 +88,22 @@ export function TaskContinueComposer({ files, workspaceId, task, continueSubmiss
               disabled={!gate.canSend || !!stop || uploading || sending || uncertain}
               onAddFiles={() => void attachments.choose()}
             />
-            <span className="text-xs text-muted-foreground">续聊沿用当前 Agent 与模型</span>
+            <span
+              data-continue-agent
+              title={agentLabel ? `${agentLabel} · ${bindingHint}` : bindingHint}
+              className="flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-muted-foreground"
+            >
+              <Bot size={16} className="shrink-0" aria-hidden />
+              <span className="max-w-40 truncate">{agentLabel ?? '当前 Agent'}</span>
+              {agentEngine && <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{agentEngine}</span>}
+            </span>
+            <span
+              data-continue-model
+              title={model ? `${model.provider_label} / ${model.model_label} · ${bindingHint}` : bindingHint}
+              className="flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-muted-foreground"
+            >
+              <span className="max-w-64 truncate">{model?.model_label ?? '沿用当前模型'}</span>
+            </span>
           </>
         )}
         footer={(

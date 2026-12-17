@@ -42,8 +42,13 @@ function documentSnippet(preview: ArtifactPreview | undefined) {
   return text.length > 96 ? text.slice(0, 96) + '…' : text
 }
 
-function AnswerPlaceholder({ text }: { text: string }) {
-  return <p role="status" className="text-sm text-muted-foreground">{text}</p>
+function AnswerPlaceholder({ text, failed = false }: { text: string; failed?: boolean }) {
+  return (
+    <p role={failed ? 'alert' : 'status'} className={cn('flex items-start gap-1.5', failed ? 'text-xs text-red-600' : 'text-sm text-muted-foreground')}>
+      {failed && <CircleX size={12} className="mt-0.5 shrink-0" aria-hidden />}
+      <span>{text}</span>
+    </p>
+  )
 }
 
 function AssistantHeader({ phase, expandable, open, onToggle }: {
@@ -87,9 +92,14 @@ function AssistantHeader({ phase, expandable, open, onToggle }: {
 
 function ThinkingContent({ text }: { text: string }) {
   return (
-    <section className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-muted-foreground" aria-label="AI 思考过程">
-      <MarkdownContent compact>{text}</MarkdownContent>
-    </section>
+    <details className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-xs">
+      <summary className="cursor-pointer text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
+        思考过程（{text.length.toLocaleString()} 字）
+      </summary>
+      <div className="mt-1.5 border-t border-border pt-2 text-muted-foreground" aria-label="AI 思考过程">
+        <MarkdownContent compact>{text}</MarkdownContent>
+      </div>
+    </details>
   )
 }
 
@@ -247,6 +257,7 @@ export function TaskConversation({
         const thinkingOpen = thinkingOverrides[turn.turn_id] ?? false
         const hasThinking = !!thinking.trim()
         const progress = mergeTurnProgress(turn.progress, detail.events, turn.turn_id)
+        const hasProgress = progress.length > 0
         const placeholder = turnPlaceholder(turn, executionState, document, isLatest, !!clarification)
         const showDocumentCard = isLatest && !!document.markdown
         return (
@@ -270,7 +281,7 @@ export function TaskConversation({
             <section aria-label={`第 ${turn.turn_no} 轮助手回复`} className="space-y-3">
               <AssistantHeader
                 phase={assistantPhase({ running, thinking, answer })}
-                expandable={hasThinking}
+                expandable={hasThinking || hasProgress}
                 open={thinkingOpen}
                 onToggle={() => setThinkingOverrides(previous => ({ ...previous, [turn.turn_id]: !thinkingOpen }))}
               />
@@ -282,11 +293,35 @@ export function TaskConversation({
                 </section>
               )}
 
-              {hasThinking && thinkingOpen && <ThinkingContent text={thinking} />}
+              {thinkingOpen && (hasProgress || hasThinking) && (
+                <div className="space-y-2">
+                  {hasProgress && (
+                    <details className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+                      <summary className="cursor-pointer text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
+                        本轮进度（{progress.length} 项）
+                      </summary>
+                      <ol aria-label={`第 ${turn.turn_no} 轮进度`} className="mt-1 divide-y divide-border">
+                        {progress.map(event => (
+                          <li key={event.event_id} data-event-id={event.event_id}
+                            className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 py-1.5 wrap-anywhere">
+                            <span>{progressTitle(event)}</span>
+                            <time dateTime={event.occurred_at} className="text-muted-foreground">
+                              {new Date(event.occurred_at).toLocaleString()}
+                            </time>
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
+                  {hasThinking && <ThinkingContent text={thinking} />}
+                </div>
+              )}
               {stream.tools.length > 0 && <ToolCallList tools={stream.tools} />}
 
               {answer.trim() && <MarkdownContent>{answer}</MarkdownContent>}
-              {!answer.trim() && placeholder && <AnswerPlaceholder text={placeholder} />}
+              {!answer.trim() && placeholder && (
+                <AnswerPlaceholder text={placeholder} failed={['execution_failed', 'delivery_failed', 'timed_out'].includes(turn.status)} />
+              )}
 
               {answer.trim() && !running && turn.status !== 'delivered' && !clarification && (
                 <p role="status" className="text-xs text-muted-foreground">
@@ -296,8 +331,9 @@ export function TaskConversation({
 
               {turn.errors.map(error => (
                 <div key={error.event_id} className="space-y-1">
-                  <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">
-                    本轮执行失败 · {failureMessage(error)}诊断编号 {error.diagnostic_id}
+                  <p role="alert" className="flex items-start gap-1.5 text-xs text-red-600 wrap-anywhere">
+                    <CircleX size={12} className="mt-0.5 shrink-0" aria-hidden />
+                    <span>本轮执行失败 · {failureMessage(error)}诊断编号 {error.diagnostic_id}</span>
                   </p>
                   <DiagnosticSummary client={client} diagnosticId={error.diagnostic_id} />
                 </div>
@@ -311,25 +347,6 @@ export function TaskConversation({
                   {turn.files.map(file =>
                     `${file.item.required ? '必交' : '可选'} ${file.item.key}（${deliveryItemStatus[file.item.status]}）`).join('；')}
                 </p>
-              )}
-
-              {progress.length > 0 && (
-                <details className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
-                  <summary className="cursor-pointer text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
-                    本轮进度（{progress.length} 项）
-                  </summary>
-                  <ol aria-label={`第 ${turn.turn_no} 轮进度`} className="mt-1 divide-y divide-border">
-                    {progress.map(event => (
-                      <li key={event.event_id} data-event-id={event.event_id}
-                        className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 py-1.5 wrap-anywhere">
-                        <span>{progressTitle(event)}</span>
-                        <time dateTime={event.occurred_at} className="text-muted-foreground">
-                          {new Date(event.occurred_at).toLocaleString()}
-                        </time>
-                      </li>
-                    ))}
-                  </ol>
-                </details>
               )}
 
               {showDocumentCard && document.markdown && (

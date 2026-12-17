@@ -4,7 +4,7 @@ import { RotateCw } from 'lucide-react'
 import type { TaskView, TurnTimeline } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
-import { retryAttemptLabel, retryGate } from './task-progress.js'
+import { retryGate } from './task-progress.js'
 import type { RetryTasks } from './use-retry-task.js'
 
 interface RetryActionProps {
@@ -46,7 +46,7 @@ export function RetryAction({ task, turn, revoked, retry }: RetryActionProps) {
           aria-describedby={reason ? reasonId : undefined}
           onClick={() => retry.open(task, turn)}
         >
-          <RotateCw size={13} aria-hidden />{retryAttemptLabel(attemptNo, executionId)}
+          <RotateCw size={13} aria-hidden />重试
         </Button>
         {reason && <span id={reasonId} role="status" className="text-xs text-muted-foreground">{reason}</span>}
       </div>

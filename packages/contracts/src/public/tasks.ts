@@ -105,6 +105,8 @@ export const retryTaskReceiptSchema = taskReceiptSchema.extend({ attempt_no: z.i
 
 export const taskViewSchema = taskReceiptSchema.extend({
   workspace_id: idSchema,
+  // Optional so older hosts and samples without the agent id stay readable.
+  agent_id: idSchema.optional(),
   goal: textSchema,
   run_summary: textSchema.nullable(),
   runtime_outcome: runtimeOutcomeSchema.nullable(),

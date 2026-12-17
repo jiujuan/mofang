@@ -135,6 +135,7 @@ test('parallel same-key requests share one graph and reconcile a lost receipt af
   assert.deepEqual(receipt.delivery_items, [{ key: 'result', required: true, status: 'pending' }])
   const view = (await host.call('tasks.get', { task_id: receipt.task_id })).data
   assert.equal(view.workspace_id, host.workspace)
+  assert.equal(view.agent_id, 'pi')
   assert.equal(view.session_id, receipt.session_id)
   assert.equal(view.execution_id, receipt.execution_id)
   assert.equal(view.diagnostic_id, receipt.diagnostic_id)

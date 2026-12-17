@@ -4,7 +4,7 @@ import { isInProgressExecutionState } from '../../packages/contracts/dist/public
 import {
   assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, commandForExecution, continuationGate,
   deliveryAttemptLabel, deliveryAttempts, failureCodeFromTurns, failureHint, failureMessage, mergeTurnProgress,
-  progressTitle, retryAttemptLabel, retryGate, stopActionGate, summarizeTurns, turnStatusLabel, turnStatusTone,
+  progressTitle, retryGate, stopActionGate, summarizeTurns, turnStatusLabel, turnStatusTone,
 } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
 import { createRetryFlow } from '../../packages/react-app/dist/features/task-detail/retry-flow.js'
 import {
@@ -75,8 +75,6 @@ test('retry entry consumes host action blockers and keeps local session/turn che
   assert.equal(revoked.allowed, false)
   assert.equal(revoked.blocker, 'session_unavailable')
   assert.match(revoked.reason, /会话已失效/)
-  assert.equal(retryAttemptLabel(2, 'E-2'), '重试 · 第 2 次尝试 · 执行 E-2')
-  assert.equal(retryAttemptLabel(undefined, 'E-1'), '重试 · 第 1 次尝试 · 执行 E-1')
 })
 
 test('task.retried events render a readable title with the new attempt number', () => {

@@ -1,5 +1,5 @@
 // Right-panel task details: execution summary and per-turn progress timeline merged with live events.
-import { Activity, ChevronRight, ListTree } from 'lucide-react'
+import { Activity, ChevronRight, CircleX, ListTree } from 'lucide-react'
 import type { PlatformClient } from '@mofang/client'
 import type { TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
@@ -55,8 +55,9 @@ export function TaskProgress({ client, detail }: { client: PlatformClient; detai
                 </summary>
                 <div className="mt-1.5 space-y-1.5">
                   {turn.errors.map(error => (
-                    <p key={error.event_id} role="alert" className="text-muted-foreground">
-                      执行失败 · {failureMessage(error)}诊断编号 {error.diagnostic_id}
+                    <p key={error.event_id} role="alert" className="flex items-start gap-1.5 text-red-600 wrap-anywhere">
+                      <CircleX size={12} className="mt-0.5 shrink-0" aria-hidden />
+                      <span>执行失败 · {failureMessage(error)}诊断编号 {error.diagnostic_id}</span>
                     </p>
                   ))}
                   {progress.length > 0 ? (
@@ -96,12 +97,16 @@ export function ExecutionSummary({ task, failureCode, children }: {
   const route = task?.selected_model?.requested_route
   const actualRoute = task?.selected_model?.actual_route
   const hint = failureHint(failureCode)
+  const failed = task ? ['execution_failed', 'delivery_failed', 'timed_out'].includes(task.task_result) : false
   return (
     <section className="space-y-2 rounded-lg border border-border p-3 text-xs wrap-anywhere" aria-labelledby="execution-summary">
       <h3 id="execution-summary" className="flex items-center gap-2 text-sm font-semibold"><Activity size={16} aria-hidden />执行摘要</h3>
       {task ? (
         <>
-          <p className="font-medium">{taskStatus(task)}</p>
+          <p className={failed ? 'flex items-center gap-1.5 font-medium text-red-600' : 'font-medium'}>
+            {failed && <CircleX size={12} className="shrink-0" aria-hidden />}
+            {taskStatus(task)}
+          </p>
           {hint && <p role="alert" className="text-red-600">失败原因：{hint}（{failureCode}）</p>}
           <dl className="space-y-1 text-muted-foreground">
             {route && <><dt className="inline font-medium">请求模型 </dt><dd className="inline">{route.provider_label} / {route.model_label}</dd></>}

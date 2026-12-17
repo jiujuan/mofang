@@ -40,8 +40,10 @@ export function taskView(
   row: TaskRecord, deliveries: TaskReceipt['delivery_items'], now: number, turns: TurnSummary[] = [],
 ): TaskView {
   const { execution } = row
+  const { binding } = piTaskSpecSchema.parse(JSON.parse(row.specJson))
   return {
     ...taskReceipt(row, deliveries), ...taskListItem(row, now),
+    agent_id: binding.agent_id,
     turn_summaries: turns,
     run_summary: 'Pi RPC',
     runtime_outcome: execution.runtimeOutcome as TaskView['runtime_outcome'],

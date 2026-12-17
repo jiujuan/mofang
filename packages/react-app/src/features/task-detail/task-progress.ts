@@ -111,10 +111,6 @@ export function stopActionGate(task: Pick<TaskView, 'allowed_actions'>):
   return { allowed: false, reason: '当前没有可以停止的执行。' }
 }
 
-export function retryAttemptLabel(attemptNo: number | undefined, executionId: string) {
-  return `重试 · 第 ${attemptNo ?? 1} 次尝试 · 执行 ${executionId}`
-}
-
 // Older responses may not carry the attempts list yet, so the latest attempt fields stay the fallback view.
 export function deliveryAttempts(turn: DeliveryTurn): DeliveryTurnAttempt[] {
   if (turn.attempts?.length) return turn.attempts

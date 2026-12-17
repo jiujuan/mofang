@@ -56,6 +56,14 @@ test('v1 readers preserve each known field of the fixture families', () => {
   assert.equal('hostMessage' in contracts, false)
 })
 
+test('task view exposes the bound agent id while older hosts may omit it', () => {
+  assert.equal(queued.agent_id, 'table')
+  const old = { ...queued }
+  delete old.agent_id
+  assert.deepEqual(contracts.taskViewSchema.parse(old), old)
+  assert.equal(contracts.taskViewSchema.safeParse({ ...queued, agent_id: '' }).success, false)
+})
+
 test('action blockers are optional, accept known codes and reject unknown ones', () => {
   assert.deepEqual(contracts.taskActionBlockersSchema.parse({ continue: 'pending_confirmation', retry: 'delivered' }),
     { continue: 'pending_confirmation', retry: 'delivered' })
