@@ -1,7 +1,8 @@
 import { ArrowLeft, FileText } from 'lucide-react'
 import { Button } from '../../ui/button.js'
-import { MarkdownContent } from '../../ui/markdown.js'
+import { ArtifactPreviewContent } from './artifact-preview.js'
 import type { MarkdownArtifact } from './markdown-artifact.js'
+import { previewKindLabel } from './preview-policy.js'
 import type { TaskDocument } from './use-task-document.js'
 
 interface DocumentViewerProps {
@@ -22,7 +23,9 @@ export function DocumentViewer({ markdown, document, onBack }: DocumentViewerPro
         <h3 id="document-title" className="flex items-center gap-2 text-sm font-semibold wrap-anywhere">
           <FileText size={16} aria-hidden />{artifact.name}
         </h3>
-        <p className="text-xs text-muted-foreground">Markdown 文档 · {artifact.size_bytes.toLocaleString()} 字节 · 已核验</p>
+        <p className="text-xs text-muted-foreground">
+          {preview.data ? previewKindLabel(preview.data.kind) : 'Markdown 文档'} · {artifact.size_bytes.toLocaleString()} 字节 · 已核验
+        </p>
       </header>
       {preview.isPending && <p role="status" className="text-xs text-muted-foreground">正在读取文档全文…</p>}
       {preview.isError && (
@@ -31,9 +34,7 @@ export function DocumentViewer({ markdown, document, onBack }: DocumentViewerPro
           <Button type="button" className="px-2 py-1 text-xs" onClick={() => void preview.refetch()}>重新读取</Button>
         </div>
       )}
-      {preview.data && (
-        <MarkdownContent className="rounded-lg border border-border p-3">{preview.data.text}</MarkdownContent>
-      )}
+      {preview.data && <ArtifactPreviewContent preview={preview.data} />}
     </article>
   )
 }

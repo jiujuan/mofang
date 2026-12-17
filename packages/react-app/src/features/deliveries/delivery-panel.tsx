@@ -14,6 +14,8 @@ import { Modal } from '../../ui/modal.js'
 import { StatusLabel } from '../task-detail/status-label.js'
 import { deliveryAttemptLabel, deliveryAttempts, turnStatusLabel, turnStatusTone } from '../task-detail/task-progress.js'
 import type { TaskStatusTone } from '../task-detail/task-progress.js'
+import { ArtifactPreviewContent } from './artifact-preview.js'
+import { previewGateFor, previewKindLabel } from './preview-policy.js'
 import { useTaskDeliveries } from './use-task-document.js'
 
 const deliveryStatus: Record<DeliveryList['items'][number]['status'], string> = {
@@ -136,35 +138,41 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
           <StatusLabel label={deliveryStatus[item.status]} tone={deliveryStatusTone[item.status]} className="text-muted-foreground" />
           {item.reason_code && <span className="text-muted-foreground"> · {item.reason_code}</span>}
         </p>
-        {item.artifacts.map(artifact => (
-          <div key={artifact.artifact_id} className="space-y-2 border-t border-border pt-2">
-            <p className="font-semibold">{artifact.name}</p>
-            <dl className="space-y-1 text-muted-foreground">
-              <div><dt className="inline font-medium">大小 </dt><dd className="inline">{artifact.size_bytes.toLocaleString()} 字节</dd></div>
-              <div><dt className="font-medium">SHA-256</dt><dd className="font-mono" data-artifact-sha={artifact.sha256}>{artifact.sha256}</dd></div>
-              <div><dt className="font-medium">来源事件</dt><dd className="font-mono">{artifact.source_event_id}</dd></div>
-              <div><dt className="font-medium">执行 ID</dt><dd className="font-mono">{artifact.execution_id}</dd></div>
-              <div><dt className="font-medium">Agent 版本</dt><dd className="font-mono">{artifact.agent_version_id}</dd></div>
-              <div><dt className="font-medium">可用性</dt><dd className="inline">{artifact.availability === 'available' ? '可用' : artifact.availability === 'expired' ? '已过期' : artifact.availability === 'quarantined' ? '已隔离' : '不可用'}{artifact.expires_at && ' · 有效至 ' + new Date(artifact.expires_at).toLocaleString()}</dd></div>
-            </dl>
-            <div className="flex flex-wrap gap-1.5">
-              {artifact.availability === 'available' && item.status === 'verified' ? (
-                <>
-                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('preview', artifact)}>预览</Button>
-                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('copy', artifact)}>
-                    <Copy size={13} aria-hidden />复制
-                  </Button>
-                  <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('save', artifact)}>
-                    <Download size={13} aria-hidden />另存
-                  </Button>
-                </>
-              ) : <p role="status" className="text-muted-foreground">成果文件当前不可用。</p>}
-              <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('provenance', artifact)}>
-                <ShieldCheck size={13} aria-hidden />核验来源
-              </Button>
+        {item.artifacts.map(artifact => {
+          const previewGate = previewGateFor(artifact)
+          return (
+            <div key={artifact.artifact_id} className="space-y-2 border-t border-border pt-2">
+              <p className="font-semibold">{artifact.name}</p>
+              <dl className="space-y-1 text-muted-foreground">
+                <div><dt className="inline font-medium">大小 </dt><dd className="inline">{artifact.size_bytes.toLocaleString()} 字节</dd></div>
+                <div><dt className="font-medium">SHA-256</dt><dd className="font-mono" data-artifact-sha={artifact.sha256}>{artifact.sha256}</dd></div>
+                <div><dt className="font-medium">来源事件</dt><dd className="font-mono">{artifact.source_event_id}</dd></div>
+                <div><dt className="font-medium">执行 ID</dt><dd className="font-mono">{artifact.execution_id}</dd></div>
+                <div><dt className="font-medium">Agent 版本</dt><dd className="font-mono">{artifact.agent_version_id}</dd></div>
+                <div><dt className="font-medium">可用性</dt><dd className="inline">{artifact.availability === 'available' ? '可用' : artifact.availability === 'expired' ? '已过期' : artifact.availability === 'quarantined' ? '已隔离' : '不可用'}{artifact.expires_at && ' · 有效至 ' + new Date(artifact.expires_at).toLocaleString()}</dd></div>
+              </dl>
+              <div className="flex flex-wrap gap-1.5">
+                {artifact.availability === 'available' && item.status === 'verified' ? (
+                  <>
+                    <Button type="button" className="px-2 py-1 text-xs" disabled={busy || !previewGate.enabled}
+                      title={previewGate.enabled ? undefined : previewGate.reason}
+                      onClick={() => void run('preview', artifact)}>预览</Button>
+                    {!previewGate.enabled && <span className="self-center text-muted-foreground" data-preview-disabled>{previewGate.reason}</span>}
+                    <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('copy', artifact)}>
+                      <Copy size={13} aria-hidden />复制
+                    </Button>
+                    <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('save', artifact)}>
+                      <Download size={13} aria-hidden />另存
+                    </Button>
+                  </>
+                ) : <p role="status" className="text-muted-foreground">成果文件当前不可用。</p>}
+                <Button type="button" className="px-2 py-1 text-xs" disabled={busy} onClick={() => void run('provenance', artifact)}>
+                  <ShieldCheck size={13} aria-hidden />核验来源
+                </Button>
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
         {canRetry && (
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" className="px-2 py-1 text-xs" disabled={!!retrying} onClick={() => void retry(executionId, item, pendingRetry, retryKey)}>
@@ -241,8 +249,12 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
             <h2 id="artifact-preview-title" className="text-base font-semibold wrap-anywhere">{preview.name}</h2>
             <Button type="button" data-initial-focus onClick={() => setPreview(undefined)}>关闭预览</Button>
           </div>
-          <pre className="mt-3 max-h-[65dvh] overflow-auto rounded-lg border border-border bg-muted p-3 text-sm whitespace-pre-wrap wrap-anywhere"
-            tabIndex={0} aria-label="成果全文">{preview.text}</pre>
+          <p className="mt-1 text-xs text-muted-foreground" data-preview-meta>
+            {previewKindLabel(preview.kind)} · {preview.size_bytes.toLocaleString()} 字节 · 已核验
+          </p>
+          <div className="mt-3">
+            <ArtifactPreviewContent preview={preview} />
+          </div>
         </Modal>
       )}
       {!revoked && provenance && (
