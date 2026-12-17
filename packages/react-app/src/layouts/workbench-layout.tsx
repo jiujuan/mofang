@@ -274,11 +274,12 @@ export function WorkbenchLayout({
   return (
     <div className="workbench" data-ready={ready} data-sidebar-collapsed={!sidebarCompact && sidebarCollapsed} data-context-visible={showContext} data-document-open={documentOpen} style={panelStyle}>
       <nav aria-label="全局导航" className="workbench-rail">
-        <span className="grid size-9 place-items-center rounded-lg bg-selected text-primary" aria-current="page" title="Mofang 工作台">
+        {/* 工作台暂无独立页面，保持不可交互的禁用态，避免误导为可切换入口。 */}
+        <span className="grid size-9 cursor-default place-items-center rounded-lg text-muted-foreground/40" title="Mofang 工作台" aria-disabled="true">
           <Box size={20} aria-hidden /><span className="sr-only">Mofang 工作台</span>
         </span>
         {sidebarCompact ? (
-          <button type="button" className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          <button type="button" className={`grid size-9 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary ${workspaceDrawer ? 'bg-selected text-primary' : 'text-muted-foreground hover:bg-hover hover:text-foreground'}`}
             aria-label="工作空间" title="工作空间" aria-haspopup="dialog"
             onClick={() => onWorkspaceDrawer(true)}>
             <Boxes size={20} aria-hidden />
@@ -290,8 +291,9 @@ export function WorkbenchLayout({
             <Boxes size={20} aria-hidden />
           </button>
         ) : (
-          <span className="grid size-9 place-items-center rounded-lg text-muted-foreground/40" title="工作空间" aria-hidden>
-            <Boxes size={20} aria-hidden />
+          // 展开时工作空间栏处于激活态，导航入口保持选中色以指示当前所在区域。
+          <span className="grid size-9 place-items-center rounded-lg bg-selected text-primary" title="工作空间" aria-current="true">
+            <Boxes size={20} aria-hidden /><span className="sr-only">工作空间</span>
           </span>
         )}
       </nav>
