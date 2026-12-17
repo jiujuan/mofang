@@ -25,6 +25,7 @@ import { useRetryTask } from '../features/task-detail/use-retry-task.js'
 import { invalidateTaskLists, invalidateTaskViews } from '../lib/task-cache.js'
 import { commandForExecution } from '../features/task-detail/task-progress.js'
 import { useTaskDetail, useTaskList } from '../features/task-detail/use-tasks.js'
+import { normalizeTaskSearch } from '../features/task-detail/task-search.js'
 import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
 
@@ -50,6 +51,8 @@ function Workbench({ client, files }: AppProps) {
   const [workspacesCollapsed, setWorkspacesCollapsed] = useState(false)
   const [openDocument, setOpenDocument] = useState<{ taskId: string; artifactId: string }>()
   const [revealContext, setRevealContext] = useState(0)
+  const [searchDraft, setSearchDraft] = useState('')
+  const [search, setSearch] = useState<string | undefined>(undefined)
   const navigation = useRef(0)
   const input = useRef<HTMLTextAreaElement>(null)
   const workspace = status.localReady && !spaces.query.isError ? spaces.selected : undefined
@@ -85,8 +88,16 @@ function Workbench({ client, files }: AppProps) {
     setOpenDocument(undefined)
   }, [task?.task_id])
 
+  // Debounce the raw input so each keystroke does not dispatch a list query; invalid input keeps
+  // the previous result instead of turning the list into a failed request.
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(normalizeTaskSearch(searchDraft)), 250)
+    return () => clearTimeout(timer)
+  }, [searchDraft])
+
   function isExpanded(id: string) {
-    return expanded[id] ?? id === workspaceId
+    // Searching temporarily opens every group so a hit in a collapsed space stays visible.
+    return search ? true : expanded[id] ?? id === workspaceId
   }
 
   function switchWorkspace(id: string) {
@@ -156,12 +167,15 @@ function Workbench({ client, files }: AppProps) {
                 client={client}
                 workspaceId={id}
                 selectedId={id === workspaceId ? selectedTasks[id] : undefined}
+                query={search}
                 onSelect={taskId => selectTaskIn(id, taskId)}
               />
             )}
             recent={ready && (
-              <RecentTasks client={client} selectedId={selectedTask} onSelect={selectTaskIn} />
+              <RecentTasks client={client} selectedId={selectedTask} search={search} onSelect={selectTaskIn} />
             )}
+            searchValue={searchDraft}
+            onSearchChange={setSearchDraft}
           />
         }
         status={<WorkbenchStatus status={status} workspaces={spaces.query} onRetry={retry} />}

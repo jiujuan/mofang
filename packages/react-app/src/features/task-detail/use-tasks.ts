@@ -20,12 +20,16 @@ export function taskAccessError(error: unknown) {
   }
 }
 
-export function useTaskList(client: PlatformClient, workspace: string | undefined) {
+export function useTaskList(client: PlatformClient, workspace: string | undefined, query?: string | undefined) {
   return useInfiniteQuery({
-    queryKey: taskListKey(workspace), enabled: !!workspace, initialPageParam: null as string | null,
+    queryKey: taskListKey(workspace, query), enabled: !!workspace, initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
       if (!workspace) throw new Error('Missing workspace')
-      return client.listTasks({ workspace_id: workspace, ...(pageParam ? { cursor: pageParam } : {}) })
+      return client.listTasks({
+        workspace_id: workspace,
+        ...(pageParam ? { cursor: pageParam } : {}),
+        ...(query ? { query } : {}),
+      })
     },
     getNextPageParam: page => page.next_cursor,
     retry: false,
@@ -33,10 +37,14 @@ export function useTaskList(client: PlatformClient, workspace: string | undefine
   })
 }
 
-export function useRecentTasks(client: PlatformClient, enabled: boolean) {
+export function useRecentTasks(client: PlatformClient, enabled: boolean, query?: string | undefined) {
   return useInfiniteQuery({
-    queryKey: recentTasksKey, enabled, initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => client.listRecentTasks({ limit: 10, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryKey: recentTasksKey(query), enabled, initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => client.listRecentTasks({
+      limit: 10,
+      ...(pageParam ? { cursor: pageParam } : {}),
+      ...(query ? { query } : {}),
+    }),
     getNextPageParam: page => page.next_cursor,
     retry: false,
     refetchInterval: query => query.state.data?.pages.some(page => page.items.some(task => task.task_result === 'pending')) ? 1500 : false,

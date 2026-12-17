@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, EllipsisVertical, Folder, FolderOpen, Pencil, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, EllipsisVertical, Folder, FolderOpen, Pencil, Plus, Search, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Menu } from '@base-ui/react/menu'
@@ -19,14 +19,36 @@ interface WorkspaceSidebarProps {
   onNewTask(workspaceId: string): void
   tasks(workspaceId: string): ReactNode
   recent: ReactNode
+  searchValue: string
+  onSearchChange(value: string): void
 }
 
 export function WorkspaceSidebar({
   workspaces, refreshing, selected, expanded, workspacesCollapsed, onSelect, onRename, onNewTask, tasks, recent,
+  searchValue, onSearchChange,
 }: WorkspaceSidebarProps) {
   const [recentCollapsed, setRecentCollapsed] = useState(false)
   return (
     <div className="workbench-sidebar-scroll min-h-0 flex-1 overflow-auto px-1 pt-1 pb-4">
+      <div className="relative px-1 pb-2">
+        <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <input
+          type="search"
+          value={searchValue}
+          onChange={event => onSearchChange(event.target.value)}
+          placeholder="搜索任务标题、编号或 Agent"
+          aria-label="搜索任务"
+          data-task-search
+          className="w-full rounded-lg bg-hover py-1.5 pr-7 pl-7 text-xs outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-search-cancel-button]:hidden"
+        />
+        {!!searchValue && (
+          <Button type="button" data-search-clear aria-label="清除搜索" title="清除搜索"
+            className="absolute top-1/2 right-2 size-5 -translate-y-1/2 border-transparent bg-transparent p-0 text-muted-foreground hover:bg-hover hover:text-foreground"
+            onClick={() => onSearchChange('')}>
+            <X size={14} aria-hidden />
+          </Button>
+        )}
+      </div>
       {!!workspaces?.length && !workspacesCollapsed && (
         <ul id="workspace-list" aria-label="工作空间列表" aria-busy={refreshing} className="space-y-0.5">
           {workspaces.map(item => {

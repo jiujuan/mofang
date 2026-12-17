@@ -3,6 +3,7 @@ import { ChevronsUp, Ellipsis } from 'lucide-react'
 import type { PlatformClient } from '@mofang/client'
 import { Button } from '../../ui/button.js'
 import { TaskRow } from './task-list.js'
+import { taskEmptyMessage, taskSearchTotal } from './task-search.js'
 import { useRecentTasks } from './use-tasks.js'
 
 const pageSize = 10
@@ -10,17 +11,19 @@ const pageSize = 10
 interface RecentTasksProps {
   client: PlatformClient
   selectedId: string | undefined
+  search?: string | undefined
   onSelect(workspaceId: string, taskId: string): void
 }
 
-export function RecentTasks({ client, selectedId, onSelect }: RecentTasksProps) {
-  const query = useRecentTasks(client, true)
+export function RecentTasks({ client, selectedId, search, onSelect }: RecentTasksProps) {
+  const query = useRecentTasks(client, true, search)
   const [visible, setVisible] = useState(pageSize)
   const tasks = query.data?.pages.flatMap(page => page.items) ?? []
   const unique = [...new Map(tasks.map(task => [task.task_id, task])).values()]
   const shown = unique.slice(0, visible)
   const canMore = unique.length > shown.length || query.hasNextPage
   const canCollapse = shown.length > pageSize
+  const total = query.data?.pages.at(-1)?.total
 
   async function showMore() {
     if (unique.length <= visible && query.hasNextPage) {
@@ -42,7 +45,14 @@ export function RecentTasks({ client, selectedId, onSelect }: RecentTasksProps) 
           <Button type="button" className="mt-1 px-2 py-1 text-xs" onClick={() => void query.refetch()}>重试</Button>
         </div>
       )}
-      {query.isSuccess && !unique.length && <p className="px-2 py-1 text-xs text-muted-foreground">暂无任务</p>}
+      {search && query.isSuccess && (
+        <p role="status" data-search-total={total} className="px-2 py-1 text-[11px] text-muted-foreground">
+          {taskSearchTotal(total, unique.length)}
+        </p>
+      )}
+      {query.isSuccess && !unique.length && (
+        <p className="px-2 py-1 text-xs text-muted-foreground">{taskEmptyMessage(!!search)}</p>
+      )}
       {!!unique.length && (
         <ul aria-label="最近任务列表" className="space-y-0.5">
           {shown.map(task => (

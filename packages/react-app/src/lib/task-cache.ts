@@ -2,7 +2,7 @@
 // Keeping the key set in one place prevents a newly added query from being left stale after a command.
 import type { QueryClient } from '@tanstack/react-query'
 import {
-  contextKey, deliveryKey, historyKey, recentTasksKey, taskKey, taskListKey, timelineKey,
+  contextKey, deliveryKey, historyKey, recentTasksBaseKey, taskKey, taskListBaseKey, timelineKey,
 } from '../features/task-detail/query-keys.js'
 
 export interface TaskCacheScope {
@@ -14,8 +14,8 @@ export interface TaskCacheScope {
 // A newly accepted task has no selection yet; only the workspace list and recent rows need refreshing.
 export function invalidateTaskLists(cache: QueryClient, workspaceId: string): Promise<unknown> {
   return Promise.all([
-    cache.invalidateQueries({ queryKey: taskListKey(workspaceId) }),
-    cache.invalidateQueries({ queryKey: recentTasksKey }),
+    cache.invalidateQueries({ queryKey: taskListBaseKey(workspaceId) }),
+    cache.invalidateQueries({ queryKey: recentTasksBaseKey }),
   ])
 }
 
@@ -23,12 +23,12 @@ export function invalidateTaskViews(cache: QueryClient, scope: TaskCacheScope): 
   const { taskId, workspaceId } = scope
   const jobs = [
     cache.invalidateQueries({ queryKey: taskKey(taskId) }),
-    cache.invalidateQueries({ queryKey: recentTasksKey }),
+    cache.invalidateQueries({ queryKey: recentTasksBaseKey }),
     cache.invalidateQueries({ queryKey: deliveryKey(taskId) }),
     cache.invalidateQueries({ queryKey: timelineKey(taskId) }),
     cache.invalidateQueries({ queryKey: contextKey(taskId) }),
   ]
-  if (workspaceId) jobs.push(cache.invalidateQueries({ queryKey: taskListKey(workspaceId) }))
+  if (workspaceId) jobs.push(cache.invalidateQueries({ queryKey: taskListBaseKey(workspaceId) }))
   return Promise.all(jobs)
 }
 
@@ -42,7 +42,7 @@ export function removeTaskViews(cache: QueryClient, scope: TaskCacheScope): Prom
     Promise.resolve(cache.removeQueries({ queryKey: contextKey(taskId) })),
   ]
   if (sessionId) jobs.push(Promise.resolve(cache.removeQueries({ queryKey: historyKey(sessionId) })))
-  if (workspaceId) jobs.push(cache.invalidateQueries({ queryKey: taskListKey(workspaceId) }))
-  jobs.push(cache.invalidateQueries({ queryKey: recentTasksKey }))
+  if (workspaceId) jobs.push(cache.invalidateQueries({ queryKey: taskListBaseKey(workspaceId) }))
+  jobs.push(cache.invalidateQueries({ queryKey: recentTasksBaseKey }))
   return Promise.all(jobs)
 }
