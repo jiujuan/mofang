@@ -152,10 +152,11 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const after = input.cursor ? tx.tasks.findOwned(actorId, input.cursor) : undefined
         if (input.cursor && after?.task.workspaceId !== input.workspace_id) throw new PlatformError('INVALID_CURSOR')
         const limit = input.limit ?? 30
-        const rows = tx.tasks.listOwned(actorId, input.workspace_id, after, limit + 1)
+        const rows = tx.tasks.listOwned(actorId, input.workspace_id, after, limit + 1, input.query)
+        const total = tx.tasks.countOwned(actorId, input.workspace_id, input.query)
         const now = clock()
         const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.tasks.turns(row.task.id))))
-        return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null }
+        return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null, total }
       })
     },
     listRecentTasks(session: LocalSession, input: OperationInput<typeof recentTasksOperation>): OperationOutput<typeof recentTasksOperation> {
@@ -163,10 +164,11 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const after = input.cursor ? tx.tasks.findOwned(actorId, input.cursor) : undefined
         if (input.cursor && !after) throw new PlatformError('INVALID_CURSOR')
         const limit = input.limit ?? 30
-        const rows = tx.tasks.listRecentOwned(actorId, after, limit + 1)
+        const rows = tx.tasks.listRecentOwned(actorId, after, limit + 1, input.query)
+        const total = tx.tasks.countRecentOwned(actorId, input.query)
         const now = clock()
         const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.tasks.turns(row.task.id))))
-        return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null }
+        return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null, total }
       })
     },
     getTask,

@@ -297,8 +297,11 @@ export interface TasksRepo extends EventRepo {
   interrupt(executionId: string): ExecutionCommandRecord | undefined
   markCommand(id: string, phase: string, previous: string, sent?: { generation: string; now: number }): void
   recordReceipt(receipt: ExecutionReceipt): boolean
-  listOwned(ownerId: string, workspaceId: string, after: TaskRecord | undefined, limit: number): TaskRecord[]
-  listRecentOwned(ownerId: string, after: TaskRecord | undefined, limit: number): TaskRecord[]
+  // query applies a prefix match on id, goal and published agent name after ownership is scoped.
+  listOwned(ownerId: string, workspaceId: string, after: TaskRecord | undefined, limit: number, query?: string): TaskRecord[]
+  listRecentOwned(ownerId: string, after: TaskRecord | undefined, limit: number, query?: string): TaskRecord[]
+  countOwned(ownerId: string, workspaceId: string, query?: string): number
+  countRecentOwned(ownerId: string, query?: string): number
   deliveries(taskId: string): TaskReceipt['delivery_items']
   nextQueued(after: TaskRecord | undefined, now: number): TaskRecord | undefined
   change(task: TaskRecord, change: TaskTransition): void

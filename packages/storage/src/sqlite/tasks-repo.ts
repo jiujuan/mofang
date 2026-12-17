@@ -1,5 +1,6 @@
 // SQLite task repository: queries and transactional writes for tasks, turns, execution evidence and reviews.
 import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { deliverySummarySchema, sessionEventSchema } from '@mofang/contracts/public'
@@ -7,6 +8,7 @@ import {
   canTransitionExecution, executionTransitionEvent, holdsSlots, runtimeOutcomeForExecution,
   taskResultForExecution, unsettledExecutionStates, type LocalTransaction,
 } from '@mofang/platform-core/dependencies'
+import { agentVersions } from './schema/catalog.js'
 import { artifacts, deliveryAttempts, deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
 import {
@@ -40,6 +42,25 @@ const currentTurnNo = sql<number>`(select max(${latestTurn.turnNo}) from ${turns
 const latestAttemptOfTurn = sql`(select max(attempt_history.attempt_no) from executions attempt_history
   where attempt_history.turn_id = ${turns.id})`
 
+// LIKE wildcards in user input are literal text: escape them before building a prefix pattern.
+// The caller has already bounded the query through the public contract.
+function searchPattern(query: string) {
+  const escaped = query.replace(/[\\%_]/g, char => `\\${char}`)
+  return `${escaped}%`
+}
+
+// Only tasks already scoped to the caller reach this predicate. Matching covers the published
+// version label as well, so the name a user sees in the agent picker is searchable.
+function matchesQuery(query: string | undefined) {
+  if (!query) return undefined
+  const pattern = searchPattern(query)
+  return or(
+    sql`${tasks.id} like ${pattern} escape '\\'`,
+    sql`${tasks.goal} like ${pattern} escape '\\'`,
+    sql`${agentVersions.name} like ${pattern} escape '\\'`,
+  )
+}
+
 export function createTasksRepo(database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void): LocalTransaction['tasks'] {
   function query(anyAttempt = false) {
     return database().select({
@@ -58,6 +79,19 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       .innerJoin(environment, and(eq(environment.executionId, executions.id), eq(environment.kind, 'environment'),
         eq(environment.sequence, sql<number>`(select max(${history.sequence}) from ${snapshots} as ${sql.identifier('environment_history')}
           where ${history.executionId} = ${executions.id} and ${history.kind} = 'environment')`)))
+  }
+
+  // Agent-name matching needs the published version label. Join only for searched lists so the
+  // common path keeps its existing plan; every task references a version by a non-null FK.
+  function searchQuery(text: string | undefined) {
+    return text ? query().innerJoin(agentVersions, eq(agentVersions.id, tasks.agentVersionId)) : query()
+  }
+
+  // Count with the exact same authorization and search predicates as the list, without a page
+  // boundary. Each task yields one joined row, so counting the subquery matches visible rows.
+  function countScoped(text: string | undefined, scope: SQL[]) {
+    const rows = searchQuery(text).where(and(...scope, matchesQuery(text))).as('matched')
+    return database().select({ value: sql<number>`count(*)` }).from(rows).get()
   }
 
   return {
@@ -399,19 +433,30 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
         target: [receipts.generation, receipts.executionId, receipts.sourceKey],
       }).run().changes === 1
     },
-    listOwned(ownerId, workspaceId, after, limit) {
+    listOwned(ownerId, workspaceId, after, limit, query) {
       const boundary = after && or(lt(tasks.updatedAt, after.task.updatedAt),
         and(eq(tasks.updatedAt, after.task.updatedAt), lt(tasks.id, after.task.id)))
-      return query().where(and(
-        eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), eq(turns.turnNo, currentTurnNo), boundary,
+      return searchQuery(query).where(and(
+        eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), eq(turns.turnNo, currentTurnNo),
+        boundary, matchesQuery(query),
       )).orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
     },
-    listRecentOwned(ownerId, after, limit) {
+    listRecentOwned(ownerId, after, limit, query) {
       const boundary = after && or(lt(tasks.updatedAt, after.task.updatedAt),
         and(eq(tasks.updatedAt, after.task.updatedAt), lt(tasks.id, after.task.id)))
-      return query().where(and(
-        eq(tasks.ownerId, ownerId), eq(turns.turnNo, currentTurnNo), boundary,
+      return searchQuery(query).where(and(
+        eq(tasks.ownerId, ownerId), eq(turns.turnNo, currentTurnNo), boundary, matchesQuery(query),
       )).orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
+    },
+    countOwned(ownerId, workspaceId, query) {
+      return countScoped(query, [
+        eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), eq(turns.turnNo, currentTurnNo),
+      ])?.value ?? 0
+    },
+    countRecentOwned(ownerId, query) {
+      return countScoped(query, [
+        eq(tasks.ownerId, ownerId), eq(turns.turnNo, currentTurnNo),
+      ])?.value ?? 0
     },
     deliveries(taskId) {
       const db = database()
