@@ -1,13 +1,14 @@
 // Task state policy: continuation blockers, cancellation decisions and allowed actions.
 import type { TaskRecord } from './task-repo.js'
 import {
-  isPendingConfirmationState, isTerminalExecutionState, isUnsettledExecutionState,
+  isPendingConfirmationState, isRetryableExecutionState, isTerminalExecutionState, isUnsettledExecutionState,
 } from '../execution/state-machine.js'
 
 export {
-  unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates, isUnsettledExecutionState,
-  isPendingConfirmationState, isTerminalExecutionState,
+  unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates, retryableExecutionStates,
+  isUnsettledExecutionState, isPendingConfirmationState, isTerminalExecutionState, isRetryableExecutionState,
   type UnsettledExecutionState, type PendingConfirmationState, type TerminalExecutionState,
+  type RetryableExecutionState,
 } from '../execution/state-machine.js'
 
 export type ContinuationBlocker = 'pending_confirmation' | 'unsettled'
@@ -21,11 +22,6 @@ export interface ActionBlockers {
   continue?: ContinuationBlocker
   retry?: RetryBlocker
 }
-
-// Only settled attempts that ended without a deliverable outcome may be rerun in the same turn.
-export const retryableExecutionStates = ['Cancelled', 'Interrupted', 'TimedOut', 'Failed'] as const
-export type RetryableExecutionState = typeof retryableExecutionStates[number]
-const retryableSet = new Set<string>(retryableExecutionStates)
 
 export function continuationBlockerForState(state: string): ContinuationBlocker | undefined {
   if (isPendingConfirmationState(state)) return 'pending_confirmation'
@@ -48,7 +44,7 @@ export function retryBlockerForState(state: string): RetryBlocker | undefined {
   if (isPendingConfirmationState(state)) return 'pending_confirmation'
   if (isUnsettledExecutionState(state)) return 'unsettled'
   if (state === 'Succeeded') return 'delivered'
-  return retryableSet.has(state) ? undefined : 'not_retryable'
+  return isRetryableExecutionState(state) ? undefined : 'not_retryable'
 }
 
 export function retryBlocker(row: Pick<TaskRecord, 'execution'>): RetryBlocker | undefined {

@@ -179,15 +179,6 @@ export function eventTitle(frame: EventFrame) {
   return progressTitle(frame.event)
 }
 
-// Display-only: whether a turn shows an in-progress placeholder. Not action policy; gating reads action_blockers.
-const activeExecutionStates = [
-  'Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing',
-] as const
-
-export function isActiveExecutionState(state: string | null | undefined) {
-  return !!state && (activeExecutionStates as readonly string[]).includes(state)
-}
-
 // Merges persisted turn progress with live non-assistant frames for the same turn, deduplicated by event id.
 export function mergeTurnProgress(persisted: SessionEvent[], events: EventFrame[], turnId: string) {
   const byId = new Map(persisted.map(event => [event.event_id, event]))

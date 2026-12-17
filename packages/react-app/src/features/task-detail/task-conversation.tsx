@@ -2,14 +2,14 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, FileText, Sparkles } from 'lucide-react'
 import type { PlatformClient } from '@mofang/client'
-import type { ArtifactPreview, TurnTimeline } from '@mofang/contracts/public'
+import { isInProgressExecutionState, type ArtifactPreview, type TurnTimeline } from '@mofang/contracts/public'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
 import { MarkdownContent } from '../../ui/markdown.js'
 import type { MarkdownArtifact } from '../deliveries/markdown-artifact.js'
 import type { TaskDocument } from '../deliveries/use-task-document.js'
 import {
-  assistantContent, isActiveExecutionState, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel,
+  assistantContent, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel,
 } from './task-progress.js'
 import { RetryAction } from './retry-action.js'
 import { DiagnosticSummary } from './diagnostic-summary.js'
@@ -106,7 +106,7 @@ function turnPlaceholder(turn: TurnTimeline, executionState: string | null | und
   if (clarifying) return undefined
   if (isLatest && document.markdown) return document.preview.isError ? '无法读取回答内容，请在右侧重新读取文档。' : '正在读取回答内容…'
   if (turn.status === 'delivered') return '本轮没有可显示的回答内容。'
-  if (isActiveExecutionState(executionState)) {
+  if (executionState && isInProgressExecutionState(executionState)) {
     if (executionState === 'Queued' || executionState === 'Preparing' || executionState === 'Starting') {
       return '本轮已受理，等待模型开始回答。'
     }
@@ -183,7 +183,7 @@ export function TaskConversation({
           ? (assistantMessage && assistantMessage !== clarification.text ? assistantMessage : stream.answer)
           : (assistantMessage ?? (isLatest ? (latestDocumentText ?? stream.answer) : stream.answer))
         const thinking = isLatest ? stream.thinking : ''
-        const running = isActiveExecutionState(executionState)
+        const running = executionState !== null && isInProgressExecutionState(executionState)
         const thinkingOpen = thinkingOverrides[turn.turn_id] ?? !answer.trim()
         const progress = mergeTurnProgress(turn.progress, detail.events, turn.turn_id)
         const placeholder = turnPlaceholder(turn, executionState, document, isLatest, !!clarification)

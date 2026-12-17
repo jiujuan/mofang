@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { isInProgressExecutionState } from '../../packages/contracts/dist/public/executions.js'
 import {
-  assistantContent, commandForExecution, continuationGate, deliveryAttemptLabel, deliveryAttempts, isActiveExecutionState,
+  assistantContent, commandForExecution, continuationGate, deliveryAttemptLabel, deliveryAttempts,
   mergeTurnProgress, progressTitle, retryAttemptLabel, retryGate, stopActionGate, summarizeTurns,
   turnStatusLabel, turnStatusTone,
 } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
@@ -258,9 +259,12 @@ test('continuation gating consumes host blockers and never derives policy from l
   const missing = continuationGate({ ...base, turn_id: undefined })
   assert.equal(missing.canSend, false)
   assert.equal(missing.blocker, 'missing_turn')
-  assert.equal(isActiveExecutionState('Running'), true)
-  assert.equal(isActiveExecutionState('Unknown'), false)
-  assert.equal(isActiveExecutionState(null), false)
+  assert.equal(isInProgressExecutionState('Queued'), true)
+  assert.equal(isInProgressExecutionState('Running'), true)
+  assert.equal(isInProgressExecutionState('Finalizing'), true)
+  assert.equal(isInProgressExecutionState('Unknown'), false)
+  assert.equal(isInProgressExecutionState('NeedsAttention'), false)
+  assert.equal(isInProgressExecutionState('Succeeded'), false)
 })
 
 test('stop feedback from an older execution never appears on the new turn', () => {

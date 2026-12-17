@@ -7,7 +7,17 @@ export {
 export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export {
-  executionStateSchema, taskResultSchema, runtimeOutcomeSchema, failurePhaseSchema,
+  executionStates, executionStateSchema, taskResultSchema, runtimeOutcomeSchema, failurePhaseSchema,
+  unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates,
+  stopConfirmedExecutionStates, stopNotAppliedExecutionStates, slotHoldingStates,
+  inspectableExecutionStates, retryableExecutionStates, inProgressExecutionStates,
+  isExecutionState, isUnsettledExecutionState, isPendingConfirmationState, isTerminalExecutionState,
+  isStopConfirmedExecutionState, isStopNotAppliedExecutionState, holdsSlots,
+  isInspectableExecutionState, isRetryableExecutionState, isInProgressExecutionState,
+  type ExecutionState, type UnsettledExecutionState, type PendingConfirmationState,
+  type TerminalExecutionState, type StopConfirmedExecutionState, type StopNotAppliedExecutionState,
+  type SlotHoldingState, type InspectableExecutionState, type RetryableExecutionState,
+  type InProgressExecutionState,
 } from './executions.js'
 export { apiErrorSchema, operationFailure, operationErrorCodes, type ApiError, type OperationErrorCode } from './errors.js'
 export {
