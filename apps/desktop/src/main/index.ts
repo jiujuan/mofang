@@ -170,6 +170,7 @@ async function openWindow({ invoke, terminateHostForSmoke, subscribeSessionChang
             const rejected = await window.desktop.previewArtifact({ artifact_id: artifact.artifact_id, path: 'forged' })
             return listed.data.task_result === 'delivered' && preview.ok && preview.data.name === 'result.md' &&
               preview.data.size_bytes === artifact.size_bytes && preview.data.text === '# Mofang 成果 🧪' &&
+              preview.data.kind === 'markdown' && preview.data.limits.max_bytes === 262144 && preview.data.limits.max_lines === 2000 &&
               !rejected.ok && rejected.error.code === 'MALFORMED_REQUEST' &&
               !Object.hasOwn(preview.data, 'ticket') && !Object.hasOwn(preview.data, 'path')
           })()`)

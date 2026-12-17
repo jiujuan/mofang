@@ -1099,5 +1099,15 @@
   },
   "runtimeDiagnosticsEmpty": {
     "entries": []
+  },
+  "artifactPreview": {
+    "name": "result.txt",
+    "size_bytes": 11,
+    "kind": "text",
+    "text": "hello world",
+    "limits": {
+      "max_bytes": 262144,
+      "max_lines": 2000
+    }
   }
 }

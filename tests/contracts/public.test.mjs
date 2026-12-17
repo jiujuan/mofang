@@ -42,6 +42,7 @@ const samples = [
   [contracts.createReviewOperation.output, fixtures.reviewRecord],
   [contracts.retryDeliveryOperation.input, fixtures.retryInput],
   [contracts.artifactProvenanceOperation.output, fixtures.provenance],
+  [contracts.artifactPreviewSchema, fixtures.artifactPreview],
   [contracts.listTasksOperation.output, fixtures.taskListPage],
   [contracts.recentTasksOperation.output, fixtures.taskListPage],
   [contracts.listTasksOperation.input, fixtures.listTasksQuery],

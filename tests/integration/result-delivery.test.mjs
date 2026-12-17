@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire, registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -200,7 +200,10 @@ test('two deliveries retain distinct bytes and provenance after reopening and th
     const context = { windowId: randomUUID(), signal: new globalThis.AbortController().signal, isCurrent: () => true }
     const reference = { artifact_id: artifact.artifact_id }
     const preview = await access('previewArtifact', reference, context)
-    assert.deepEqual(preview.data, { name: 'result.md', size_bytes: artifact.size_bytes, text: texts[i] })
+    assert.deepEqual(preview.data, {
+      name: 'result.md', size_bytes: artifact.size_bytes, kind: 'markdown', text: texts[i],
+      limits: { max_bytes: 262144, max_lines: 2000 },
+    })
     assert.equal((await access('saveArtifactAs', reference, context)).data.status, 'saved')
     assert.equal(hash(await readFile(target)), artifact.sha256)
     assert.equal((await access('previewArtifact', { ...reference, path: target }, context)).error.code, 'MALFORMED_REQUEST')
@@ -361,6 +364,31 @@ async function publishManifest(host, env, deliverySpec) {
   assert.equal(response.ok, true, JSON.stringify(response.error))
   return agentId
 }
+
+async function deliverManifest(host, env, manifest, text) {
+  const agentId = await publishManifest(host, env, manifest)
+  const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: agentId })
+  const workspaceId = env.sql(db => db.prepare('SELECT id FROM workspaces LIMIT 1').get().id)
+  const receipt = await host.tasks.submitTask(host.session, {
+    workspace_id: workspaceId, agent_id: agentId, expected_agent_version_id: summary.agent_version_id,
+    model_binding_id: summary.model_candidates[0].model_binding_id, goal: '预览测试', input_refs: [],
+  }, metadata())
+  await host.execution.tick(host.session)
+  const command = env.starts.at(-1)
+  host.execution.receive({ kind: 'worker.report', version: 1, generation: command.generation,
+    command_id: command.command_id, execution_id: command.execution_id, revision: command.revision,
+    source_key: 'preview-finish', occurred_at: new Date(env.now()).toISOString(), run: { state: 'finished', evidence: {
+      outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: text,
+    } } })
+  host.delivery.finishPending()
+  const task = host.tasks.getTask(host.session, { task_id: receipt.task_id })
+  assert.equal(task.task_result, 'delivered')
+  const listed = host.list(task)
+  assert.equal(listed.items[0].status, 'verified')
+  return { task, artifact: listed.items[0].artifacts[0] }
+}
+
+const fileContext = () => ({ windowId: randomUUID(), signal: new globalThis.AbortController().signal, isCurrent: () => true })
 
 test('two turns deliver same-named files with independent artifacts, per-turn downloads and provenance', async t => {
   const env = await setup(t)
@@ -651,8 +679,158 @@ test('delivery manifests report optional items, missing required items and forma
   assert.deepEqual(jsonList.items[0].artifacts, [])
 })
 
-test('path-escaping object references are rejected and never expose stored bytes', async t => {
+test('preview probes text, JSON, CSV and TSV while unsupported artifacts stay download-only', async t => {
   const env = await setup(t)
+  const host = env.open()
+  const textBody = '<script>window.previewExecuted = true</script>\n<img src="https://example.test/x.png">\n[链接](file:///private.md)'
+  const text = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], textBody)
+  const textAccess = createArtifactAccess({ profile: env.profile, invoke: host.dispatch,
+    chooseDestination: async () => join(env.root, 'notes-copy.txt'), writeClipboard: () => {} })
+  const textPreview = await textAccess('previewArtifact', { artifact_id: text.artifact.artifact_id }, fileContext())
+  assert.deepEqual(textPreview.data, {
+    name: 'notes.txt', size_bytes: Buffer.byteLength(textBody), kind: 'text', text: textBody,
+    limits: { max_bytes: 262144, max_lines: 2000 },
+  })
+
+  const jsonBody = String.raw`{"big":12345678901234567890,"html":"<script>alert(1)</script>","escape":"a\nb","dup":1,"dup":2}`
+  const json = await deliverManifest(host, env, [{ key: 'data', name: 'data.json', required: true }], jsonBody)
+  const jsonAccess = createArtifactAccess({ profile: env.profile, invoke: host.dispatch, chooseDestination: async () => undefined })
+  const jsonPreview = await jsonAccess('previewArtifact', { artifact_id: json.artifact.artifact_id }, fileContext())
+  assert.equal(jsonPreview.data.kind, 'json')
+  assert.ok(jsonPreview.data.text.startsWith('{\n  "big": 12345678901234567890,'))
+  assert.ok(jsonPreview.data.text.includes('"html": "<script>alert(1)</script>"'))
+  assert.ok(jsonPreview.data.text.includes(String.raw`"escape": "a\nb"`))
+  assert.ok(jsonPreview.data.text.includes('"dup": 1,\n  "dup": 2'))
+
+  const csvBody = 'name,note\n"a,b",<script>alert(1)</script>\n'
+  const csv = await deliverManifest(host, env, [{ key: 'table', name: 'table.csv', required: true }], csvBody)
+  const csvPreview = await jsonAccess('previewArtifact', { artifact_id: csv.artifact.artifact_id }, fileContext())
+  assert.deepEqual([csvPreview.data.kind, csvPreview.data.text], ['csv', csvBody])
+
+  const tsvBody = 'a\tb\n1\t2'
+  const tsv = await deliverManifest(host, env, [{ key: 'table', name: 'table.tsv', required: true }], tsvBody)
+  const tsvPreview = await jsonAccess('previewArtifact', { artifact_id: tsv.artifact.artifact_id }, fileContext())
+  assert.deepEqual([tsvPreview.data.kind, tsvPreview.data.text], ['tsv', tsvBody])
+
+  const pdfBody = '%PDF-1.4 synthetic text'
+  const pdf = await deliverManifest(host, env, [{ key: 'doc', name: 'report.pdf', required: true }], pdfBody)
+  const pdfTarget = join(env.root, 'report-copy.pdf')
+  const copied = []
+  const pdfAccess = createArtifactAccess({ profile: env.profile, invoke: host.dispatch,
+    chooseDestination: async () => pdfTarget, writeClipboard: value => copied.push(value) })
+  const pdfReference = { artifact_id: pdf.artifact.artifact_id }
+  const denied = await pdfAccess('previewArtifact', pdfReference, fileContext())
+  assert.equal(denied.error.code, 'ARTIFACT_PREVIEW_UNSUPPORTED')
+  assert.equal(JSON.stringify(denied).includes('synthetic text'), false)
+  assert.equal((await pdfAccess('saveArtifactAs', pdfReference, fileContext())).data.status, 'saved')
+  assert.equal(hash(await readFile(pdfTarget)), pdf.artifact.sha256)
+  assert.equal((await pdfAccess('copyArtifact', pdfReference, fileContext())).data.name, 'report.pdf')
+  assert.equal(copied.at(-1), pdfBody)
+  assert.equal(host.list(pdf.task).items[0].artifacts[0].availability, 'available')
+
+  // A media-type mismatch is rejected even when the extension looks previewable.
+  const mismatch = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], 'plain text')
+  env.sql(db => db.prepare('UPDATE artifacts SET media_type = ? WHERE id = ?')
+    .run('application/json', mismatch.artifact.artifact_id))
+  assert.equal((await pdfAccess('previewArtifact', { artifact_id: mismatch.artifact.artifact_id }, fileContext())).error.code,
+    'ARTIFACT_PREVIEW_UNSUPPORTED')
+
+  // The JSON content probe fails for a renamed file without exposing its body or marking it unusable.
+  const invalidBody = '{"secret":"ConfidentialBody123"'
+  const invalid = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], invalidBody)
+  await rename(join(env.objectRoot, invalid.artifact.execution_id, 'notes.txt'),
+    join(env.objectRoot, invalid.artifact.execution_id, 'data.json'))
+  env.sql(db => db.prepare('UPDATE artifacts SET name = ?, media_type = ?, object_ref = ? WHERE id = ?').run(
+    'data.json', 'application/json', invalid.artifact.execution_id + '/data.json', invalid.artifact.artifact_id))
+  const invalidAccess = createArtifactAccess({ profile: env.profile, invoke: host.dispatch,
+    chooseDestination: async () => join(env.root, 'invalid-copy.json') })
+  const invalidReference = { artifact_id: invalid.artifact.artifact_id }
+  const invalidPreview = await invalidAccess('previewArtifact', invalidReference, fileContext())
+  assert.equal(invalidPreview.error.code, 'ARTIFACT_PREVIEW_UNSUPPORTED')
+  assert.equal(JSON.stringify(invalidPreview).includes('ConfidentialBody123'), false)
+  assert.equal((await invalidAccess('saveArtifactAs', invalidReference, fileContext())).data.status, 'saved')
+  assert.equal(host.list(invalid.task).items[0].artifacts[0].availability, 'available')
+})
+
+test('preview caps bytes and rendered lines while oversized artifacts remain downloadable', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const previewWith = (artifactId, target) => {
+    const access = createArtifactAccess({ profile: env.profile, invoke: host.dispatch, chooseDestination: async () => target })
+    return { access, reference: { artifact_id: artifactId } }
+  }
+
+  const hugeBody = 'a'.repeat(300_000)
+  const huge = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], hugeBody)
+  const hugeTarget = join(env.root, 'huge-copy.txt')
+  const hugeAccess = previewWith(huge.artifact.artifact_id, hugeTarget)
+  const hugeDenied = await hugeAccess.access('previewArtifact', hugeAccess.reference, fileContext())
+  assert.equal(hugeDenied.error.code, 'ARTIFACT_PREVIEW_TOO_LARGE')
+  assert.equal(JSON.stringify(hugeDenied).includes('aaaaaaaaaa'), false)
+  assert.equal((await hugeAccess.access('saveArtifactAs', hugeAccess.reference, fileContext())).data.status, 'saved')
+  assert.equal(hash(await readFile(hugeTarget)), huge.artifact.sha256)
+  assert.equal(host.list(huge.task).items[0].artifacts[0].availability, 'available')
+
+  const linesBody = 'line\n'.repeat(2000)
+  const lines = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], linesBody)
+  const linesAccess = previewWith(lines.artifact.artifact_id, join(env.root, 'lines-copy.txt'))
+  assert.equal((await linesAccess.access('previewArtifact', linesAccess.reference, fileContext())).error.code,
+    'ARTIFACT_PREVIEW_TOO_LARGE')
+
+  const boundaryBody = Array.from({ length: 2000 }, () => 'x').join('\n')
+  const boundary = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], boundaryBody)
+  const boundaryAccess = previewWith(boundary.artifact.artifact_id, join(env.root, 'boundary-copy.txt'))
+  const boundaryPreview = await boundaryAccess.access('previewArtifact', boundaryAccess.reference, fileContext())
+  assert.equal(boundaryPreview.data.kind, 'text')
+  assert.equal(boundaryPreview.data.text, boundaryBody)
+
+  // Minified JSON stays on one source line but its readable layout exceeds the rendered line cap.
+  const wideJson = JSON.stringify(Object.fromEntries(Array.from({ length: 2000 }, (_, index) => ['k' + index, index])))
+  assert.equal(wideJson.includes('\n'), false)
+  const wide = await deliverManifest(host, env, [{ key: 'data', name: 'data.json', required: true }], wideJson)
+  const wideTarget = join(env.root, 'wide-copy.json')
+  const wideAccess = previewWith(wide.artifact.artifact_id, wideTarget)
+  assert.equal((await wideAccess.access('previewArtifact', wideAccess.reference, fileContext())).error.code,
+    'ARTIFACT_PREVIEW_TOO_LARGE')
+  assert.equal((await wideAccess.access('saveArtifactAs', wideAccess.reference, fileContext())).data.status, 'saved')
+  assert.equal(hash(await readFile(wideTarget)), wide.artifact.sha256)
+})
+
+test('preview tickets stay single-use and independent from download and copy tickets', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const text = '预览与下载独立'
+  const task = await host.complete(text)
+  host.delivery.finishPending()
+  const [artifact] = host.list(task).items[0].artifacts
+  const input = { artifact_id: artifact.artifact_id, action: 'preview', window_id: randomUUID() }
+  const previewTicket = host.tickets.issue(host.session, input)
+  for (const action of ['copy', 'save_as']) {
+    assert.throws(() => host.tickets.consume(host.session, { ...input, action, ticket: previewTicket.ticket }),
+      { code: 'ARTIFACT_TICKET_INVALID' })
+  }
+  assert.equal(host.tickets.consume(host.session, { ...input, ticket: previewTicket.ticket }).kind, 'markdown')
+  assert.throws(() => host.tickets.consume(host.session, { ...input, ticket: previewTicket.ticket }),
+    { code: 'ARTIFACT_TICKET_INVALID' })
+
+  const saveInput = { ...input, action: 'save_as' }
+  const saveTicket = host.tickets.issue(host.session, saveInput)
+  assert.throws(() => host.tickets.consume(host.session, { ...saveInput, action: 'preview', ticket: saveTicket.ticket }),
+    { code: 'ARTIFACT_TICKET_INVALID' })
+  assert.equal(host.tickets.consume(host.session, { ...saveInput, ticket: saveTicket.ticket }).text, text)
+
+  const copyInput = { ...input, action: 'copy' }
+  const copyTicket = host.tickets.issue(host.session, copyInput)
+  assert.equal(host.tickets.consume(host.session, { ...copyInput, ticket: copyTicket.ticket }).text, text)
+
+  const nextPreview = host.tickets.issue(host.session, input)
+  assert.throws(() => host.tickets.consume({ ...host.session, actorId: randomUUID() },
+    { ...input, ticket: nextPreview.ticket }), { code: 'ARTIFACT_TICKET_INVALID' })
+  assert.equal(host.tickets.consume(host.session, { ...input, ticket: nextPreview.ticket }).kind, 'markdown')
+  assert.deepEqual(host.list(task).items[0].artifacts[0].availability, 'available')
+})
+
+test('path-escaping object references are rejected and never expose stored bytes', async t => {  const env = await setup(t)
   const host = env.open()
   const task = await host.complete('# 安全内容\n')
   host.delivery.finishPending()

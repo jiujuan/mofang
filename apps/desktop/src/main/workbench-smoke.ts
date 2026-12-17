@@ -363,6 +363,12 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   await click(task)
   await waitFor(text('成果已通过核验') + " && !!document.querySelector('[data-artifact-sha]')", 'offline history and delivery evidence')
   await clickText('预览')
-  await waitFor(`document.querySelector('dialog pre')?.textContent === '# Mofang 成果 🧪'`, 'offline result preview')
+  await waitFor(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    if (!dialog) return false
+    const content = dialog.textContent ?? ''
+    return content.includes('Mofang 成果 🧪') && content.includes('Markdown 文档') && content.includes('已核验') &&
+      !!dialog.querySelector('[data-preview-kind="markdown"]')
+  })()`, 'offline result preview')
   console.log('Mofang workbench restored workspace, default fallback and verified offline preview after restart')
 }

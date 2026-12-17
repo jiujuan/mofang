@@ -303,10 +303,17 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '预览')
     button.focus(); button.click()
   })()`)
-  await ui.waitFor(`document.querySelector('dialog pre')?.textContent === ${JSON.stringify(smokeMarkdown)}`, 'second turn artifact preview')
-  assert.equal(await ui.evaluate("!!document.querySelector('dialog pre img, dialog pre script, dialog pre a') || !!window.smokeExecuted"), false)
+  await ui.waitFor(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    if (!dialog) return false
+    const content = dialog.textContent ?? ''
+    return content.includes('回环交付') && content.includes('Markdown 文档') && content.includes('已核验') &&
+      content.includes('[图片：本地]') && content.includes('链接') &&
+      !!dialog.querySelector('[data-preview-kind="markdown"]')
+  })()`, 'second turn artifact preview')
+  assert.equal(await ui.evaluate("!!document.querySelector('dialog[open] img, dialog[open] script, dialog[open] a, dialog[open] iframe') || !!window.smokeExecuted"), false)
   await ui.key('Escape', 27)
-  await ui.waitFor("!document.querySelector('dialog pre')", 'closed second turn preview')
+  await ui.waitFor("!document.querySelector('dialog[open]')", 'closed second turn preview')
   await ui.evaluate(`(() => {
     const turn = document.querySelector('[data-delivery-turn="2"]')
     const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '核验来源')

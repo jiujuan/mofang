@@ -198,16 +198,32 @@ test('public file access accepts only opaque references and omits ticket, paths,
   }
   assert.equal(api.artifactReferenceSchema.safeParse({ artifact_id: '/host/file.md' }).success, false)
   assert.equal(api.artifactReferenceSchema.safeParse({ artifact_id: 'file-1', ...privateFields }).success, false)
-  assert.deepEqual(api.artifactPreviewSchema.parse({
-    name: 'result.md', size_bytes: 3, text: 'abc', ...privateFields,
-  }), { name: 'result.md', size_bytes: 3, text: 'abc' })
+  const previewLimits = { max_bytes: 262144, max_lines: 2000 }
+  const preview = { name: 'result.md', size_bytes: 3, kind: 'markdown', text: 'abc', limits: previewLimits }
+  assert.deepEqual(api.artifactPreviewSchema.parse({ ...preview, ...privateFields }), preview)
+  for (const kind of ['markdown', 'text', 'json', 'csv', 'tsv']) {
+    assert.equal(api.artifactPreviewSchema.safeParse({ ...preview, kind }).success, true)
+  }
+  for (const bad of [
+    { kind: 'html' }, { limits: { max_bytes: 0, max_lines: 2000 } }, { limits: { max_bytes: 262144 } }, { kind: undefined },
+  ]) assert.equal(api.artifactPreviewSchema.safeParse({ ...preview, ...bad }).success, false)
+  assert.equal(api.artifactPreviewKindFor('notes.csv', 'text/csv'), 'csv')
+  assert.equal(api.artifactPreviewKindFor('notes.TSV', 'text/tab-separated-values'), 'tsv')
+  assert.equal(api.artifactPreviewKindFor('result.json', 'application/json'), 'json')
+  assert.equal(api.artifactPreviewKindFor('result.json', 'text/plain'), undefined)
+  assert.equal(api.artifactPreviewKindFor('report.pdf', 'application/pdf'), undefined)
+  assert.deepEqual(api.artifactPreviewLimits, { maxBytes: 262144, maxLines: 2000 })
   assert.deepEqual(api.artifactSaveResultSchema.parse({ status: 'cancelled', ...privateFields }), { status: 'cancelled' })
   assert.equal(internal.issueArtifactTicketOperation.input, api.artifactReferenceSchema)
   const request = { artifact_id: 'file-1', window_id: mvp.start.generation, action: 'preview' }
   assert.equal(internal.desktopIssueArtifactTicket.input.safeParse(request).success, true)
+  assert.equal(internal.desktopIssueArtifactTicket.input.safeParse({ ...request, action: 'copy' }).success, true)
+  assert.equal(internal.desktopIssueArtifactTicket.input.safeParse({ ...request, action: 'delete' }).success, false)
   assert.equal(internal.desktopIssueArtifactTicket.input.safeParse({ ...request, path: '/host/file.md' }).success, false)
   assert.equal(internal.desktopConsumeArtifactTicket.input.safeParse({ ...request, ticket: mvp.start.command_id }).success, true)
   assert.equal(internal.desktopConsumeArtifactTicket.input.safeParse({ ...request, ticket: 'file-1' }).success, false)
+  assert.equal(internal.desktopConsumeArtifactTicket.output.parse({ ...preview, ...privateFields }).kind, 'markdown')
+  assert.equal(internal.desktopConsumeArtifactTicket.output.parse({ name: 'result.md', size_bytes: 3, text: 'abc' }).text, 'abc')
   assert.equal(api.artifactReferenceSchema.safeParse(request).success, false)
 })
 
