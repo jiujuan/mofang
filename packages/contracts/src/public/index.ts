@@ -76,6 +76,7 @@ export {
   type ReviewConclusion, type ReviewRecord,
 } from './reviews.js'
 export {
-  artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema,
-  type ArtifactPreview, type ArtifactReference, type ArtifactSaveResult,
+  artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, artifactPreviewKindSchema,
+  artifactPreviewLimitSchema, artifactPreviewKindFor, artifactPreviewLimits, artifactPreviewKinds,
+  type ArtifactPreview, type ArtifactPreviewKind, type ArtifactReference, type ArtifactSaveResult,
 } from './artifact-access.js'

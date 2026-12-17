@@ -11,8 +11,12 @@ export const issueArtifactTicketOperation = {
   error: apiErrorSchema,
 } as const satisfies Operation
 
+// Downloads and copy read the raw UTF-8 text; previews carry the bounded, typed view.
+const artifactContentSchema = artifactPreviewSchema.pick({ name: true, size_bytes: true, text: true })
+export const desktopArtifactBodySchema = z.union([artifactPreviewSchema, artifactContentSchema])
+
 const desktopArtifactRequest = artifactReferenceSchema.extend({
-  action: z.enum(['preview', 'save_as']),
+  action: z.enum(['preview', 'copy', 'save_as']),
   window_id: z.uuid(),
 })
 
@@ -21,6 +25,6 @@ export const desktopIssueArtifactTicket = { ...issueArtifactTicketOperation, inp
 export const desktopConsumeArtifactTicket = {
   name: 'artifacts.consumeTicket', kind: 'query', idempotency: 'none',
   input: desktopArtifactRequest.extend({ ticket: z.uuid() }),
-  output: artifactPreviewSchema,
+  output: desktopArtifactBodySchema,
   error: apiErrorSchema,
 } as const satisfies Operation

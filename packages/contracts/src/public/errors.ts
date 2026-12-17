@@ -46,6 +46,8 @@ const operationMessages = {
   PLATFORM_TIMEOUT: '本机平台响应超时。',
   ARTIFACT_UNAVAILABLE: '成果文件不可用或未通过完整性核验。',
   ARTIFACT_TICKET_INVALID: '本次文件读取已失效，请重新打开或另存。',
+  ARTIFACT_PREVIEW_UNSUPPORTED: '该成果类型不支持在线预览，请使用另存下载。',
+  ARTIFACT_PREVIEW_TOO_LARGE: '成果超出在线预览大小或行数上限，请使用另存下载。',
   ARTIFACT_SAVE_FAILED: '无法写入所选位置，请选择其他位置后重试。',
   ARTIFACT_COPY_FAILED: '无法将成果复制到剪贴板，请重试。',
   RETRY_NOT_ALLOWED: '当前交付状态不允许重传，或原执行尚未确认结束。',
