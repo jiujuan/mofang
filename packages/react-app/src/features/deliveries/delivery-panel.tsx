@@ -1,7 +1,7 @@
 // Right-panel delivery list: per-turn manifests, safe preview/download actions, provenance verification and retry.
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Copy, Download, FileText, RotateCw, ShieldCheck } from 'lucide-react'
+import { ChevronRight, Copy, Download, FileText, RotateCw, ShieldCheck } from 'lucide-react'
 import type { HostFiles, PlatformClient } from '@mofang/client'
 import { apiErrorSchema } from '@mofang/contracts/public'
 import type {
@@ -11,12 +11,24 @@ import { describeCommandError } from '../../lib/command-error.js'
 import { invalidateTaskViews } from '../../lib/task-cache.js'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
-import { deliveryAttemptLabel, deliveryAttempts, turnStatusLabel } from '../task-detail/task-progress.js'
+import { StatusLabel } from '../task-detail/status-label.js'
+import { deliveryAttemptLabel, deliveryAttempts, turnStatusLabel, turnStatusTone } from '../task-detail/task-progress.js'
+import type { TaskStatusTone } from '../task-detail/task-progress.js'
 import { useTaskDeliveries } from './use-task-document.js'
 
 const deliveryStatus: Record<DeliveryList['items'][number]['status'], string> = {
   pending: '等待执行', checking: '正在核验', missing: '缺少成果', invalid: '成果未通过核验',
   transferring: '正在交付', transfer_failed: '交付失败', verified: '已核验',
+}
+const deliveryStatusTone: Record<DeliveryList['items'][number]['status'], TaskStatusTone> = {
+  pending: 'running', checking: 'running', missing: 'danger', invalid: 'danger',
+  transferring: 'running', transfer_failed: 'danger', verified: 'success',
+}
+function attemptStatus(status: DeliveryTurn['task_result'], executionState: DeliveryTurn['execution_state']) {
+  return {
+    label: turnStatusLabel({ status, execution_state: executionState }),
+    tone: turnStatusTone({ status, execution_state: executionState }),
+  }
 }
 const failurePhaseLabel = { preparation: '准备', execution: '执行', delivery: '交付' } as const
 type FileAction = 'preview' | 'copy' | 'save' | 'provenance'
@@ -121,7 +133,8 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
         <p className="flex flex-wrap items-center gap-1.5">
           <span className="font-semibold">{item.key}</span>
           <span className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium">{item.required ? '必交' : '可选'}</span>
-          <span className="text-muted-foreground">{deliveryStatus[item.status]}{item.reason_code && ' · ' + item.reason_code}</span>
+          <StatusLabel label={deliveryStatus[item.status]} tone={deliveryStatusTone[item.status]} className="text-muted-foreground" />
+          {item.reason_code && <span className="text-muted-foreground"> · {item.reason_code}</span>}
         </p>
         {item.artifacts.map(artifact => (
           <div key={artifact.artifact_id} className="space-y-2 border-t border-border pt-2">
@@ -171,31 +184,39 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
       {query.isError && <div><p role="alert">无法读取交付清单。{error.success && ' 诊断编号 ' + error.data.diagnostic_id}</p>
         <Button type="button" className="mt-1 px-2 py-1 text-xs" onClick={() => void query.refetch()}>刷新交付清单</Button></div>}
       {!revoked && turns.map(turn => (
-        <section key={turn.turn_id} data-delivery-turn={turn.turn_no} aria-label={`第 ${turn.turn_no} 轮交付物`}
-          className="space-y-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
-          <h4 className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-            <span>第 {turn.turn_no} 轮</span>
-            <span className="text-muted-foreground">{turnStatusLabel({ status: turn.task_result, execution_state: turn.execution_state })}</span>
-          </h4>
-          {deliveryAttempts(turn).map(attempt => (
-            <section key={attempt.execution_id} data-delivery-attempt={attempt.attempt_no}
-              data-execution-id={attempt.execution_id} aria-label={`第 ${turn.turn_no} 轮第 ${attempt.attempt_no} 次尝试交付物`}
-              className="space-y-2 border-t border-border pt-2">
-              <h5 className="flex flex-wrap items-center justify-between gap-2 font-medium">
-                <span>{deliveryAttemptLabel(attempt, attempt.execution_id === turn.execution_id)}</span>
-                <span className="text-muted-foreground">{turnStatusLabel({ status: attempt.task_result, execution_state: attempt.execution_state })}</span>
-              </h5>
-              {attempt.failure_phase && <p className="text-muted-foreground">失败阶段：{failurePhaseLabel[attempt.failure_phase]}</p>}
-              {attempt.items.length > 0
-                ? attempt.items.map(item => renderItem(attempt.execution_id, item, turn.turn_id))
-                : <p className="text-muted-foreground">本次尝试暂无交付项。</p>}
-            </section>
-          ))}
-        </section>
+        <details key={turn.turn_id} data-delivery-turn={turn.turn_no} aria-label={`第 ${turn.turn_no} 轮交付物`}
+          className="group border-t border-border pt-2 first:border-t-0 first:pt-0">
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-semibold focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+            <span className="inline-flex items-center gap-1.5">
+              <ChevronRight size={14} aria-hidden className="shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+              第 {turn.turn_no} 轮
+            </span>
+            <StatusLabel {...attemptStatus(turn.task_result, turn.execution_state)} className="text-muted-foreground" />
+          </summary>
+          <div className="mt-2 space-y-2">
+            {deliveryAttempts(turn).map(attempt => (
+              <section key={attempt.execution_id} data-delivery-attempt={attempt.attempt_no}
+                data-execution-id={attempt.execution_id} aria-label={`第 ${turn.turn_no} 轮第 ${attempt.attempt_no} 次尝试交付物`}
+                className="space-y-2 border-t border-border pt-2">
+                <h5 className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                  <span>{deliveryAttemptLabel(attempt, attempt.execution_id === turn.execution_id)}</span>
+                  <StatusLabel {...attemptStatus(attempt.task_result, attempt.execution_state)} className="text-muted-foreground" />
+                </h5>
+                {attempt.failure_phase && <p className="text-muted-foreground">失败阶段：{failurePhaseLabel[attempt.failure_phase]}</p>}
+                {attempt.items.length > 0
+                  ? attempt.items.map(item => renderItem(attempt.execution_id, item, turn.turn_id))
+                  : <p className="text-muted-foreground">本次尝试暂无交付项。</p>}
+              </section>
+            ))}
+          </div>
+        </details>
       ))}
       {!revoked && !turns.length && query.data?.items.map(item => (
         <div key={item.item_id} className="space-y-2">
-          <p className="text-muted-foreground">{deliveryStatus[item.status]}{item.reason_code && ' · ' + item.reason_code}</p>
+          <p className="text-muted-foreground">
+            <StatusLabel label={deliveryStatus[item.status]} tone={deliveryStatusTone[item.status]} />
+            {item.reason_code && ' · ' + item.reason_code}
+          </p>
           {item.artifacts.map(artifact => (
             <div key={artifact.artifact_id} className="space-y-2 border-t border-border pt-2">
               <p className="font-semibold">{artifact.name}</p>

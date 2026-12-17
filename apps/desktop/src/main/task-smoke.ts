@@ -102,6 +102,16 @@ async function newTask(ui: Ui) {
   await ui.waitFor("document.querySelector('#task-draft') && !document.querySelector('[data-open-task]')", 'new task composer')
 }
 
+// Timeline and delivery turns start collapsed; open the requested turn before checking its rendered content.
+async function openTurn(ui: Ui, attribute: string, turnNo: number) {
+  await ui.waitFor(`(() => {
+    const turn = document.querySelector('[${attribute}="${turnNo}"]')
+    if (!turn) return false
+    if (!turn.open) turn.querySelector('summary').click()
+    return turn.open
+  })()`, 'expanded ' + attribute + ' ' + turnNo)
+}
+
 export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnType<typeof taskSmokeFixture>, gateway: Awaited<ReturnType<typeof startTaskSmokeGateway>>) {
   const ui = renderer(window)
   await ui.waitFor(ui.ready, 'task workbench')
@@ -157,6 +167,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   fixture.disconnectNextEventRead()
   await ui.waitFor(ui.text('进度连接中断'), 'event disconnect')
   gateway.finish()
+  await openTurn(ui, 'data-turn-timeline', 1)
   await ui.waitFor(ui.text('成果已通过核验'), 'event reconnect and first delivery')
   await ui.click(`[data-workspace-id="${customSpace}"]`)
   await openTask(ui, goals.other, '已交付')
@@ -224,6 +235,9 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   }
   assert.deepEqual(gateway.requests, [routes[0], routes[1], routes[0], routes[0], routes[0], routes[0], routes[1]])
   await openTask(ui, goals.other, '已交付')
+  assert.equal(await ui.evaluate(`!document.querySelector('[aria-labelledby="task-timeline"] > p[role="status"] > span.text-emerald-600')`), true)
+  assert.equal(await ui.evaluate(`document.querySelector('[data-turn-timeline="1"]')?.open`), false)
+  await openTurn(ui, 'data-turn-timeline', 1)
   await ui.waitFor(ui.text('成果已通过核验'), 'authorized timeline')
   fixture.denyTaskReads(true)
   await ui.waitFor(ui.text('无法访问此操作') + " && !document.querySelector('[data-open-task], [data-artifact-sha]')", 'revoked task hidden')
@@ -231,6 +245,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(ui.text('无法访问此操作') + " && !document.querySelector('[data-open-task], [data-artifact-sha]')", 'unauthorized retry')
   fixture.denyTaskReads(false)
   await ui.clickText('重新读取')
+  await openTurn(ui, 'data-turn-timeline', 1)
   await ui.waitFor(ui.text('成果已通过核验') + " && !!document.querySelector('[data-artifact-sha]')", 'authorized retry')
 
   const continueInput = '#task-continue'
@@ -240,6 +255,13 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   const deliveredTurns = (count: number, turnNo: number, expected: 'delivered' | 'pending') =>
     `document.querySelectorAll('[data-turn-no]').length === ${count} && document.querySelector('[data-turn-no="${turnNo}"]')?.getAttribute('data-turn-status') === '${expected}'`
   await ui.waitFor("document.querySelector('[data-turn-no=\"1\"]') && document.querySelector('[data-delivery-turn=\"1\"]') && document.querySelector('[data-delivery-item=\"result\"]')", 'per-turn conversation and delivery')
+  assert.equal(await ui.evaluate(`document.querySelector('[data-delivery-turn="1"]')?.open`), false)
+  await openTurn(ui, 'data-delivery-turn', 1)
+  assert.equal(await ui.evaluate(`(() => {
+    const status = [...document.querySelectorAll('[data-delivery-turn="1"] summary span')]
+      .find(item => item.textContent.trim() === '已交付')
+    return !!status?.querySelector('svg') && status.classList.contains('text-emerald-600')
+  })()`), true)
   await ui.clickText('核验来源')
   await ui.waitFor("document.querySelector('#artifact-provenance-title')?.textContent.includes('result.md')", 'first turn provenance modal')
   const firstProvenance = await ui.evaluate<{ turn: boolean; inputRefs: string }>(`(() => {
@@ -275,6 +297,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(continueInput)}).value`), '')
   await ui.waitFor(`document.querySelector('[data-turn-no="2"]')?.textContent.includes(${JSON.stringify(followUps.attached)})`, 'second turn user message')
   await ui.waitFor("document.querySelectorAll('[data-delivery-turn]').length === 2 && document.querySelectorAll('[data-artifact-sha]').length === 2", 'per-turn deliveries after continuation')
+  await openTurn(ui, 'data-delivery-turn', 2)
   await ui.evaluate(`(() => {
     const turn = document.querySelector('[data-delivery-turn="2"]')
     const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '预览')
@@ -338,10 +361,12 @@ export async function checkTaskWorkbenchRestart(window: BrowserWindow) {
   const ui = renderer(window)
   await ui.waitFor(ui.ready, 'restarted task workbench')
   await openTask(ui, goals.other, '已交付')
+  await openTurn(ui, 'data-turn-timeline', 1)
   await ui.waitFor(ui.text('成果已通过核验'), 'reopened timeline')
   await ui.waitFor("document.querySelectorAll('[data-turn-no]').length === 3 && document.querySelector('[data-turn-no=\"2\"]')?.textContent.includes(" + JSON.stringify(followUps.attached) + ") && document.querySelector('[data-turn-no=\"3\"]')?.textContent.includes(" + JSON.stringify(followUps.gated) + ")", 'restored multi-turn conversation')
   await ui.waitFor("document.querySelectorAll('[data-delivery-turn]').length === 3 && document.querySelectorAll('[data-artifact-sha]').length === 3", 'restored per-turn deliveries')
   await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.getAttribute('data-turn-count') === '3'", 'restored turn count')
+  await openTurn(ui, 'data-delivery-turn', 3)
   await ui.evaluate(`(() => {
     const turn = document.querySelector('[data-delivery-turn="3"]')
     const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '预览')
