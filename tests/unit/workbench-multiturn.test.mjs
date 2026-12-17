@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   assistantContent, commandForExecution, continuationGate, deliveryAttemptLabel, deliveryAttempts, isActiveExecutionState,
-  mergeTurnProgress, progressTitle, retryAttemptLabel, retryGate, summarizeTurns, turnStatusLabel, turnStatusTone,
+  mergeTurnProgress, progressTitle, retryAttemptLabel, retryGate, stopActionGate, summarizeTurns,
+  turnStatusLabel, turnStatusTone,
 } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
 import { createRetryFlow } from '../../packages/react-app/dist/features/task-detail/retry-flow.js'
 import {
@@ -421,4 +422,16 @@ test('attachment errors are classified and same-name or oversized batches stay r
   assert.equal(isInputExpired(first, Date.parse('2026-12-17T00:00:00Z')), true)
   assert.equal(isInputExpired(first, Date.parse('2026-12-15T00:00:00Z')), false)
   assert.match(describeInputRef(first), /text\/plain · 12 B · 有效至/)
+})
+
+test('the composer exposes stop only for executions the host marks cancellable', () => {
+  const running = { allowed_actions: ['cancel'], execution_state: 'Running', task_result: 'pending' }
+  assert.deepEqual(stopActionGate(running), { allowed: true })
+  assert.equal(continuationGate(running).canSend, false)
+  assert.match(continuationGate(running).reason, /尚未结束/)
+  const settled = { allowed_actions: [], execution_state: 'Succeeded', task_result: 'delivered' }
+  assert.equal(stopActionGate(settled).allowed, false)
+  assert.match(stopActionGate(settled).reason, /没有可以停止/)
+  const uncertain = { allowed_actions: ['inspect', 'review'], execution_state: 'Unknown', task_result: 'pending' }
+  assert.equal(stopActionGate(uncertain).allowed, false)
 })

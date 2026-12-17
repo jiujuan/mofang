@@ -8,17 +8,19 @@ import { Composer } from '../../ui/composer.js'
 import { AttachmentList } from '../task-create/attachment-list.js'
 import { emptyContinueDraft, prepareContinuation, shouldSendOnEnter } from '../task-create/task-intent.js'
 import { useAttachmentField } from '../task-create/use-attachment-field.js'
-import { continuationGate } from './task-progress.js'
+import { continuationGate, stopActionGate } from './task-progress.js'
 import type { ContinueSubmission } from './use-continue-submission.js'
+import type { TaskCommands } from './use-task-commands.js'
 
 interface TaskContinueComposerProps {
   files: HostFiles
   workspaceId: string
   task: TaskView
   continueSubmission: ContinueSubmission
+  commands: TaskCommands
 }
 
-export function TaskContinueComposer({ files, workspaceId, task, continueSubmission }: TaskContinueComposerProps) {
+export function TaskContinueComposer({ files, workspaceId, task, continueSubmission, commands }: TaskContinueComposerProps) {
   const continueInput = useRef<HTMLTextAreaElement>(null)
   const taskId = task.task_id
   const draft = continueSubmission.drafts[taskId] ?? emptyContinueDraft
@@ -27,13 +29,22 @@ export function TaskContinueComposer({ files, workspaceId, task, continueSubmiss
     continueSubmission.edit(taskId, { inputRefs: refs })
   })
   const gate = continuationGate(task)
+  const stopGate = stopActionGate(task)
+  const command = commands.states[taskId]
+  const stop = stopGate.allowed ? {
+    ...(command?.pending ? { label: '核对停止请求' } : {}),
+    busy: !!command?.busy,
+    onStop: () => { commands.run(task, command?.pending ? 'reconcile' : 'stop') },
+  } : undefined
   const prepared = prepareContinuation(task, draft)
   const sending = submission?.state === 'sending'
   const uncertain = submission?.state === 'uncertain'
   const uploading = attachments.uploading
   const canSend = gate.canSend && !!prepared.input && !sending && !uncertain && !uploading
   const gateReason = gate.canSend ? undefined : gate.reason
-  const hint = gateReason ?? (draft.message.trim() ? ('reason' in prepared ? prepared.reason : undefined) : undefined)
+  const hint = command?.message ??
+    (stop ? 'AI 正在回答，可点击停止生成中断本轮；停止请求需等待事件确认。' : gateReason) ??
+    (draft.message.trim() ? ('reason' in prepared ? prepared.reason : undefined) : undefined)
 
   // Wrapper keeps the layout slot non-shrinking and preserves the continuation markers used by the UI tests.
   return (
@@ -43,10 +54,11 @@ export function TaskContinueComposer({ files, workspaceId, task, continueSubmiss
         ariaLabel="续聊输入区"
         inputRef={continueInput}
         value={draft.message}
-        placeholder="继续向助手提问或补充需求..."
+        placeholder={stop ? 'AI 正在回答，点击停止生成可中断本轮。' : '继续向助手提问或补充需求...'}
         describedBy="task-continue-hint"
         canSubmit={canSend}
         sending={sending}
+        stop={stop}
         onValueChange={message => continueSubmission.edit(taskId, { message })}
         onSubmit={() => continueSubmission.submit(task)}
         onKeyDown={event => {
@@ -60,7 +72,7 @@ export function TaskContinueComposer({ files, workspaceId, task, continueSubmiss
               type="button"
               aria-label="添加续聊附件"
               title={uploading ? '正在上传附件…' : '添加受控资料（csv、tsv、txt、md、json、pdf）'}
-              disabled={!gate.canSend || uploading || sending || uncertain}
+              disabled={!gate.canSend || !!stop || uploading || sending || uncertain}
               onClick={() => void attachments.choose()}
               className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-foreground/70 hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
             >

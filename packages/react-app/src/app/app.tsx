@@ -178,6 +178,7 @@ function Workbench({ client, files }: AppProps) {
                 workspaceId={workspaceId}
                 task={task}
                 continueSubmission={continueSubmission}
+                commands={commands}
               />
             )
           : (

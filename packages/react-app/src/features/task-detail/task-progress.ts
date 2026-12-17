@@ -104,6 +104,13 @@ export function retryGate({ task, turn, revoked }: {
   return { allowed: false, blocker: 'not_retryable', reason: '当前状态不可重试。' }
 }
 
+// The host marks cancellable executions through allowed_actions; the composer mirrors that decision.
+export function stopActionGate(task: Pick<TaskView, 'allowed_actions'>):
+  { allowed: true } | { allowed: false; reason: string } {
+  if (task.allowed_actions.includes('cancel')) return { allowed: true }
+  return { allowed: false, reason: '当前没有可以停止的执行。' }
+}
+
 export function retryAttemptLabel(attemptNo: number | undefined, executionId: string) {
   return `重试 · 第 ${attemptNo ?? 1} 次尝试 · 执行 ${executionId}`
 }
