@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { PlatformClient } from '@mofang/client'
-import { apiErrorSchema } from '@mofang/contracts/public'
 import type { SubmitTaskInput } from '@mofang/contracts/public'
+import { describeCommandError } from '../../lib/command-error.js'
 import { clearRejectedModel, clearSentDraft, emptyDraft } from './task-intent.js'
 import type { TaskDraft } from './task-intent.js'
 
@@ -47,16 +47,16 @@ export function useTaskSubmission(client: PlatformClient, onAccepted: (workspace
       update(undefined)
       onAccepted(workspace, task, intent.navigation)
     } catch (error) {
-      const parsed = apiErrorSchema.safeParse(error)
-      const message = parsed.success ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id : '本机平台连接中断。'
-      if (checking || !parsed.success || parsed.data.next_action === 'lookup_request') {
-        update({ state: 'uncertain', intent, message })
+      const failure = describeCommandError(error, { checking })
+      if (failure.uncertain) {
+        update({ state: 'uncertain', intent, message: failure.message })
       } else {
-        update({ state: 'error', message: '任务未受理。' + message })
-        if (['VERSION_CHANGED', 'INVALID_MODEL_BINDING'].includes(parsed.data.code)) {
+        update({ state: 'error', message: '任务未受理。' + failure.message })
+        const code = failure.error?.code
+        if (code && ['VERSION_CHANGED', 'INVALID_MODEL_BINDING'].includes(code)) {
           setDrafts(current => ({ ...current, [workspace]: clearRejectedModel(current[workspace] ?? emptyDraft, intent.input) }))
         }
-        if (['VERSION_CHANGED', 'INVALID_MODEL_BINDING', 'MODEL_ACCESS_RESTRICTED'].includes(parsed.data.code)) refreshCatalog()
+        if (code && ['VERSION_CHANGED', 'INVALID_MODEL_BINDING', 'MODEL_ACCESS_RESTRICTED'].includes(code)) refreshCatalog()
       }
     } finally {
       inFlight.current.delete(workspace)

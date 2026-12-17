@@ -2,9 +2,10 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
-import { apiErrorSchema } from '@mofang/contracts/public'
 import type { TaskView } from '@mofang/contracts/public'
-import { contextKey, deliveryKey, taskKey, taskListKey, timelineKey } from './use-tasks.js'
+import { describeCommandError } from '../../lib/command-error.js'
+import { invalidateTaskViews } from '../../lib/task-cache.js'
+import { taskKey } from './use-tasks.js'
 import { newestSnapshot } from './task-progress.js'
 
 // Command feedback keeps its execution id so a stop result from an old turn never surfaces on a newer turn.
@@ -49,17 +50,12 @@ export function useTaskCommands(client: PlatformClient) {
       }
       update({})
     } catch (error) {
-      const parsed = apiErrorSchema.safeParse(error)
-      const message = parsed.success ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id : '本机平台连接中断。'
-      const uncertain = action !== 'inspect' && (checking || !parsed.success || parsed.data.next_action === 'lookup_request')
-      update(uncertain ? { pending: intent, message: '停止请求待核对。' + message } : { message })
+      const failure = describeCommandError(error, { checking })
+      const uncertain = action !== 'inspect' && failure.uncertain
+      update(uncertain ? { pending: intent, message: '停止请求待核对。' + failure.message } : { message: failure.message })
     } finally {
       running.current.delete(id)
-      void cache.invalidateQueries({ queryKey: taskKey(id) })
-      void cache.invalidateQueries({ queryKey: taskListKey(task.workspace_id) })
-      void cache.invalidateQueries({ queryKey: deliveryKey(id) })
-      void cache.invalidateQueries({ queryKey: timelineKey(id) })
-      void cache.invalidateQueries({ queryKey: contextKey(id) })
+      void invalidateTaskViews(cache, { taskId: id, workspaceId: task.workspace_id })
     }
   }
 

@@ -7,10 +7,11 @@ import { apiErrorSchema } from '@mofang/contracts/public'
 import type {
   ArtifactPreview, ArtifactProvenance, DeliveryList, DeliveryTurn, TaskView,
 } from '@mofang/contracts/public'
+import { describeCommandError } from '../../lib/command-error.js'
+import { invalidateTaskViews } from '../../lib/task-cache.js'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
 import { deliveryAttemptLabel, deliveryAttempts, turnStatusLabel } from '../task-detail/task-progress.js'
-import { contextKey, deliveryKey, recentTasksKey, taskKey, taskListKey, timelineKey } from '../task-detail/use-tasks.js'
 import { useTaskDeliveries } from './use-task-document.js'
 
 const deliveryStatus: Record<DeliveryList['items'][number]['status'], string> = {
@@ -55,11 +56,11 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
         setFeedback({ message: { saved: '成果已另存。', cancelled: '已取消另存。', started: '已开始保存成果。' }[saved.status] })
       }
     } catch (cause) {
-      const parsed = apiErrorSchema.safeParse(cause)
-      const reason = parsed.success ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id : '无法连接本机平台。'
+      const failure = describeCommandError(cause, { fallback: '无法连接本机平台。' })
       const title = { preview: '预览失败。', copy: '复制失败。', save: '另存失败。', provenance: '来源核验失败。' }[action]
-      setFeedback({ message: title + reason, error: true })
-      if (parsed.success && ['ARTIFACT_UNAVAILABLE', 'ACCESS_DENIED', 'RESOURCE_NOT_FOUND', 'SESSION_EXPIRED'].includes(parsed.data.code)) {
+      setFeedback({ message: title + failure.message, error: true })
+      const code = failure.error?.code
+      if (code && ['ARTIFACT_UNAVAILABLE', 'ACCESS_DENIED', 'RESOURCE_NOT_FOUND', 'SESSION_EXPIRED'].includes(code)) {
         if (action !== 'provenance') setPreview(undefined)
         void query.refetch()
       }
@@ -89,26 +90,19 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
       })
       setFeedback({ message: `重新交付已提交（${attempt.status}）。` })
       await query.refetch()
-      void cache.invalidateQueries({ queryKey: taskKey(task.task_id) })
-      void cache.invalidateQueries({ queryKey: taskListKey(task.workspace_id) })
-      void cache.invalidateQueries({ queryKey: recentTasksKey })
-      void cache.invalidateQueries({ queryKey: deliveryKey(task.task_id) })
-      void cache.invalidateQueries({ queryKey: timelineKey(task.task_id) })
-      void cache.invalidateQueries({ queryKey: contextKey(task.task_id) })
+      void invalidateTaskViews(cache, { taskId: task.task_id, workspaceId: task.workspace_id })
     } catch (cause) {
-      const parsed = apiErrorSchema.safeParse(cause)
-      const reason = parsed.success ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id : '无法连接本机平台。'
-      const uncertain = !parsed.success || parsed.data.next_action === 'lookup_request'
-      if (uncertain) {
+      const failure = describeCommandError(cause, { fallback: '无法连接本机平台。' })
+      if (failure.uncertain) {
         setPendingRetries(current => ({ ...current, [key]: intent }))
-        setFeedback({ message: '重新交付待核对，可重试原请求。' + reason, error: true })
+        setFeedback({ message: '重新交付待核对，可重试原请求。' + failure.message, error: true })
       } else {
         setPendingRetries(current => {
           const next = { ...current }
           delete next[key]
           return next
         })
-        setFeedback({ message: '重新交付未受理。' + reason, error: true })
+        setFeedback({ message: '重新交付未受理。' + failure.message, error: true })
         void query.refetch()
       }
     } finally {

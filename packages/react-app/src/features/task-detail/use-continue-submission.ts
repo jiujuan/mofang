@@ -1,8 +1,8 @@
 // Continuation submission hook: per-task drafts, idempotent tasks.continue calls and lost-reply reconciliation.
 import { useRef, useState } from 'react'
 import type { PlatformClient } from '@mofang/client'
-import { apiErrorSchema } from '@mofang/contracts/public'
 import type { ContinueTaskInput, TaskView } from '@mofang/contracts/public'
+import { describeCommandError } from '../../lib/command-error.js'
 import { clearSentContinueDraft, emptyContinueDraft, prepareContinuation } from '../task-create/task-intent.js'
 import type { ContinueDraft } from '../task-create/task-intent.js'
 
@@ -54,12 +54,11 @@ export function useContinueSubmission(client: PlatformClient, onAccepted: (taskI
       update(undefined)
       onAccepted(acceptedTaskId)
     } catch (error) {
-      const parsed = apiErrorSchema.safeParse(error)
-      const message = parsed.success ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id : '本机平台连接中断。'
-      if (checking || !parsed.success || parsed.data.next_action === 'lookup_request') {
-        update({ state: 'uncertain', intent, message })
+      const failure = describeCommandError(error, { checking })
+      if (failure.uncertain) {
+        update({ state: 'uncertain', intent, message: failure.message })
       } else {
-        update({ state: 'error', message: '续聊未受理。' + message })
+        update({ state: 'error', message: '续聊未受理。' + failure.message })
       }
     } finally {
       inFlight.current.delete(taskId)

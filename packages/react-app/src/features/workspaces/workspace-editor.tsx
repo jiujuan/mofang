@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query'
 import { apiErrorSchema, createWorkspaceOperation, renameWorkspaceOperation } from '@mofang/contracts/public'
 import type { Workspace } from '@mofang/contracts/public'
 import type { PlatformClient } from '@mofang/client'
+import { withDiagnostic } from '../../lib/command-error.js'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
 
@@ -69,7 +70,7 @@ export function WorkspaceEditor({ edit, client, refresh, onClose, onSaved }: Wor
         setConflict(true)
         setNotice('工作空间名称已更新。请刷新后核对当前名称，再保存。')
       } else if (parsed.success && !receiptKey && parsed.data.next_action !== 'lookup_request') {
-        setNotice(`${parsed.data.message} 诊断编号 ${parsed.data.diagnostic_id}`)
+        setNotice(withDiagnostic(parsed.data.message, parsed.data.diagnostic_id))
       } else {
         setReceiptKey(key)
         setNotice('保存结果待确认。请核对原请求。')

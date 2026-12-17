@@ -1,7 +1,7 @@
 // Retry submission flow: confirmation gating, idempotent tasks.retry calls and lost-reply reconciliation.
 import type { PlatformClient } from '@mofang/client'
-import { apiErrorSchema } from '@mofang/contracts/public'
 import type { RetryTaskInput, RetryTaskReceipt, TaskView, TurnTimeline } from '@mofang/contracts/public'
+import { describeCommandError } from '../../lib/command-error.js'
 
 export interface RetryTarget {
   taskId: string
@@ -116,14 +116,11 @@ export function createRetryFlow(
       set(taskId, { state: 'accepted', message: '重试已受理，等待新尝试开始。', turnId: active.target.turnId })
       hooks.onAccepted(taskId, active.target.workspaceId)
     } catch (error) {
-      const parsed = apiErrorSchema.safeParse(error)
-      const message = parsed.success
-        ? parsed.data.message + ' 诊断编号 ' + parsed.data.diagnostic_id
-        : '本机平台连接中断。'
-      if (checking || !parsed.success || parsed.data.next_action === 'lookup_request') {
-        set(taskId, { state: 'uncertain', intent: active, message })
+      const failure = describeCommandError(error, { checking })
+      if (failure.uncertain) {
+        set(taskId, { state: 'uncertain', intent: active, message: failure.message })
       } else {
-        set(taskId, { state: 'error', message: '重试未受理。' + message, turnId: active.target.turnId })
+        set(taskId, { state: 'error', message: '重试未受理。' + failure.message, turnId: active.target.turnId })
       }
     } finally {
       inFlight.delete(taskId)

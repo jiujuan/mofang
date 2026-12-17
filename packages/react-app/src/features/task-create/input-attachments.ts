@@ -1,5 +1,6 @@
 // Controlled attachment helpers: upload error classification, safe merging and expiry/format presentation.
 import { apiErrorSchema, type InputRef } from '@mofang/contracts/public'
+import { withDiagnostic } from '../../lib/command-error.js'
 
 export interface AttachmentProblem {
   code: string
@@ -22,7 +23,7 @@ export function describeInputError(error: unknown): AttachmentProblem {
   const { code, message, diagnostic_id, field_errors: fields } = parsed.data
   const title = inputErrorTitles[code]
   const detail = fields?.length ? '（' + fields.map(item => item.field + '：' + item.code).join('，') + '）' : ''
-  return { code, message: (title ? title + '：' : '') + message + detail + ' 诊断编号 ' + diagnostic_id }
+  return { code, message: withDiagnostic((title ? title + '：' : '') + message + detail, diagnostic_id) }
 }
 
 // Rejects same-name attachments locally and keeps previously accepted references intact when a later one conflicts.

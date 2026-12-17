@@ -3,17 +3,15 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import type { PlatformClient } from '@mofang/client'
 import { apiErrorSchema } from '@mofang/contracts/public'
 import type { SessionFrame, TaskView } from '@mofang/contracts/public'
+import { withDiagnostic } from '../../lib/command-error.js'
+import { invalidateTaskViews, removeTaskViews } from '../../lib/task-cache.js'
 import { mergeEvents, newestSnapshot } from './task-progress.js'
 
 type EventFrame = Extract<SessionFrame, { kind: 'event' }>
-export const taskListKey = (workspace: string | undefined) => ['tasks', 'list', workspace] as const
-export const recentTasksKey = ['tasks', 'recent'] as const
-export const taskKey = (id: string | undefined) => ['tasks', 'detail', id] as const
-export const deliveryKey = (id: string | undefined) => ['deliveries', id] as const
-export const timelineKey = (id: string | undefined) => ['tasks', 'timeline', id] as const
-export const contextKey = (id: string | undefined) => ['tasks', 'context', id] as const
-export const diagnosticKey = (id: string | undefined) => ['runtime', 'diagnostics', id] as const
-const historyKey = (session: string | undefined) => ['sessions', 'history', session] as const
+export {
+  taskListKey, recentTasksKey, taskKey, deliveryKey, timelineKey, contextKey, diagnosticKey, historyKey,
+} from './query-keys.js'
+import { taskListKey, recentTasksKey, taskKey, historyKey } from './query-keys.js'
 
 export function taskAccessError(error: unknown) {
   const parsed = apiErrorSchema.safeParse(error)
@@ -101,16 +99,13 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
   })
   useEffect(() => {
     if (!session || !id || !workspace) return
-    const initial = cache.getQueryData<TaskView>(taskKey(id))
+    const taskId = id
+    const scope = { taskId, workspaceId: workspace }
+    const initial = cache.getQueryData<TaskView>(taskKey(taskId))
     if (!initial) return
     let revision = initial.revision
     function refresh() {
-      void cache.invalidateQueries({ queryKey: taskKey(id) })
-      void cache.invalidateQueries({ queryKey: taskListKey(workspace) })
-      void cache.invalidateQueries({ queryKey: recentTasksKey })
-      void cache.invalidateQueries({ queryKey: deliveryKey(id) })
-      void cache.invalidateQueries({ queryKey: timelineKey(id) })
-      void cache.invalidateQueries({ queryKey: contextKey(id) })
+      void invalidateTaskViews(cache, scope)
     }
     // Continuation turns share the task session, so frames from any execution of this task belong to the open conversation.
     return client.watchSession({ session_id: session, after_event_id: initial.event_cursor.event_id }, frame => {
@@ -127,23 +122,17 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
         case 'snapshot':
           if (frame.snapshot.session_id !== session || frame.snapshot.task_id !== id ||
               frame.snapshot.workspace_id !== workspace) return
-          cache.setQueryData<TaskView>(taskKey(id), previous => newestSnapshot(previous, frame.snapshot))
+          cache.setQueryData<TaskView>(taskKey(taskId), previous => newestSnapshot(previous, frame.snapshot))
           if (frame.kind === 'gap') setStream(previous => ({ ...previous, gap: true }))
           revision = Math.max(revision, frame.snapshot.revision)
           refresh()
           break
         case 'access_revoked':
           setStream(() => ({ ...initialStream, revoked: frame.reason }))
-          cache.removeQueries({ queryKey: taskKey(id) })
-          cache.removeQueries({ queryKey: historyKey(session) })
-          cache.removeQueries({ queryKey: deliveryKey(id) })
-          cache.removeQueries({ queryKey: timelineKey(id) })
-          cache.removeQueries({ queryKey: contextKey(id) })
-          void cache.invalidateQueries({ queryKey: taskListKey(workspace) })
-          void cache.invalidateQueries({ queryKey: recentTasksKey })
+          void removeTaskViews(cache, { ...scope, sessionId: session })
           break
         case 'error':
-          setStream(previous => ({ ...previous, error: frame.error.message + ' 诊断编号 ' + frame.error.diagnostic_id }))
+          setStream(previous => ({ ...previous, error: withDiagnostic(frame.error.message, frame.error.diagnostic_id) }))
           break
         case 'heartbeat':
           setStream(({ events, gap }) => ({ events, gap }))

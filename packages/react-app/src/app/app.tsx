@@ -22,8 +22,9 @@ import { RecentTasks } from '../features/task-detail/recent-tasks.js'
 import { useTaskCommands } from '../features/task-detail/use-task-commands.js'
 import { useContinueSubmission } from '../features/task-detail/use-continue-submission.js'
 import { useRetryTask } from '../features/task-detail/use-retry-task.js'
+import { invalidateTaskLists, invalidateTaskViews } from '../lib/task-cache.js'
 import { commandForExecution } from '../features/task-detail/task-progress.js'
-import { recentTasksKey, taskKey, taskListKey, useTaskDetail, useTaskList, deliveryKey, timelineKey, contextKey } from '../features/task-detail/use-tasks.js'
+import { useTaskDetail, useTaskList } from '../features/task-detail/use-tasks.js'
 import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
 
@@ -62,8 +63,7 @@ function Workbench({ client, files }: AppProps) {
   const retryTasks = useRetryTask(client)
   const refreshCatalog = () => void status.refreshCatalog()
   const submission = useTaskSubmission(client, (space, task, originalNavigation) => {
-    void cache.invalidateQueries({ queryKey: taskListKey(space) })
-    void cache.invalidateQueries({ queryKey: recentTasksKey })
+    void invalidateTaskLists(cache, space)
     setExpanded(previous => ({ ...previous, [space]: true }))
     if (originalNavigation === navigation.current) setSelectedTasks(previous => ({ ...previous, [space]: task }))
   }, refreshCatalog)
@@ -75,12 +75,7 @@ function Workbench({ client, files }: AppProps) {
   const command = commandForExecution(rawCommand, task?.execution_id)
   const agentStates = status.workerReady && !status.agents.isError ? status.agentStates : []
   const continueSubmission = useContinueSubmission(client, taskId => {
-    void cache.invalidateQueries({ queryKey: taskKey(taskId) })
-    void cache.invalidateQueries({ queryKey: deliveryKey(taskId) })
-    void cache.invalidateQueries({ queryKey: timelineKey(taskId) })
-    void cache.invalidateQueries({ queryKey: contextKey(taskId) })
-    if (workspaceId) void cache.invalidateQueries({ queryKey: taskListKey(workspaceId) })
-    void cache.invalidateQueries({ queryKey: recentTasksKey })
+    void invalidateTaskViews(cache, { taskId, workspaceId })
   })
   const openArtifactId = openDocument?.taskId === task?.task_id ? openDocument?.artifactId : undefined
   const activeMarkdown = document.markdown && openArtifactId === document.markdown.artifact.artifact_id

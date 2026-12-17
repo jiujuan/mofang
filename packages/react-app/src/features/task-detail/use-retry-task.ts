@@ -3,8 +3,8 @@ import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
 import type { TaskView, TurnTimeline } from '@mofang/contracts/public'
+import { invalidateTaskViews } from '../../lib/task-cache.js'
 import { createRetryFlow, idleRetry, type RetryPhase } from './retry-flow.js'
-import { contextKey, deliveryKey, recentTasksKey, taskKey, taskListKey, timelineKey } from './use-tasks.js'
 
 export function useRetryTask(client: PlatformClient) {
   const cache = useQueryClient()
@@ -15,12 +15,7 @@ export function useRetryTask(client: PlatformClient) {
     },
     onAccepted(taskId, workspaceId) {
       // Acceptance only invalidates queries; the selected task stays put and events drive the new attempt state.
-      void cache.invalidateQueries({ queryKey: taskKey(taskId) })
-      void cache.invalidateQueries({ queryKey: taskListKey(workspaceId) })
-      void cache.invalidateQueries({ queryKey: recentTasksKey })
-      void cache.invalidateQueries({ queryKey: deliveryKey(taskId) })
-      void cache.invalidateQueries({ queryKey: timelineKey(taskId) })
-      void cache.invalidateQueries({ queryKey: contextKey(taskId) })
+      void invalidateTaskViews(cache, { taskId, workspaceId })
     },
   }), [cache, client])
 
