@@ -63,6 +63,14 @@ export const turnSummarySchema = z.object({
 })
 
 export const eventCursorSchema = z.object({ event_id: idSchema, sequence: eventSequenceSchema })
+
+// Host-authoritative action blockers. Absence of a key means the action is permitted; the page never recomputes policy
+// from execution_state, it only maps these codes to user-facing reasons.
+export const taskActionBlockersSchema = z.object({
+  continue: z.enum(['pending_confirmation', 'unsettled']).optional(),
+  retry: z.enum(['pending_confirmation', 'unsettled', 'delivered', 'not_retryable']).optional(),
+})
+
 export const queueWaitSchema = z.object({
   reason: z.enum(['rate_limited', 'quota_exhausted']),
   scope: z.enum(['route', 'provider', 'account', 'shared_quota', 'gateway']),
@@ -83,6 +91,7 @@ export const taskReceiptSchema = z.object({
   approval_summary: z.array(approvalSummarySchema),
   delivery_items: z.array(deliverySummarySchema),
   allowed_actions: z.array(textSchema),
+  action_blockers: taskActionBlockersSchema.optional(),
   diagnostic_id: idSchema,
   event_cursor: eventCursorSchema,
 })

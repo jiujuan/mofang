@@ -53,6 +53,18 @@ test('v1 readers preserve each known field of the fixture families', () => {
   assert.equal('hostMessage' in contracts, false)
 })
 
+test('action blockers are optional, accept known codes and reject unknown ones', () => {
+  assert.deepEqual(contracts.taskActionBlockersSchema.parse({ continue: 'pending_confirmation', retry: 'delivered' }),
+    { continue: 'pending_confirmation', retry: 'delivered' })
+  assert.deepEqual(contracts.taskActionBlockersSchema.parse({}), {})
+  assert.equal(contracts.taskActionBlockersSchema.safeParse({ retry: 'bogus' }).success, false)
+  assert.equal(contracts.taskActionBlockersSchema.safeParse({ continue: 'delivered' }).success, false)
+  // A receipt without blockers stays readable for older hosts.
+  const old = { ...receipt }
+  delete old.action_blockers
+  assert.deepEqual(contracts.taskReceiptSchema.parse(old), old)
+})
+
 test('Pi run summary keeps old readers compatible and rejects route overrides', () => {
   const { providers, environment, ...old } = fixtures.piRunSummary
   assert.ok(providers.length && environment.gateway)

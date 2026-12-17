@@ -1,8 +1,9 @@
 import type { TaskReceipt, TaskView } from '@mofang/contracts/public'
 import type { TaskRecord } from './task-repo.js'
 import {
-  allowedTaskActions, canCancelBeforeSend, canContinue, canRetry, continuationBlocker, isPendingConfirmationState,
-  isTerminalExecutionState, retryBlocker, type ContinuationBlocker, type RetryBlocker,
+  actionBlockersForState, allowedTaskActions, canCancelBeforeSend, canContinue, canRetry, continuationBlocker,
+  isPendingConfirmationState, isTerminalExecutionState, retryBlocker,
+  type ActionBlockers, type ContinuationBlocker, type RetryBlocker,
 } from './task-policy.js'
 
 const terminalResults = {
@@ -61,6 +62,7 @@ export class Task {
   get canRetry() { return canRetry(this.record) }
   get canCancelBeforeSend() { return canCancelBeforeSend(this.record) }
   get allowedActions() { return allowedTaskActions(this.record) }
+  get actionBlockers(): ActionBlockers { return actionBlockersForState(this.record.execution.state) }
   get connectionState() { return connectionStateForExecution(this.record.execution.state) }
   get eventCursor(): TaskReceipt['event_cursor'] {
     return { sequence: this.record.session.lastSequence, event_id: this.record.eventId }
@@ -73,6 +75,7 @@ export class Task {
       revision: this.revision, execution_state: this.executionState,
       task_result: this.result, connection_state: this.connectionState,
       approval_summary: [], delivery_items: deliveryItems, allowed_actions: this.allowedActions,
+      action_blockers: this.actionBlockers,
       diagnostic_id: this.diagnosticId, event_cursor: this.eventCursor,
     }
   }

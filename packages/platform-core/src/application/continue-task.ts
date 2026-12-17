@@ -4,7 +4,7 @@ import {
 } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import { continuationBlocker } from '../tasks/task-policy.js'
+import { actionBlockersForState, continuationBlocker } from '../tasks/task-policy.js'
 import { PlatformError } from './platform-error.js'
 import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
 
@@ -111,7 +111,8 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
         execution_id: executionId, attempt_no: 1, agent_version_id: resolved.agent_version_id, revision,
         execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started',
         approval_summary: [], delivery_items: tx.tasks.deliveries(row.task.id),
-        allowed_actions: ['cancel'], diagnostic_id: row.task.diagnosticId,
+        allowed_actions: ['cancel'], action_blockers: actionBlockersForState('Queued'),
+        diagnostic_id: row.task.diagnosticId,
         event_cursor: { sequence, event_id: eventId },
       }
       tx.requests.add({

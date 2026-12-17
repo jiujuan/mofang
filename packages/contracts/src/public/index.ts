@@ -12,7 +12,7 @@ export {
 export { apiErrorSchema, operationFailure, operationErrorCodes, type ApiError, type OperationErrorCode } from './errors.js'
 export {
   submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, retryTaskSchema, retryTaskReceiptSchema,
-  turnSummarySchema, taskReceiptSchema, taskViewSchema, queueWaitSchema,
+  turnSummarySchema, taskReceiptSchema, taskViewSchema, taskActionBlockersSchema, queueWaitSchema,
   listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
   continueTaskOperation, continueTaskHttp, continueTaskHeadersSchema, continueTaskRequestSchema, continueTaskResponseSchema,

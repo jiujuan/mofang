@@ -114,6 +114,10 @@
     "allowed_actions": [
       "cancel"
     ],
+    "action_blockers": {
+      "continue": "unsettled",
+      "retry": "unsettled"
+    },
     "diagnostic_id": "diag-17",
     "event_cursor": {
       "event_id": "EV-1",

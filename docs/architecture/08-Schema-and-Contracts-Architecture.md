@@ -119,7 +119,7 @@ packages/contracts/src/
 
 **联调路径。** 先以 `submit.input` 通过严格解析，再将 `receipt` 作为 `202` 的响应正文放入测试路由。客户端用 `task_id` 请求 `TaskView`，用 `session_id` 恢复会话，用 `execution_id` 对照交付尝试。后面三步目前通过固定数据核对，真实运行依赖 W04、W06、W09。
 
-W00 采用可空文本承载 `run_summary` 和 `review_summary`，审批摘要只提供 ID 与状态。真实页面需要结构化摘要时，先确定按角色返回的字段和兼容方式，再扩充公开结构。`allowed_actions` 是可见提示，消费端只执行已登记且获准的动作。
+W00 采用可空文本承载 `run_summary` 和 `review_summary`，审批摘要只提供 ID 与状态。真实页面需要结构化摘要时，先确定按角色返回的字段和兼容方式，再扩充公开结构。`allowed_actions` 是可见提示，消费端只执行已登记且获准的动作。可选的 `action_blockers` 与它配套：平台下发 `continue` / `retry` 的判定代码，页面按代码解释禁用原因；代码块缺失时页面禁用对应动作并提示刷新，不从本地状态副本推导策略。该字段可选，旧样本仍能通过解析。
 
 ## 7. 内部通信 Schema
 

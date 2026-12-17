@@ -13,7 +13,7 @@ import type { LocalTransaction } from '../dependencies.js'
 import type { ExecutionControl } from '../execution/execution-control.js'
 import { isStopConfirmedExecutionState, isStopNotAppliedExecutionState } from '../execution/state-machine.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import { cancelDecision } from '../tasks/task-policy.js'
+import { actionBlockersForState, cancelDecision } from '../tasks/task-policy.js'
 import { taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { acceptCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
@@ -89,7 +89,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         execution_id: executionId, attempt_no: 1, agent_version_id: resolved.agent_version_id,
         diagnostic_id: diagnosticId, event_cursor: { sequence: 1, event_id: eventId },
         execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started', revision: 1,
-        approval_summary: [], allowed_actions: ['cancel'],
+        approval_summary: [], allowed_actions: ['cancel'], action_blockers: actionBlockersForState('Queued'),
         delivery_items: deliveries.map(({ key, required }) => ({ key, required, status: 'pending' })),
       }
       const message = {

@@ -4,7 +4,7 @@ import {
   Task, connectionStateForExecution, runtimeOutcomeForExecution, taskOf, taskResultForExecution,
 } from '../../packages/platform-core/dist/tasks/task.js'
 import {
-  allowedTaskActions, canCancelBeforeSend, canContinue, canRequestCancel, canRetry, cancelDecision,
+  actionBlockersForState, allowedTaskActions, canCancelBeforeSend, canContinue, canRequestCancel, canRetry, cancelDecision,
   continuationBlocker, isPendingConfirmationState, isTerminalExecutionState, isUnsettledExecutionState,
   pendingConfirmationStates, retryBlocker, retryableExecutionStates, terminalExecutionStates,
   unsettledExecutionStates,
@@ -104,7 +104,7 @@ test('retry policy allows only settled failed or stopped attempts and stays sepa
     assert.equal(canRetry(row({ execution: { state } })), false, state)
   }
   const delivered = row({ execution: { state: 'Succeeded' } })
-  assert.equal(retryBlocker(delivered), 'not_retryable')
+  assert.equal(retryBlocker(delivered), 'delivered')
   assert.equal(canRetry(delivered), false)
   assert.deepEqual(allowedTaskActions(delivered), [])
   assert.equal(taskOf(row({ execution: { state: 'Failed', attemptNo: 2 } })).attemptNo, 2)
@@ -154,7 +154,8 @@ test('Task domain object owns receipt projection and continuation behavior', () 
     task_id: 'T-1', agent_version_id: 'V-1', session_id: 'S-1', turn_id: 'U-1', turn_no: 1,
     execution_id: 'E-1', attempt_no: 1, revision: 3, execution_state: 'Queued', task_result: 'pending',
     connection_state: 'not_started', approval_summary: [], delivery_items: deliveries,
-    allowed_actions: ['cancel'], diagnostic_id: 'D-1', event_cursor: { sequence: 4, event_id: 'EV-1' },
+    allowed_actions: ['cancel'], action_blockers: { continue: 'unsettled', retry: 'unsettled' },
+    diagnostic_id: 'D-1', event_cursor: { sequence: 4, event_id: 'EV-1' },
   })
 
   const unknown = taskOf(row({
@@ -184,4 +185,19 @@ test('Task domain object owns receipt projection and continuation behavior', () 
   assert.equal(running.continuable, false)
   assert.equal(running.connectionState, 'connected')
   assert.deepEqual(running.allowedActions, ['cancel'])
+})
+
+test('actionBlockersForState reports only the codes the page consumes', () => {
+  assert.deepEqual(actionBlockersForState('Queued'), { continue: 'unsettled', retry: 'unsettled' })
+  for (const state of pendingConfirmationStates) {
+    assert.deepEqual(actionBlockersForState(state), { continue: 'pending_confirmation', retry: 'pending_confirmation' })
+  }
+  for (const state of ['Preparing', 'Running', 'Finalizing']) {
+    assert.deepEqual(actionBlockersForState(state), { continue: 'unsettled', retry: 'unsettled' })
+  }
+  for (const state of retryableExecutionStates) {
+    assert.deepEqual(actionBlockersForState(state), {})
+  }
+  assert.deepEqual(actionBlockersForState('Succeeded'), { retry: 'delivered' })
+  assert.deepEqual(actionBlockersForState('FutureState'), { retry: 'not_retryable' })
 })

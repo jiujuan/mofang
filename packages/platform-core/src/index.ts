@@ -64,8 +64,9 @@ export {
   unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates, isUnsettledExecutionState,
   isPendingConfirmationState, isTerminalExecutionState, continuationBlocker, canContinue, canCancelBeforeSend,
   canRequestCancel, cancelDecision, allowedTaskActions, retryableExecutionStates, retryBlocker, canRetry,
+  continuationBlockerForState, retryBlockerForState, actionBlockersForState,
   type UnsettledExecutionState, type PendingConfirmationState, type TerminalExecutionState,
-  type ContinuationBlocker, type CancelDecision, type RetryBlocker, type RetryableExecutionState,
+  type ContinuationBlocker, type CancelDecision, type RetryBlocker, type RetryableExecutionState, type ActionBlockers,
 } from './tasks/task-policy.js'
 export {
   executionStates, inspectableExecutionStates, transitionOrigins, isExecutionState, isInspectableExecutionState,
