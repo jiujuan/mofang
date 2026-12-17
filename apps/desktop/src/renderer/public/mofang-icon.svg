@@ -1,27 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-label="Mofang">
-  <defs>
-    <linearGradient id="mf-bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#0F2545"/>
-      <stop offset="1" stop-color="#07101F"/>
-    </linearGradient>
-    <linearGradient id="mf-top" x1="60" y1="45" x2="360" y2="250" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#BAE6FD"/>
-      <stop offset="1" stop-color="#3B82F6"/>
-    </linearGradient>
-    <linearGradient id="mf-left" x1="60" y1="140" x2="240" y2="400" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#3B82F6"/>
-      <stop offset="1" stop-color="#1D4ED8"/>
-    </linearGradient>
-    <linearGradient id="mf-right" x1="380" y1="140" x2="240" y2="400" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#93C5FD"/>
-      <stop offset="1" stop-color="#1E3A8A"/>
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#mf-bg)" stroke="#93C5FD" stroke-opacity=".22" stroke-width="8"/>
-  <g transform="translate(76.8 76.8) scale(5.6)">
-    <path d="M32 7 55 20 32 33 9 20 32 7Z" fill="url(#mf-top)"/>
-    <path d="M9 24h23v33L9 44V24Z" fill="url(#mf-left)"/>
-    <path d="M55 24v20L32 57V24h23Z" fill="url(#mf-right)"/>
-    <path d="M9 20l23 13 23-13M32 33v24" stroke="#07101F" stroke-opacity=".42" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect width="512" height="512" rx="112" fill="#2563EB"/>
+  <g transform="translate(25.6 25.6) scale(7.2)">
+    <path d="M32 7 55 20 32 33 9 20 32 7Z" fill="#FFFFFF"/>
+    <path d="M9 24h23v33L9 44V24Z" fill="#DBEAFE"/>
+    <path d="M55 24v20L32 57V24h23Z" fill="#BFDBFE"/>
+    <path d="M9 20l23 13 23-13M32 33v24" stroke="#1D4ED8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>
