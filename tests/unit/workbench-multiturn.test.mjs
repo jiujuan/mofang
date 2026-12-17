@@ -13,6 +13,9 @@ import {
 import {
   describeInputError, describeInputRef, formatInputBytes, isInputExpired, mergeInputRefs, removeInputRef,
 } from '../../packages/react-app/dist/features/task-create/input-attachments.js'
+import {
+  normalizeTaskSearch, taskEmptyMessage, taskSearchTotal,
+} from '../../packages/react-app/dist/features/task-detail/task-search.js'
 
 const event = (id, type, sequence, turnId, payload) => ({
   kind: 'event', task_revision: 1,
@@ -414,4 +417,20 @@ test('the composer exposes stop only for executions the host marks cancellable',
   assert.match(stopActionGate(settled).reason, /没有可以停止/)
   const uncertain = { allowed_actions: ['inspect', 'review'], action_blockers: { continue: 'pending_confirmation' }, turn_id: 'U-1' }
   assert.equal(stopActionGate(uncertain).allowed, false)
+})
+
+test('task search normalizes input and describes results without leaking hidden counts', () => {
+  assert.equal(normalizeTaskSearch('  研究助手  '), '研究助手')
+  assert.equal(normalizeTaskSearch('T-17'), 'T-17')
+  assert.equal(normalizeTaskSearch('report 2026'), 'report 2026')
+  assert.equal(normalizeTaskSearch(''), undefined)
+  assert.equal(normalizeTaskSearch('   '), undefined)
+  assert.equal(normalizeTaskSearch('x'.repeat(65)), undefined)
+  for (const bad of ['100%', 'a\\b', 'a/b', 'a:b', 'a*b', '<script>', 'a\nb']) {
+    assert.equal(normalizeTaskSearch(bad), undefined, bad)
+  }
+  assert.equal(taskSearchTotal(12, 3), '命中 12 个任务')
+  assert.equal(taskSearchTotal(undefined, 3), '命中 3 个任务')
+  assert.equal(taskEmptyMessage(true), '没有匹配的任务')
+  assert.equal(taskEmptyMessage(false), '暂无任务')
 })
