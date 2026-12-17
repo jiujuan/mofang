@@ -36,47 +36,30 @@ const piSummary = {
   required_deliveries: [{ key: 'result', name: 'result.md' }],
 }
 
-test('retry entry is enabled only for retryable current turns and explains every blocker', () => {
-  const task = {
-    turn_id: 'U-1', execution_id: 'E-1', execution_state: 'Failed', task_result: 'execution_failed', allowed_actions: ['retry'],
-  }
+test('retry entry consumes host action blockers and keeps local session/turn checks', () => {
+  const task = { turn_id: 'U-1', execution_id: 'E-1', action_blockers: {} }
   const turn = { turn_id: 'U-1', execution_id: 'E-1', execution_state: 'Failed', status: 'execution_failed' }
+  // No retry blocker means the host permits the action, regardless of the local state fields.
   assert.deepEqual(retryGate({ task, turn }), { allowed: true })
-  for (const state of ['TimedOut', 'Interrupted', 'Cancelled']) {
-    assert.deepEqual(retryGate({
-      task: { ...task, execution_state: state, task_result: state.toLowerCase() },
-      turn: { ...turn, execution_state: state },
-    }), { allowed: true })
-  }
-  // allowed_actions is authoritative: a retryable-looking state without the action stays disabled.
-  const denied = retryGate({ task: { ...task, allowed_actions: [] }, turn })
-  assert.equal(denied.allowed, false)
-  assert.equal(denied.blocker, 'not_retryable')
-  for (const state of ['Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing']) {
-    const gate = retryGate({
-      task: { ...task, execution_state: state, task_result: 'pending', allowed_actions: ['cancel'] },
-      turn: { ...turn, execution_state: state, status: 'pending' },
-    })
-    assert.equal(gate.allowed, false)
-    assert.equal(gate.blocker, 'unsettled')
-    assert.match(gate.reason, /尚未结束/)
-  }
-  for (const state of ['Unknown', 'NeedsAttention']) {
-    const gate = retryGate({
-      task: { ...task, execution_state: state, task_result: 'pending', allowed_actions: ['inspect', 'review'] },
-      turn: { ...turn, execution_state: state, status: 'pending' },
-    })
-    assert.equal(gate.allowed, false)
-    assert.equal(gate.blocker, 'pending_confirmation')
-    assert.match(gate.reason, /待确认/)
-  }
-  const delivered = retryGate({
-    task: { ...task, execution_state: 'Succeeded', task_result: 'delivered', allowed_actions: [] },
+  // A blocker for another action does not gate retry.
+  assert.deepEqual(retryGate({
+    task: { ...task, action_blockers: { continue: 'unsettled' } },
     turn: { ...turn, execution_state: 'Succeeded', status: 'delivered' },
-  })
-  assert.equal(delivered.allowed, false)
-  assert.equal(delivered.blocker, 'delivered')
-  assert.match(delivered.reason, /已交付/)
+  }), { allowed: true })
+  for (const [code, pattern] of [
+    ['unsettled', /尚未结束/], ['pending_confirmation', /待确认/],
+    ['delivered', /已交付/], ['not_retryable', /不可重试/],
+  ]) {
+    const gate = retryGate({ task: { ...task, action_blockers: { retry: code } }, turn })
+    assert.equal(gate.allowed, false)
+    assert.equal(gate.blocker, code)
+    assert.match(gate.reason, pattern)
+  }
+  // A host that has not supplied blockers yet fails closed instead of guessing from execution_state.
+  const unknown = retryGate({ task: { turn_id: 'U-1', execution_id: 'E-1' }, turn })
+  assert.equal(unknown.allowed, false)
+  assert.equal(unknown.blocker, 'unknown')
+  assert.match(unknown.reason, /刷新任务/)
   const oldTurn = retryGate({ task, turn: { ...turn, turn_id: 'U-0' } })
   assert.equal(oldTurn.allowed, false)
   assert.equal(oldTurn.blocker, 'not_current')
@@ -254,24 +237,21 @@ test('a definitive retry rejection surfaces the diagnostic id and allows a new c
   assert.equal(harness.flow.open(retryTaskView(), retryTurnView), true)
 })
 
-test('continuation gating mirrors host unsettled and pending-confirmation states', () => {
-  const base = { execution_state: 'Succeeded', task_result: 'delivered', turn_id: 'U-1' }
+test('continuation gating consumes host blockers and never derives policy from local state', () => {
+  const base = { turn_id: 'U-1', action_blockers: {} }
+  // A host that permits continuation wins even when local state looks settled or stale.
   assert.deepEqual(continuationGate(base), { canSend: true })
-  assert.deepEqual(continuationGate({ ...base, execution_state: 'Failed', task_result: 'execution_failed' }), { canSend: true })
-  assert.deepEqual(continuationGate({ ...base, execution_state: 'Cancelled', task_result: 'cancelled' }), { canSend: true })
-  assert.deepEqual(continuationGate({ ...base, execution_state: 'Succeeded', task_result: 'awaiting_input' }), { canSend: true })
-  for (const state of ['Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing']) {
-    const gate = continuationGate({ ...base, execution_state: state, task_result: 'pending' })
+  assert.deepEqual(continuationGate({ turn_id: 'U-1', action_blockers: {}, stale: true }), { canSend: true })
+  for (const [code, pattern] of [['unsettled', /尚未结束/], ['pending_confirmation', /待确认/]]) {
+    const gate = continuationGate({ ...base, action_blockers: { continue: code } })
     assert.equal(gate.canSend, false)
-    assert.equal(gate.blocker, 'unsettled')
-    assert.match(gate.reason, /尚未结束/)
+    assert.equal(gate.blocker, code)
+    assert.match(gate.reason, pattern)
   }
-  for (const state of ['Unknown', 'NeedsAttention']) {
-    const gate = continuationGate({ ...base, execution_state: state, task_result: 'pending' })
-    assert.equal(gate.canSend, false)
-    assert.equal(gate.blocker, 'pending_confirmation')
-    assert.match(gate.reason, /待确认/)
-  }
+  const unknown = continuationGate({ turn_id: 'U-1' })
+  assert.equal(unknown.canSend, false)
+  assert.equal(unknown.blocker, 'unknown')
+  assert.match(unknown.reason, /刷新任务/)
   const missing = continuationGate({ ...base, turn_id: undefined })
   assert.equal(missing.canSend, false)
   assert.equal(missing.blocker, 'missing_turn')
@@ -425,13 +405,13 @@ test('attachment errors are classified and same-name or oversized batches stay r
 })
 
 test('the composer exposes stop only for executions the host marks cancellable', () => {
-  const running = { allowed_actions: ['cancel'], execution_state: 'Running', task_result: 'pending' }
+  const running = { allowed_actions: ['cancel'], action_blockers: { continue: 'unsettled', retry: 'unsettled' }, turn_id: 'U-1' }
   assert.deepEqual(stopActionGate(running), { allowed: true })
   assert.equal(continuationGate(running).canSend, false)
   assert.match(continuationGate(running).reason, /尚未结束/)
-  const settled = { allowed_actions: [], execution_state: 'Succeeded', task_result: 'delivered' }
+  const settled = { allowed_actions: [], action_blockers: {}, turn_id: 'U-1' }
   assert.equal(stopActionGate(settled).allowed, false)
   assert.match(stopActionGate(settled).reason, /没有可以停止/)
-  const uncertain = { allowed_actions: ['inspect', 'review'], execution_state: 'Unknown', task_result: 'pending' }
+  const uncertain = { allowed_actions: ['inspect', 'review'], action_blockers: { continue: 'pending_confirmation' }, turn_id: 'U-1' }
   assert.equal(stopActionGate(uncertain).allowed, false)
 })

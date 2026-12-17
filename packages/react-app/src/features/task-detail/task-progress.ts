@@ -57,51 +57,51 @@ export function summarizeTurns(turns: TurnSummary[] | undefined) {
   return { count: turns.length, latest, label: `第 ${latest.turn_no} 轮 · ${resultLabels[latest.status]}` }
 }
 
-// Mirrors the host continuation policy: unclear or still-running turns block a new turn.
-const pendingConfirmationStates = ['Unknown', 'NeedsAttention'] as const
-const unsettledExecutionStates = [
-  'Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing',
-] as const
+// Action policy is authoritative in the host and reaches the page as action_blockers. Local checks below only cover
+// facts the host cannot know about: a revoked session, a stale turn selection or a task view still being loaded.
+type Blocker<T extends string> = { blocker: T; reason: string }
 
-export type ContinuationBlocker = 'pending_confirmation' | 'unsettled' | 'missing_turn'
+const continuationReasons = {
+  pending_confirmation: '上一轮执行状态待确认，请先核对后再继续对话。',
+  unsettled: '上一轮尚未结束，请等待完成后再继续对话。',
+  unknown: '平台尚未提供执行状态，请刷新任务后重试。',
+} as const
 
-export function continuationGate(task: Pick<TaskView, 'execution_state' | 'task_result' | 'turn_id'>):
-  { canSend: true } | { canSend: false; blocker: ContinuationBlocker; reason: string } {
-  if ((pendingConfirmationStates as readonly string[]).includes(task.execution_state)) {
-    return { canSend: false, blocker: 'pending_confirmation', reason: '上一轮执行状态待确认，请先核对后再继续对话。' }
-  }
-  if (task.task_result === 'pending' && (unsettledExecutionStates as readonly string[]).includes(task.execution_state)) {
-    return { canSend: false, blocker: 'unsettled', reason: '上一轮尚未结束，请等待完成后再继续对话。' }
-  }
+export type ContinuationBlocker = keyof typeof continuationReasons | 'missing_turn'
+
+export function continuationGate(task: Pick<TaskView, 'action_blockers' | 'turn_id'>):
+  { canSend: true } | ({ canSend: false } & Blocker<ContinuationBlocker>) {
   if (!task.turn_id) return { canSend: false, blocker: 'missing_turn', reason: '正在读取当前轮次，请稍候。' }
-  return { canSend: true }
+  if (!task.action_blockers) return { canSend: false, blocker: 'unknown', reason: continuationReasons.unknown }
+  const code = task.action_blockers.continue
+  if (!code) return { canSend: true }
+  return { canSend: false, blocker: code, reason: continuationReasons[code] }
 }
 
-// Display gating mirrors the host retry policy. The host remains the only authority: retry is enabled only when the
-// task projection exposes it in allowed_actions and the turn still matches the current attempt.
+const retryReasons = {
+  pending_confirmation: '执行状态待确认，请先核查后再重试。',
+  unsettled: '本轮尚未结束，请等待完成后再重试。',
+  delivered: '本轮已交付，无需重试。',
+  not_retryable: '当前状态不可重试。',
+  unknown: '平台尚未提供执行状态，请刷新任务后重试。',
+} as const
+
 export type RetryBlocker =
-  | 'session_unavailable' | 'not_current' | 'pending_confirmation' | 'unsettled' | 'delivered' | 'not_retryable'
+  | 'session_unavailable' | 'not_current' | keyof typeof retryReasons
 
 export function retryGate({ task, turn, revoked }: {
-  task: Pick<TaskView, 'turn_id' | 'execution_id' | 'execution_state' | 'task_result' | 'allowed_actions'>
+  task: Pick<TaskView, 'turn_id' | 'execution_id' | 'action_blockers'>
   turn: Pick<TurnTimeline, 'turn_id' | 'execution_id' | 'execution_state' | 'status'>
   revoked?: string | undefined
-}): { allowed: true } | { allowed: false; blocker: RetryBlocker; reason: string } {
+}): { allowed: true } | ({ allowed: false } & Blocker<RetryBlocker>) {
   if (revoked) return { allowed: false, blocker: 'session_unavailable', reason: '会话已失效，请重新连接后再试。' }
   if (!task.turn_id || turn.turn_id !== task.turn_id || (turn.execution_id !== null && turn.execution_id !== task.execution_id)) {
     return { allowed: false, blocker: 'not_current', reason: '仅当前轮次的最新尝试可重试。' }
   }
-  if (task.allowed_actions.includes('retry')) return { allowed: true }
-  if ((pendingConfirmationStates as readonly string[]).includes(task.execution_state)) {
-    return { allowed: false, blocker: 'pending_confirmation', reason: '执行状态待确认，请先核查后再重试。' }
-  }
-  if (task.task_result === 'pending' && (unsettledExecutionStates as readonly string[]).includes(task.execution_state)) {
-    return { allowed: false, blocker: 'unsettled', reason: '本轮尚未结束，请等待完成后再重试。' }
-  }
-  if (task.task_result === 'delivered' || task.execution_state === 'Succeeded') {
-    return { allowed: false, blocker: 'delivered', reason: '本轮已交付，无需重试。' }
-  }
-  return { allowed: false, blocker: 'not_retryable', reason: '当前状态不可重试。' }
+  if (!task.action_blockers) return { allowed: false, blocker: 'unknown', reason: retryReasons.unknown }
+  const code = task.action_blockers.retry
+  if (!code) return { allowed: true }
+  return { allowed: false, blocker: code, reason: retryReasons[code] }
 }
 
 // The host marks cancellable executions through allowed_actions; the composer mirrors that decision.
@@ -179,6 +179,7 @@ export function eventTitle(frame: EventFrame) {
   return progressTitle(frame.event)
 }
 
+// Display-only: whether a turn shows an in-progress placeholder. Not action policy; gating reads action_blockers.
 const activeExecutionStates = [
   'Queued', 'Preparing', 'Starting', 'Running', 'WaitingApproval', 'Interrupting', 'Recovering', 'Finalizing',
 ] as const
