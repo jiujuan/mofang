@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { Box, Boxes, ChevronDown, ChevronRight, PanelLeft, PanelRight, Plus, X } from 'lucide-react'
+import { Box, Boxes, ChevronDown, ChevronRight, FolderPlusCorner, PanelLeft, PanelRight, X } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../ui/button.js'
 import { Modal } from '../ui/modal.js'
@@ -237,7 +237,7 @@ export function WorkbenchLayout({
           {onCreateWorkspace && (
             <Button type="button" className="size-7 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground hover:bg-hover hover:text-foreground"
               aria-label="新建工作空间" title="新建工作空间" onClick={onCreateWorkspace}>
-              <Plus size={12} aria-hidden />
+              <FolderPlusCorner size={14} aria-hidden />
             </Button>
           )}
           {!sidebarCompact && (
