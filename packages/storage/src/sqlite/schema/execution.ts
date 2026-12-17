@@ -40,11 +40,13 @@ export const turns = sqliteTable('turns', {
   check('turn_status', sql`${t.status} in ${sql.raw(turnStatusValues)}`),
 ])
 
+// kind separates real answers from platform-written outcome notices for unfinished turns; both occupy the assistant slot.
 export const messages = sqliteTable('messages', {
   id: text('id').primaryKey(),
   sessionId: text('session_id').notNull(),
   turnId: text('turn_id').notNull(),
   role: text('role').notNull(),
+  kind: text('kind').notNull().default('answer'),
   content: text('content').notNull(),
   sequence: integer('sequence').notNull(),
   createdAt: integer('created_at').notNull(),
@@ -54,6 +56,7 @@ export const messages = sqliteTable('messages', {
   unique().on(t.sessionId, t.sequence),
   index('messages_by_session').on(t.sessionId, t.sequence),
   check('message_role', sql`${t.role} in ('user','assistant')`),
+  check('message_kind', sql`${t.kind} in ('answer','outcome_notice')`),
   check('message_sequence', sql`${t.sequence} > 0`),
 ])
 

@@ -252,7 +252,8 @@ export function TaskConversation({
         const stream = assistantContent(detail.events, turn.turn_id)
         const userText = turn.messages.find(message => message.role === 'user')?.text
           ?? (turn.turn_no === 1 ? task.goal : '')
-        const assistantMessage = turn.messages.find(message => message.role === 'assistant')?.text
+        // Outcome notices summarize unfinished turns for the next turn's context; they are not displayed as answers.
+        const assistantMessage = turn.messages.find(message => message.role === 'assistant' && message.kind !== 'outcome_notice')?.text
         const clarification = turn.clarification?.awaiting_input ? turn.clarification : null
         const latestDocumentText = isLatest && document.markdown ? document.preview.data?.text : undefined
         const answer = clarification

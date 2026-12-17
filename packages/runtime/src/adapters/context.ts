@@ -21,6 +21,36 @@ export function translateTurnContext(context: TurnContextView): TranslatedTurnCo
   return { history, current: context.messages.at(-1) }
 }
 
+// Deterministic short-instruction check; this never rewrites the user's message, only adds platform guidance.
+const continuationPatterns = [
+  /^(?:请|麻烦)?(?:继续|接着|往下)(?:刚才|上面|之前)?(?:的)?(?:任务|工作|做|执行|回答|聊|来|吧|一下)?$/u,
+  /^(?:please\s+)?(?:continue|resume|go\s+on|keep\s+going)(?:\s+(?:please|it|the\s+task))?$/,
+]
+
+export function isContinuationIntent(text: string): boolean {
+  const normalized = text.trim().toLowerCase().replace(/[\s。.!！?？~～]+$/u, '')
+  if (!normalized) return false
+  return continuationPatterns.some(pattern => pattern.test(normalized))
+}
+
+// The unfinished turn's notice is the last assistant message; a later completed answer ends the failure chain.
+export function continuationGuidance(
+  history: readonly ContextViewMessage[], current: ContextViewMessage | undefined,
+): string | undefined {
+  if (!current || current.role !== 'user' || !isContinuationIntent(current.content)) return undefined
+  const lastAssistant = [...history].reverse().find(message => message.role === 'assistant')
+  if (lastAssistant?.kind !== 'outcome_notice') return undefined
+  return '[平台说明] 上一轮执行未完成，用户要求继续。请基于上方记录的失败原因和已生成内容接着完成，不要从零重新开始或重复已完成步骤。'
+}
+
+function historyLabel(message: ContextViewMessage): string {
+  return message.kind === 'outcome_notice' ? 'assistant · 本轮未完成' : message.role
+}
+
+function historyTranscript(history: readonly ContextViewMessage[]): string[] {
+  return history.map(message => `[${historyLabel(message)}]\n${message.content}`)
+}
+
 function legacyPrompt(plan: StartPlan): string {
   return plan.instructions ? plan.goal + '\n\n' + plan.instructions : plan.goal
 }
@@ -31,8 +61,10 @@ export function piPromptForPlan(plan: StartPlan): string {
   const { history, current } = translateTurnContext(plan.context)
   if (!current) return legacyPrompt(plan)
   if (!history.length) return current.content
+  const guidance = continuationGuidance(history, current)
   return [
-    ...history.map(message => `[${message.role}]\n${message.content}`),
+    ...historyTranscript(history),
+    ...(guidance ? [guidance] : []),
     current.content,
   ].join('\n\n')
 }
@@ -42,8 +74,10 @@ export function codexInputForPlan(plan: StartPlan): { type: 'text'; text: string
   if (!plan.context) return [{ type: 'text', text: legacyPrompt(plan) }]
   const { history, current } = translateTurnContext(plan.context)
   if (!current) return [{ type: 'text', text: legacyPrompt(plan) }]
+  const guidance = continuationGuidance(history, current)
   return [
-    ...history.map(message => ({ type: 'text' as const, text: `[${message.role}]\n${message.content}` })),
+    ...historyTranscript(history).map(text => ({ type: 'text' as const, text })),
+    ...(guidance ? [{ type: 'text' as const, text: guidance }] : []),
     { type: 'text' as const, text: current.content },
   ]
 }

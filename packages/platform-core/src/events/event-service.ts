@@ -47,6 +47,7 @@ function messageDto(record: SessionMessageRecord) {
     turn_id: record.turnId,
     turn_no: record.turnNo,
     role: record.role,
+    kind: record.kind,
     sequence: record.sequence,
     content: record.content,
     created_at: new Date(record.createdAt).toISOString(),
@@ -165,6 +166,7 @@ export function taskTimeline(repo: EventRepo, input: {
       .map(message => ({
         message_id: message.messageId,
         role: message.role,
+        kind: message.kind,
         text: message.content,
         sequence: message.sequence,
         created_at: new Date(message.createdAt).toISOString(),
@@ -185,7 +187,7 @@ export function taskTimeline(repo: EventRepo, input: {
       failure_phase: event.payload.failure_phase,
       occurred_at: event.occurred_at,
     }] : [])
-    const assistant = turnMessages.find(message => message.role === 'assistant')
+    const assistant = turnMessages.find(message => message.role === 'assistant' && message.kind !== 'outcome_notice')
     const clarification = turn.status === 'awaiting_input' ? {
       awaiting_input: true as const,
       message_id: assistant?.message_id ?? null,

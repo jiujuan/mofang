@@ -56,9 +56,14 @@ export function TaskContinueComposer({ files, workspaceId, task, agents, continu
   const agentEngine = agent?.summary ? runtimeLabel(agent.summary.runtime) : undefined
   const model = task.selected_model?.requested_route
   const bindingHint = '续聊沿用当前 Agent 与模型，不可切换'
+  const unfinished = ['execution_failed', 'timed_out', 'interrupted'].includes(task.task_result)
+  const resumeHint = unfinished
+    ? '上一轮未完成：发送后会带着失败原因和已生成内容继续；如需从头重跑本轮请点「重试」。'
+    : undefined
   const hint = command?.message ??
     (stop ? 'AI 正在回答，可点击停止生成中断本轮；停止请求需等待事件确认。' : gateReason) ??
-    (draft.message.trim() ? ('reason' in prepared ? prepared.reason : undefined) : undefined)
+    (draft.message.trim() ? ('reason' in prepared ? prepared.reason : undefined) : undefined) ??
+    resumeHint
 
   // Wrapper keeps the layout slot non-shrinking and preserves the continuation markers used by the UI tests.
   return (

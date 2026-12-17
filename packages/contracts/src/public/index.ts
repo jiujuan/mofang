@@ -35,7 +35,7 @@ export {
 } from './tasks.js'
 export {
   readSessionFrame, sessionEventSchema, sessionEventsOperation, sessionMessagesOperation,
-  sessionMessageSchema, sessionFrameSchema, sessionWatchSchema, sessionSubscriptionSchema,
+  sessionMessageSchema, sessionFrameSchema, sessionWatchSchema, sessionSubscriptionSchema, timelineMessageSchema,
   sessionUnwatchResultSchema, taskTimelineOperation, turnTimelineSchema,
   unwatchSessionSubscription, watchSessionSubscription,
   type SessionEvent, type SessionFrame, type SessionMessage, type SessionMessagesResult, type SessionWatch,

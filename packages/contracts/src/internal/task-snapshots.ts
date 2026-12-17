@@ -79,6 +79,7 @@ const contextViewMessageSchema = z.strictObject({
   message_id: idSchema,
   turn_id: idSchema,
   role: z.enum(['user', 'assistant']),
+  kind: z.enum(['answer', 'outcome_notice']).optional(),
   sequence: z.int().positive().max(1_000_000),
   content: z.string().max(1024 * 1024),
 })

@@ -535,18 +535,26 @@ test('multi-turn events replay by turn, gaps report trusted state, and per-turn 
   assert.deepEqual(paged.map(frame => frame.event.sequence), events.map(event => event.sequence))
 
   const messages = host.messages(first)
-  assert.deepEqual(messages.items.map(message => [message.turn_id, message.turn_no, message.role, message.content]), [
-    [first.turn_id, 1, 'user', '第一轮目标'], [second.turn_id, 2, 'user', '第二轮目标'],
+  assert.deepEqual(messages.items.map(message => [message.turn_id, message.turn_no, message.role, message.kind]), [
+    [first.turn_id, 1, 'user', 'answer'], [first.turn_id, 1, 'assistant', 'outcome_notice'],
+    [second.turn_id, 2, 'user', 'answer'], [second.turn_id, 2, 'assistant', 'outcome_notice'],
   ])
+  assert.equal(messages.items[0].content, '第一轮目标')
+  assert.equal(messages.items[2].content, '第二轮目标')
+  assert.match(messages.items[1].content, /invalid_answer/)
   assert.equal(messages.next_cursor, null)
   const firstPage = host.messages(first, { limit: 1 })
   assert.equal(firstPage.items.length, 1)
   assert.equal(firstPage.next_cursor, firstPage.items[0].message_id)
   const secondPage = host.messages(first, { cursor: firstPage.next_cursor })
-  assert.deepEqual(secondPage.items.map(message => message.content), ['第二轮目标'])
+  assert.deepEqual(secondPage.items.map(message => [message.role, message.kind]),
+    [['assistant', 'outcome_notice'], ['user', 'answer'], ['assistant', 'outcome_notice']])
+  assert.equal(secondPage.items[1].content, '第二轮目标')
   assert.equal(secondPage.next_cursor, null)
   assert.throws(() => host.messages(first, { cursor: randomUUID() }), { code: 'INVALID_CURSOR' })
-  assert.deepEqual(host.messages(first, { turn_id: second.turn_id }).items.map(message => message.content), ['第二轮目标'])
+  const secondTurnMessages = host.messages(first, { turn_id: second.turn_id }).items
+  assert.deepEqual(secondTurnMessages.map(message => [message.role, message.kind]), [['user', 'answer'], ['assistant', 'outcome_notice']])
+  assert.equal(secondTurnMessages[0].content, '第二轮目标')
   assert.throws(() => host.messages(first, { turn_id: randomUUID() }), { code: 'RESOURCE_NOT_FOUND' })
 
   const projection = host.timeline(first)
@@ -555,8 +563,9 @@ test('multi-turn events replay by turn, gaps report trusted state, and per-turn 
   ])
   for (const [index, turn] of projection.turns.entries()) {
     const turnId = index === 0 ? first.turn_id : second.turn_id
-    assert.deepEqual(turn.messages.map(message => [message.role, message.text]),
-      [['user', index === 0 ? '第一轮目标' : '第二轮目标']])
+    assert.deepEqual(turn.messages.map(message => [message.role, message.kind]),
+      [['user', 'answer'], ['assistant', 'outcome_notice']])
+    assert.equal(turn.messages[0].text, index === 0 ? '第一轮目标' : '第二轮目标')
     assert.equal(turn.clarification, null)
     assert.ok(turn.progress.length > 0)
     assert.ok(turn.progress.every(event => event.turn_id === turnId && !event.event_type.startsWith('assistant.')))
@@ -1088,7 +1097,9 @@ test('retried attempts survive restart while late old evidence, old stops and bi
   assert.equal(turn.attempt_no, 2)
   assert.equal(turn.execution_id, retried.execution_id)
   assert.equal(turn.execution_state, 'Interrupting')
-  assert.equal(turn.messages.length, 1)
+  assert.deepEqual(turn.messages.map(message => [message.role, message.kind]), [
+    ['user', 'answer'], ['assistant', 'outcome_notice'],
+  ])
   const retriedFrame = turn.progress.find(frame => frame.event_type === 'task.retried')
   assert.ok(retriedFrame)
   assert.equal(retriedFrame.attempt_no, 2)
@@ -1101,4 +1112,102 @@ test('retried attempts survive restart while late old evidence, old stops and bi
   const replay = host.events(task)
   assert.ok(replay.frames.filter(frame => frame.kind === 'event').some(frame =>
     frame.event.event_type === 'task.retried' && frame.event.attempt_no === 2))
+})
+
+test('unfinished terminal turns leave a resumable outcome notice that the next turn receives as context', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const task = await host.submit('写一份长报告')
+  await host.advance()
+  const start1 = env.outgoing.find(command => command.command === 'start' && command.execution_id === task.execution_id)
+  assert.ok(start1)
+  host.report(start1, { state: 'running' })
+  host.execution.receive({
+    kind: 'worker.progress', version: 1, generation: start1.generation, command_id: start1.command_id,
+    execution_id: task.execution_id, revision: start1.revision, source_key: 'notice-progress',
+    occurred_at: new Date(env.now()).toISOString(), channel: 'answer',
+    delta: '第一部分已经写完，凭证 sk-test-SECRET123456789 与路径 /Users/example/a.txt',
+  })
+  host.report(start1, { state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'settled_with_failure', code: 'stream_incomplete',
+  } })
+  assert.equal(host.get(task).execution_state, 'Failed')
+
+  const messages = host.messages(task).items
+  assert.deepEqual(messages.map(message => [message.role, message.kind, message.sequence]), [
+    ['user', 'answer', 1], ['assistant', 'outcome_notice', 2],
+  ])
+  assert.match(messages[1].content, /本轮执行未完成/)
+  assert.match(messages[1].content, /stream_incomplete/)
+  assert.match(messages[1].content, /第一部分已经写完/)
+  assert.equal(messages[1].content.includes('sk-test-SECRET123456789'), false)
+  assert.equal(messages[1].content.includes('/Users/example/a.txt'), false)
+  assert.equal(host.timeline(task).turns[0].messages.find(message => message.role === 'assistant').kind, 'outcome_notice')
+
+  env.elapse(10)
+  const second = await host.continueTask(host.get(task), '继续')
+  assert.equal(second.turn_no, 2)
+  await host.advance()
+  const start2 = env.outgoing.filter(command => command.command === 'start' && command.execution_id === second.execution_id)[0]
+  assert.ok(start2)
+  const context = start2.plan.context
+  assert.deepEqual(context.messages.map(message => [message.role, message.kind, message.sequence]), [
+    ['user', 'answer', 1], ['assistant', 'outcome_notice', 2], ['user', 'answer', 3],
+  ])
+  assert.match(context.messages[1].content, /本轮执行未完成/)
+  assert.deepEqual(context.snapshot.history_messages.map(ref => ref.role), ['user', 'assistant'])
+
+  // Stopping a running turn also records an unfinished notice in its assistant slot.
+  host.report(start2, { state: 'running' })
+  host.stop(host.get(task), metadata('stop-second'))
+  await host.advance()
+  const interrupt = env.outgoing.filter(command =>
+    command.command === 'interrupt' && command.execution_id === second.execution_id)[0]
+  assert.ok(interrupt)
+  host.report(interrupt, { state: 'finished', evidence: {
+    evidence: 'settled_aborted', outcome: 'interrupted', interrupt_command_id: interrupt.command_id,
+  } })
+  assert.equal(host.get(task).execution_state, 'Interrupted')
+  const secondMessages = host.messages(task, { turn_id: second.turn_id }).items
+  assert.deepEqual(secondMessages.map(message => [message.role, message.kind, message.sequence]), [
+    ['user', 'answer', 3], ['assistant', 'outcome_notice', 4],
+  ])
+  assert.match(secondMessages[1].content, /已停止/)
+})
+
+test('same-turn retry keeps the previous attempt notice out of the prompt and a success replaces it', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const task = await host.submit('重试替换提示')
+  await host.advance()
+  const start1 = env.outgoing.find(command => command.command === 'start' && command.execution_id === task.execution_id)
+  assert.ok(start1)
+  host.report(start1, { state: 'running' })
+  host.report(start1, { state: 'finished', evidence: {
+    outcome: 'failed', evidence: 'settled_with_failure', code: 'request_failed',
+  } })
+  const failed = host.get(task)
+  assert.equal(failed.execution_state, 'Failed')
+  assert.equal(host.messages(task).items.at(-1).kind, 'outcome_notice')
+
+  env.elapse(10)
+  const retried = await host.api.retryTask(host.session, {
+    task_id: task.task_id, turn_id: task.turn_id, execution_id: task.execution_id,
+    expected_revision: failed.revision,
+  }, metadata('retry-notice'))
+  await host.advance()
+  const start2 = env.outgoing.filter(command => command.command === 'start' && command.execution_id === retried.execution_id)[0]
+  assert.ok(start2)
+  // Retry reuses the turn's fixed snapshot, so the failed attempt's notice must not leak into its prompt.
+  assert.deepEqual(start2.plan.context.messages.map(message => [message.role, message.kind]), [['user', 'answer']])
+
+  host.report(start2, { state: 'running' })
+  host.report(start2, { state: 'finished', evidence: {
+    outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: '重试后的完整回答',
+  } })
+  const after = host.messages(task).items
+  assert.deepEqual(after.map(message => [message.role, message.kind, message.sequence]), [
+    ['user', 'answer', 1], ['assistant', 'answer', 2],
+  ])
+  assert.equal(after[1].content, '重试后的完整回答')
 })

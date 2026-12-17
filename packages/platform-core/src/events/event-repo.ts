@@ -22,6 +22,7 @@ export interface SessionMessageRecord {
   turnId: string
   turnNo: number
   role: 'user' | 'assistant'
+  kind: 'answer' | 'outcome_notice'
   sequence: number
   content: string
   createdAt: number

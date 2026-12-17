@@ -81,8 +81,8 @@ export function assembleTurnContext(
   const history = tx.tasks.messages(input.sessionId, 0, CONTEXT_LIMITS.historyMessages + 1)
     .filter(message => message.sequence < input.message.sequence)
     .map(message => ({
-      id: message.id, turnId: message.turnId, role: message.role, content: message.content,
-      sequence: message.sequence, createdAt: message.createdAt,
+      id: message.id, turnId: message.turnId, role: message.role, kind: message.kind,
+      content: message.content, sequence: message.sequence, createdAt: message.createdAt,
     }))
   const inputRequests = (input.inputRefs ?? []).map(id => ({ id }))
   const inputRecords = inputRequests.length ? tx.context.inputRefs(inputRequests.map(request => request.id)) : []
@@ -128,8 +128,8 @@ export function bindExecutionSession(
 
 function viewMessage(message: MessageRecord): ContextViewMessage {
   return {
-    message_id: message.id, turn_id: message.turnId, role: message.role, sequence: message.sequence,
-    content: filterSensitiveContent(message.content),
+    message_id: message.id, turn_id: message.turnId, role: message.role, kind: message.kind,
+    sequence: message.sequence, content: filterSensitiveContent(message.content),
   }
 }
 
@@ -147,7 +147,10 @@ export function loadTurnContextView(
   const spec = parseContextSnapshot(record, hash)
   const info = tx.context.execution(executionId)
   if (!info) throw new PlatformError('INTERNAL_ERROR')
+  // A same-turn retry reuses the turn's snapshot; notices written by a previous failed attempt must
+  // not leak into the retried attempt's prompt.
   const currentMessages = ordered(tx.context.turnMessages(info.turnId))
+    .filter(message => message.kind !== 'outcome_notice')
   const currentUser = currentMessages.find(message => message.role === 'user') ?? currentMessages[0]
   if (!currentUser) throw new PlatformError('INTERNAL_ERROR')
 

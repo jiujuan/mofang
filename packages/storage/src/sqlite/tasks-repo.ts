@@ -265,11 +265,11 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
     messages(sessionId, after = 0, limit = 100) {
       return database().select({
         id: messages.id, sessionId: messages.sessionId, turnId: messages.turnId, role: messages.role,
-        content: messages.content, sequence: messages.sequence, createdAt: messages.createdAt,
+        kind: messages.kind, content: messages.content, sequence: messages.sequence, createdAt: messages.createdAt,
       }).from(messages)
         .where(and(eq(messages.sessionId, sessionId), gt(messages.sequence, after)))
         .orderBy(asc(messages.sequence)).limit(limit).all()
-        .map(message => ({ ...message, role: message.role as 'user' | 'assistant' }))
+        .map(message => ({ ...message, role: message.role as 'user' | 'assistant', kind: message.kind as 'answer' | 'outcome_notice' }))
     },
     findOwned(ownerId, taskId, turnId) {
       return query().where(and(
@@ -341,7 +341,7 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       if (query.turnId !== undefined) conditions.push(eq(messages.turnId, query.turnId))
       const ordered = database().select({
         id: messages.id, sessionId: messages.sessionId, taskId: turns.taskId, turnId: messages.turnId,
-        turnNo: turns.turnNo, role: messages.role, content: messages.content,
+        turnNo: turns.turnNo, role: messages.role, kind: messages.kind, content: messages.content,
         sequence: messages.sequence, createdAt: messages.createdAt,
       }).from(messages)
         .innerJoin(turns, eq(turns.id, messages.turnId))
@@ -349,7 +349,8 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
       const rows = query.limit !== undefined ? ordered.limit(query.limit).all() : ordered.all()
       return rows.map(row => ({
         messageId: row.id, sessionId: row.sessionId, taskId: row.taskId, turnId: row.turnId,
-        turnNo: row.turnNo, role: row.role as 'user' | 'assistant', sequence: row.sequence,
+        turnNo: row.turnNo, role: row.role as 'user' | 'assistant',
+        kind: row.kind as 'answer' | 'outcome_notice', sequence: row.sequence,
         content: row.content, createdAt: row.createdAt,
       }))
     },
@@ -362,11 +363,31 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
         .where(eq(turns.taskId, taskId)).orderBy(asc(turns.turnNo)).all()
     },
     recordAssistantMessage(message) {
-      const inserted = database().insert(messages).values({
+      // One assistant slot per turn: a retry that later succeeds replaces the earlier outcome notice,
+      // and a repeated failure refreshes it with the latest attempt's reason and partial content.
+      const written = database().insert(messages).values({
         id: message.id, sessionId: message.sessionId, turnId: message.turnId, role: 'assistant',
-        content: message.content, sequence: message.turnNo * 2, createdAt: message.createdAt,
-      }).onConflictDoNothing().run()
-      return inserted.changes === 1
+        kind: message.kind ?? 'answer', content: message.content, sequence: message.turnNo * 2, createdAt: message.createdAt,
+      }).onConflictDoUpdate({
+        target: [messages.turnId, messages.role],
+        set: { kind: message.kind ?? 'answer', content: message.content, createdAt: message.createdAt },
+      }).run()
+      return written.changes === 1
+    },
+    executionAnswerContent(executionId) {
+      const rows = database().select({ payloadJson: events.payloadJson }).from(events)
+        .where(and(eq(events.executionId, executionId), eq(events.eventType, 'assistant.answer')))
+        .orderBy(asc(events.sequence)).all()
+      let content = ''
+      for (const row of rows) {
+        try {
+          const payload = JSON.parse(row.payloadJson)
+          if (typeof payload?.delta === 'string') content += payload.delta
+        } catch {
+          // Malformed progress payloads never contribute to the resumable summary.
+        }
+      }
+      return content
     },
     addReview(review) {
       database().insert(reviews).values(review).run()
@@ -603,17 +624,17 @@ export function createContextRepo(database: () => BetterSQLite3Database): LocalT
       if (!ids.length) return []
       return database().select({
         id: messages.id, sessionId: messages.sessionId, turnId: messages.turnId, role: messages.role,
-        content: messages.content, sequence: messages.sequence, createdAt: messages.createdAt,
+        kind: messages.kind, content: messages.content, sequence: messages.sequence, createdAt: messages.createdAt,
       }).from(messages)
         .where(and(eq(messages.sessionId, sessionId), inArray(messages.id, ids))).all()
-        .map(message => ({ ...message, role: message.role as 'user' | 'assistant' }))
+        .map(message => ({ ...message, role: message.role as 'user' | 'assistant', kind: message.kind as 'answer' | 'outcome_notice' }))
     },
     turnMessages(turnId) {
       return database().select({
         id: messages.id, sessionId: messages.sessionId, turnId: messages.turnId, role: messages.role,
-        content: messages.content, sequence: messages.sequence, createdAt: messages.createdAt,
+        kind: messages.kind, content: messages.content, sequence: messages.sequence, createdAt: messages.createdAt,
       }).from(messages).where(eq(messages.turnId, turnId)).orderBy(asc(messages.sequence)).all()
-        .map(message => ({ ...message, role: message.role as 'user' | 'assistant' }))
+        .map(message => ({ ...message, role: message.role as 'user' | 'assistant', kind: message.kind as 'answer' | 'outcome_notice' }))
     },
     inputRefs(ids) {
       if (!ids.length) return []

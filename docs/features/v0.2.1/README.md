@@ -23,3 +23,4 @@ v0.2.1 定位为 **V1.0 首版的试点加固小版本**：v0.2.0 的 12 个任�
 | V21-T06 | P1 | [任务搜索](./tasks/06-task-search.md) | 无 | 条件选入 |
 | V21-T07 | P1 | [受限在线预览增强](./tasks/07-restricted-preview.md) | 无 | 条件选入 |
 | V21-T08 | 已选入 | [引擎兼容契约制（Magpie 试点与配置单一源）](./tasks/08-engine-config-single-source.md) | 无 | 已完成 |
+| V21-T09 | 已选入 | [未完成轮次的续接上下文](./tasks/09-failed-turn-continuation-context.md) | T01 | 已完成（桌面冒烟未验证） |

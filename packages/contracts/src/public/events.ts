@@ -136,6 +136,8 @@ export const sessionMessageSchema = z.strictObject({
   turn_id: idSchema,
   turn_no: z.int().positive(),
   role: z.enum(['user', 'assistant']),
+  // outcome_notice marks a platform-written summary for an unfinished turn; older hosts omit it.
+  kind: z.enum(['answer', 'outcome_notice']).optional(),
   sequence: eventSequenceSchema,
   content: textSchema,
   created_at: timestampSchema,
@@ -159,6 +161,7 @@ export const sessionMessagesOperation = {
 export const timelineMessageSchema = z.strictObject({
   message_id: idSchema,
   role: z.enum(['user', 'assistant']),
+  kind: z.enum(['answer', 'outcome_notice']).optional(),
   text: textSchema,
   sequence: eventSequenceSchema,
   created_at: timestampSchema,

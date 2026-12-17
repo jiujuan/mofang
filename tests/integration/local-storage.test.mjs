@@ -121,7 +121,7 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 2)
-  assert.equal(count(db, '__drizzle_migrations'), 11)
+  assert.equal(count(db, '__drizzle_migrations'), 12)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
   assert.equal(tables.length, 30)
@@ -288,7 +288,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 11)
+  assert.equal(count(db, '__drizzle_migrations'), 12)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -363,7 +363,7 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 11)
+  assert.equal(count(upgraded, '__drizzle_migrations'), 12)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
@@ -384,7 +384,7 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
     status: 'delivered', created_at: 1000,
   }])
   assert.deepEqual(upgraded.prepare('SELECT * FROM messages ORDER BY id').all(), [{
-    id: 'T-1-turn-1-user', session_id: 'S-1', turn_id: 'T-1-turn-1', role: 'user',
+    id: 'T-1-turn-1-user', session_id: 'S-1', turn_id: 'T-1-turn-1', role: 'user', kind: 'answer',
     content: '目标\n说明', sequence: 1, created_at: 1000,
   }])
   assert.equal(count(upgraded, 'turn_inputs'), 0)

@@ -57,11 +57,14 @@ export interface TurnRecord {
   attemptNo: number | null
 }
 
+export type MessageKind = 'answer' | 'outcome_notice'
+
 export interface MessageRecord {
   id: string
   sessionId: string
   turnId: string
   role: 'user' | 'assistant'
+  kind: MessageKind
   content: string
   sequence: number
   createdAt: number
@@ -260,6 +263,8 @@ export interface AssistantMessageRecord {
   turnId: string
   turnNo: number
   content: string
+  // Defaults to 'answer'; unfinished turns record a platform-written 'outcome_notice' in the same assistant slot.
+  kind?: MessageKind
   createdAt: number
 }
 
@@ -270,6 +275,8 @@ export interface TasksRepo extends EventRepo {
   acceptRetry(retry: AcceptedRetryGraph): void
   retrySources(executionId: string): { snapshots: RetrySnapshotSource[]; deliveries: RetryDeliverySource[] }
   recordAssistantMessage(message: AssistantMessageRecord): boolean
+  // Concatenated streamed answer deltas for one execution, used when a failed turn must leave a resumable summary.
+  executionAnswerContent(executionId: string): string
   addReview(review: ReviewRecord): void
   executionEvidence(executionId: string, ids: readonly string[]): ExecutionEvidenceMatch[]
   markDeliveryDelivered(input: {

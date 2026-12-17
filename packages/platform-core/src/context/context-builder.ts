@@ -5,10 +5,13 @@ import {
 } from './context-snapshot.js'
 import { containsSensitiveContent, filterSensitiveContent } from './sensitive-filter.js'
 
+export type ContextMessageKind = 'answer' | 'outcome_notice'
+
 export interface ContextHistoryMessage {
   id: string
   turnId: string
   role: 'user' | 'assistant'
+  kind?: ContextMessageKind
   content: string
   sequence: number
   createdAt: number
@@ -17,6 +20,7 @@ export interface ContextHistoryMessage {
 export interface ContextCurrentMessage {
   id: string
   role: 'user' | 'assistant'
+  kind?: ContextMessageKind
   content: string
   sequence: number
   createdAt: number
@@ -87,6 +91,8 @@ export interface ContextViewMessage {
   readonly message_id: string
   readonly turn_id: string
   readonly role: 'user' | 'assistant'
+  // outcome_notice marks a platform-written summary of an unfinished turn so adapters can label it for the model.
+  readonly kind: ContextMessageKind
   readonly sequence: number
   readonly content: string
 }
@@ -269,12 +275,13 @@ export function buildTurnContext(input: ContextBuildInput, hash: (content: strin
   const snapshotRecord = createContextSnapshot(snapshot, hash)
   const messages: ContextViewMessage[] = [
     ...history.map(message => ({
-      message_id: message.id, turn_id: message.turnId, role: message.role, sequence: message.sequence,
-      content: filterSensitiveContent(message.content),
+      message_id: message.id, turn_id: message.turnId, role: message.role, kind: message.kind ?? 'answer',
+      sequence: message.sequence, content: filterSensitiveContent(message.content),
     })),
     {
       message_id: input.currentMessage.id, turn_id: input.turnId, role: input.currentMessage.role,
-      sequence: input.currentMessage.sequence, content: filterSensitiveContent(input.currentMessage.content),
+      kind: input.currentMessage.kind ?? 'answer', sequence: input.currentMessage.sequence,
+      content: filterSensitiveContent(input.currentMessage.content),
     },
   ]
   const view = deepFreeze<TurnContextView>({

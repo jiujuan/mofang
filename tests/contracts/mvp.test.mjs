@@ -374,7 +374,12 @@ test('messages and per-turn timeline are strict read projections with optional r
   const message = sessionMessages.items[0]
   assert.equal(api.sessionMessageSchema.safeParse({ ...message, role: 'system' }).success, false)
   assert.equal(api.sessionMessageSchema.safeParse({ ...message, path: 'C:/secret.txt' }).success, false)
+  assert.equal(api.sessionMessageSchema.safeParse({ ...message, kind: 'outcome_notice' }).success, true)
+  assert.equal(api.sessionMessageSchema.safeParse({ ...message, kind: 'system' }).success, false)
   const turn = taskTimeline.turns[0]
+  const timelineMessage = turn.messages[0]
+  assert.equal(api.timelineMessageSchema.safeParse({ ...timelineMessage, kind: 'outcome_notice' }).success, true)
+  assert.equal(api.timelineMessageSchema.safeParse({ ...timelineMessage, kind: 'note' }).success, false)
   assert.equal(api.turnTimelineSchema.safeParse({ ...turn, status: 'unknown' }).success, false)
   assert.equal(api.turnTimelineSchema.safeParse({ ...turn, clarification: { awaiting_input: true } }).success, false)
   assert.deepEqual(api.turnTimelineSchema.parse({
