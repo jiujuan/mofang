@@ -270,9 +270,6 @@ export function TaskConversation({
             className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0"
           >
             <section aria-label={`第 ${turn.turn_no} 轮用户消息`} className="space-y-2">
-              {turn.turn_no > 1 && (
-                <h2 className="text-xs font-medium text-muted-foreground">第 {turn.turn_no} 轮追问</h2>
-              )}
               <p className="ml-auto w-fit max-w-[88%] rounded-xl rounded-br-sm border border-border bg-muted px-3.5 py-2.5 text-sm whitespace-pre-wrap wrap-anywhere">
                 {userText}
               </p>
