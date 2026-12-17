@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { Box, Boxes, ChevronDown, ChevronRight, FolderPlusCorner, PanelLeft, PanelRight, X } from 'lucide-react'
+import { Boxes, ChevronDown, ChevronRight, FolderPlusCorner, PanelLeft, PanelRight, X } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../ui/button.js'
+import { MofangLogo } from '../ui/mofang-logo.js'
 import { Modal } from '../ui/modal.js'
 import { ResizeGrip } from './resize-grip.js'
 
@@ -275,8 +276,8 @@ export function WorkbenchLayout({
     <div className="workbench" data-ready={ready} data-sidebar-collapsed={!sidebarCompact && sidebarCollapsed} data-context-visible={showContext} data-document-open={documentOpen} style={panelStyle}>
       <nav aria-label="全局导航" className="workbench-rail">
         {/* 工作台暂无独立页面，保持不可交互的禁用态，避免误导为可切换入口。 */}
-        <span className="grid size-9 cursor-default place-items-center rounded-lg text-muted-foreground/40" title="Mofang 工作台" aria-disabled="true">
-          <Box size={20} aria-hidden /><span className="sr-only">Mofang 工作台</span>
+        <span className="grid size-9 cursor-default place-items-center rounded-lg" title="Mofang 工作台" aria-disabled="true">
+          <MofangLogo size={24} /><span className="sr-only">Mofang 工作台</span>
         </span>
         {sidebarCompact ? (
           <button type="button" className={`grid size-9 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary ${workspaceDrawer ? 'bg-selected text-primary' : 'text-muted-foreground hover:bg-hover hover:text-foreground'}`}

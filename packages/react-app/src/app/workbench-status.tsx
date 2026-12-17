@@ -5,6 +5,7 @@ import type { PlatformClient } from '@mofang/client'
 import { formatApiError, parseApiError } from '../lib/command-error.js'
 import type { useWorkspaces } from '../features/workspaces/use-workspaces.js'
 import { Button } from '../ui/button.js'
+import { MofangLogo } from '../ui/mofang-logo.js'
 
 export interface AgentRunState {
   agent: { agent_id: string; agent_version_id: string; label: string }
@@ -115,7 +116,11 @@ export function WorkbenchStatus({ status, workspaces, onRetry }: WorkbenchStatus
 }
 
 function Loading({ children }: { children: string }) {
-  return <p role="status" className="px-6 py-5 text-sm text-muted-foreground">{children}</p>
+  return (
+    <p role="status" className="flex items-center gap-2 px-6 py-5 text-sm text-muted-foreground">
+      <MofangLogo size={20} />{children}
+    </p>
+  )
 }
 
 function LoadError({ title, error, message, onRetry }: { title: string, error?: unknown, message?: string, onRetry(): void }) {

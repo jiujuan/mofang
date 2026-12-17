@@ -19,6 +19,11 @@ const smoke = process.argv.includes('--mofang-smoke')
 const taskSmoke = smoke && !app.isPackaged && process.argv.includes('--mofang-smoke-tasks')
 const taskSmokeRestart = smoke && !app.isPackaged && process.argv.includes('--mofang-smoke-tasks-reopen')
 const development = !app.isPackaged && process.argv.includes('--mofang-dev')
+// Windows groups taskbar buttons by AppUserModelID; keep the packaged exe icon and the window icon in sync.
+app.setAppUserModelId('com.mofang.desktop')
+const icon = app.isPackaged
+  ? join(__dirname, '../renderer/mofang.ico')
+  : join(__dirname, '../../src/renderer/public/mofang.ico')
 const page = development
   ? 'http://127.0.0.1:5173/'
   : pathToFileURL(join(__dirname, '../renderer/index.html')).href
@@ -53,7 +58,7 @@ async function openWindow({ invoke, terminateHostForSmoke, subscribeSessionChang
   const fixture = workbenchSmoke ? workbenchSmokeFixture(invoke) : undefined
   const taskFixture = gateway ? taskSmokeFixture(invoke, profile) : undefined
   const window = new BrowserWindow({
-    title: 'Mofang', width: 1152, height: 760, minWidth: 760, minHeight: 540,
+    title: 'Mofang', icon, width: 1152, height: 760, minWidth: 760, minHeight: 540,
     show: !smoke, autoHideMenuBar: true, useContentSize: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),

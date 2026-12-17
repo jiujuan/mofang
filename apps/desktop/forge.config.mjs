@@ -3,6 +3,8 @@ import MakerZIP from '@electron-forge/maker-zip'
 
 export default {
   packagerConfig: {
+    appId: 'com.mofang.desktop',
+    icon: 'src/renderer/public/mofang.ico',
     asar: true,
     prune: false,
     ignore: path => !!path && !/^\/(dist(\/|$)|package\.json$)/.test(path),
