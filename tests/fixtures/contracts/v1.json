@@ -984,7 +984,17 @@
         ]
       }
     ],
-    "next_cursor": null
+    "next_cursor": null,
+    "total": 1
+  },
+  "listTasksQuery": {
+    "workspace_id": "W-3",
+    "query": "表格 summary",
+    "limit": 10
+  },
+  "recentTasksQuery": {
+    "query": "研究助手",
+    "limit": 10
   },
   "taskRetry": {
     "schema_version": 1,

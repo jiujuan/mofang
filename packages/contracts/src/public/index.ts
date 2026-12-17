@@ -13,6 +13,7 @@ export { apiErrorSchema, operationFailure, operationErrorCodes, type ApiError, t
 export {
   submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, retryTaskSchema, retryTaskReceiptSchema,
   turnSummarySchema, taskReceiptSchema, taskViewSchema, taskActionBlockersSchema, queueWaitSchema,
+  taskQuerySchema, taskListPageSchema,
   listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
   continueTaskOperation, continueTaskHttp, continueTaskHeadersSchema, continueTaskRequestSchema, continueTaskResponseSchema,

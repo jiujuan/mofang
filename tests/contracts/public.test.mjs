@@ -44,6 +44,8 @@ const samples = [
   [contracts.artifactProvenanceOperation.output, fixtures.provenance],
   [contracts.listTasksOperation.output, fixtures.taskListPage],
   [contracts.recentTasksOperation.output, fixtures.taskListPage],
+  [contracts.listTasksOperation.input, fixtures.listTasksQuery],
+  [contracts.recentTasksOperation.input, fixtures.recentTasksQuery],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -204,6 +206,29 @@ test('task list items expose optional turn summaries without requiring them for 
   ]) {
     assert.equal(list.safeParse(page({ ...withoutTurns, ...patch })).success, false)
   }
+})
+
+test('task search query is bounded and safe, and total stays optional for older readers', () => {
+  const list = contracts.listTasksOperation.input
+  const recent = contracts.recentTasksOperation.input
+  assert.deepEqual(list.parse(fixtures.listTasksQuery), fixtures.listTasksQuery)
+  assert.deepEqual(recent.parse(fixtures.recentTasksQuery), fixtures.recentTasksQuery)
+  assert.deepEqual(list.parse({ workspace_id: 'W-3' }), { workspace_id: 'W-3' })
+  assert.deepEqual(recent.parse({}), {})
+  for (const query of ['表格', 'T-17', '研究助手', 'a_b.c-1', 'report 2026', '  trim me  ']) {
+    assert.equal(list.safeParse({ workspace_id: 'W-3', query }).success, true)
+  }
+  for (const query of ['', '   ', 'x'.repeat(65), '100%', 'a\\b', 'a/b', 'a:b', 'a*b', '<script>', 'a\nb', 'a;b']) {
+    assert.equal(list.safeParse({ workspace_id: 'W-3', query }).success, false, query)
+    assert.equal(recent.safeParse({ query }).success, false, query)
+  }
+  assert.equal(list.safeParse({ workspace_id: 'W-3', query: 'ok', extra: 1 }).success, false)
+
+  const page = { items: [], next_cursor: null }
+  assert.deepEqual(contracts.taskListPageSchema.parse(page), page)
+  assert.equal(contracts.taskListPageSchema.safeParse({ ...page, total: -1 }).success, false)
+  assert.equal(contracts.taskListPageSchema.safeParse({ ...page, total: 1.5 }).success, false)
+  assert.deepEqual(contracts.taskListPageSchema.parse({ ...page, total: 12 }).total, 12)
 })
 
 test('stream frames reject unknown versions, unknown events and reversed gaps', () => {

@@ -12,6 +12,10 @@ import {
   executionStateSchema, failurePhaseSchema, runtimeOutcomeSchema, taskResultSchema,
 } from './executions.js'
 
+// Optional task search text: trimmed, bounded, and limited to characters that can be safely escaped in SQL LIKE.
+export const taskQuerySchema = z.string().trim().min(1).max(64)
+  .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]*$/u)
+
 export const submitTaskSchema = z.strictObject({
   workspace_id: idSchema,
   agent_id: idSchema,
@@ -197,17 +201,23 @@ const taskListItemPick = {
   queue_wait: true, turn_summaries: true,
 } as const
 
+// total counts every task visible to the caller under the current filter, independent of the page size.
+// Optional so older readers and v1 samples without a count stay valid.
+export const taskListPageSchema = pageSchema(taskViewSchema.pick(taskListItemPick)).extend({
+  total: z.int().min(0).optional(),
+})
+
 export const listTasksOperation = {
   name: 'tasks.list', kind: 'query', idempotency: 'none',
-  input: z.strictObject({ workspace_id: idSchema, ...pageInputFields }),
-  output: pageSchema(taskViewSchema.pick(taskListItemPick)),
+  input: z.strictObject({ workspace_id: idSchema, ...pageInputFields, query: taskQuerySchema.optional() }),
+  output: taskListPageSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
 
 export const recentTasksOperation = {
   name: 'tasks.recent', kind: 'query', idempotency: 'none',
-  input: z.strictObject({ ...pageInputFields }),
-  output: pageSchema(taskViewSchema.pick(taskListItemPick)),
+  input: z.strictObject({ ...pageInputFields, query: taskQuerySchema.optional() }),
+  output: taskListPageSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
 
