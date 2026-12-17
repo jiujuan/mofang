@@ -251,6 +251,12 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   const continueInput = '#task-continue'
   const continueRoot = '[data-continue-composer]'
   const continueSection = "document.querySelector('[data-continue-composer]')"
+  // Opens the "+" popup first, then picks the only enabled entry that starts the native upload flow.
+  const pickFiles = async () => {
+    await ui.click('[aria-label="添加续聊附件"]')
+    await ui.waitFor("document.querySelector('[data-composer-add-menu]')", 'composer add menu open')
+    await ui.click('[data-menu-item="add-file"]')
+  }
   const uploadDirectory = process.env.MOFANG_TASK_SMOKE_UPLOAD_DIR ?? ''
   const deliveredTurns = (count: number, turnNo: number, expected: 'delivered' | 'pending') =>
     `document.querySelectorAll('[data-turn-no]').length === ${count} && document.querySelector('[data-turn-no="${turnNo}"]')?.getAttribute('data-turn-status') === '${expected}'`
@@ -276,17 +282,29 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
 
   fixture.queueUpload([join(uploadDirectory, 'unsupported.exe')])
   await ui.click('[aria-label="添加续聊附件"]')
+  await ui.waitFor("document.querySelector('[data-composer-add-menu]')", 'composer add menu open')
+  const addMenuState = await ui.evaluate<{ labels: string[]; disabled: string[] }>(`(() => {
+    const items = [...document.querySelectorAll('[data-composer-add-menu] [role="menuitem"]')]
+    return {
+      labels: items.map(item => item.textContent.trim()),
+      disabled: items.filter(item => item.getAttribute('aria-disabled') === 'true').map(item => item.getAttribute('data-menu-item') ?? ''),
+    }
+  })()`)
+  assert.deepEqual(addMenuState.labels, ['添加文件', '从资料空间添加文件', '技能', '插件', '压缩', '环境变量'])
+  assert.deepEqual(addMenuState.disabled, ['add-space-file', 'skills', 'plugins', 'compress', 'env'])
+  await ui.click('[data-menu-item="add-file"]')
+  await ui.waitFor("!document.querySelector('[data-composer-add-menu]')", 'composer add menu closed after picking file')
   await ui.waitFor(`${continueSection}.textContent.includes('附件类型不支持')`, 'unsupported attachment error')
   fixture.queueUpload([join(uploadDirectory, 'dup-a', 'same.txt'), join(uploadDirectory, 'dup-b', 'same.txt')])
-  await ui.click('[aria-label="添加续聊附件"]')
+  await pickFiles()
   await ui.waitFor(`${continueSection}.textContent.includes('附件重名')`, 'duplicate attachment error')
   fixture.queueUpload([join(uploadDirectory, 'large.txt')])
-  await ui.click('[aria-label="添加续聊附件"]')
+  await pickFiles()
   await ui.waitFor(`${continueSection}.textContent.includes('附件大小超限')`, 'oversized attachment error')
   assert.equal(await ui.evaluate(`document.querySelectorAll('${continueRoot} ul[aria-label="已添加附件"] li').length`), 0)
 
   fixture.queueUpload([join(uploadDirectory, 'notes.md')])
-  await ui.click('[aria-label="添加续聊附件"]')
+  await pickFiles()
   await ui.waitFor(`${continueSection}.textContent.includes('notes.md') && ${continueSection}.textContent.includes('text/markdown')`, 'accepted continuation attachment')
   await ui.waitFor("!document.querySelector('[aria-label=\"添加续聊附件\"]').disabled", 'attachment upload finished')
   assert.equal(await ui.evaluate(`document.querySelectorAll('${continueRoot} ul[aria-label="已添加附件"] li').length`), 1)
@@ -332,7 +350,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor("!document.querySelector('#artifact-provenance-title')", 'closed second provenance modal')
 
   fixture.queueUpload([join(uploadDirectory, 'followup.txt')])
-  await ui.click('[aria-label="添加续聊附件"]')
+  await pickFiles()
   await ui.waitFor(`${continueSection}.textContent.includes('followup.txt')`, 'removable continuation attachment')
   await ui.click('button[aria-label="移除附件 followup.txt"]')
   await ui.waitFor(`${continueSection}.querySelectorAll('ul[aria-label="已添加附件"] li').length === 0`, 'removed continuation attachment')

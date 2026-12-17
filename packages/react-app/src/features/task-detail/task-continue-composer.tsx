@@ -1,11 +1,11 @@
 // Continuation composer for the selected task: reuses the workbench bottom composer slot so a task shows a single input instead of a nested duplicate.
 import { useRef } from 'react'
-import { Loader2, Plus } from 'lucide-react'
 import type { HostFiles } from '@mofang/client'
 import type { TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { Composer } from '../../ui/composer.js'
 import { AttachmentList } from '../task-create/attachment-list.js'
+import { ComposerAddMenu } from '../task-create/composer-add-menu.js'
 import { emptyContinueDraft, prepareContinuation, shouldSendOnEnter } from '../task-create/task-intent.js'
 import { useAttachmentField } from '../task-create/use-attachment-field.js'
 import { continuationGate, stopActionGate } from './task-progress.js'
@@ -68,16 +68,12 @@ export function TaskContinueComposer({ files, workspaceId, task, continueSubmiss
         }}
         toolbar={(
           <>
-            <button
-              type="button"
-              aria-label="添加续聊附件"
-              title={uploading ? '正在上传附件…' : '添加受控资料（csv、tsv、txt、md、json、pdf）'}
+            <ComposerAddMenu
+              ariaLabel="添加续聊附件"
+              busy={uploading}
               disabled={!gate.canSend || !!stop || uploading || sending || uncertain}
-              onClick={() => void attachments.choose()}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-foreground/70 hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {uploading ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Plus size={16} aria-hidden />}
-            </button>
+              onAddFiles={() => void attachments.choose()}
+            />
             <span className="text-xs text-muted-foreground">续聊沿用当前 Agent 与模型</span>
           </>
         )}

@@ -1,6 +1,6 @@
 // New-task composer: published agent/engine selection, model access restrictions, attachments and draft submission feedback.
 import type { RefObject } from 'react'
-import { ListChecks, Loader2, Plus, RefreshCw } from 'lucide-react'
+import { ListChecks, RefreshCw } from 'lucide-react'
 import type { HostFiles } from '@mofang/client'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
@@ -8,6 +8,7 @@ import { Composer } from '../../ui/composer.js'
 import type { AgentRunState } from '../../app/workbench-status.js'
 import { AgentPicker } from './agent-picker.js'
 import { AttachmentList } from './attachment-list.js'
+import { ComposerAddMenu } from './composer-add-menu.js'
 import { defaultEffort } from './model-catalog.js'
 import { ModelPicker } from './model-picker.js'
 import { describeAccess, describeAgentLimits, prepareSubmission, runtimeLabel, shouldSendOnEnter } from './task-intent.js'
@@ -72,11 +73,12 @@ export function TaskComposer({
       }}
       toolbar={(
         <>
-          <button type="button" aria-label="添加附件" title={uploading ? '正在上传附件…' : '添加受控资料（csv、tsv、txt、md、json、pdf）'}
-            disabled={uploading || sending || uncertain} onClick={() => void attachments.choose()}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-foreground/70 hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60">
-            {uploading ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Plus size={16} aria-hidden />}
-          </button>
+          <ComposerAddMenu
+            ariaLabel="添加附件"
+            busy={uploading}
+            disabled={uploading || sending || uncertain}
+            onAddFiles={() => void attachments.choose()}
+          />
           <button type="button" disabled aria-label="制定计划" title="暂不支持制定计划"
             className={`${toolbarButton} gap-1.5 px-2 py-1.5 text-sm enabled:hover:bg-hover enabled:hover:text-foreground`}>
             <ListChecks size={16} aria-hidden />制定计划
