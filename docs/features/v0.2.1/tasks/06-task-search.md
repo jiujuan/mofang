@@ -55,4 +55,37 @@ pnpm check
 
 ## 9. 实现记录
 
-待实施（条件选入后填写）。
+### 已确认实现方案
+
+- 左栏顶部单一搜索框，query 同时下发各空间 `tasks.list` 与「最近」`tasks.recent`，保留空间分组；搜索时临时展开分组。
+- `total` 作为可选字段进入公共契约，计数与列表共用授权 + 搜索条件，旧 reader 与 v1 样本保持可读。
+- 标题、编号与已授权 Agent 发布版本标签统一采用「精确 / 前缀」匹配；ASCII 大小写不敏感。
+- 输入防抖 250ms 即搜，清除按钮立即恢复；加载中保留旧结果，失败可重试。
+
+### 改动落点
+
+- 契约：`packages/contracts/src/public/tasks.ts` 新增 `taskQuerySchema`（trim、1–64、限定安全字符），两个查询操作的输入加可选 `query`，`taskListPageSchema` 加可选 `total`；`tests/fixtures/contracts/v1.json` 与 `tests/contracts/public.test.mjs` 同步正反例。
+- 存储：`packages/storage/src/sqlite/tasks-repo.ts` 在授权查询内对 `task.id`、`task.goal`、`agent_versions.name` 做转义后的 LIKE 前缀过滤；搜索时联接发布版本表；`countOwned` / `countRecentOwned` 复用同一 where 条件计数，保证 total 与可见条目一致。
+- 应用：`packages/platform-core/src/application/submit-task.ts` 透传 `query` 并回填 `total`；仓储接口签名在 `task-repo.ts` 同步。
+- 界面：`query-keys.ts` 把 query 纳入 key 并保留前缀 key 供缓存失效；`use-tasks.ts` 透传 query；`task-list.tsx` / `recent-tasks.tsx` 展示命中数与空结果；`workspace-sidebar.tsx` 增加搜索框与清除按钮；`app.tsx` 持有输入与防抖状态。新增纯函数 `task-search.ts` 供单测覆盖。
+- 测试：`tests/integration/task-search.test.mjs` 覆盖标题 / 编号 / Agent 名称命中、跨空间与越权不可见、分页 total 一致、LIKE 特殊字符转义超长输入与清空恢复；`tests/unit/workbench-multiturn.test.mjs` 增加归一化与文案单测。
+
+### 验收补充命令
+
+除任务文档第 8 节命令外，新增搜索集成测试：
+
+```bash
+node --test tests/integration/task-search.test.mjs
+```
+
+### 验收记录（2026-12-17）
+
+- `node --test tests/integration/workspaces.test.mjs`：10 项通过。
+- `node --test tests/unit/workbench-multiturn.test.mjs`：17 项通过。
+- `node --test tests/contracts/*.test.mjs`：48 项通过。
+- `node --test tests/integration/task-search.test.mjs`：1 项通过。
+- `node --test tests/integration/task-acceptance.test.mjs`：36 项通过（既有分页语义未回归）。
+
+### 已知风险
+
+- `pnpm check` 中的 `build:desktop` 在 Windows 下复制 `better-sqlite3` 原生模块时因文件占用失败（`unlink ... win32-x64.node`），与本次改动无关；各包 `tsc -b` 与全部分层测试均已单独通过。关闭占用进程后重跑即可。
