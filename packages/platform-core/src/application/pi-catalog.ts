@@ -1,7 +1,11 @@
-import type { PiCatalogProbe, ModelSelectionPolicy, RuntimeKind } from '@mofang/contracts/internal'
+import {
+  TOOL_POLICY_RULES_VERSION, toolPolicySnapshotSchema,
+  type PiCatalogProbe, type ModelSelectionPolicy, type RuntimeKind, type ToolPolicySnapshot,
+} from '@mofang/contracts/internal'
 import type { agentRunSummaryOperation, AgentRunSummary, listAgentsOperation, ModelAccess, ModelCandidate,
   OperationInput, OperationOutput } from '@mofang/contracts/public'
 import { parseStoredRelease } from '../agents/agent-release.js'
+import { parseToolCatalogRecord } from '../governance/tool-catalog.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
 import { runtimeProbeFor, runtimeReadyForExecution } from '../catalog/runtime-compatibility.js'
 import { classifyModelFailure, restrictionForRoute, restrictionFromFailure,
@@ -119,6 +123,44 @@ export function createPiCatalog(deps: {
     }
   }
 
+  function toolPolicyFor(tx: LocalTransaction, releaseId: string, profile: ReturnType<typeof parseStoredRelease>['profile']): ToolPolicySnapshot {
+    const bound = new Map(tx.tools.listBound(releaseId).map(record => [record.toolId, record]))
+    const resolved = profile.allowed_tools.map(toolId => {
+      const record = bound.get(toolId)
+      if (!record) {
+        throw new PlatformError('INVALID_AGENT_RELEASE', [{ field: 'profile.allowed_tools', code: 'tool_binding_missing' }])
+      }
+      try {
+        const spec = parseToolCatalogRecord(record)
+        return {
+          binding: {
+            catalog_version_id: record.catalogVersionId,
+            tool_id: toolId,
+            version: record.versionNo,
+            status: 'enabled' as const,
+            name: record.name,
+            risk_level: spec.risk_level,
+            rules: spec.rules,
+          },
+          rulesVersion: spec.policy_rules_version,
+        }
+      } catch {
+        throw new PlatformError('INVALID_AGENT_RELEASE', [{ field: 'profile.allowed_tools', code: 'invalid_tool_catalog' }])
+      }
+    })
+    const parsed = toolPolicySnapshotSchema.safeParse({
+      schema_version: 1,
+      policy_rules_version: Math.max(TOOL_POLICY_RULES_VERSION, ...resolved.map(tool => tool.rulesVersion)),
+      allowed_tools: [...profile.allowed_tools],
+      approval_mode: profile.approval_mode,
+      tools: resolved.map(tool => tool.binding),
+    })
+    if (!parsed.success) {
+      throw new PlatformError('INVALID_AGENT_RELEASE', [{ field: 'profile.allowed_tools', code: 'invalid_tool_policy' }])
+    }
+    return parsed.data
+  }
+
   function binding(tx: LocalTransaction, actorId: string, input: BindingSelection, pinned: boolean) {
     const release = getRelease(tx, actorId, input.agent_id, pinned ? input.agent_version_id : undefined)
     if (release.id !== input.agent_version_id) {
@@ -140,6 +182,7 @@ export function createPiCatalog(deps: {
     return {
       resolved, profile: parsed.profile, selection: candidate.selection,
       deliveries: parsed.deliveries, modelPolicy: parsed.modelPolicy,
+      toolPolicy: toolPolicyFor(tx, release.id, parsed.profile),
     }
   }
 

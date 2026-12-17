@@ -3,6 +3,7 @@ import type { IdentityRepo } from './identity/identity-repo.js'
 import type { WorkspacesRepo } from './workspaces/workspaces-repo.js'
 import type { RequestsRepo } from './requests/requests-repo.js'
 import type { AgentsRepo } from './agents/agents-repo.js'
+import type { ToolCatalogRepo } from './governance/tool-catalog.js'
 import type { ModelRestrictionsRepo } from './catalog/model-access.js'
 import type { TasksRepo } from './tasks/task-repo.js'
 import type { DeliveriesRepo } from './delivery/deliveries-repo.js'
@@ -11,6 +12,7 @@ import type { LeasesRepo } from './execution/lease-repo.js'
 
 export type { LocalAccount } from './identity/identity-repo.js'
 export type { LocalRole } from './identity/identity-repo.js'
+export type { ToolCatalogRecord, ToolCatalogRepo, ToolStatus } from './governance/tool-catalog.js'
 export { runtimeOutcomeForExecution, taskResultForExecution } from './tasks/task.js'
 export {
   canTransitionExecution, executionTransitionEvent, holdsSlots, unsettledExecutionStates,
@@ -36,6 +38,7 @@ export interface LocalTransaction {
   readonly workspaces: WorkspacesRepo
   readonly requests: RequestsRepo
   readonly agents: AgentsRepo
+  readonly tools: ToolCatalogRepo
   readonly modelRestrictions: ModelRestrictionsRepo
   readonly tasks: TasksRepo
   readonly deliveries: DeliveriesRepo

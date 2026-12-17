@@ -120,3 +120,14 @@ export function createPlatform(deps: PlatformDependencies, workspaceDeps?: Works
     ...workspaceDeps && createIdentityOperations(workspaceDeps),
   }
 }
+export {
+  createToolCatalogOperations, initializeToolCatalog,
+  type ToolCatalogDeps, type ToolCatalogOperations,
+} from './application/tool-catalog.js'
+export {
+  decideToolCall, type ToolAgentPolicy, type ToolExecutionContext, type ToolPolicyInput, type ToolPolicyTarget,
+} from './governance/tool-policy.js'
+export {
+  initialToolCatalog, parseToolCatalogRecord,
+  type InitialToolCatalogEntry, type ToolCatalogRecord, type ToolCatalogRepo,
+} from './governance/tool-catalog.js'

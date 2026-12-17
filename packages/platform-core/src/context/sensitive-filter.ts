@@ -18,9 +18,16 @@ function globalPattern(pattern: RegExp): RegExp {
   return new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g')
 }
 
-export function containsSensitiveContent(text: string): boolean {
+export function containsCredentialContent(text: string): boolean {
   return credentialPatterns.some(pattern => pattern.test(text))
-    || hostPathPatterns.some(pattern => globalPattern(pattern).test(text))
+}
+
+export function containsHostPathContent(text: string): boolean {
+  return hostPathPatterns.some(pattern => globalPattern(pattern).test(text))
+}
+
+export function containsSensitiveContent(text: string): boolean {
+  return containsCredentialContent(text) || containsHostPathContent(text)
 }
 
 export function filterSensitiveContent(text: string): string {

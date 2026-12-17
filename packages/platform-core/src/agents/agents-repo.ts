@@ -71,6 +71,7 @@ export interface AgentsRepo {
   publish(data: Version & {
     agentId: string; name: string; specJson: string; deliverySpecJson: string
     publishedBy: string; publishedAt: number; profileId: string; policyId: string
+    toolBindings?: readonly { toolId: string; catalogVersionId: string }[]
   }): void
   findRelease(agentId: string, ownerId: string, pinnedVersionId?: string): AgentReleaseRecord | undefined
   findAgentVersion(agentId: string, versionId: string): AgentVersionRecord | undefined

@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
 import {
-  createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, initializePiPreset,
+  createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, initializePiPreset, initializeToolCatalog,
 } from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 
@@ -53,6 +53,7 @@ async function fixture(t) {
     const session = identity.authenticate(randomUUID(), proof)
     assert.ok(session)
     initializePiPreset(deps, session)
+    initializeToolCatalog(deps, session)
     const catalog = createPiCatalog({ ...deps, probe: async () => { probes++; return catalogReady } })
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
     const task = createTaskOperations({ ...deps, catalog })
@@ -424,4 +425,178 @@ test('submit and continuation pin the release, snapshots restore it after restar
   assert.equal(broken.error.code, 'INVALID_AGENT_RELEASE')
   assert.ok(broken.error.field_errors.some(error => error.field === 'delivery_spec'))
   assert.deepEqual(env.counts(), beforeBroken)
+})
+
+function toolProfileSpec({ tools = [], approvalMode = 'none', timeout = 120_000 } = {}) {
+  return JSON.stringify({
+    schema_version: 1, runtime: 'pi', gateway: 'magpie', supports_interrupt: true,
+    approval_mode: approvalMode, allowed_tools: tools, network: 'gateway_only', execution_timeout_ms: timeout,
+  })
+}
+
+function seedToolProfile(host, suffix, options) {
+  seedCatalog(host, {
+    entryId: `profile-tools-${suffix}`, versionId: `profile-tools-${suffix}-v1`, kind: 'profile',
+    label: `工具 Profile ${suffix}`, spec: toolProfileSpec(options), createdBy: host.session.actorId,
+  })
+  return `profile-tools-${suffix}-v1`
+}
+
+test('agent publication validates tool bindings and approval mode without writes', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const base = seedAgentCatalog(host)
+  const modelPolicyId = base.modelPolicyId
+  const unregistered = seedToolProfile(host, 'unregistered', { tools: ['missing.tool'] })
+  const duplicate = seedToolProfile(host, 'duplicate', { tools: ['fs.read', 'fs.read'] })
+  const emptyRequired = seedToolProfile(host, 'empty-required', { approvalMode: 'required' })
+  const shellNoApproval = seedToolProfile(host, 'shell-none', { tools: ['shell.exec'] })
+  const shellRequired = seedToolProfile(host, 'shell-required', { tools: ['shell.exec'], approvalMode: 'required' })
+  const lowNoApproval = seedToolProfile(host, 'low-none', { tools: ['fs.read'] })
+  const lowRequired = seedToolProfile(host, 'low-required', { tools: ['fs.read'], approvalMode: 'required' })
+  const disabledWrite = seedToolProfile(host, 'disabled-write', { tools: ['fs.write'] })
+  env.sql(db => db.prepare("UPDATE catalog_entries SET status = 'disabled', revision = revision + 1 WHERE id = 'fs.write'").run())
+
+  const baseline = env.counts()
+  const cases = [
+    [unregistered, publishInput(unregistered, modelPolicyId), [['profile.allowed_tools.0', 'tool_not_registered']]],
+    [duplicate, publishInput(duplicate, modelPolicyId), [['profile.allowed_tools.1', 'duplicate_tool']]],
+    [emptyRequired, publishInput(emptyRequired, modelPolicyId), [['profile.approval_mode', 'approval_mode_not_allowed']]],
+    [shellNoApproval, publishInput(shellNoApproval, modelPolicyId), [['profile.approval_mode', 'approval_required_for_high_risk']]],
+    [disabledWrite, publishInput(disabledWrite, modelPolicyId), [['profile.allowed_tools.0', 'tool_disabled']]],
+  ]
+  for (const [index, [, input, expected]] of cases.entries()) {
+    const response = await host.call('agents.publish', input, metadata('tool-invalid-' + index))
+    assert.equal(response.ok, false, JSON.stringify(response))
+    assert.equal(response.error.code, 'INVALID_AGENT_RELEASE')
+    for (const [field, code] of expected) {
+      assert.ok(response.error.field_errors.some(error => error.field === field && error.code === code),
+        JSON.stringify({ field, code, errors: response.error.field_errors }))
+    }
+  }
+  assert.deepEqual(env.counts(), baseline)
+
+  // Low-risk tools accept both approval modes; high-risk shell.exec requires approval.
+  const lowNone = await host.call('agents.publish', publishInput(lowNoApproval, modelPolicyId), metadata('low-none'))
+  assert.equal(lowNone.ok, true, JSON.stringify(lowNone.error))
+  assert.deepEqual(lowNone.data.profile.allowed_tools, ['fs.read'])
+  const lowReq = await host.call('agents.publish', {
+    ...publishInput(lowRequired, modelPolicyId), agent_id: 'low-required-agent',
+  }, metadata('low-required'))
+  assert.equal(lowReq.ok, true, JSON.stringify(lowReq.error))
+  const shell = await host.call('agents.publish', {
+    ...publishInput(shellRequired, modelPolicyId), agent_id: 'shell-agent',
+  }, metadata('shell-required'))
+  assert.equal(shell.ok, true, JSON.stringify(shell.error))
+  assert.deepEqual(shell.data.profile.allowed_tools, ['shell.exec'])
+  assert.equal(shell.data.profile.approval_mode, 'required')
+
+  env.sql(db => {
+    const fsV1 = db.prepare("SELECT id FROM catalog_versions WHERE entry_id = 'fs.read' AND kind = 'tool' ORDER BY version_no DESC").get()
+    const bindings = db.prepare(
+      "SELECT kind, catalog_version_id FROM agent_bindings WHERE agent_version_id = ? ORDER BY kind, catalog_version_id",
+    ).all(lowNone.data.agent_version_id)
+    assert.equal(bindings.filter(row => row.kind === 'tool').length, 1)
+    assert.equal(bindings.find(row => row.kind === 'tool').catalog_version_id, fsV1.id)
+    assert.equal(bindings.length, 3)
+  })
+
+  // Tool catalog version changes feed the publication digest and bindings without rewriting old versions.
+  const before = await host.call('agents.publish', {
+    ...publishInput(lowNoApproval, modelPolicyId), agent_id: 'digest-agent',
+  }, metadata('digest-before'))
+  assert.equal(before.ok, true, JSON.stringify(before.error))
+  env.sql(db => {
+    const spec = db.prepare("SELECT spec_json, digest FROM catalog_versions WHERE entry_id = 'fs.read' AND kind = 'tool' AND version_no = 1").get()
+    db.prepare(`INSERT INTO catalog_versions (id, entry_id, kind, version_no, spec_json, digest, created_by, created_at)
+      VALUES ('tool-fs-read-v2', 'fs.read', 'tool', 2, ?, ?, ?, ?)`).run(spec.spec_json, spec.digest, host.session.actorId, host.now())
+  })
+  const after = await host.call('agents.publish', {
+    ...publishInput(lowNoApproval, modelPolicyId), agent_id: 'digest-agent',
+  }, metadata('digest-after'))
+  assert.equal(after.ok, true, JSON.stringify(after.error))
+  assert.notEqual(after.data.digest, before.data.digest)
+  env.sql(db => {
+    const bound = db.prepare(
+      "SELECT catalog_version_id FROM agent_bindings WHERE agent_version_id = ? AND kind = 'tool'",
+    ).get(after.data.agent_version_id)
+    assert.equal(bound.catalog_version_id, 'tool-fs-read-v2')
+    const oldBound = db.prepare(
+      "SELECT catalog_version_id FROM agent_bindings WHERE agent_version_id = ? AND kind = 'tool'",
+    ).get(before.data.agent_version_id)
+    assert.notEqual(oldBound.catalog_version_id, 'tool-fs-read-v2')
+  })
+})
+
+test('accepted tasks and continuations fix the published tool policy snapshot across catalog changes', async t => {
+  const env = await fixture(t)
+  const host = env.open()
+  const base = seedAgentCatalog(host)
+  const profile = seedToolProfile(host, 'snapshot', { tools: ['fs.read', 'shell.exec'], approvalMode: 'required' })
+  const published = await host.call('agents.publish', publishInput(profile, base.modelPolicyId), metadata('publish-tools'))
+  assert.equal(published.ok, true, JSON.stringify(published.error))
+  const release = published.data
+  assert.deepEqual(release.profile.allowed_tools, ['fs.read', 'shell.exec'])
+  assert.equal(release.profile.approval_mode, 'required')
+
+  const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'researcher' })
+  assert.deepEqual(summary.capabilities.allowed_tools, ['fs.read', 'shell.exec'])
+  assert.equal(summary.capabilities.approval_mode, 'required')
+  const submit = {
+    workspace_id: host.workspace, agent_id: 'researcher', expected_agent_version_id: release.agent_version_id,
+    model_binding_id: summary.model_candidates[0].model_binding_id, goal: '工具快照任务', input_refs: [],
+  }
+  const first = await host.call('tasks.submit', submit, metadata('tool-submit'))
+  assert.equal(first.ok, true, JSON.stringify(first.error))
+  const second = await host.call('tasks.submit', { ...submit, goal: '续接任务' }, metadata('tool-submit-2'))
+  assert.equal(second.ok, true, JSON.stringify(second.error))
+
+  const readPolicy = executionId => env.sql(db => {
+    const row = db.prepare("SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'policy'").get(executionId)
+    return JSON.parse(row.content_json)
+  })
+  const original = readPolicy(first.data.execution_id)
+  assert.deepEqual(original.tool_policy.allowed_tools, ['fs.read', 'shell.exec'])
+  assert.equal(original.tool_policy.approval_mode, 'required')
+  assert.equal(original.tool_policy.policy_rules_version, 1)
+  assert.equal(original.tool_policy.tools.length, 2)
+  const shellBinding = original.tool_policy.tools.find(tool => tool.tool_id === 'shell.exec')
+  assert.equal(shellBinding.status, 'enabled')
+  assert.equal(shellBinding.risk_level, 'high')
+  assert.ok(shellBinding.rules.command_whitelist.includes('node'))
+  assert.ok(shellBinding.catalog_version_id)
+  assert.deepEqual(original.tool_policy.tools.map(tool => tool.tool_id), ['fs.read', 'shell.exec'])
+
+  // Disabling the tool after publication must not change in-flight retries or continuations.
+  env.sql(db => db.prepare("UPDATE catalog_entries SET status = 'disabled', revision = revision + 1 WHERE id = 'shell.exec'").run())
+  fakeFinish(env.sql, first.data)
+  fakeFinish(env.sql, second.data)
+  env.advance(10)
+  const retried = await host.call('tasks.retry', {
+    task_id: first.data.task_id, turn_id: first.data.turn_id, execution_id: first.data.execution_id,
+    expected_revision: first.data.revision,
+  }, metadata('tool-retry'))
+  assert.equal(retried.ok, true, JSON.stringify(retried.error))
+  assert.deepEqual(readPolicy(retried.data.execution_id).tool_policy, original.tool_policy)
+
+  const continued = await host.call('tasks.continue', {
+    task_id: second.data.task_id, session_id: second.data.session_id,
+    expected_turn_id: second.data.turn_id, message: '继续读取文件', input_refs: [],
+  }, metadata('tool-continue'))
+  assert.equal(continued.ok, true, JSON.stringify(continued.error))
+  const continuedPolicy = readPolicy(continued.data.execution_id)
+  assert.deepEqual(continuedPolicy.tool_policy, original.tool_policy)
+  assert.equal(continuedPolicy.profile.allowed_tools.includes('shell.exec'), true)
+
+  // Stored old policy snapshots without tool_policy stay valid JSON and readable by task views.
+  env.sql(db => {
+    const row = db.prepare("SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'policy'").get(first.data.execution_id)
+    const old = JSON.parse(row.content_json)
+    delete old.tool_policy
+    db.prepare("UPDATE snapshots SET content_json = ?, digest = ? WHERE execution_id = ? AND kind = 'policy'")
+      .run(JSON.stringify(old), hash(JSON.stringify(old)), first.data.execution_id)
+  })
+  const view = await host.call('tasks.get', { task_id: first.data.task_id })
+  assert.equal(view.ok, true, JSON.stringify(view.error))
+  assert.equal(view.data.task_id, first.data.task_id)
 })

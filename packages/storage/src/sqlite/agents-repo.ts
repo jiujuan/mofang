@@ -64,12 +64,15 @@ export function createAgentsRepo(database: () => BetterSQLite3Database): LocalTr
         .from(agentVersions).where(eq(agentVersions.agentId, agentId))
         .orderBy(desc(agentVersions.versionNo)).get()
     },
-    publish({ profileId, policyId, ...version }) {
+    publish({ profileId, policyId, toolBindings = [], ...version }) {
       const db = database()
       db.insert(agentVersions).values(version).run()
       db.insert(agentBindings).values([
         { agentVersionId: version.id, catalogVersionId: profileId, kind: 'profile' },
         { agentVersionId: version.id, catalogVersionId: policyId, kind: 'model' },
+        ...toolBindings.map(binding => ({
+          agentVersionId: version.id, catalogVersionId: binding.catalogVersionId, kind: 'tool' as const,
+        })),
       ]).run()
       const updated = db.update(agents).set({
         currentVersionId: version.id,

@@ -203,3 +203,40 @@ test('identity contracts map the current query and role switch command to HTTP e
     }
   }
 })
+
+test('tools.list maps the read-only catalog query and policy decision vocabulary', () => {
+  const { toolsList, toolsListHttp: http, toolPolicyDecision } = fixtures
+  const operation = contracts.toolsListOperation
+  assert.equal(operation.name, 'tools.list')
+  assert.equal(operation.kind, 'query')
+  assert.equal(operation.idempotency, 'none')
+  assert.deepEqual(operation.input.parse({}), {})
+  assert.equal(operation.input.safeParse({ query: 'fs' }).success, false)
+  assert.equal(operation.input.safeParse({ status: 'enabled' }).success, false)
+  assert.deepEqual(operation.output.parse(toolsList), toolsList)
+  assert.equal(operation.error, contracts.submitTaskOperation.error)
+  assert.equal(contracts.toolsListHttp.operation, operation)
+  assert.equal(contracts.toolsListHttp.method, http.method)
+  assert.equal(contracts.toolsListHttp.path, http.path)
+  assert.equal(contracts.toolsListHttp.successStatus, http.successStatus)
+  assert.deepEqual(contracts.toolPolicyDecisionSchema.parse(toolPolicyDecision), toolPolicyDecision)
+  for (const [decision, reason] of [
+    ['allow', 'allowed_workspace_operation'],
+    ['deny', 'tool_not_registered'],
+    ['deny', 'tool_disabled'],
+    ['deny', 'tool_not_bound'],
+    ['deny', 'invalid_arguments'],
+    ['deny', 'path_outside_root'],
+    ['deny', 'host_path_forbidden'],
+    ['deny', 'symlink_forbidden'],
+    ['deny', 'credential_field_forbidden'],
+    ['deny', 'command_not_allowed'],
+    ['deny', 'approval_unavailable'],
+    ['deny', 'default_deny'],
+    ['require_approval', 'approval_required'],
+  ]) {
+    assert.equal(contracts.toolPolicyDecisionSchema.safeParse({
+      ...toolPolicyDecision, decision, reason_code: reason,
+    }).success, true, decision + '/' + reason)
+  }
+})

@@ -63,4 +63,5 @@ export const operationCapabilities = {
   'runtime.diagnostics': 'runtime.manage',
   'identity.current': 'identity.switch',
   'identity.switchRole': 'identity.switch',
+  'tools.list': 'agents.read',
 } as const satisfies Record<string, Capability>

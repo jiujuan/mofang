@@ -19,13 +19,20 @@ export const modelSelectionPolicySchema = z.strictObject({
 
 export type ModelSelectionPolicy = z.output<typeof modelSelectionPolicySchema>
 
+const allowedToolsSchema = z.array(stableIdSchema).max(32).refine(
+  tools => new Set(tools).size === tools.length,
+  { message: 'duplicate_tool' },
+)
+
+const approvalModeSchema = z.enum(['none', 'required'])
+
 export const piProfileSchema = z.strictObject({
   schema_version: z.literal(1),
   runtime: z.literal('pi'),
   gateway: z.literal('magpie'),
   supports_interrupt: z.literal(true),
-  approval_mode: z.literal('none'),
-  allowed_tools: z.tuple([]),
+  approval_mode: approvalModeSchema,
+  allowed_tools: allowedToolsSchema,
   network: z.literal('gateway_only'),
   execution_timeout_ms: z.int().positive(),
 })
@@ -35,8 +42,8 @@ export const codexProfileSchema = z.strictObject({
   runtime: z.literal('codex'),
   gateway: z.literal('magpie'),
   supports_interrupt: z.literal(true),
-  approval_mode: z.literal('none'),
-  allowed_tools: z.tuple([]),
+  approval_mode: approvalModeSchema,
+  allowed_tools: allowedToolsSchema,
   network: z.literal('gateway_only'),
   execution_timeout_ms: z.int().positive(),
 })

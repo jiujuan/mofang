@@ -4,6 +4,7 @@ import {
 } from '@mofang/contracts/internal'
 import type { AgentDeliverySpecItem, PublishAgentInput } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
+import { parseToolCatalogRecord } from '../governance/tool-catalog.js'
 import { PlatformError, type PlatformFieldError } from '../application/platform-error.js'
 
 export const maxExecutionTimeoutMs = 86_400_000
@@ -19,6 +20,7 @@ export interface ValidatedReleaseConfig extends ParsedReleaseConfig {
   policyId: string
   deliverySpecJson: string
   specJson: string
+  toolBindings: { toolId: string; catalogVersionId: string }[]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -52,6 +54,7 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
   }
 
   let profile: RuntimeProfile | undefined
+  let toolBindings: ValidatedReleaseConfig['toolBindings'] = []
   const profileRecord = tx.agents.findCatalogVersion(input.profile_version_id)
   if (!profileRecord) add('profile_version_id', 'profile_not_found')
   else if (profileRecord.kind !== 'profile') add('profile_version_id', 'profile_kind_mismatch')
@@ -62,7 +65,6 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
     else {
       if (raw.runtime !== 'pi' && raw.runtime !== 'codex') add('profile.runtime', 'unsupported_runtime')
       if (raw.supports_interrupt !== true) add('profile.supports_interrupt', 'supports_interrupt_required')
-      if (raw.approval_mode !== 'none') add('profile.approval_mode', 'unsupported_approval_mode')
       if (raw.network !== 'gateway_only') add('profile.network', 'gateway_only_required')
       const timeout = raw.execution_timeout_ms
       if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0) {
@@ -70,9 +72,53 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
       } else if (timeout > maxExecutionTimeoutMs) {
         add('profile.execution_timeout_ms', 'execution_timeout_out_of_range')
       }
+      const rawTools = raw.allowed_tools
+      const resolvedTools: { toolId: string; catalogVersionId: string; risk: 'low' | 'high' }[] = []
+      if (rawTools !== undefined) {
+        if (!Array.isArray(rawTools)) add('profile.allowed_tools', 'invalid_allowed_tools')
+        else {
+          const seen = new Set<string>()
+          rawTools.forEach((value, index) => {
+            const field = `profile.allowed_tools.${index}`
+            if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)) {
+              add(field, 'invalid_tool_id')
+              return
+            }
+            if (seen.has(value)) {
+              add(field, 'duplicate_tool')
+              return
+            }
+            seen.add(value)
+            const toolRecord = tx.tools.findLatestTool(value)
+            if (!toolRecord) {
+              add(field, 'tool_not_registered')
+              return
+            }
+            if (toolRecord.status !== 'enabled') {
+              add(field, 'tool_disabled')
+              return
+            }
+            try {
+              const spec = parseToolCatalogRecord(toolRecord)
+              resolvedTools.push({ toolId: value, catalogVersionId: toolRecord.catalogVersionId, risk: spec.risk_level })
+            } catch {
+              add(field, 'invalid_tool_catalog')
+            }
+          })
+          const hasHighRisk = resolvedTools.some(tool => tool.risk === 'high')
+          if (rawTools.length === 0 && raw.approval_mode === 'required') {
+            add('profile.approval_mode', 'approval_mode_not_allowed')
+          } else if (raw.approval_mode === 'none' && hasHighRisk) {
+            add('profile.approval_mode', 'approval_required_for_high_risk')
+          }
+        }
+      }
       const parsed = runtimeProfileSchema.safeParse(raw)
       if (!parsed.success) issueErrors('profile', 'invalid_profile', parsed.error.issues, errors)
-      else profile = parsed.data
+      else {
+        profile = parsed.data
+        toolBindings = resolvedTools.map(({ toolId, catalogVersionId }) => ({ toolId, catalogVersionId }))
+      }
     }
   }
 
@@ -141,6 +187,7 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
     deliveries,
     deliverySpecJson,
     specJson: JSON.stringify({ schema_version: 1, runtime: profile.runtime }),
+    toolBindings,
   }
 }
 

@@ -33,6 +33,7 @@ const desktop: DesktopBridge = {
   switchRole: (input, metadata) => invoke(desktopOperations.switchRole, input, metadata),
   listWorkspaces: input => invoke(desktopOperations.listWorkspaces, input),
   listAgents: input => invoke(desktopOperations.listAgents, input),
+  listTools: input => invoke(desktopOperations.listTools, input),
   getAgentRunSummary: input => invoke(desktopOperations.getAgentRunSummary, input),
   submitTask: (input, metadata) => invoke(desktopOperations.submitTask, input, metadata),
   continueTask: (input, metadata) => invoke(desktopOperations.continueTask, input, metadata),

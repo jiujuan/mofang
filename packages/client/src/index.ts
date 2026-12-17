@@ -6,7 +6,7 @@ import type {
   listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
   renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch, switchRoleOperation,
   artifactProvenanceOperation, retryDeliveryOperation, runtimeDiagnosticsOperation, submitTaskOperation,
-  taskContextOperation, taskTimelineOperation, uploadInputsOperation,
+  taskContextOperation, taskTimelineOperation, toolsListOperation, uploadInputsOperation,
 } from '@mofang/contracts/public'
 
 type Query<T extends Operation> = (input: OperationInput<T>) => Promise<OperationOutput<T>>
@@ -22,6 +22,7 @@ export interface PlatformClient {
   renameWorkspace: Command<typeof renameWorkspaceOperation>
   uploadInputs: Command<typeof uploadInputsOperation>
   listAgents: Query<typeof listAgentsOperation>
+  listTools: Query<typeof toolsListOperation>
   getAgentRunSummary: Query<typeof agentRunSummaryOperation>
   submitTask: Command<typeof submitTaskOperation>
   continueTask: Command<typeof continueTaskOperation>

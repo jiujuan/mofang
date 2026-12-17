@@ -4,7 +4,7 @@ import { createHttpApp } from '../../apps/platform-host/dist/transports/http/ind
 import {
   apiErrorSchema, identityCurrentHttp, retryTaskHttp, retryTaskReceiptSchema, runtimeDiagnosticsHttp,
   runtimeDiagnosticsResultSchema, submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema,
-  switchRoleHttp, taskContextHttp, taskContextResultSchema,
+  switchRoleHttp, taskContextHttp, taskContextResultSchema, toolsListHttp,
 } from '../../packages/contracts/dist/public/index.js'
 import { PlatformError } from '../../packages/platform-core/dist/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
@@ -17,13 +17,14 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   const contextOpenApiPath = taskContextHttp.path.replace(':task_id', '{task_id}')
   assert.deepEqual(Object.keys(app.swagger().paths), [
     '/health', retryOpenApiPath, contextOpenApiPath, runtimeDiagnosticsHttp.path,
-    identityCurrentHttp.path, switchRoleHttp.path,
+    identityCurrentHttp.path, switchRoleHttp.path, toolsListHttp.path,
   ])
   assert.equal(app.swagger().paths[retryOpenApiPath].post.operationId, retryTaskHttp.operation.name)
   assert.equal(app.swagger().paths[contextOpenApiPath].get.operationId, taskContextHttp.operation.name)
   assert.equal(app.swagger().paths[runtimeDiagnosticsHttp.path].get.operationId, runtimeDiagnosticsHttp.operation.name)
   assert.equal(app.swagger().paths[identityCurrentHttp.path].get.operationId, identityCurrentHttp.operation.name)
   assert.equal(app.swagger().paths[switchRoleHttp.path].post.operationId, switchRoleHttp.operation.name)
+  assert.equal(app.swagger().paths[toolsListHttp.path].get.operationId, toolsListHttp.operation.name)
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/tasks' })).statusCode, 404)
   // Without a wired task service the registered retry route fails closed with a typed error.
   const unconfigured = await app.inject({
@@ -54,6 +55,9 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   })
   assert.equal(unconfiguredSwitch.statusCode, 403)
   assert.equal(apiErrorSchema.parse(unconfiguredSwitch.json()).code, 'CAPABILITY_REQUIRED')
+  const unconfiguredTools = await app.inject({ method: toolsListHttp.method, url: toolsListHttp.path })
+  assert.equal(unconfiguredTools.statusCode, 403)
+  assert.equal(apiErrorSchema.parse(unconfiguredTools.json()).code, 'CAPABILITY_REQUIRED')
 })
 
 test('the identity HTTP routes return current roles and map switch errors to statuses', async t => {

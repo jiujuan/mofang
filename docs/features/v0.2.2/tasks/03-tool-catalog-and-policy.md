@@ -1,6 +1,6 @@
 # V22-T03 工具目录、Agent 绑定与策略决定
 
-> 计划日期 2026-12-18 · 状态 待实施 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-18 · 状态 已完成 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 无前置任务；基线为 v0.2.1。追踪需求 TS-001~003、TS-009。首批受控工具范围：`fs.read`、`fs.write`、`shell.exec`（白名单命令）。
 
@@ -46,10 +46,10 @@
 
 ## 7. 完成标准(DoD)
 
-- [ ] 工具目录、绑定校验、策略决定与原因码有契约、样本和测试覆盖。
-- [ ] 执行受理时固定工具策略快照，在途执行不受后续变更影响。
-- [ ] 公共契约、v1 样本与 HTTP 导出同步更新。
-- [ ] `pnpm check` 通过。
+- [x] 工具目录、绑定校验、策略决定与原因码有契约、样本和测试覆盖。
+- [x] 执行受理时固定工具策略快照，在途执行不受后续变更影响。
+- [x] 公共契约、v1 样本与 HTTP 导出同步更新。
+- [x] `pnpm check` 通过。
 
 ## 8. 验收方式
 
@@ -65,9 +65,9 @@ pnpm check
 
 | 记录项 | 实施结果 |
 |---|---|
-| 实施日期、分支和提交 | 待实施。 |
-| 实际修改与关键决策 | 待实施。 |
-| 数据库与迁移 | 待实施。 |
-| 仓储与投影 | 待实施。 |
-| 验证命令、结果与证据 | 待实施。 |
-| 偏差、未验证项及后续处理 | 待实施。 |
+| 实施日期、分支和提交 | 2026-12-18，`main`，基线 `96f913d`；本轮未提交（待确认后按任务拆分提交）。 |
+| 实际修改与关键决策 | **公共契约**：新增 `packages/contracts/src/public/tools.ts`，定义 `tools.list`（query，无幂等键，HTTP `GET /api/v1/tools`）、工具摘要（`tool_id` / `name` / `purpose` / `status` / `version` / `risk_level` / `parameter_constraints`）、策略决定 `allow` / `deny` / `require_approval` 与原因码枚举；`packages/contracts/src/internal/tools.ts` 定义 `toolIdSchema`、`toolRulesSchema`（`workspace_read` / `workspace_write` / `shell_command`）、`toolCatalogSpecSchema` 与 `toolPolicySnapshotSchema`；Pi / Codex profile 的 `allowed_tools` 由空元组放宽为非空去重工具列表，`approval_mode` 保持 `none` / `required`。<br>**目录与初始化**：`governance/tool-catalog.ts` 定义 `ToolCatalogRepo` 端口、`initialToolCatalog` 与记录解析；首批内置 `fs.read`（低风险）、`fs.write`（低风险，带 `content_max_bytes`）、`shell.exec`（高风险，命令白名单 `git` / `node` / `npm` / `pnpm` / `ls` / `cat` / `pwd` / `echo`）。`application/tool-catalog.ts` 的 `initializeToolCatalog` 在 Admin 权限下幂等补齐缺失工具，已存在条目（含已停用）不重写、不重新启用、不新增版本；`tools.list` 复用 `agents.read` 能力（Member / Builder / Admin 可读，Approver 拒绝）。<br>**Agent 绑定校验**：`agents/agent-release.ts` 的 `validatePublishConfig` 检查 `allowed_tools` 类型、重复、已登记、已启用、目录规则可解析，并按风险等级校验审批组合（空工具必须 `none`；含高风险工具必须 `required`；仅低风险工具两种模式均可），字段级错误路径为 `profile.allowed_tools[index]` / `profile.approval_mode`；校验失败零写入。发布时绑定工具目录版本写入 `agent_bindings (kind='tool')`，绑定内容纳入 Agent 版本摘要，配置变化会改变摘要。<br>**策略引擎**：`governance/tool-policy.ts` 纯函数 `decideToolCall` 默认拒绝，顺序为未登记 / 停用 → 未绑定 → 参数结构非法 → 凭证字段或路径边界（穿越、绝对路径、宿主路径、盘符、UNC、`file:`、允许根之外、符号链接命中）→ `shell.exec` 白名单与参数限制 → 风险分级（高风险在 `required` 下返回 `require_approval` / `approval_required`，在 `none` 下拒绝为 `approval_unavailable`；低风险工作目录内允许）；参数摘要与工具 ID 经 `sensitive-filter` 过滤并截断，`fs.write` 的 `content` 只输出字节数，不输出正文。<br>**执行快照**：`application/pi-catalog.ts` 发布解析时汇总 `toolPolicy`（规则版本 `1`、`allowed_tools`、`approval_mode`、绑定工具规则）；`submit-task.ts` 与 `continue-task.ts` 将 `tool_policy` 写入执行快照 `policy`，`retry-task.ts` 沿用原有快照复制逻辑，在途重试不受后续工具目录或 Agent 配置变化影响；旧快照缺少 `tool_policy` 仍可读取与续接。<br>**接线**：`PlatformClient` 增加 `listTools`，桌面桥 / Preload / renderer 客户端、`desktop-dispatch.ts`、`embedded.ts` 注册 `tools.list`；`apps/platform-host/src/transports/http/tools.ts` 注册 `GET /api/v1/tools`，未注入服务时以 `CAPABILITY_REQUIRED` 失败关闭，并映射未授权、会话过期与非法输入。 |
+| 数据库与迁移 | 无新迁移；复用现有 `catalog_entries` / `catalog_versions`（`kind='tool'`）与 `agent_bindings`（`kind='tool'`）表，未改动 Drizzle schema。 |
+| 仓储与投影 | 新增 `ToolCatalogRepo`（`findLatestTool` / `ensureTool` / `listTools` / `listBound`）及 SQLite 实现 `packages/storage/src/sqlite/tools-repo.ts`，在 `LocalTransaction` 上暴露 `tx.tools`；`agents-repo` 的 `publish` 新增写入工具绑定；`tools.list` 作为只读投影输出目录摘要。 |
+| 验证命令、结果与证据 | `node --test tests/unit/tool-policy.test.mjs`：7 项通过（未登记 / 停用 / 未绑定拒绝、非法参数、凭证字段与正文脱敏、路径 / 符号链接 / 宿主路径、允许路径与确定性摘要、白名单与审批模式、默认拒绝）；`node --test tests/integration/tools-catalog.test.mjs`：3 项通过（幂等初始化与停用保持、`tools.list` 排序与能力裁决、HTTP 路由与错误映射）；`node --test tests/integration/agent-release.test.mjs`：5 项通过（发布绑定校验与零写入、绑定写入与摘要变化、任务受理 / 重跑 / 续接快照固定与旧快照兼容）；`node --test tests/integration/contracts.test.mjs`：6 项通过；`node --test tests/contracts/*.test.mjs`：53 项通过；`pnpm api:export`：退出 0，重新生成（已忽略的）`apps/platform-host/openapi.v1.json` 并包含 `GET /api/v1/tools`；`pnpm check`：退出 0（ESLint、依赖边界、类型检查、构建、单元 / 契约 / 集成共 217 项全部通过）。 |
+| 偏差、未验证项及后续处理 | 未新增迁移：任务卡允许复用 `catalog_versions (kind='tool')`，首批工具通过 `initializeToolCatalog` 幂等种子写入而非迁移硬编码；停用状态通过 `catalog_entries.status` 控制，停用工具不会重新启用。未执行工具调用本身、确认流程与审批表、MCP / Skill 目录管理界面（分别归 T04、T05、T07 / T08）。按任务约定未运行 `pnpm test:e2e:desktop` 或 Electron 人工操作，桌面环境中 `tools.list` 的桥接与 UI 消费待 T04 / T06 / T08 接线时验证。Node 版本为 v22.23.4，仅触发 `engines` 警告，不影响检查结果。 |

@@ -70,7 +70,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       },
       commit: ({ tx, actorId, role, check }) => {
         if (!check.ok) throw check.error
-        const { resolved, selection, profile, deliveries, environment, modelPolicy } = check.verify(tx)
+        const { resolved, selection, profile, deliveries, environment, modelPolicy, toolPolicy } = check.verify(tx)
         const now = clock()
         const taskId = newId()
         const sessionId = newId()
@@ -102,7 +102,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           context,
           policy: {
             profile_version_id: resolved.runtime_profile_id, model_policy_version_id: resolved.model_policy_id,
-            profile, model_policy: modelPolicy, deliveries,
+            profile, model_policy: modelPolicy, deliveries, tool_policy: toolPolicy,
           },
           environment,
         }

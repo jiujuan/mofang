@@ -18,7 +18,7 @@ v0.2.2 定位为 **V1.0 首版从“能跑通纯文本任务”走向“能完�
 |---|---|---|---|---|
 | V22-T01 | P0 | [本地角色模型与权限裁决](./tasks/01-local-roles-and-authorization.md) | 无 | 已完成 |
 | V22-T02 | P0 | [管理区导航壳层与角色切换](./tasks/02-management-shell-and-role-switch.md) | T01 | 已完成 |
-| V22-T03 | P0 | [工具目录、Agent 绑定与策略决定](./tasks/03-tool-catalog-and-policy.md) | 无 | 待实施 |
+| V22-T03 | P0 | [工具目录、Agent 绑定与策略决定](./tasks/03-tool-catalog-and-policy.md) | 无 | 已完成 |
 | V22-T04 | P0 | [受控工具执行与双引擎适配](./tasks/04-controlled-tool-execution.md) | T03 | 待实施 |
 | V22-T05 | P0 | [单次确认、过期复核与审计](./tasks/05-single-confirmation-and-audit.md) | T01、T04 | 待实施 |
 | V22-T06 | P0 | [工具调用与确认界面](./tasks/06-tool-and-approval-ui.md) | T02、T05 | 待实施 |

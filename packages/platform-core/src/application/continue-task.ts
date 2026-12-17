@@ -61,7 +61,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
       commit: ({ tx, actorId, role, check }) => {
         const { row, spec } = target(tx, actorId, input)
         if (!check.ok) throw check.error
-        const { resolved, selection, profile, deliveries, environment, modelPolicy } = check.verify(tx)
+        const { resolved, selection, profile, deliveries, environment, modelPolicy, toolPolicy } = check.verify(tx)
         if (resolved.agent_version_id !== row.task.agentVersionId || resolved.agent_id !== spec.binding.agent_id) {
           throw new PlatformError('VERSION_CHANGED')
         }
@@ -95,7 +95,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
         const snapshots = snapshotsFor({
           spec: { binding: resolved, selection }, context, policy: {
             profile_version_id: resolved.runtime_profile_id, model_policy_version_id: resolved.model_policy_id,
-            profile, model_policy: modelPolicy, deliveries,
+            profile, model_policy: modelPolicy, deliveries, tool_policy: toolPolicy,
           }, environment,
         })
         const receipt: TaskReceipt = {

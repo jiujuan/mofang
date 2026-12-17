@@ -100,13 +100,14 @@ export function createAgentReleaseOperations(deps: AgentReleaseDeps) {
             const versionId = newId()
             const digest = hash(JSON.stringify([
               input.agent_id, input.name, validated.specJson, validated.deliverySpecJson,
-              validated.profileId, validated.policyId,
+              validated.profileId, validated.policyId, validated.toolBindings,
             ]))
             tx.agents.publish({
               id: versionId, agentId: input.agent_id, versionNo, name: input.name,
               specJson: validated.specJson, deliverySpecJson: validated.deliverySpecJson, digest,
               publishedBy: actor.actorId, publishedAt: now,
               profileId: validated.profileId, policyId: validated.policyId,
+              toolBindings: validated.toolBindings,
             })
             const record = tx.agents.findRelease(input.agent_id, actor.actorId, versionId)
             if (!record) throw new Error('Published release missing')

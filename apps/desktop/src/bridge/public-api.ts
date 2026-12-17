@@ -8,7 +8,8 @@ import {
   sessionEventsOperation, sessionMessagesOperation, submitTaskOperation, taskContextOperation, taskTimelineOperation,
   runtimeDiagnosticsOperation,
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
-  artifactProvenanceOperation, retryDeliveryOperation, inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation, type ApiError,
+  artifactProvenanceOperation, retryDeliveryOperation, inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation,
+  toolsListOperation, type ApiError,
 } from '@mofang/contracts/public'
 
 export const desktopOperations = {
@@ -18,6 +19,7 @@ export const desktopOperations = {
   switchRole: switchRoleOperation,
   listWorkspaces: listWorkspacesOperation,
   listAgents: listAgentsOperation,
+  listTools: toolsListOperation,
   getAgentRunSummary: agentRunSummaryOperation,
   submitTask: submitTaskOperation,
   continueTask: continueTaskOperation,

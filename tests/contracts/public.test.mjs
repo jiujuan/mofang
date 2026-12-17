@@ -50,6 +50,9 @@ const samples = [
   [contracts.identityCurrentSchema, fixtures.identityCurrent],
   [contracts.identityCurrentSchema, fixtures.identitySwitched],
   [contracts.switchRoleRequestSchema, fixtures.identitySwitchRole],
+  [contracts.toolsListOperation.output, fixtures.toolsList],
+  [contracts.toolSummarySchema, fixtures.toolsList.items[0]],
+  [contracts.toolPolicyDecisionSchema, fixtures.toolPolicyDecision],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -476,5 +479,32 @@ test('identity.current and identity.switchRole keep strict role, capability and 
   assert.equal(contracts.identityCurrentSchema.safeParse({ ...fixtures.identityCurrent, token: 'secret' }).success, false)
   for (const code of ['ROLE_NOT_HELD', 'ROLE_FORBIDDEN', 'SELF_APPROVAL_FORBIDDEN']) {
     assert.ok(contracts.operationErrorCodes.includes(code), code)
+  }
+})
+
+test('tool summaries stay read-only and policy decisions reject unknown fields or codes', () => {
+  const { toolsList, toolPolicyDecision } = fixtures
+  assert.deepEqual(contracts.toolsListOperation.input.parse({}), {})
+  assert.equal(contracts.toolsListOperation.kind, 'query')
+  assert.equal(contracts.toolsListOperation.idempotency, 'none')
+  assert.deepEqual(contracts.toolsListOperation.output.parse(toolsList), toolsList)
+  assert.deepEqual(toolsList.items.map(item => item.tool_id), ['fs.read', 'fs.write', 'shell.exec'])
+  const shell = toolsList.items[2]
+  assert.equal(shell.risk_level, 'high')
+  for (const bad of [
+    { ...shell, status: 'unknown' }, { ...shell, risk_level: 'critical' }, { ...shell, version: 0 },
+    { ...shell, purpose: '   ' }, { ...shell, path: '/tmp/tool' }, { ...shell, credentials: [] },
+    { ...shell, parameter_constraints: [{ name: 'Command', required: true, summary: 'x' }] },
+    { ...shell, parameter_constraints: [{ name: 'command', required: true }] },
+  ]) {
+    assert.equal(contracts.toolSummarySchema.safeParse(bad).success, false)
+  }
+  assert.deepEqual(contracts.toolPolicyDecisionSchema.parse(toolPolicyDecision), toolPolicyDecision)
+  for (const bad of [
+    { ...toolPolicyDecision, decision: 'ask' }, { ...toolPolicyDecision, reason_code: 'unknown_reason' },
+    { ...toolPolicyDecision, tool_id: '' }, { ...toolPolicyDecision, argument_summary: 'x'.repeat(1025) },
+    { ...toolPolicyDecision, args: { path: 'a' } }, { ...toolPolicyDecision, host_path: '/tmp/a' },
+  ]) {
+    assert.equal(contracts.toolPolicyDecisionSchema.safeParse(bad).success, false)
   }
 })

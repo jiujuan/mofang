@@ -31,3 +31,8 @@ export {
   type PiCatalogProbe, type RuntimeCatalogProbe, type RuntimeEvidence, type RuntimeProbeContract, type WorkerCommand, type WorkerProgress,
   type WorkerReport, type WorkerResponse, type WorkerRunState,
 } from './worker.js'
+export {
+  TOOL_POLICY_RULES_VERSION, toolIdSchema, toolRulesSchema, toolCatalogSpecSchema,
+  toolPolicyBindingSchema, toolPolicySnapshotSchema,
+  type ToolRules, type ToolCatalogSpec, type ToolPolicyBinding, type ToolPolicySnapshot,
+} from './tools.js'
