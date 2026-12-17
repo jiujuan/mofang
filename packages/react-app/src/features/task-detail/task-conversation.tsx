@@ -1,16 +1,19 @@
 // Middle-column conversation: per-turn user messages, clarifications, progress, streamed answers and delivery cards.
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, FileText, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleCheck, CircleX, FileText, Loader2 } from 'lucide-react'
 import type { PlatformClient } from '@mofang/client'
 import { isInProgressExecutionState, type ArtifactPreview, type TurnTimeline } from '@mofang/contracts/public'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
 import { MarkdownContent } from '../../ui/markdown.js'
+import { ThinkingIcon } from '../../ui/thinking-icon.js'
 import type { MarkdownArtifact } from '../deliveries/markdown-artifact.js'
 import type { TaskDocument } from '../deliveries/use-task-document.js'
 import {
-  assistantContent, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel,
+  assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, mergeTurnProgress, progressTitle,
+  taskStatus, turnStatusLabel,
 } from './task-progress.js'
+import type { AssistantPhase, AssistantToolCall, AssistantToolCallStatus } from './task-progress.js'
 import { RetryAction } from './retry-action.js'
 import { DiagnosticSummary } from './diagnostic-summary.js'
 import { useTaskTimeline } from './use-task-timeline.js'
@@ -43,25 +46,82 @@ function AnswerPlaceholder({ text }: { text: string }) {
   return <p role="status" className="text-sm text-muted-foreground">{text}</p>
 }
 
-function ThinkingProcess({ text, open, onToggle }: { text: string; open: boolean; onToggle(): void }) {
+function AssistantHeader({ phase, expandable, open, onToggle }: {
+  phase: AssistantPhase
+  expandable: boolean
+  open: boolean
+  onToggle(): void
+}) {
+  const running = phase !== 'done'
+  const label = assistantPhaseLabels[phase]
+  const hint = assistantPhaseHints[phase]
+  const icon = (
+    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-selected text-primary" aria-hidden>
+      <ThinkingIcon size={16} className={cn(running && 'animate-spin motion-reduce:animate-none')} />
+    </span>
+  )
   return (
-    <section className="rounded-lg border border-border bg-muted/60" aria-label="AI 思考过程">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="flex w-full items-center gap-1.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
-      >
-        {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-        <span>AI 思考过程</span>
-        <span className="font-normal">· {text.length.toLocaleString()} 字</span>
-      </button>
-      {open && (
-        <div className="border-t border-border px-3 py-2 text-muted-foreground">
-          <MarkdownContent compact>{text}</MarkdownContent>
-        </div>
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      {expandable ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          title={hint}
+          onClick={onToggle}
+          className="flex items-center gap-2 rounded-lg hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          {icon}
+          <span className="text-sm font-semibold text-foreground">{label}</span>
+          {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+        </button>
+      ) : (
+        <span className="flex items-center gap-2" title={hint}>
+          {icon}
+          <span className="text-sm font-semibold text-foreground">{label}</span>
+        </span>
       )}
+      {running && <span role="status" className="sr-only">{hint}</span>}
+    </div>
+  )
+}
+
+function ThinkingContent({ text }: { text: string }) {
+  return (
+    <section className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-muted-foreground" aria-label="AI 思考过程">
+      <MarkdownContent compact>{text}</MarkdownContent>
     </section>
+  )
+}
+
+const toolStatusLabels: Record<AssistantToolCallStatus, string> = {
+  running: '调用中…', succeeded: '调用成功', failed: '调用失败',
+}
+
+function ToolCallList({ tools }: { tools: AssistantToolCall[] }) {
+  return (
+    <ul className="space-y-1.5" aria-label="工具调用">
+      {tools.map(tool => (
+        <li key={tool.tool_call_id}>
+          <details className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+            <summary className="flex cursor-pointer items-center gap-1.5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
+              {tool.status === 'failed'
+                ? <CircleX size={14} className="shrink-0 text-red-500" aria-hidden />
+                : tool.status === 'running'
+                  ? <Loader2 size={14} className="shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+                  : <CircleCheck size={14} className="shrink-0 text-emerald-500" aria-hidden />}
+              <span className="font-medium text-foreground">{tool.tool_name}</span>
+              <span>{toolStatusLabels[tool.status]}</span>
+            </summary>
+            {(tool.input || tool.output) && (
+              <div className="mt-1.5 space-y-1 border-t border-border pt-1.5 text-muted-foreground">
+                {tool.input && <p className="whitespace-pre-wrap wrap-anywhere">调用参数：{tool.input}</p>}
+                {tool.output && <p className="whitespace-pre-wrap wrap-anywhere">调用结果：{tool.output}</p>}
+              </div>
+            )}
+          </details>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -156,7 +216,6 @@ export function TaskConversation({
       }]
     : []
   const latestNo = turns.at(-1)?.turn_no
-  const modelLabel = task.selected_model?.requested_route.model_label
 
   return (
     <article className="mx-auto w-full max-w-3xl space-y-5 px-4 py-5 sm:px-6" data-open-task={task.task_id}>
@@ -182,9 +241,11 @@ export function TaskConversation({
         const answer = clarification
           ? (assistantMessage && assistantMessage !== clarification.text ? assistantMessage : stream.answer)
           : (assistantMessage ?? (isLatest ? (latestDocumentText ?? stream.answer) : stream.answer))
-        const thinking = isLatest ? stream.thinking : ''
+        // Thinking history is already scoped by turn id, so earlier turns can show it as well.
+        const thinking = stream.thinking
         const running = executionState !== null && isInProgressExecutionState(executionState)
-        const thinkingOpen = thinkingOverrides[turn.turn_id] ?? !answer.trim()
+        const thinkingOpen = thinkingOverrides[turn.turn_id] ?? false
+        const hasThinking = !!thinking.trim()
         const progress = mergeTurnProgress(turn.progress, detail.events, turn.turn_id)
         const placeholder = turnPlaceholder(turn, executionState, document, isLatest, !!clarification)
         const showDocumentCard = isLatest && !!document.markdown
@@ -198,32 +259,21 @@ export function TaskConversation({
             className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0"
           >
             <section aria-label={`第 ${turn.turn_no} 轮用户消息`} className="space-y-2">
-              <h2 className="text-xs font-medium text-muted-foreground">
-                {turn.turn_no === 1 ? '我的问题' : `第 ${turn.turn_no} 轮追问`}
-              </h2>
+              {turn.turn_no > 1 && (
+                <h2 className="text-xs font-medium text-muted-foreground">第 {turn.turn_no} 轮追问</h2>
+              )}
               <p className="ml-auto w-fit max-w-[88%] rounded-xl rounded-br-sm border border-border bg-muted px-3.5 py-2.5 text-sm whitespace-pre-wrap wrap-anywhere">
                 {userText}
               </p>
             </section>
 
             <section aria-label={`第 ${turn.turn_no} 轮助手回复`} className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span className="grid size-7 place-items-center rounded-lg bg-selected text-primary" aria-hidden>
-                  <Sparkles size={15} />
-                </span>
-                <h3 className="text-sm font-semibold text-foreground">助手</h3>
-                <span>· 第 {turn.turn_no} 轮 · {turnStatusLabel({ status: turn.status, execution_state: executionState })}</span>
-                {turn.execution_id && (
-                  <span>· 第 {turn.attempt_no ?? (isLatest ? task.attempt_no : undefined) ?? 1} 次尝试 · 执行 {turn.execution_id}</span>
-                )}
-                {isLatest && modelLabel && <span>{modelLabel}</span>}
-                {running && (
-                  <span role="status" className="inline-flex items-center gap-1.5 text-primary">
-                    <span className="inline-block size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
-                    {thinking.trim() && !answer.trim() ? '正在思考…' : answer.trim() ? '正在生成回答…' : '正在准备回答…'}
-                  </span>
-                )}
-              </div>
+              <AssistantHeader
+                phase={assistantPhase({ running, thinking, answer })}
+                expandable={hasThinking}
+                open={thinkingOpen}
+                onToggle={() => setThinkingOverrides(previous => ({ ...previous, [turn.turn_id]: !thinkingOpen }))}
+              />
 
               {clarification && (
                 <section role="status" aria-label="澄清请求" className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm">
@@ -232,13 +282,8 @@ export function TaskConversation({
                 </section>
               )}
 
-              {thinking.trim() && (
-                <ThinkingProcess
-                  text={thinking}
-                  open={thinkingOpen}
-                  onToggle={() => setThinkingOverrides(previous => ({ ...previous, [turn.turn_id]: !thinkingOpen }))}
-                />
-              )}
+              {hasThinking && thinkingOpen && <ThinkingContent text={thinking} />}
+              {stream.tools.length > 0 && <ToolCallList tools={stream.tools} />}
 
               {answer.trim() && <MarkdownContent>{answer}</MarkdownContent>}
               {!answer.trim() && placeholder && <AnswerPlaceholder text={placeholder} />}

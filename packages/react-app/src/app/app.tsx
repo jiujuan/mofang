@@ -72,6 +72,10 @@ function Workbench({ client, files }: AppProps) {
   }, refreshCatalog)
   const draft = (workspaceId ? submission.drafts[workspaceId] : undefined) ?? emptyDraft
   const task = detail.task
+  // Fall back to the list cache so the middle header keeps the title while the task view is loading.
+  const taskTitle = task?.goal ?? (selectedTask
+    ? list.data?.pages.flatMap(page => page.items).find(item => item.task_id === selectedTask)?.goal
+    : undefined)
   const document = useTaskDocument(client, files, task?.task_id)
   const rawCommand = task ? commands.states[task.task_id] : undefined
   // Command feedback belongs to the execution that produced it; an old turn's stop notice never carries into a new turn.
@@ -146,6 +150,7 @@ function Workbench({ client, files }: AppProps) {
       <WorkbenchLayout
         ready={ready}
         workspace={workspace}
+        taskTitle={taskTitle}
         workspaceDrawer={workspaceDrawer}
         onWorkspaceDrawer={setWorkspaceDrawer}
         onCreateWorkspace={ready ? () => setEditor({ kind: 'create' }) : undefined}

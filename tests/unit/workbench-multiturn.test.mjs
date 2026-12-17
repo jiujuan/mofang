@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isInProgressExecutionState } from '../../packages/contracts/dist/public/executions.js'
 import {
-  assistantContent, commandForExecution, continuationGate, deliveryAttemptLabel, deliveryAttempts,
-  mergeTurnProgress, progressTitle, retryAttemptLabel, retryGate, stopActionGate, summarizeTurns,
-  turnStatusLabel, turnStatusTone,
+  assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, commandForExecution, continuationGate,
+  deliveryAttemptLabel, deliveryAttempts, mergeTurnProgress, progressTitle, retryAttemptLabel, retryGate,
+  stopActionGate, summarizeTurns, turnStatusLabel, turnStatusTone,
 } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
 import { createRetryFlow } from '../../packages/react-app/dist/features/task-detail/retry-flow.js'
 import {
@@ -306,14 +306,50 @@ test('assistant streams and progress events stay scoped to their turn and dedupl
     event('a2', 'assistant.answer', 3, 'U-2', { delta: '新' }),
     event('a3', 'assistant.answer', 4, 'U-2', { delta: '回答' }),
   ]
-  assert.deepEqual(assistantContent(frames, 'U-2'), { thinking: '思考', answer: '新回答' })
-  assert.deepEqual(assistantContent(frames), { thinking: '思考', answer: '旧回答新回答' })
+  assert.deepEqual(assistantContent(frames, 'U-2'), { thinking: '思考', answer: '新回答', tools: [] })
+  assert.deepEqual(assistantContent(frames), { thinking: '思考', answer: '旧回答新回答', tools: [] })
   const persisted = [event('e2', 'execution.state_changed', 2, 'U-2', { execution_state: 'Running', task_result: 'pending' }).event]
   const merged = mergeTurnProgress(persisted, frames, 'U-2')
   assert.deepEqual(merged.map(item => item.event_id), ['e2'])
   const live = event('e3', 'execution.state_changed', 3, 'U-2', { execution_state: 'Succeeded', task_result: 'delivered' })
   assert.deepEqual(mergeTurnProgress([], [live, frames[1]], 'U-2').map(item => item.event_id), ['e3'])
   assert.deepEqual(mergeTurnProgress([live.event], [live, live], 'U-2').map(item => item.event_id), ['e3'])
+})
+
+test('assistant phase drives header label, hint and tooltip text', () => {
+  assert.equal(assistantPhase({ running: true, thinking: '', answer: '' }), 'preparing')
+  assert.equal(assistantPhase({ running: true, thinking: '想一想', answer: '' }), 'thinking')
+  assert.equal(assistantPhase({ running: true, thinking: '想一想', answer: '回答' }), 'answering')
+  assert.equal(assistantPhase({ running: false, thinking: '想一想', answer: '回答' }), 'done')
+  assert.equal(assistantPhase({ running: false, thinking: '', answer: '' }), 'done')
+  assert.equal(assistantPhaseLabels.done, '已思考')
+  assert.match(assistantPhaseHints.thinking, /思考/)
+  assert.match(assistantPhaseHints.answering, /生成回答/)
+  assert.match(assistantPhaseHints.done, /完成/)
+})
+
+test('reserved tool-call events assemble leniently without breaking assistant streams', () => {
+  const toolFrame = (id, type, sequence, payload) => ({
+    kind: 'event', task_revision: 1,
+    event: {
+      event_id: id, event_version: 1, session_id: 'S-1', task_id: 'T-1', turn_id: 'U-1',
+      execution_id: 'E-1', sequence, source: 'collector',
+      occurred_at: '2026-12-15T02:00:00Z', received_at: '2026-12-15T02:00:00Z', event_type: type, payload,
+    },
+  })
+  const frames = [
+    toolFrame('c1', 'assistant.tool_call', 1, { tool_call_id: 'C-1', tool_name: 'search', status: 'running', input_summary: '关键词' }),
+    toolFrame('c2', 'assistant.tool_call', 2, { tool_call_id: 'C-1', tool_name: 'search', status: 'succeeded', output_summary: '3 条结果' }),
+    toolFrame('c3', 'assistant.tool_call', 3, { tool_call_id: 'C-2', tool_name: 'fetch', status: 'failed', input_summary: 'url' }),
+    toolFrame('c4', 'assistant.tool_call', 4, { tool_call_id: 'C-3', tool_name: 'broken', status: 'unknown' }),
+    toolFrame('c5', 'assistant.answer', 5, { delta: '回答' }),
+  ]
+  const content = assistantContent(frames, 'U-1')
+  assert.equal(content.answer, '回答')
+  assert.deepEqual(content.tools, [
+    { tool_call_id: 'C-1', tool_name: 'search', status: 'succeeded', input: '关键词', output: '3 条结果' },
+    { tool_call_id: 'C-2', tool_name: 'fetch', status: 'failed', input: 'url' },
+  ])
 })
 
 test('continuation payloads trim messages, keep attachment refs and clear only the sent revision', () => {

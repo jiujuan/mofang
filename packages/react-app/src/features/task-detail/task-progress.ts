@@ -193,10 +193,68 @@ export function mergeTurnProgress(persisted: SessionEvent[], events: EventFrame[
 export function assistantContent(events: EventFrame[], turnId?: string) {
   let thinking = ''
   let answer = ''
+  const tools = new Map<string, AssistantToolCall>()
   for (const { event } of events) {
     if (turnId !== undefined && event.turn_id !== turnId) continue
     if (event.event_type === 'assistant.thinking') thinking += (event as EventOfType<'assistant.thinking'>).payload.delta
     else if (event.event_type === 'assistant.answer') answer += (event as EventOfType<'assistant.answer'>).payload.delta
+    else {
+      const tool = readToolCall(event)
+      if (tool) tools.set(tool.tool_call_id, { ...tools.get(tool.tool_call_id), ...tool })
+    }
   }
-  return { thinking, answer }
+  return { thinking, answer, tools: [...tools.values()] }
+}
+
+export type AssistantToolCallStatus = 'running' | 'succeeded' | 'failed'
+
+export interface AssistantToolCall {
+  tool_call_id: string
+  tool_name: string
+  status: AssistantToolCallStatus
+  input?: string
+  output?: string
+}
+
+const toolCallStatuses = new Set<string>(['running', 'succeeded', 'failed'])
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+// The contract does not define tool-call events yet; read the reserved assistant.tool_call shape leniently so the UI
+// is ready once the event ships, while malformed or unknown events are ignored instead of breaking the stream.
+function readToolCall(event: SessionEvent): AssistantToolCall | undefined {
+  const record = asRecord(event)
+  if (!record || record.event_type !== 'assistant.tool_call') return undefined
+  const payload = asRecord(record.payload)
+  const id = payload?.tool_call_id
+  const name = payload?.tool_name
+  const status = payload?.status
+  if (typeof id !== 'string' || typeof name !== 'string' || typeof status !== 'string' || !toolCallStatuses.has(status)) {
+    return undefined
+  }
+  return {
+    tool_call_id: id, tool_name: name, status: status as AssistantToolCallStatus,
+    ...(typeof payload?.input_summary === 'string' ? { input: payload.input_summary } : {}),
+    ...(typeof payload?.output_summary === 'string' ? { output: payload.output_summary } : {}),
+  }
+}
+
+export type AssistantPhase = 'preparing' | 'thinking' | 'answering' | 'done'
+
+// Derives the assistant header state from execution progress so the icon, label and tooltip stay in sync.
+export function assistantPhase({ running, thinking, answer }: { running: boolean; thinking: string; answer: string }): AssistantPhase {
+  if (!running) return 'done'
+  if (answer.trim()) return 'answering'
+  if (thinking.trim()) return 'thinking'
+  return 'preparing'
+}
+
+export const assistantPhaseLabels: Record<AssistantPhase, string> = {
+  preparing: '思考中…', thinking: '思考中…', answering: '正在回答…', done: '已思考',
+}
+
+export const assistantPhaseHints: Record<AssistantPhase, string> = {
+  preparing: '模型正在准备回答', thinking: '模型正在思考', answering: '模型正在生成回答', done: '思考已完成',
 }

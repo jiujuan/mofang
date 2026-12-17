@@ -83,6 +83,7 @@ function useCompactPanel(query: string) {
 interface WorkbenchLayoutProps {
   ready: boolean
   workspace: Workspace | undefined
+  taskTitle?: string | undefined
   workspaceDrawer: boolean
   onWorkspaceDrawer(open: boolean): void
   onCreateWorkspace: (() => void) | undefined
@@ -100,7 +101,7 @@ interface WorkbenchLayoutProps {
 }
 
 export function WorkbenchLayout({
-  ready, workspace, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, workspacesCollapsed, onToggleWorkspaces,
+  ready, workspace, taskTitle, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, workspacesCollapsed, onToggleWorkspaces,
   workspaceCount, sidebar, children, status, composer, context, contextTitle = '任务详情', documentOpen = false,
   revealContextSignal = 0,
 }: WorkbenchLayoutProps) {
@@ -185,6 +186,7 @@ export function WorkbenchLayout({
     '--sidebar-width': `${sidebarWidth}px`,
     '--context-width': `${contextWidth}px`,
   } as CSSProperties
+  const heading = workspace ? `${workspace.name}${taskTitle ? ` / ${taskTitle}` : ''}` : '工作台'
 
   useEffect(() => {
     if (!revealContextSignal) return
@@ -313,9 +315,18 @@ export function WorkbenchLayout({
               <PanelLeft size={16} aria-hidden />
             </Button>
           )}
-          <h1 className="min-w-0 flex-1 truncate text-sm font-semibold" title={workspace?.name}>
-            <span className="text-muted-foreground">工作台</span>
-            {workspace && <><span className="mx-2 text-muted-foreground" aria-hidden>/</span><span data-current-workspace={workspace.workspace_id}>{workspace.name}</span></>}
+          <h1 className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold" title={heading}>
+            {workspace ? (
+              <>
+                <span className="max-w-[40%] shrink-0 truncate" data-current-workspace={workspace.workspace_id}>{workspace.name}</span>
+                {taskTitle && (
+                  <>
+                    <span className="shrink-0 text-muted-foreground" aria-hidden>/</span>
+                    <span className="min-w-0 flex-1 truncate" data-current-task-title>{taskTitle}</span>
+                  </>
+                )}
+              </>
+            ) : '工作台'}
           </h1>
           {!showContext && (
             <Button ref={contextButton} type="button" className={compactIcon} aria-haspopup={contextCompact ? 'dialog' : undefined}

@@ -24,8 +24,8 @@ test('assistant content reassembles thinking and answer deltas in session order'
     frame('assistant.answer', { delta: '# 标题\n\n' }),
     frame('assistant.answer', { delta: '正文' }),
   ]
-  assert.deepEqual(assistantContent(events), { thinking: '先分析问题。', answer: '# 标题\n\n正文' })
-  assert.deepEqual(assistantContent([]), { thinking: '', answer: '' })
+  assert.deepEqual(assistantContent(events), { thinking: '先分析问题。', answer: '# 标题\n\n正文', tools: [] })
+  assert.deepEqual(assistantContent([]), { thinking: '', answer: '', tools: [] })
 })
 
 test('markdown documents are selected only from verified, available Markdown artifacts', () => {
