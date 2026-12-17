@@ -15,7 +15,7 @@ import { isStopConfirmedExecutionState, isStopNotAppliedExecutionState } from '.
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, cancelDecision } from '../tasks/task-policy.js'
 import { taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
-import { acceptCommand } from './accept-command.js'
+import { acceptCommand, acceptStagedCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
 import { createExecutionReview } from './execution-review.js'
 import { createRetryTask } from './retry-task.js'
@@ -53,76 +53,73 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       input.workspace_id, input.agent_id, input.expected_agent_version_id, input.model_binding_id ?? null,
       input.goal, input.instructions ?? null, input.input_refs,
     ]))
-    function replay(tx: LocalTransaction, actorId: string) {
-      ownedSpace(tx, actorId, input.workspace_id)
-      const prior = tx.requests.find(actorId, submitTaskOperation.name, metadata.idempotency_key)
-      if (!prior) return
-      const row = ownedTask(tx, actorId, prior.resourceId)
-      if (prior.requestHash !== requestHash) throw new PlatformError('KEY_CONFLICT')
-      return taskReceipt(row, tx.tasks.deliveries(row.task.id))
-    }
-    const previous = forMember(session, replay)
-    if (previous) return previous
-    preflightInputRefs(session, input.workspace_id, input.input_refs)
 
-    const checked = await probeActiveBinding(session, {
-      agent_id: input.agent_id, agent_version_id: input.expected_agent_version_id, model_binding_id: input.model_binding_id,
-    })
-
-    // The immediate transaction serializes writers and rechecks any intent accepted during the probe.
-    return forMember(session, (tx, actorId) => {
-      const winner = replay(tx, actorId)
-      if (winner) return winner
-      if (!checked.ok) throw checked.error
-      const { resolved, selection, profile, deliveries, environment, modelPolicy } = checked.verify(tx)
-      const now = clock()
-      const taskId = newId()
-      const sessionId = newId()
-      const turnId = newId()
-      const messageId = newId()
-      const executionId = newId()
-      const requestId = newId()
-      const eventId = newId()
-      const diagnosticId = newId()
-      const receipt: TaskReceipt = {
-        task_id: taskId, session_id: sessionId, turn_id: turnId, turn_no: 1,
-        execution_id: executionId, attempt_no: 1, agent_version_id: resolved.agent_version_id,
-        diagnostic_id: diagnosticId, event_cursor: { sequence: 1, event_id: eventId },
-        execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started', revision: 1,
-        approval_summary: [], allowed_actions: ['cancel'], action_blockers: actionBlockersForState('Queued'),
-        delivery_items: deliveries.map(({ key, required }) => ({ key, required, status: 'pending' })),
-      }
-      const message = {
-        id: messageId, role: 'user' as const, sequence: 1, createdAt: now,
-        content: input.instructions ? `${input.goal}\n${input.instructions}` : input.goal,
-      }
-      const context = contextFor(tx, {
-        actorId, session, sessionId, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
-        inputRefs: input.input_refs,
-      })
-      const inputs = turnInputsFor(context, taskId, input.workspace_id)
-      const content = {
-        spec: { binding: resolved, selection },
-        context,
-        policy: {
-          profile_version_id: resolved.runtime_profile_id, model_policy_version_id: resolved.model_policy_id,
-          profile, model_policy: modelPolicy, deliveries,
-        },
-        environment,
-      }
-      tx.requests.add({
-        id: requestId, actorId, operation: submitTaskOperation.name, idempotencyKey: metadata.idempotency_key,
-        requestHash, resourceId: taskId, acceptedAt: now, receiptJson: JSON.stringify(receipt),
-      })
-      tx.tasks.add({
-        id: taskId, requestId, ownerId: actorId, workspaceId: input.workspace_id, agentVersionId: resolved.agent_version_id,
-        goal: input.goal, instructions: input.instructions ?? null, diagnosticId, acceptedAt: now,
-        sessionId, turnId, messageId, executionId, commandId: newId(), eventId,
-        snapshots: snapshotsFor(content),
-        deliveries: deliveries.map(item => ({ id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item) })),
-        inputs,
-      })
-      return receipt
+    return acceptStagedCommand(forMember, session, {
+      operation: submitTaskOperation.name,
+      metadata,
+      requestHash,
+      checkScope: (tx, actorId) => ownedSpace(tx, actorId, input.workspace_id),
+      prepare: () => undefined,
+      preflight: () => preflightInputRefs(session, input.workspace_id, input.input_refs),
+      probe: () => probeActiveBinding(session, {
+        agent_id: input.agent_id, agent_version_id: input.expected_agent_version_id, model_binding_id: input.model_binding_id,
+      }),
+      replay: (tx, actorId, prior) => {
+        const row = ownedTask(tx, actorId, prior.resourceId)
+        return taskReceipt(row, tx.tasks.deliveries(row.task.id))
+      },
+      commit: ({ tx, actorId, check }) => {
+        if (!check.ok) throw check.error
+        const { resolved, selection, profile, deliveries, environment, modelPolicy } = check.verify(tx)
+        const now = clock()
+        const taskId = newId()
+        const sessionId = newId()
+        const turnId = newId()
+        const messageId = newId()
+        const executionId = newId()
+        const requestId = newId()
+        const eventId = newId()
+        const diagnosticId = newId()
+        const receipt: TaskReceipt = {
+          task_id: taskId, session_id: sessionId, turn_id: turnId, turn_no: 1,
+          execution_id: executionId, attempt_no: 1, agent_version_id: resolved.agent_version_id,
+          diagnostic_id: diagnosticId, event_cursor: { sequence: 1, event_id: eventId },
+          execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started', revision: 1,
+          approval_summary: [], allowed_actions: ['cancel'], action_blockers: actionBlockersForState('Queued'),
+          delivery_items: deliveries.map(({ key, required }) => ({ key, required, status: 'pending' })),
+        }
+        const message = {
+          id: messageId, role: 'user' as const, sequence: 1, createdAt: now,
+          content: input.instructions ? `${input.goal}\n${input.instructions}` : input.goal,
+        }
+        const context = contextFor(tx, {
+          actorId, session, sessionId, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
+          inputRefs: input.input_refs,
+        })
+        const inputs = turnInputsFor(context, taskId, input.workspace_id)
+        const content = {
+          spec: { binding: resolved, selection },
+          context,
+          policy: {
+            profile_version_id: resolved.runtime_profile_id, model_policy_version_id: resolved.model_policy_id,
+            profile, model_policy: modelPolicy, deliveries,
+          },
+          environment,
+        }
+        tx.requests.add({
+          id: requestId, actorId, operation: submitTaskOperation.name, idempotencyKey: metadata.idempotency_key,
+          requestHash, resourceId: taskId, acceptedAt: now, receiptJson: JSON.stringify(receipt),
+        })
+        tx.tasks.add({
+          id: taskId, requestId, ownerId: actorId, workspaceId: input.workspace_id, agentVersionId: resolved.agent_version_id,
+          goal: input.goal, instructions: input.instructions ?? null, diagnosticId, acceptedAt: now,
+          sessionId, turnId, messageId, executionId, commandId: newId(), eventId,
+          snapshots: snapshotsFor(content),
+          deliveries: deliveries.map(item => ({ id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item) })),
+          inputs,
+        })
+        return receipt
+      },
     })
   }
 
