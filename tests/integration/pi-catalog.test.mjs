@@ -64,11 +64,29 @@ async function fixture(t) {
   })
   const previousStorage = openStorage(filename, old)
   const previousIdentity = identityFor(previousStorage)
-  const proof = { instanceId: previousIdentity.prepare().instanceId, credentialRef: randomUUID(),
-    publicKey: 'P'.repeat(60), signature: '', pending: true }
-  const previousSession = previousIdentity.authenticate(randomUUID(), proof)
+  const instanceId = previousIdentity.prepare().instanceId
+  const actorId = randomUUID()
+  const credentialRef = randomUUID()
+  const proof = { instanceId, credentialRef, publicKey: 'P'.repeat(60), signature: '', pending: true }
   previousStorage.close()
-  assert.ok(previousSession)
+  // The T04 schema predates active_role, so bind the legacy account with raw SQL instead of current code.
+  const legacy = new Database(filename)
+  legacy.pragma('foreign_keys = ON')
+  const legacyNow = control.now()
+  legacy.transaction(() => {
+    legacy.prepare('UPDATE local_identity SET credential_ref = ?, public_key = ? WHERE singleton = 1')
+      .run(credentialRef, proof.publicKey)
+    legacy.prepare(`INSERT INTO users (id, login_name, display_name, credential_ref, status, auth_version, revision, created_at)
+      VALUES (?, 'local', '本机用户', ?, 'active', 1, 1, ?)`).run(actorId, credentialRef, legacyNow)
+    legacy.prepare(`INSERT INTO user_roles (user_id, role, assigned_by, assigned_at) VALUES (?, 'Admin', ?, ?)`)
+      .run(actorId, actorId, legacyNow)
+    legacy.prepare(`INSERT INTO platform_state (singleton, instance_id, first_admin_id, initialized_at, security_epoch)
+      VALUES (1, ?, ?, ?, 1)`).run(instanceId, actorId, legacyNow)
+    legacy.prepare(`INSERT INTO workspaces (id, owner_id, name, is_default, revision, created_at, updated_at)
+      VALUES (?, ?, '默认空间', 1, 1, ?, ?)`).run(randomUUID(), actorId, legacyNow, legacyNow)
+  })()
+  legacy.close()
+  const previousSession = { instanceId, actorId, credentialRef, authVersion: 1, securityEpoch: 1 }
   function open(policy) {
     storage?.close()
     storage = openStorage(filename, migrations)
@@ -119,7 +137,8 @@ test('T04 migration upgrades, preset is idempotent and a policy change retains p
   const saved = inspect(db => {
     const owner = first.session.actorId
     const workspace = db.prepare('SELECT id FROM workspaces').get().id
-    db.prepare('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run('req-1', owner, 'tasks.submit', 'key', 'hash', 'task-1', '{}', control.now())
+    db.prepare(`INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run('req-1', owner, 'tasks.submit', 'key', 'hash', 'task-1', '{}', control.now())
     db.prepare(`INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, diagnostic_id, accepted_at, updated_at)
       VALUES ('task-1', 'req-1', ?, ?, ?, 'goal', 'diag-1', ?, ?)`).run(owner, workspace, first.version, control.now(), control.now())
     return db.prepare('SELECT * FROM agent_versions WHERE id = ?').get(first.version)

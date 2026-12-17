@@ -68,7 +68,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const row = ownedTask(tx, actorId, prior.resourceId)
         return taskReceipt(row, tx.tasks.deliveries(row.task.id))
       },
-      commit: ({ tx, actorId, check }) => {
+      commit: ({ tx, actorId, role, check }) => {
         if (!check.ok) throw check.error
         const { resolved, selection, profile, deliveries, environment, modelPolicy } = check.verify(tx)
         const now = clock()
@@ -107,7 +107,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           environment,
         }
         tx.requests.add({
-          id: requestId, actorId, operation: submitTaskOperation.name, idempotencyKey: metadata.idempotency_key,
+          id: requestId, actorId, role, operation: submitTaskOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash, resourceId: taskId, acceptedAt: now, receiptJson: JSON.stringify(receipt),
         })
         tx.tasks.add({
@@ -214,12 +214,12 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
     },
     createReview,
     cancelTask(session: LocalSession, input: OperationInput<typeof cancelTaskOperation>, metadata: CommandMetadata) {
-      return forMember(session, (tx, actorId) => {
+      return forMember(session, (tx, actorId, role) => {
         const requestHash = hash(JSON.stringify([
           input.task_id, input.execution_id, input.expected_revision, input.reason ?? null,
         ]))
         return acceptCommand(tx.requests, {
-          actorId, operation: cancelTaskOperation.name, idempotencyKey: metadata.idempotency_key, requestHash,
+          actorId, role, operation: cancelTaskOperation.name, idempotencyKey: metadata.idempotency_key, requestHash,
         }, clock, newId,
         (_resourceId, previous) => {
           const stored = cancelTaskOperation.output.parse(JSON.parse(previous.receiptJson))

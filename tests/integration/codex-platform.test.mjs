@@ -101,6 +101,13 @@ async function fixture(t, { scenario = 'normal' } = {}) {
   }
   const session = identity.authenticate(randomUUID(), proof)
   assert.ok(session)
+  // Publishing an Agent requires the Builder active role; the fixture keeps Builder active for the whole scenario.
+  const account = storage.identity.account()
+  if (account?.activeRole !== 'Builder') {
+    storage.transaction(tx => tx.identity.switchActiveRole({
+      actorId: session.actorId, role: 'Builder', expectedRevision: account.revision,
+    }))
+  }
   initializePiPreset(deps, session)
   seedCatalog('codex-profile', 'codex-profile-v1', 'profile', JSON.stringify({
     schema_version: 1, runtime: 'codex', gateway: 'magpie', supports_interrupt: true,

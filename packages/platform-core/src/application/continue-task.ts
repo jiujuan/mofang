@@ -58,7 +58,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
         // Replays return the turn and execution accepted by the original request even after later turns exist.
         return taskReceiptSchema.parse(JSON.parse(prior.receiptJson))
       },
-      commit: ({ tx, actorId, check }) => {
+      commit: ({ tx, actorId, role, check }) => {
         const { row, spec } = target(tx, actorId, input)
         if (!check.ok) throw check.error
         const { resolved, selection, profile, deliveries, environment, modelPolicy } = check.verify(tx)
@@ -108,7 +108,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
           event_cursor: { sequence, event_id: eventId },
         }
         tx.requests.add({
-          id: requestId, actorId, operation: continueTaskOperation.name, idempotencyKey: metadata.idempotency_key,
+          id: requestId, actorId, role, operation: continueTaskOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash, resourceId: row.task.id, acceptedAt: now, receiptJson: JSON.stringify(receipt),
         })
         tx.tasks.acceptTurn({

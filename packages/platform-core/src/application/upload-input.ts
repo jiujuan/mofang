@@ -4,7 +4,8 @@ import {
   type UploadInputsResult,
 } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
-import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import type { LocalRole } from '../identity/identity-repo.js'
+import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import {
   defaultInputRefTtlMs, inputNameKey, issuesToPlatformError, validateUploadBatch,
   type InputUploadLimits, type ValidatedInputFile,
@@ -39,13 +40,12 @@ export function inputRefView(record: InputRefRecord): InputRef {
 export function createInputOperations(deps: InputOperationsDeps) {
   const { transaction, clock, newId, hash, objects } = deps
 
-  function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
+  function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string, role: LocalRole) =>
     Result & (Result extends PromiseLike<unknown> ? never : unknown),
   ): Result {
     return transaction<Result>(tx => {
-      const actor = authorizeLocalSession(tx.identity.account(), session)
-      if (!actor) throw new PlatformError('SESSION_EXPIRED')
-      return run(tx, actor.actorId)
+      const actor = requireLocalActor(tx.identity.account(), session, 'workbench.use')
+      return run(tx, actor.actorId, actor.activeRole)
     })
   }
 
@@ -102,7 +102,7 @@ export function createInputOperations(deps: InputOperationsDeps) {
         objects.put(item.objectRef, item.file.bytes)
         written.push(item.objectRef)
       }
-      const outcome = forMember(session, (tx, actorId) => {
+      const outcome = forMember(session, (tx, actorId, role) => {
         ownedSpace(tx, actorId, input.workspace_id)
         const prior = tx.requests.find(actorId, uploadInputsOperation.name, metadata.idempotency_key)
         if (prior) {
@@ -127,7 +127,7 @@ export function createInputOperations(deps: InputOperationsDeps) {
         for (const record of records) tx.workspaces.insertInputRef(record)
         const result: UploadInputsResult = { input_refs: records.map(inputRefView) }
         tx.requests.add({
-          id: newId(), actorId, operation: uploadInputsOperation.name,
+          id: newId(), actorId, role, operation: uploadInputsOperation.name,
           idempotencyKey: metadata.idempotency_key, requestHash, resourceId: input.workspace_id,
           acceptedAt: now, receiptJson: JSON.stringify(result),
         })

@@ -1112,5 +1112,62 @@
       "max_bytes": 262144,
       "max_lines": 2000
     }
+  },
+  "identityCurrent": {
+    "account_id": "U-17",
+    "roles": [
+      "Admin",
+      "Builder",
+      "Member",
+      "Approver"
+    ],
+    "active_role": "Member",
+    "capabilities": [
+      "workbench.use",
+      "agents.read",
+      "approval.confirm",
+      "identity.switch"
+    ],
+    "revision": 1
+  },
+  "identitySwitched": {
+    "account_id": "U-17",
+    "roles": [
+      "Admin",
+      "Builder",
+      "Member",
+      "Approver"
+    ],
+    "active_role": "Admin",
+    "capabilities": [
+      "agents.read",
+      "agents.manage",
+      "runtime.manage",
+      "audit.read",
+      "approval.confirm",
+      "approval.review",
+      "identity.switch",
+      "identity.manage"
+    ],
+    "revision": 2
+  },
+  "identitySwitchRole": {
+    "schema_version": 1,
+    "operation": "identity.switchRole",
+    "request_id": "req-identity-1",
+    "idempotency_key": "identity-switch-1",
+    "input": {
+      "role": "Admin",
+      "expected_revision": 1
+    }
+  },
+  "identitySwitchRoleHttp": {
+    "method": "POST",
+    "path": "/api/v1/identity/role",
+    "successStatus": 200,
+    "headers": {
+      "x-request-id": "req-identity-1",
+      "idempotency-key": "identity-switch-1"
+    }
   }
 }

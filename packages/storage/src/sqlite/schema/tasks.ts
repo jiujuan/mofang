@@ -7,6 +7,7 @@ import { workspaces } from './workspaces.js'
 export const requests = sqliteTable('requests', {
   id: text('id').primaryKey(),
   actorId: text('actor_id').notNull().references(() => users.id),
+  role: text('role', { enum: ['Admin', 'Builder', 'Member', 'Approver'] }).notNull().default('Member'),
   operation: text('operation').notNull(),
   idempotencyKey: text('idempotency_key').notNull(),
   requestHash: text('request_hash').notNull(),
@@ -17,6 +18,7 @@ export const requests = sqliteTable('requests', {
   unique().on(t.actorId, t.operation, t.idempotencyKey),
   unique().on(t.id, t.actorId),
   check('request_receipt', sql`json_valid(${t.receiptJson})`),
+  check('request_role', sql`${t.role} in ('Admin', 'Builder', 'Member', 'Approver')`),
 ])
 
 export const tasks = sqliteTable('tasks', {

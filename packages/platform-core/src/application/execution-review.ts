@@ -39,8 +39,8 @@ export function createExecutionReview(deps: ExecutionReviewDeps) {
       input.execution_id, input.expected_revision, input.conclusion, input.reason,
       input.evidence_refs, input.candidate_text ?? null,
     ]))
-    return forMember(session, (tx, actorId) => acceptCommand(tx.requests, {
-      actorId, operation: createReviewOperation.name, idempotencyKey: metadata.idempotency_key, requestHash,
+    return forMember(session, (tx, actorId, role) => acceptCommand(tx.requests, {
+      actorId, role, operation: createReviewOperation.name, idempotencyKey: metadata.idempotency_key, requestHash,
     }, clock, newId, (_resourceId, previous) => createReviewOperation.output.parse(JSON.parse(previous.receiptJson)),
     (now) => {
       const target = tx.tasks.execution(input.execution_id)

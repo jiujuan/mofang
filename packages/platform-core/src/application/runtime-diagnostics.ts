@@ -8,7 +8,7 @@ import { piTaskSpecSchema } from '@mofang/contracts/internal'
 import type { LocalTransaction } from '../dependencies.js'
 import { mapStoredEvent } from '../events/index.js'
 import type { StoredEventRecord } from '../events/event-repo.js'
-import type { LocalSession } from '../identity/local-identity.js'
+import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import { PlatformError } from './platform-error.js'
 import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
@@ -34,7 +34,18 @@ function classifyCode(value: string | null | undefined): RuntimeDiagnosticError[
 }
 
 export function createRuntimeDiagnostics(deps: TaskAcceptanceDeps) {
-  const { forMember, ownedTask } = createTaskAcceptance(deps)
+  const { transaction } = deps
+  const { ownedTask } = createTaskAcceptance(deps)
+
+  // Diagnostics are an Admin capability even though the queried tasks belong to the same local account.
+  function forDiagnostics<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
+    Result & (Result extends PromiseLike<unknown> ? never : unknown),
+  ) {
+    return transaction<Result>(tx => {
+      const actor = requireLocalActor(tx.identity.account(), session, 'runtime.manage')
+      return run(tx, actor.actorId)
+    })
+  }
 
   function project(tx: LocalTransaction, row: TaskRecord, event?: StoredEventRecord): RuntimeDiagnosticEntry {
     const executionId = row.execution.id
@@ -110,7 +121,7 @@ export function createRuntimeDiagnostics(deps: TaskAcceptanceDeps) {
 
   return {
     runtimeDiagnostics(session: LocalSession, input: RuntimeDiagnosticSelector): RuntimeDiagnosticsResult {
-      return forMember(session, (tx, actorId) => {
+      return forDiagnostics(session, (tx, actorId) => {
         const candidates: { row: TaskRecord; event?: StoredEventRecord }[] = []
         if (input.diagnostic_id !== undefined) {
           for (const match of tx.tasks.diagnosticEvents(actorId, input.diagnostic_id)) {

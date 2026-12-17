@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
 import {
-  apiErrorSchema, retryTaskHttp, retryTaskReceiptSchema, runtimeDiagnosticsHttp, runtimeDiagnosticsResultSchema,
-  submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema, taskContextHttp, taskContextResultSchema,
+  apiErrorSchema, identityCurrentHttp, retryTaskHttp, retryTaskReceiptSchema, runtimeDiagnosticsHttp,
+  runtimeDiagnosticsResultSchema, submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema,
+  switchRoleHttp, taskContextHttp, taskContextResultSchema,
 } from '../../packages/contracts/dist/public/index.js'
 import { PlatformError } from '../../packages/platform-core/dist/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
@@ -14,10 +15,15 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   // OpenAPI renders path parameters with braces while the contract keeps the Fastify :param form.
   const retryOpenApiPath = retryTaskHttp.path.replace(':task_id', '{task_id}').replace(':turn_id', '{turn_id}')
   const contextOpenApiPath = taskContextHttp.path.replace(':task_id', '{task_id}')
-  assert.deepEqual(Object.keys(app.swagger().paths), ['/health', retryOpenApiPath, contextOpenApiPath, runtimeDiagnosticsHttp.path])
+  assert.deepEqual(Object.keys(app.swagger().paths), [
+    '/health', retryOpenApiPath, contextOpenApiPath, runtimeDiagnosticsHttp.path,
+    identityCurrentHttp.path, switchRoleHttp.path,
+  ])
   assert.equal(app.swagger().paths[retryOpenApiPath].post.operationId, retryTaskHttp.operation.name)
   assert.equal(app.swagger().paths[contextOpenApiPath].get.operationId, taskContextHttp.operation.name)
   assert.equal(app.swagger().paths[runtimeDiagnosticsHttp.path].get.operationId, runtimeDiagnosticsHttp.operation.name)
+  assert.equal(app.swagger().paths[identityCurrentHttp.path].get.operationId, identityCurrentHttp.operation.name)
+  assert.equal(app.swagger().paths[switchRoleHttp.path].post.operationId, switchRoleHttp.operation.name)
   assert.equal((await app.inject({ method: 'POST', url: '/api/v1/tasks' })).statusCode, 404)
   // Without a wired task service the registered retry route fails closed with a typed error.
   const unconfigured = await app.inject({
@@ -37,6 +43,80 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   })
   assert.equal(unconfiguredDiagnostics.statusCode, 403)
   assert.equal(apiErrorSchema.parse(unconfiguredDiagnostics.json()).code, 'CAPABILITY_REQUIRED')
+  const unconfiguredIdentity = await app.inject({
+    method: identityCurrentHttp.method, url: identityCurrentHttp.path,
+  })
+  assert.equal(unconfiguredIdentity.statusCode, 403)
+  assert.equal(apiErrorSchema.parse(unconfiguredIdentity.json()).code, 'CAPABILITY_REQUIRED')
+  const unconfiguredSwitch = await app.inject({
+    method: switchRoleHttp.method, url: switchRoleHttp.path,
+    headers: fixtures.identitySwitchRoleHttp.headers, payload: fixtures.identitySwitchRole.input,
+  })
+  assert.equal(unconfiguredSwitch.statusCode, 403)
+  assert.equal(apiErrorSchema.parse(unconfiguredSwitch.json()).code, 'CAPABILITY_REQUIRED')
+})
+
+test('the identity HTTP routes return current roles and map switch errors to statuses', async t => {
+  const session = { actorId: 'U-17' }
+  const calls = []
+  const app = await createHttpApp(undefined, undefined, undefined, undefined, {
+    resolveSession: () => session,
+    currentIdentity: received => {
+      calls.push({ current: received })
+      return fixtures.identityCurrent
+    },
+    switchRole: (received, input, metadata) => {
+      calls.push({ session: received, input, metadata })
+      if (input.role === 'Approver' && input.expected_revision === 99) throw new PlatformError('ROLE_NOT_HELD')
+      if (input.expected_revision === 42) throw new PlatformError('REVISION_CONFLICT')
+      return fixtures.identitySwitched
+    },
+  })
+  t.after(() => app.close())
+  const current = await app.inject({ method: identityCurrentHttp.method, url: identityCurrentHttp.path })
+  assert.equal(current.statusCode, 200)
+  assert.deepEqual(current.json(), fixtures.identityCurrent)
+  const headers = fixtures.identitySwitchRoleHttp.headers
+  const switched = await app.inject({
+    method: switchRoleHttp.method, url: switchRoleHttp.path, headers, payload: fixtures.identitySwitchRole.input,
+  })
+  assert.equal(switched.statusCode, 200)
+  assert.deepEqual(switched.json(), fixtures.identitySwitched)
+  assert.deepEqual(calls.at(-1), {
+    session, input: fixtures.identitySwitchRole.input,
+    metadata: { request_id: fixtures.identitySwitchRole.request_id, idempotency_key: fixtures.identitySwitchRole.idempotency_key },
+  })
+
+  for (const [request, status, code] of [
+    [{ headers: { 'x-request-id': headers['x-request-id'] }, payload: fixtures.identitySwitchRole.input }, 400, 'MALFORMED_REQUEST'],
+    [{ headers, payload: { ...fixtures.identitySwitchRole.input, actor_id: 'U-1' } }, 400, 'MALFORMED_REQUEST'],
+    [{ headers, payload: { ...fixtures.identitySwitchRole.input, expected_revision: 0 } }, 400, 'MALFORMED_REQUEST'],
+    [{ headers, payload: { ...fixtures.identitySwitchRole.input, expected_revision: 99, role: 'Approver' } }, 409, 'ROLE_NOT_HELD'],
+    [{ headers, payload: { ...fixtures.identitySwitchRole.input, expected_revision: 42 } }, 409, 'REVISION_CONFLICT'],
+  ]) {
+    const response = await app.inject({ method: switchRoleHttp.method, url: switchRoleHttp.path, ...request })
+    assert.equal(response.statusCode, status)
+    assert.equal(apiErrorSchema.parse(response.json()).code, code)
+  }
+  const extraQuery = await app.inject({
+    method: identityCurrentHttp.method, url: identityCurrentHttp.path + '?account_id=U-1',
+  })
+  assert.equal(extraQuery.statusCode, 400)
+  assert.equal(apiErrorSchema.parse(extraQuery.json()).code, 'MALFORMED_REQUEST')
+
+  const noSession = await createHttpApp(undefined, undefined, undefined, undefined, {
+    currentIdentity: () => fixtures.identityCurrent,
+    switchRole: () => fixtures.identitySwitched,
+  })
+  t.after(() => noSession.close())
+  const expiredCurrent = await noSession.inject({ method: identityCurrentHttp.method, url: identityCurrentHttp.path })
+  assert.equal(expiredCurrent.statusCode, 401)
+  assert.equal(apiErrorSchema.parse(expiredCurrent.json()).code, 'SESSION_EXPIRED')
+  const expiredSwitch = await noSession.inject({
+    method: switchRoleHttp.method, url: switchRoleHttp.path, headers, payload: fixtures.identitySwitchRole.input,
+  })
+  assert.equal(expiredSwitch.statusCode, 401)
+  assert.equal(apiErrorSchema.parse(expiredSwitch.json()).code, 'SESSION_EXPIRED')
 })
 
 const taskContextRouteUrl = taskId => taskContextHttp.path.replace(':task_id', taskId)

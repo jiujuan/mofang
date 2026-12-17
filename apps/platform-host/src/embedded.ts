@@ -118,8 +118,9 @@ function start() {
         try {
           const authenticated = identity.authenticate(id, proof.data.proof)
           if (authenticated) {
-            // The built-in publication is owned by the provisioned local administrator.
-            if (identity.authorize(authenticated, 'Admin')) {
+            // Built-in publications are provisioned for the local account that holds Admin; active role may be Member.
+            const account = storage.identity.account()
+            if (account?.roles.includes('Admin')) {
               initializePiPreset(services, authenticated)
               initializeCodexPreset(services, authenticated)
             }

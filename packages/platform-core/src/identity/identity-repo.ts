@@ -14,6 +14,8 @@ export interface LocalAccount {
   authVersion: number
   securityEpoch: number
   roles: LocalRole[]
+  activeRole: LocalRole
+  revision: number
 }
 
 export interface IdentityRepo {
@@ -28,4 +30,5 @@ export interface IdentityRepo {
     publicKey: string
     now: number
   }): void
+  switchActiveRole(input: { actorId: string; role: LocalRole; expectedRevision: number }): LocalAccount | undefined
 }

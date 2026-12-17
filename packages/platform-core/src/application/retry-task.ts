@@ -60,7 +60,7 @@ export function createRetryTask(deps: TaskAcceptanceDeps) {
         // Replays return the attempt queued by the original request even after later attempts exist.
         return retryTaskReceiptSchema.parse(JSON.parse(prior.receiptJson))
       },
-      commit: ({ tx, actorId, check }) => {
+      commit: ({ tx, actorId, role, check }) => {
         const { row, spec } = target(tx, actorId, input)
         if (!check.ok) throw check.error
         const { resolved } = check.verify(tx)
@@ -101,7 +101,7 @@ export function createRetryTask(deps: TaskAcceptanceDeps) {
           event_cursor: { sequence, event_id: eventId },
         }
         tx.requests.add({
-          id: requestId, actorId, operation: retryTaskOperation.name, idempotencyKey: metadata.idempotency_key,
+          id: requestId, actorId, role, operation: retryTaskOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash, resourceId: row.task.id, acceptedAt: now, receiptJson: JSON.stringify(receipt),
         })
         tx.tasks.acceptRetry({

@@ -1,6 +1,7 @@
 import type { HostFiles, PlatformClient } from '@mofang/client'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
+  identityCurrentOperation, switchRoleOperation,
   listWorkspacesOperation, lookupRequestOperation,
   cancelTaskOperation, continueTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, recentTasksOperation,
   retryTaskOperation,
@@ -13,6 +14,8 @@ import {
 export const desktopOperations = {
   getStatus: getStatusOperation,
   getCapabilities: getCapabilitiesOperation,
+  getIdentityCurrent: identityCurrentOperation,
+  switchRole: switchRoleOperation,
   listWorkspaces: listWorkspacesOperation,
   listAgents: listAgentsOperation,
   getAgentRunSummary: agentRunSummaryOperation,

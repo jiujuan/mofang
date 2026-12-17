@@ -29,6 +29,8 @@ async function invoke<T extends Operation>(operation: T, input: OperationInput<T
 const desktop: DesktopBridge = {
   getStatus: () => invoke(desktopOperations.getStatus, {}),
   getCapabilities: () => invoke(desktopOperations.getCapabilities, {}),
+  getIdentityCurrent: () => invoke(desktopOperations.getIdentityCurrent, {}),
+  switchRole: (input, metadata) => invoke(desktopOperations.switchRole, input, metadata),
   listWorkspaces: input => invoke(desktopOperations.listWorkspaces, input),
   listAgents: input => invoke(desktopOperations.listAgents, input),
   getAgentRunSummary: input => invoke(desktopOperations.getAgentRunSummary, input),

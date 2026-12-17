@@ -7,7 +7,7 @@ import { runtimeProbeFor, runtimeReadyForExecution } from '../catalog/runtime-co
 import { classifyModelFailure, restrictionForRoute, restrictionFromFailure,
   type ModelFailureEvidence } from '../catalog/model-access.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
-import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import { authorizeLocalSession, requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from './platform-error.js'
 import { createAgentReleaseOperations } from './publish-agent.js'
 
@@ -63,6 +63,16 @@ export function createPiCatalog(deps: {
   }
 
   function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
+    Result & (Result extends PromiseLike<unknown> ? never : unknown),
+  ) {
+    return deps.transaction<Result>(tx => {
+      const actor = requireLocalActor(tx.identity.account(), session, 'agents.read')
+      return run(tx, actor.actorId)
+    })
+  }
+
+  // Binding checks also run from background scheduling after the user may have switched active roles.
+  function withSession<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
     Result & (Result extends PromiseLike<unknown> ? never : unknown),
   ) {
     return deps.transaction<Result>(tx => {
@@ -159,7 +169,7 @@ export function createPiCatalog(deps: {
       if (!actor) throw new PlatformError('SESSION_EXPIRED')
       return pinned ? pinnedBinding(tx, actor.actorId, pinned) : binding(tx, actor.actorId, input, false)
     }
-    forMember(session, resolve)
+    withSession(session, resolve)
     const snapshot = await probe(true)
     const checkedAt = deps.clock()
     return (tx: LocalTransaction) => {
@@ -230,11 +240,11 @@ export function createPiCatalog(deps: {
     },
     async resolveBinding(session: LocalSession, input: BindingSelection): Promise<ResolvedPiBinding> {
       const verify = await prepareBindingCheck(session, input)
-      return forMember(session, tx => verify(tx).resolved)
+      return withSession(session, tx => verify(tx).resolved)
     },
     async recheckPinnedBinding(session: LocalSession, pinned: ResolvedPiBinding): Promise<ResolvedPiBinding> {
       const verify = await prepareBindingCheck(session, pinned, pinned)
-      return forMember(session, tx => verify(tx).resolved)
+      return withSession(session, tx => verify(tx).resolved)
     },
     prepareActiveBinding: (session: LocalSession, input: BindingSelection) => prepareBindingCheck(session, input),
     preparePinnedBinding: (session: LocalSession, pinned: ResolvedPiBinding) => prepareBindingCheck(session, pinned, pinned),

@@ -3,7 +3,8 @@ import {
   type CommandMetadata, type listWorkspacesOperation, type lookupRequestOperation, type OperationInput,
   type OperationOutput, type Workspace,
 } from '@mofang/contracts/public'
-import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
+import type { LocalRole } from '../identity/identity-repo.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
 import type { WorkspaceRecord } from '../workspaces/workspaces-repo.js'
 import { acceptCommand } from './accept-command.js'
@@ -25,13 +26,12 @@ function view(record: WorkspaceRecord): Workspace {
 
 export function createWorkspaceOperations({ transaction, clock, newId, hash }: WorkspaceDependencies) {
   function forMember<Result>(
-    session: LocalSession, run: (context: LocalTransaction, actorId: string) =>
+    session: LocalSession, run: (context: LocalTransaction, actorId: string, role: LocalRole) =>
       Result & (Result extends PromiseLike<unknown> ? never : unknown),
   ): Result {
     return transaction<Result>(context => {
-      const actor = authorizeLocalSession(context.identity.account(), session)
-      if (!actor) throw new PlatformError('SESSION_EXPIRED')
-      return run(context, actor.actorId)
+      const actor = requireLocalActor(context.identity.account(), session, 'workbench.use')
+      return run(context, actor.actorId, actor.activeRole)
     })
   }
 
@@ -57,8 +57,8 @@ export function createWorkspaceOperations({ transaction, clock, newId, hash }: W
     },
     createWorkspace(session: LocalSession, input: OperationInput<typeof createWorkspaceOperation>, metadata: CommandMetadata) {
       const parsed = createWorkspaceOperation.input.parse(input)
-      return forMember(session, ({ workspaces, requests }, actorId) => acceptCommand(requests, {
-        actorId, operation: createWorkspaceOperation.name, idempotencyKey: metadata.idempotency_key,
+      return forMember(session, ({ workspaces, requests }, actorId, role) => acceptCommand(requests, {
+        actorId, role, operation: createWorkspaceOperation.name, idempotencyKey: metadata.idempotency_key,
         requestHash: hash(JSON.stringify([parsed.name])),
       }, clock, newId, id => view(getOwned(workspaces, actorId, id)), now => {
         const workspace = workspaces.add({ id: newId(), ownerId: actorId, name: parsed.name, createdAt: now })
@@ -67,10 +67,10 @@ export function createWorkspaceOperations({ transaction, clock, newId, hash }: W
     },
     renameWorkspace(session: LocalSession, input: OperationInput<typeof renameWorkspaceOperation>, metadata: CommandMetadata) {
       const { workspace_id, name, expected_revision } = renameWorkspaceOperation.input.parse(input)
-      return forMember(session, ({ workspaces, requests }, actorId) => {
+      return forMember(session, ({ workspaces, requests }, actorId, role) => {
         getOwned(workspaces, actorId, workspace_id)
         return acceptCommand(requests, {
-          actorId, operation: renameWorkspaceOperation.name, idempotencyKey: metadata.idempotency_key,
+          actorId, role, operation: renameWorkspaceOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash: hash(JSON.stringify([workspace_id, expected_revision, name])),
         }, clock, newId, id => view(getOwned(workspaces, actorId, id)), now => {
           const workspace = workspaces.rename(actorId, workspace_id, expected_revision, name, now)

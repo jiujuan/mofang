@@ -1,12 +1,14 @@
 // Command idempotency helpers: single-transaction commands and two-stage task acceptance with an external probe.
 import type { CommandMetadata } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
+import type { LocalRole } from '../identity/identity-repo.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { AcceptedRequest } from '../requests/requests-repo.js'
 import { PlatformError } from './platform-error.js'
 
 interface CommandIntent {
   actorId: string
+  role: LocalRole
   operation: string
   idempotencyKey: string
   requestHash: string
@@ -54,6 +56,7 @@ export interface StagedAcceptance<Prepared, Receipt, Verified> {
   commit(input: {
     tx: LocalTransaction
     actorId: string
+    role: LocalRole
     prepared: Prepared
     check: StagedCheck<Verified>
   }): Receipt
@@ -64,7 +67,7 @@ export interface StagedAcceptance<Prepared, Receipt, Verified> {
 }
 
 export async function acceptStagedCommand<Prepared, Receipt, Verified>(
-  forMember: <R>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
+  forMember: <R>(session: LocalSession, run: (tx: LocalTransaction, actorId: string, role: LocalRole) =>
     R & (R extends PromiseLike<unknown> ? never : unknown)) => R,
   session: LocalSession,
   stages: StagedAcceptance<Prepared, Receipt, Verified>,
@@ -73,8 +76,8 @@ export async function acceptStagedCommand<Prepared, Receipt, Verified>(
 
   // Every staged callback is synchronous, so forMember's await-guard is satisfied at runtime. Its conditional return
   // type cannot be proved for an unconstrained generic, so the two synchronous calls are bridged through this alias.
-  type SyncRun<R> = (tx: LocalTransaction, actorId: string) => R
-  type GuardedRun<R> = (tx: LocalTransaction, actorId: string) => R & (R extends PromiseLike<unknown> ? never : unknown)
+  type SyncRun<R> = (tx: LocalTransaction, actorId: string, role: LocalRole) => R
+  type GuardedRun<R> = (tx: LocalTransaction, actorId: string, role: LocalRole) => R & (R extends PromiseLike<unknown> ? never : unknown)
   const runSync = <R>(run: SyncRun<R>): R => forMember(session, run as GuardedRun<R>)
 
   function replay(tx: LocalTransaction, actorId: string): Receipt | undefined {
@@ -97,8 +100,8 @@ export async function acceptStagedCommand<Prepared, Receipt, Verified>(
   const check = await stages.probe(prepared.prepared)
 
   // The immediate transaction serializes writers and rechecks any intent accepted during the probe.
-  return runSync((tx, actorId) => {
+  return runSync((tx, actorId, role) => {
     const winner = replay(tx, actorId)
-    return winner ?? stages.commit({ tx, actorId, prepared: prepared.prepared, check })
+    return winner ?? stages.commit({ tx, actorId, role, prepared: prepared.prepared, check })
   })
 }

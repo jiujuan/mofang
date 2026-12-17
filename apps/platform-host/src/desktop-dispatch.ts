@@ -2,6 +2,7 @@
 import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
+  identityCurrentOperation, switchRoleOperation,
   listWorkspacesOperation, lookupRequestOperation, submitTaskOperation, listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation,
   continueTaskOperation, retryTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
   sessionMessagesOperation, taskTimelineOperation, taskContextOperation, runtimeDiagnosticsOperation, createReviewOperation,
@@ -61,6 +62,8 @@ export function createDesktopDispatch(
     register(getStatusOperation, () => platform.getStatus()),
     register(getCapabilitiesOperation, () => ({ schema_version: 1 as const, model_binding_selection: Boolean(tasks),
       event_versions: executionEnabled ? [1] : [] })),
+    register(identityCurrentOperation, platform.currentIdentity),
+    register(switchRoleOperation, platform.switchRole),
     register(listWorkspacesOperation, platform.listWorkspaces),
     register(createWorkspaceOperation, platform.createWorkspace),
     register(renameWorkspaceOperation, platform.renameWorkspace),

@@ -47,6 +47,9 @@ const samples = [
   [contracts.recentTasksOperation.output, fixtures.taskListPage],
   [contracts.listTasksOperation.input, fixtures.listTasksQuery],
   [contracts.recentTasksOperation.input, fixtures.recentTasksQuery],
+  [contracts.identityCurrentSchema, fixtures.identityCurrent],
+  [contracts.identityCurrentSchema, fixtures.identitySwitched],
+  [contracts.switchRoleRequestSchema, fixtures.identitySwitchRole],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -438,4 +441,40 @@ test('delivery manifests, provenance and retry keep per-turn isolation and stric
   assert.equal(contracts.artifactProvenanceOperation.output.safeParse({
     ...fixtures.provenance, source_event_type: '', input_ref_ids: ['a/b'],
   }).success, false)
+})
+
+test('identity.current and identity.switchRole keep strict role, capability and revision contracts', () => {
+  const current = contracts.identityCurrentOperation
+  assert.equal(current.name, 'identity.current')
+  assert.equal(current.kind, 'query')
+  assert.equal(current.idempotency, 'none')
+  assert.deepEqual(current.input.parse({}), {})
+  assert.equal(current.input.safeParse({ account_id: 'U-17' }).success, false)
+  assert.deepEqual(current.output.parse(fixtures.identityCurrent), fixtures.identityCurrent)
+
+  const switching = contracts.switchRoleOperation
+  assert.equal(switching.name, 'identity.switchRole')
+  assert.equal(switching.kind, 'command')
+  assert.equal(switching.idempotency, 'required')
+  const sample = fixtures.identitySwitchRole
+  assert.deepEqual(contracts.switchRoleRequestSchema.parse(sample), sample)
+  assert.deepEqual(switching.input.parse(sample.input), sample.input)
+  assert.deepEqual(switching.output.parse(fixtures.identitySwitched), fixtures.identitySwitched)
+  for (const bad of [
+    { ...sample.input, expected_revision: 0 }, { ...sample.input, expected_revision: 1.5 },
+    { ...sample.input, role: 'Owner' }, { ...sample.input, role: undefined },
+    { ...sample.input, account_id: 'U-1' },
+  ]) assert.equal(switching.input.safeParse(bad).success, false)
+  for (const extra of [{ account_id: 'U-1' }, { schema_version: 2 }, { idempotency_key: '' }, { operation: 'identity.current' }]) {
+    assert.equal(contracts.switchRoleRequestSchema.safeParse({ ...sample, ...extra }).success, false)
+  }
+  // The active role must be one of the held roles; capabilities only accept known names.
+  assert.equal(contracts.identityCurrentSchema.safeParse({ ...fixtures.identityCurrent, active_role: 'Admin', roles: ['Member'] }).success, false)
+  assert.equal(contracts.identityCurrentSchema.safeParse({ ...fixtures.identityCurrent, capabilities: ['root'] }).success, false)
+  assert.equal(contracts.identityCurrentSchema.safeParse({ ...fixtures.identityCurrent, roles: [] }).success, false)
+  assert.equal(contracts.identityCurrentSchema.safeParse({ ...fixtures.identityCurrent, revision: 0 }).success, false)
+  assert.equal(contracts.identityCurrentSchema.safeParse({ ...fixtures.identityCurrent, token: 'secret' }).success, false)
+  for (const code of ['ROLE_NOT_HELD', 'ROLE_FORBIDDEN', 'SELF_APPROVAL_FORBIDDEN']) {
+    assert.ok(contracts.operationErrorCodes.includes(code), code)
+  }
 })

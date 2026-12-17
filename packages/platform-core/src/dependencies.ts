@@ -10,6 +10,7 @@ import type { ContextRepo } from './context/context-repo.js'
 import type { LeasesRepo } from './execution/lease-repo.js'
 
 export type { LocalAccount } from './identity/identity-repo.js'
+export type { LocalRole } from './identity/identity-repo.js'
 export { runtimeOutcomeForExecution, taskResultForExecution } from './tasks/task.js'
 export {
   canTransitionExecution, executionTransitionEvent, holdsSlots, unsettledExecutionStates,

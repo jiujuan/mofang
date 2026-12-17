@@ -6,7 +6,7 @@ import { parseStoredRelease, toDeliveryItems, validatePublishConfig } from '../a
 import type { AgentReleaseRecord } from '../agents/agents-repo.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
-import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from './platform-error.js'
 
 export interface AgentReleaseDeps {
@@ -17,15 +17,11 @@ export interface AgentReleaseDeps {
 }
 
 function memberActor(tx: LocalTransaction, session: LocalSession) {
-  const actor = authorizeLocalSession(tx.identity.account(), session)
-  if (!actor) throw new PlatformError('SESSION_EXPIRED')
-  return actor
+  return requireLocalActor(tx.identity.account(), session, 'agents.read')
 }
 
-function adminActor(tx: LocalTransaction, session: LocalSession) {
-  const actor = memberActor(tx, session)
-  if (!authorizeLocalSession(tx.identity.account(), session, 'Admin')) throw new PlatformError('ACCESS_DENIED')
-  return actor
+function publishActor(tx: LocalTransaction, session: LocalSession) {
+  return requireLocalActor(tx.identity.account(), session, 'agents.manage')
 }
 
 function toRelease(record: AgentReleaseRecord): AgentRelease {
@@ -88,7 +84,7 @@ export function createAgentReleaseOperations(deps: AgentReleaseDeps) {
       for (let attempt = 0; ; attempt++) {
         try {
           return transaction(tx => {
-            const actor = adminActor(tx, session)
+            const actor = publishActor(tx, session)
             const previous = tx.requests.find(actor.actorId, publishAgentOperation.name, metadata.idempotency_key)
             if (previous) {
               if (previous.requestHash !== requestHash) throw new PlatformError('KEY_CONFLICT')
@@ -116,7 +112,7 @@ export function createAgentReleaseOperations(deps: AgentReleaseDeps) {
             if (!record) throw new Error('Published release missing')
             const release = toRelease(record)
             tx.requests.add({
-              id: newId(), actorId: actor.actorId, operation: publishAgentOperation.name,
+              id: newId(), actorId: actor.actorId, role: actor.activeRole, operation: publishAgentOperation.name,
               idempotencyKey: metadata.idempotency_key, requestHash, resourceId: versionId,
               acceptedAt: now, receiptJson: JSON.stringify(release),
             })

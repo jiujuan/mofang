@@ -3,7 +3,8 @@ import { inspectInputRefs } from '../context/context-builder.js'
 import { assembleTurnContext, type TurnContextRequest } from '../context/context-repo.js'
 import { createContextSnapshot } from '../context/context-snapshot.js'
 import type { LocalTransaction } from '../dependencies.js'
-import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import type { LocalRole } from '../identity/identity-repo.js'
+import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import type { AcceptedTask, TaskRecord } from '../tasks/task-repo.js'
 import type { PiCatalog } from './pi-catalog.js'
 import { inputNameKey } from '../workspaces/input-ref.js'
@@ -28,13 +29,12 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
   const contextAssembler: TaskContextAssembler = deps.context ??
     ((tx, input) => assembleTurnContext(tx, input, hash).snapshot)
 
-  function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
+  function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string, role: LocalRole) =>
     Result & (Result extends PromiseLike<unknown> ? never : unknown),
   ) {
     return transaction<Result>(tx => {
-      const actor = authorizeLocalSession(tx.identity.account(), session)
-      if (!actor) throw new PlatformError('SESSION_EXPIRED')
-      return run(tx, actor.actorId)
+      const actor = requireLocalActor(tx.identity.account(), session, 'workbench.use')
+      return run(tx, actor.actorId, actor.activeRole)
     })
   }
 

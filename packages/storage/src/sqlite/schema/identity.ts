@@ -8,9 +8,13 @@ export const users = sqliteTable('users', {
   credentialRef: text('credential_ref').notNull(),
   status: text('status', { enum: ['active', 'disabled'] }).notNull(),
   authVersion: integer('auth_version').notNull().default(1),
+  activeRole: text('active_role', { enum: ['Admin', 'Builder', 'Member', 'Approver'] }).notNull().default('Member'),
   revision: integer('revision').notNull().default(1),
   createdAt: integer('created_at').notNull(),
-}, t => [check('user_status', sql`${t.status} in ('active', 'disabled')`)])
+}, t => [
+  check('user_status', sql`${t.status} in ('active', 'disabled')`),
+  check('user_active_role', sql`${t.activeRole} in ('Admin', 'Builder', 'Member', 'Approver')`),
+])
 
 export const platformState = sqliteTable('platform_state', {
   singleton: integer('singleton').primaryKey(),

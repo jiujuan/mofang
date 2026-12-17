@@ -1,7 +1,17 @@
 import { getStatus } from './application/get-status.js'
+import { createIdentityOperations } from './application/identity.js'
 import { createWorkspaceOperations, type WorkspaceDependencies } from './application/workspaces.js'
 import type { PlatformDependencies } from './dependencies.js'
-export { createLocalIdentity, type LocalProof, type LocalSession } from './identity/local-identity.js'
+export {
+  createLocalIdentity, authorizeLocalSession, requireLocalActor, authorizeHeldRole,
+  type LocalActor, type LocalProof, type LocalSession,
+} from './identity/local-identity.js'
+export { capabilitiesForRole, roleHasCapability, operationCapabilities, type Capability } from './identity/capabilities.js'
+export { authorizeApprovalDecision, type ApprovalRisk, type ApprovalDecisionContext } from './identity/approval-policy.js'
+export type { LocalRole } from './identity/identity-repo.js'
+export {
+  createIdentityOperations, type IdentityOperations, type IdentityOperationsDeps,
+} from './application/identity.js'
 export { PlatformError } from './application/platform-error.js'
 export { initializePiPreset } from './agents/pi-preset.js'
 export { initializeCodexPreset } from './agents/codex-preset.js'
@@ -99,10 +109,14 @@ export interface Platform {
   getStatus(): ReturnType<typeof getStatus>
 }
 
-export type WorkspacePlatform = Platform & ReturnType<typeof createWorkspaceOperations>
+export type WorkspacePlatform = Platform & ReturnType<typeof createWorkspaceOperations> & ReturnType<typeof createIdentityOperations>
 
 export function createPlatform(deps: PlatformDependencies, workspaceDeps: WorkspaceDependencies): WorkspacePlatform
 export function createPlatform(deps: PlatformDependencies): Platform
 export function createPlatform(deps: PlatformDependencies, workspaceDeps?: WorkspaceDependencies) {
-  return { getStatus: () => getStatus(deps), ...workspaceDeps && createWorkspaceOperations(workspaceDeps) }
+  return {
+    getStatus: () => getStatus(deps),
+    ...workspaceDeps && createWorkspaceOperations(workspaceDeps),
+    ...workspaceDeps && createIdentityOperations(workspaceDeps),
+  }
 }

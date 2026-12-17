@@ -7,7 +7,7 @@ import {
 } from '@mofang/contracts/public'
 import { PlatformError } from '../application/platform-error.js'
 import type { LocalTransaction, RunTransaction } from '../dependencies.js'
-import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewLimitError, previewKindFor, previewLineCount, renderPreviewText } from './artifact-preview.js'
 import type {
@@ -34,9 +34,7 @@ interface ResultFiles {
 }
 
 function member(tx: LocalTransaction, session: LocalSession) {
-  const actor = authorizeLocalSession(tx.identity.account(), session)
-  if (!actor) throw new PlatformError('SESSION_EXPIRED')
-  return actor.actorId
+  return requireLocalActor(tx.identity.account(), session, 'workbench.use')
 }
 
 function mediaTypeFor(name: string) {
@@ -63,7 +61,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
   files: ResultFiles
 }) {
   function available(tx: LocalTransaction, session: LocalSession, artifactId: string) {
-    const actorId = member(tx, session)
+    const actorId = member(tx, session).actorId
     const file = tx.deliveries.findOwned(actorId, artifactId)
     if (!file || !tx.workspaces.findOwned(actorId, file.workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
     if (file.availability !== 'available' || (file.expiresAt !== null && file.expiresAt <= clock())) {
@@ -190,7 +188,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
 
     listDeliveries(session: LocalSession, input: OperationInput<typeof listDeliveriesOperation>): DeliveryList {
       return transaction(tx => {
-        const actorId = member(tx, session)
+        const actorId = member(tx, session).actorId
         const row = tx.tasks.findOwned(actorId, input.task_id)
         if (!row || !tx.workspaces.findOwned(actorId, row.task.workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
         const turns = tx.deliveries.deliveryTurns(input.task_id)
@@ -240,7 +238,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
 
     provenance(session: LocalSession, input: OperationInput<typeof artifactProvenanceOperation>): ArtifactProvenance {
       return transaction(tx => {
-        const actorId = member(tx, session)
+        const actorId = member(tx, session).actorId
         const record = tx.deliveries.provenance(actorId, input.artifact_id)
         if (!record) throw new PlatformError('RESOURCE_NOT_FOUND')
         const row = tx.tasks.findOwned(actorId, record.task_id)
@@ -254,7 +252,8 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
     ): Promise<OperationOutput<typeof retryDeliveryOperation>> {
       const requestHash = hash(JSON.stringify([input.execution_id, input.item_id, input.failed_attempt_id]))
       const prepared = transaction(tx => {
-        const actorId = member(tx, session)
+        const actor = member(tx, session)
+        const actorId = actor.actorId
         const prior = tx.requests.find(actorId, retryDeliveryOperation.name, metadata.idempotency_key)
         if (prior) {
           if (prior.requestHash !== requestHash) throw new PlatformError('KEY_CONFLICT')
@@ -293,7 +292,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
       }
 
       const started = transaction(tx => {
-        const actorId = member(tx, session)
+        const actorId = member(tx, session).actorId
         if (!tx.workspaces.findOwned(actorId, prepared.target.workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
         const active = tx.deliveries.activeAttempt(input.execution_id, prepared.item.id)
         if (active) {
@@ -329,7 +328,8 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
       }
       const artifactId = newId()
       const finished = transaction(tx => {
-        const actorId = member(tx, session)
+        const actor = member(tx, session)
+        const actorId = actor.actorId
         const now = clock()
         const current = tx.deliveries.findAttempt(input.execution_id, attempt.id)
         if (!current || current.status !== 'uploading') throw new PlatformError('RETRY_NOT_ALLOWED')
@@ -338,7 +338,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
           if (outcome.failure.status !== 'transfer_failed') return { kind: 'source_unavailable' as const }
           const output = attemptOutput(attempt, 'failed')
           tx.requests.add({
-            id: newId(), actorId, operation: retryDeliveryOperation.name,
+            id: newId(), actorId, role: actor.activeRole, operation: retryDeliveryOperation.name,
             idempotencyKey: metadata.idempotency_key, requestHash, resourceId: prepared.target.taskId,
             acceptedAt: now, receiptJson: JSON.stringify(output),
           })
@@ -357,7 +357,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
         })
         const output = attemptOutput(attempt, 'verified')
         tx.requests.add({
-          id: newId(), actorId, operation: retryDeliveryOperation.name,
+          id: newId(), actorId, role: actor.activeRole, operation: retryDeliveryOperation.name,
           idempotencyKey: metadata.idempotency_key, requestHash, resourceId: prepared.target.taskId,
           acceptedAt: now, receiptJson: JSON.stringify(output),
         })

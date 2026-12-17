@@ -1,9 +1,10 @@
 import type {
   agentRunSummaryOperation, cancelTaskOperation, CommandMetadata, continueTaskOperation, createWorkspaceOperation, getCapabilitiesOperation,
+  identityCurrentOperation,
   retryTaskOperation,
   getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation, recentTasksOperation,
   listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
-  renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch,
+  renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch, switchRoleOperation,
   artifactProvenanceOperation, retryDeliveryOperation, runtimeDiagnosticsOperation, submitTaskOperation,
   taskContextOperation, taskTimelineOperation, uploadInputsOperation,
 } from '@mofang/contracts/public'
@@ -14,6 +15,8 @@ type Command<T extends Operation> = (input: OperationInput<T>, metadata: Command
 export interface PlatformClient {
   getStatus(): Promise<PlatformStatus>
   getCapabilities(): Promise<OperationOutput<typeof getCapabilitiesOperation>>
+  getIdentityCurrent(): Promise<OperationOutput<typeof identityCurrentOperation>>
+  switchRole: Command<typeof switchRoleOperation>
   listWorkspaces: Query<typeof listWorkspacesOperation>
   createWorkspace: Command<typeof createWorkspaceOperation>
   renameWorkspace: Command<typeof renameWorkspaceOperation>

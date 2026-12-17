@@ -12,6 +12,8 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
   return {
     getStatus: () => unwrap(bridge.getStatus()),
     getCapabilities: () => unwrap(bridge.getCapabilities()),
+    getIdentityCurrent: () => unwrap(bridge.getIdentityCurrent()),
+    switchRole: (input, metadata) => unwrap(bridge.switchRole(input, metadata)),
     listWorkspaces: input => unwrap(bridge.listWorkspaces(input)),
     listAgents: input => unwrap(bridge.listAgents(input)),
     getAgentRunSummary: input => unwrap(bridge.getAgentRunSummary(input)),

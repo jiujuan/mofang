@@ -70,6 +70,13 @@ async function setup(t) {
       publicKey: 'P'.repeat(60), signature: '', pending: true }
     const session = identity.authenticate(randomUUID(), proof)
     assert.ok(session)
+    // Agent publication needs the Builder active role; Builder keeps workbench capabilities for delivery checks.
+    const account = storage.identity.account()
+    if (account?.activeRole !== 'Builder') {
+      storage.transaction(tx => tx.identity.switchActiveRole({
+        actorId: session.actorId, role: 'Builder', expectedRevision: account.revision,
+      }))
+    }
     initializePiPreset(deps, session)
     const catalog = createPiCatalog({ ...deps, probe: async () => ({
       runtime: { status: 'ready', version: '1.10.0' },

@@ -115,13 +115,16 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const loaded = await answerLocalChallenge(credential, confirmed, vault)
   assert.equal(loaded.request.proof.pending, false)
   assert.deepEqual(third.identity.authenticate(confirmed.id, loaded.request.proof), session)
-  assert.deepEqual(third.identity.authorize(session, 'Admin'), { actorId: session.actorId, instanceId: session.instanceId })
+  assert.deepEqual(third.identity.authorize(session, 'workbench.use'), {
+    actorId: session.actorId, instanceId: session.instanceId, activeRole: 'Member',
+  })
+  assert.equal(third.identity.authorize(session, 'agents.manage'), null)
   assert.equal(third.storage.workspaces.findDefault(session.actorId)?.name, '默认空间')
 
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
-  assert.equal(count(db, 'user_roles'), 2)
-  assert.equal(count(db, '__drizzle_migrations'), 12)
+  assert.equal(count(db, 'user_roles'), 4)
+  assert.equal(count(db, '__drizzle_migrations'), 13)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
   assert.equal(tables.length, 30)
@@ -170,7 +173,7 @@ test('two SQLite writers racing to initialize can bind only one credential', { t
   const db = connect()
   assert.equal(count(db, 'users'), 1)
   assert.equal(count(db, 'workspaces'), 1)
-  assert.equal(count(db, 'user_roles'), 2)
+  assert.equal(count(db, 'user_roles'), 4)
 })
 
 test('a failure creating the default workspace rolls back binding and async writers lose their context', async t => {
@@ -239,12 +242,15 @@ test('bound accounts reject a mismatched key and recheck role, auth version, epo
   const other = await answerLocalChallenge(credential + '.other', challenge(initial.installation), vault)
   assert.equal(identity.authenticate(other.request.id, other.request.proof), null)
   const resume = await answerLocalChallenge(credential, next, vault)
+  assert.ok(identity.authorize(session))
+  assert.ok(identity.authorize(session, 'workbench.use'))
+  assert.equal(identity.authorize(session, 'agents.manage'), null)
+  db.exec("DELETE FROM user_roles WHERE role = 'Member'")
+  assert.equal(identity.authorize(session), null, 'Active role must still be held')
+  db.exec("INSERT INTO user_roles SELECT id, 'Member', id, 1 FROM users")
   db.exec("DELETE FROM user_roles WHERE role = 'Admin'")
   assert.ok(identity.authorize(session))
-  assert.equal(identity.authorize(session, 'Admin'), null)
-  db.exec("DELETE FROM user_roles WHERE role = 'Member'")
-  assert.equal(identity.authorize(session), null)
-  db.exec("INSERT INTO user_roles SELECT id, 'Member', id, 1 FROM users")
+  db.exec("INSERT INTO user_roles SELECT id, 'Admin', id, 1 FROM users")
 
   db.exec('UPDATE users SET auth_version = auth_version + 1')
   assert.equal(identity.authorize(session), null)
@@ -288,7 +294,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 12)
+  assert.equal(count(db, '__drizzle_migrations'), 13)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -363,7 +369,8 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 12)
+  assert.equal(count(upgraded, '__drizzle_migrations'), 13)
+  assert.equal(count(upgraded, 'user_roles'), 4)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')

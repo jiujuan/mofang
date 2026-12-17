@@ -1,6 +1,9 @@
+import type { LocalRole } from '../identity/identity-repo.js'
+
 export interface AcceptedRequest {
   id: string
   actorId: string
+  role: LocalRole
   operation: string
   idempotencyKey: string
   requestHash: string

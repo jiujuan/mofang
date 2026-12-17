@@ -16,7 +16,7 @@ const session = {
 }
 const account = {
   instanceId: 'I-1', actorId: 'U-1', credentialRef: 'credential-secret-ref', status: 'active',
-  roles: ['Member'], authVersion: 2, securityEpoch: 3,
+  roles: ['Member'], activeRole: 'Member', revision: 1, authVersion: 2, securityEpoch: 3,
 }
 const snapshot = () => buildTurnContext({
   actorId: 'U-1', instanceId: 'I-1', workspaceId: 'W-1', taskId: 'T-1',

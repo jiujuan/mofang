@@ -83,6 +83,16 @@ async function submitTask(host, goal) {
   return response.data
 }
 
+async function switchRole(host, role, key) {
+  const current = await host.call('identity.current', {})
+  assert.ok(current.ok, JSON.stringify(current.error))
+  const switched = await host.call('identity.switchRole', {
+    role, expected_revision: current.data.revision,
+  }, metadata(key))
+  assert.ok(switched.ok, JSON.stringify(switched.error))
+  return switched.data
+}
+
 function seedRuntimeFailure(env, receipt, eventDiagnosticId) {
   env.sql(db => db.transaction(() => {
     const command = db.prepare("SELECT id FROM commands WHERE execution_id = ? AND kind = 'start'").get(receipt.execution_id)
@@ -121,6 +131,11 @@ test('runtime.diagnostics projects sanitized stages and classifications without 
     '请处理 BODY-MARKER-17 凭证 sk-test-SECRET17 路径 /host/private/report.csv')
   seedRuntimeFailure(env, receipt, 'trace-fail-17')
 
+  // Diagnostics are Admin-only; the default Member active role is denied before any read.
+  const denied = await host.call('runtime.diagnostics', { diagnostic_id: 'trace-fail-17' })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error.code, 'ROLE_FORBIDDEN')
+  await switchRole(host, 'Admin', 'switch-admin')
   const before = env.counts()
   const byEvent = await host.call('runtime.diagnostics', { diagnostic_id: 'trace-fail-17' })
   assert.ok(byEvent.ok, JSON.stringify(byEvent.error))
@@ -153,6 +168,7 @@ test('foreign selectors fail closed and empty instance queries return an explici
   const host = env.open()
   const receipt = await submitTask(host, '没有敏感标记')
   seedRuntimeFailure(env, receipt, 'trace-fail-18')
+  await switchRole(host, 'Admin', 'switch-admin-2')
 
   const unknown = await host.call('runtime.diagnostics', { diagnostic_id: 'diag-foreign' })
   assert.equal(unknown.ok, false)
@@ -170,6 +186,7 @@ test('foreign selectors fail closed and empty instance queries return an explici
   // above is also the cross-space denial case; both return the same opaque resource error.
   const emptyEnv = await fixture(t)
   const emptyHost = emptyEnv.open()
+  await switchRole(emptyHost, 'Admin', 'switch-admin-empty')
   const empty = await emptyHost.call('runtime.diagnostics', { instance_id: emptyHost.session.instanceId })
   assert.deepEqual(empty.data, { entries: [] })
 })

@@ -58,6 +58,13 @@ async function fixture(t) {
     const task = createTaskOperations({ ...deps, catalog })
     const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, task)
     const generation = randomUUID()
+    // Publishing requires the Builder or Admin active role; start each host in Builder.
+    const account = storage.identity.account()
+    if (account && account.activeRole !== 'Builder') {
+      storage.transaction(tx => tx.identity.switchActiveRole({
+        actorId: session.actorId, role: 'Builder', expectedRevision: account.revision,
+      }))
+    }
     return {
       storage, session, catalog, task,
       now: () => time, sql,
@@ -272,14 +279,23 @@ test('publish creates immutable versions, replays the same intent and keeps conc
   assert.equal(rest.data.next_cursor, null)
   assert.equal((await host.call('agents.versions', { agent_id: 'researcher', cursor: 'missing' })).error.code, 'INVALID_CURSOR')
 
-  // Revoking the Admin role blocks both new publications and edits of the existing Agent without writes.
+  // Switching the active role to Member blocks new publications without writes; Builder allows them again.
+  const current = await host.call('identity.current', {})
+  assert.equal(current.ok, true, JSON.stringify(current.error))
+  assert.equal(current.data.active_role, 'Builder')
+  const toMember = await host.call('identity.switchRole', {
+    role: 'Member', expected_revision: current.data.revision,
+  }, metadata('switch-member'))
+  assert.equal(toMember.ok, true, JSON.stringify(toMember.error))
+  assert.equal(toMember.data.active_role, 'Member')
   const beforeDenied = env.counts()
-  env.sql(db => db.prepare("DELETE FROM user_roles WHERE user_id = ? AND role = 'Admin'").run(actor))
   const denied = await host.call('agents.publish', { ...input, name: '越权发布' }, metadata('denied'))
-  assert.equal(denied.error.code, 'ACCESS_DENIED')
+  assert.equal(denied.error.code, 'ROLE_FORBIDDEN')
   assert.deepEqual(env.counts(), beforeDenied)
-  env.sql(db => db.prepare("INSERT INTO user_roles (user_id, role, assigned_by, assigned_at) VALUES (?, 'Admin', ?, ?)")
-    .run(actor, actor, env.now()))
+  const toBuilder = await host.call('identity.switchRole', {
+    role: 'Builder', expected_revision: toMember.data.revision,
+  }, metadata('switch-builder'))
+  assert.equal(toBuilder.ok, true, JSON.stringify(toBuilder.error))
   const allowed = await host.call('agents.publish', { ...input, name: '恢复权限' }, metadata('allowed'))
   assert.equal(allowed.ok, true)
   assert.equal(allowed.data.version_no, 4)

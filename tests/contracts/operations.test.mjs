@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import * as contracts from '../../packages/contracts/dist/public/index.js'
 import {
   continueTaskHttp, continueTaskOperation, continueTaskRequestSchema, continueTaskResponseSchema,
   inputRefSchema, retryTaskHttp, retryTaskOperation, retryTaskReceiptSchema, retryTaskRequestSchema,
@@ -176,5 +177,29 @@ test('tasks.context maps the read-only provenance query and its HTTP selectors',
   assert.equal(operation.error.safeParse(accessDenied).success, true)
   for (const bad of [{ turn_id: '' }, { execution_id: 'E 17' }, { task_id: 'T-17' }]) {
     assert.equal(taskContextHttp.query.safeParse(bad).success, false)
+  }
+})
+
+test('identity contracts map the current query and role switch command to HTTP endpoints', () => {
+  const { identitySwitchRole, identitySwitchRoleHttp, identityCurrent, identitySwitched } = fixtures
+  assert.equal(contracts.identityCurrentHttp.operation, contracts.identityCurrentOperation)
+  assert.equal(contracts.identityCurrentHttp.method, 'GET')
+  assert.equal(contracts.identityCurrentHttp.path, '/api/v1/identity/current')
+  assert.equal(contracts.identityCurrentHttp.successStatus, 200)
+  assert.equal(contracts.switchRoleHttp.operation, contracts.switchRoleOperation)
+  assert.equal(contracts.switchRoleHttp.method, identitySwitchRoleHttp.method)
+  assert.equal(contracts.switchRoleHttp.path, identitySwitchRoleHttp.path)
+  assert.equal(contracts.switchRoleHttp.successStatus, identitySwitchRoleHttp.successStatus)
+  const headers = contracts.switchRoleHttp.headers.parse(identitySwitchRoleHttp.headers)
+  assert.equal(headers['x-request-id'], identitySwitchRole.request_id)
+  assert.equal(headers['idempotency-key'], identitySwitchRole.idempotency_key)
+  assert.equal(contracts.identityCurrentOperation.output.safeParse(identityCurrent).success, true)
+  assert.equal(contracts.switchRoleOperation.output.safeParse(identitySwitched).success, true)
+  for (const [field, header] of [['request_id', 'x-request-id'], ['idempotency_key', 'idempotency-key']]) {
+    assert.equal(contracts.switchRoleRequestSchema.parse(identitySwitchRole)[field], headers[header])
+    for (const invalid of [undefined, '', ' ']) {
+      assert.equal(contracts.switchRoleRequestSchema.safeParse({ ...identitySwitchRole, [field]: invalid }).success, false)
+      assert.equal(contracts.switchRoleHttp.headers.safeParse({ ...headers, [header]: invalid }).success, false)
+    }
   }
 })

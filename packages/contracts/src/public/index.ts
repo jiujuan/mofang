@@ -86,6 +86,12 @@ export {
   type ReviewConclusion, type ReviewRecord,
 } from './reviews.js'
 export {
+  localRoleSchema, identityCapabilities, identityCapabilitySchema, identityCurrentSchema,
+  identityCurrentOperation, switchRoleOperation, switchRoleRequestSchema,
+  identityCurrentHttp, switchRoleHeadersSchema, switchRoleHttp,
+  type LocalRole, type IdentityCapability, type IdentityCurrent,
+} from './identity.js'
+export {
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, artifactPreviewKindSchema,
   artifactPreviewLimitSchema, artifactPreviewKindFor, artifactPreviewLimits, artifactPreviewKinds,
   type ArtifactPreview, type ArtifactPreviewKind, type ArtifactReference, type ArtifactSaveResult,
