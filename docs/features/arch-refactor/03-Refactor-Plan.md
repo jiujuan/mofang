@@ -17,7 +17,7 @@
 
 | 编号 | 阶段 | 任务 | 直接前置 | 状态 |
 |---|---|---|---|---|
-| AR-T01 | 0 | CI 与检查门禁 | 无 | 已实施，待 GitHub 首次运行确认 |
+| AR-T01 | 0 | CI 与检查门禁 | 无 | 已实施，流水线运行记录见合并请求 #1 |
 | AR-T02 | 0 | 扩展边界检查 | 无 | 待实施 |
 | AR-T03 | 0 | ESLint 与编译选项补齐 | 无 | 待实施 |
 | AR-T04 | 0 | 修复四处已确证的不一致 | 无 | 待实施 |
@@ -85,10 +85,11 @@ flowchart LR
   2. `pnpm test:e2e:desktop` 单独作为一个作业，使用带桌面的运行环境。
   3. 把 `.workbuddy/`、`.workbuddy-ai/`、`.github/modernize/` 加入 `.gitignore`，它们目前都是未跟踪的本地残留。
 
-实施中补充的两项，缺一则端到端作业或类型检查作业从第一天起就是红的：
+实施中补充的三项，缺一则端到端作业或类型检查作业从第一天起就是红的：
 
   4. 新增 `.gitattributes`（`* text=auto eol=lf`）。Windows 构建机的 Git 默认把文本文件检成 CRLF，而 `engines:check` 按字节比较生成文件，会直接失败。仓库索引本来就是 LF，`.editorconfig` 也要求 LF，只是缺一条让检出遵循 LF 的规则。
   5. 更新桌面冒烟里过期的期望。`pnpm test:e2e:desktop` 在 `main` 上自 2026-12-17 起一直是红的，因为没有 CI 而无人发现。本次修到 CI 会执行的部分全部通过（共三处）；只在装有 Pi 的机器上执行的任务工作台冒烟仍有一处过期（`task-smoke.ts` 里的纯文本预览），它涉及的预览交互正是 v0.2.2 待实施工作要改的区域，留给该项工作或 AR-T05 一并处理。详见 §7 的实施记录。
+  6. 布局冒烟不再假定屏幕放得下设计尺寸。GitHub 的 Windows 构建机屏幕只有 1024×768，系统把窗口限制到 1008×681，默认布局里两类断言随之失效：设计尺寸 1152×760 本身，以及依赖主画布最小宽度预算的栏宽上限（侧栏最多拉到 242，而不是 360）。现在按显示器可用区域决定是否核对设计尺寸；拖动与钳制的期望值取自分隔条 `aria-valuemax` 公开的实际上限，设计宽度下的期望值不变。
 - **验收**：合并请求必须通过全部作业；在 CI 里故意引入一处边界违例，流水线应失败。
 - **风险**：`better-sqlite3` 依赖预编译产物，CI 环境需与 `.npmrc` 的配置一致。
 
@@ -267,4 +268,4 @@ flowchart LR
 
 | 日期 | 任务 | 改动范围 | 运行的检查与结果 | 未验证项与风险 |
 |---|---|---|---|---|
-| 2026-12-19 | AR-T01 | 新增 [ci.yml](../../../.github/workflows/ci.yml)（检查与测试、桌面端到端两个作业，均用 Windows 构建机）与 [`.gitattributes`](../../../.gitattributes)；`.gitignore` 追加三项本地残留；[开发指南](../../../DEVELOPMENT.md)增加“持续集成”小节；更新 `apps/desktop/smoke.mjs` 与 `apps/desktop/src/main/workbench-smoke.ts` 里三处过期的冒烟期望（内置预置 Agent 的数量、抽屉内的 Tab 顺序、重启后的离线成果与预览）。 | 工作流文件经 PyYAML 与 yaml 两个解析器校验。本机按流水线顺序执行：`pnpm engines:check`、`pnpm lint`、`pnpm check:boundaries`、`pnpm typecheck` 通过；`pnpm test` 构建 9 个任务成功，单元 95、契约 64、集成 243 个用例全部通过。两项反向验证：放入越界导入后 `pnpm check:boundaries` 以 `Invalid dependency` 失败；改动生成文件后 `pnpm engines:check` 报生成文件已过期；两处复原后均恢复通过。`pnpm test:e2e:desktop` 在无 Pi 的环境下（与构建机一致）退出码为 0。 | 流水线尚未在 GitHub 上实际运行，首次推送后需确认：Windows 构建机上 Electron 隐藏窗口冒烟与系统凭据保护是否可用，Electron 二进制下载与 SQLite 预编译文件是否正常，耗时是否在超时之内。仓库为私有时，Windows 构建机按双倍计费。装有 Pi 的机器上 `pnpm test:e2e:desktop` 仍失败于 `task-smoke.ts:187`：它期待纯文本预览弹窗，而 Markdown 预览已改为渲染后的内容；这一段冒烟在 CI 上不会执行。 |
+| 2026-12-19 | AR-T01 | 新增 [ci.yml](../../../.github/workflows/ci.yml)（检查与测试、桌面端到端两个作业，均用 Windows 构建机）与 [`.gitattributes`](../../../.gitattributes)；`.gitignore` 追加三项本地残留；[开发指南](../../../DEVELOPMENT.md)增加“持续集成”小节；更新 `apps/desktop/smoke.mjs` 与 `apps/desktop/src/main/workbench-smoke.ts` 里三处过期的冒烟期望（内置预置 Agent 的数量、抽屉内的 Tab 顺序、重启后的离线成果与预览）；布局冒烟改为按显示器可用区域决定是否核对设计尺寸，栏宽拖动与钳制的期望值取自分隔条的 `aria-valuemax`。 | 工作流文件经 PyYAML 与 yaml 两个解析器校验。本机按流水线顺序执行：`pnpm engines:check`、`pnpm lint`、`pnpm check:boundaries`、`pnpm typecheck` 通过；`pnpm test` 构建 9 个任务成功，单元 95、契约 64、集成 243 个用例全部通过。两项反向验证：放入越界导入后 `pnpm check:boundaries` 以 `Invalid dependency` 失败；改动生成文件后 `pnpm engines:check` 报生成文件已过期；两处复原后均恢复通过。`pnpm test:e2e:desktop` 在无 Pi 的环境下（与构建机一致）退出码为 0。首跑暴露屏幕尺寸问题后，本机模拟构建机的受限窗口（强制按 1008×681 创建）再跑一遍，退出码为 0；恢复正常尺寸后同样通过，设计尺寸 1152×760 与栏宽上限 360 仍被核对。 | 首次运行（合并请求 #1，运行 50378697712）：检查与测试作业约 4.5 分钟通过；桌面端到端作业的依赖安装、Electron 二进制下载、SQLite 预编译文件、隐藏窗口冒烟与系统凭据保护都正常，但失败于默认布局的尺寸断言（构建机屏幕只有 1024×768，见上文第 6 项），修复后重跑的结果以该合并请求的检查记录为准。仓库为私有时，Windows 构建机按双倍计费。私有仓库在免费计划上没有分支保护，验收里的“合并请求必须通过全部作业”无法在平台上强制，只能靠流程约定。装有 Pi 的机器上 `pnpm test:e2e:desktop` 仍失败于 `task-smoke.ts:187`：它期待纯文本预览弹窗，而 Markdown 预览已改为渲染后的内容；这一段冒烟在 CI 上不会执行。 |
