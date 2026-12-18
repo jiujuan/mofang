@@ -18,6 +18,8 @@ interface ModelPickerProps {
 
 const triggerButton = 'flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 data-[popup-open]:bg-hover data-[popup-open]:text-foreground'
 
+const optionId = (baseId: string, binding: string) => `${baseId}-option-${binding.replace(/[^A-Za-z0-9_-]/g, '_')}`
+
 function accessTag(model: ModelCandidate) {
   if (model.access.state === 'available') return undefined
   return model.access.state === 'cooldown' ? '冷却中' : '受限'
@@ -35,7 +37,6 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
   const effortOptions = selected?.effort_options ?? []
   const effortId = resolveEffort(selected, effort)
   const effortLabel = effortOptions.find(option => option.id === effortId)?.label
-  const optionId = (binding: string) => `${baseId}-option-${binding.replace(/[^A-Za-z0-9_-]/g, '_')}`
 
   useEffect(() => {
     if (!open) return
@@ -46,8 +47,8 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
   useEffect(() => {
     if (!open) return
     const binding = options[activeIndex]?.model_binding_id
-    if (binding) document.getElementById(optionId(binding))?.scrollIntoView({ block: 'nearest' })
-  }, [open, activeIndex, options])
+    if (binding) document.getElementById(optionId(baseId, binding))?.scrollIntoView({ block: 'nearest' })
+  }, [open, activeIndex, baseId, options])
 
   function changeOpen(next: boolean) {
     setOpen(next)
@@ -144,7 +145,7 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
                   aria-expanded="true"
                   aria-controls={listId}
                   aria-autocomplete="list"
-                  aria-activedescendant={options[activeIndex] ? optionId(options[activeIndex].model_binding_id) : undefined}
+                  aria-activedescendant={options[activeIndex] ? optionId(baseId, options[activeIndex].model_binding_id) : undefined}
                   className="mb-1 w-full rounded-lg bg-transparent py-1.5 pr-2 pl-7 text-sm outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
                   onChange={event => {
                     setQuery(event.target.value)
@@ -166,7 +167,7 @@ export function ModelPicker({ models, selected, effort, disabled, onSelect, onEf
                       return (
                         <div
                           key={model.model_binding_id}
-                          id={optionId(model.model_binding_id)}
+                          id={optionId(baseId, model.model_binding_id)}
                           role="option"
                           aria-selected={isSelected}
                           aria-disabled={unavailable || undefined}

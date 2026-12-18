@@ -1,6 +1,6 @@
 // Admin shell layout: shared rail | admin sidebar | content area, with breadcrumb, active-role chip, narrow drawer and
 // a render error boundary around the page body.
-import { Component, useEffect, useId, useState, useSyncExternalStore } from 'react'
+import { Component, useId, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowLeft, Menu, UserRound, X } from 'lucide-react'
 import type { IdentityCurrent, LocalRole } from '@mofang/contracts/public'
@@ -46,9 +46,12 @@ export function AdminLayout({
   const sidebarTitleId = useId()
   const canAdmin = canAccessAdmin(identity.capabilities)
 
-  useEffect(() => {
+  // 离开紧凑布局时收起抽屉：在渲染期间对照上一次的布局来调整，避免 effect 里的第二次渲染。
+  const [wasCompact, setWasCompact] = useState(compact)
+  if (wasCompact !== compact) {
+    setWasCompact(compact)
     if (!compact) setDrawer(false)
-  }, [compact])
+  }
 
   const currentLabel = resolved.kind === 'section'
     ? resolved.section.label

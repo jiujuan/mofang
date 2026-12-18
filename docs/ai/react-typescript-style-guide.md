@@ -247,6 +247,13 @@ export function ServiceList() {
 
 **必须** 在函数组件或自定义 Hook 顶层调用 `useState`、`useEffect`、`useQuery` 等常规 Hook。禁止放入条件、循环、普通回调或提前返回之后。条件查询可通过 `enabled` 或拆分子组件处理，查询函数仍需具备有效输入。
 
+**必须** 遵守 `eslint-plugin-react-hooks` 的推荐规则，它对 `packages/react-app/src` 与 `apps/desktop/src/renderer` 强制执行：
+
+- 不在 Effect 里同步调用 `setState`。能从现有输入算出的值在渲染时派生；随 prop 变化而重置的状态在渲染期间对照上一次的值调整；由用户操作触发的更新放进事件处理函数。Effect 只负责同步外部系统。
+- 不在渲染期间读写 ref。回调需要读取最新值时，在 Effect 里更新 ref。
+- Effect 与 `useMemo` 的依赖必须写全。仅供 Effect 使用的函数用 `useCallback` 或 `useEffectEvent` 保持稳定，避免每次渲染都重新订阅。
+- 父组件响应用户操作去触发子组件的行为时，让子组件用 `useImperativeHandle` 暴露方法并在事件处理函数里调用，不用自增的计数属性配合 Effect 中转。
+
 ### 8.2 建立和清理外部同步
 
 **参考** 下面的 Hook 只关注页面可见性。业务调用方可在页面重新可见时请求刷新，并负责处理刷新失败。
@@ -627,7 +634,7 @@ export function RefreshButton({ isFetching, onRefresh }: RefreshButtonProps) {
 
 | 命令 | 已有覆盖 | 仍需另行确认 |
 |---|---|---|
-| `pnpm lint` | [ESLint 配置](../../eslint.config.mjs)启用 JS 和 TypeScript 推荐规则、显式 `any` 限制、类型导入和未使用变量检查 | 未启用 React、Hooks、JSX 可访问性、浮动 Promise、Promise 误用和非空断言专项规则。`docs/` 被忽略 |
+| `pnpm lint` | [ESLint 配置](../../eslint.config.mjs)对 TS、TSX、JS、JSX、MJS 与 CJS 启用 JS 和 TypeScript 推荐规则、显式 `any` 限制、类型导入和未使用变量检查；`packages/react-app/src` 与 `apps/desktop/src/renderer` 另启用 `eslint-plugin-react-hooks` 推荐配置（Rules of Hooks、依赖完整性，以及不可变性、纯度、ref 使用、Effect 内 `setState` 等编译器规则），写法要求见[第 8 章](#8-hooks-与副作用管理) | hooks 规则只覆盖渲染进程的两个目录；未启用 JSX 可访问性、浮动 Promise、Promise 误用和非空断言专项规则。`docs/` 被忽略 |
 | `pnpm check:boundaries` | [边界脚本](../../tooling/boundaries/check.mjs)检查应用与包 `src/` 下 TS、TSX、JS 与 MJS 的导入、再导出、`import()`、`require()` 与 `createRequire`：工作区白名单、相对路径越界、契约分层、浏览器侧禁用内建模块，以及包内结构（领域层不导入应用层、`kernel/` 不导入领域与应用层、存储对依赖入口只做类型导入、feature 之间只经 `index.ts`、`ui/` 不导入 feature）。已有违例登记在 [baseline.json](../../tooling/boundaries/baseline.json)，只减不增；规则由 [tests/unit/boundaries.test.mjs](../../tests/unit/boundaries.test.mjs) 覆盖 | 不覆盖 `src/` 之外的脚本与测试、路径别名、间接依赖、循环依赖或运行时授权；基线内的违例由 AR-T07、AR-T08、AR-T14 清零 |
 | `pnpm typecheck` | 执行 `tsc -b`，沿[根项目引用](../../tsconfig.json)检查各包和入口 | 新包要加入引用图。根配置为 `files: []`，直接在根运行 `tsc --noEmit` 可能检查零个源码文件 |
 | `pnpm check` | 依次执行 `lint` → `check:boundaries` → `typecheck` → `test`，其中 `test` 含构建 | 不含桌面冒烟、OpenAPI 导出、格式检查和文档示例编译 |

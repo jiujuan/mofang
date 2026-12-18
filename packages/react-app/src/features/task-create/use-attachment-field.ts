@@ -1,5 +1,5 @@
 // Attachment field state shared by the new-task and continuation composers: upload, merge, conflict and removal.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { HostFiles } from '@mofang/client'
 import type { InputRef } from '@mofang/contracts/public'
 import { describeInputError, mergeInputRefs, removeInputRef, type AttachmentProblem } from './input-attachments.js'
@@ -14,7 +14,10 @@ export function useAttachmentField(
   const [problem, setProblem] = useState<AttachmentProblem>()
   const active = useRef(false)
   const latest = useRef(refs)
-  latest.current = refs
+  // 上传回调与删除按钮都在提交之后才读取，所以在 effect 里更新，不在渲染期间写 ref。
+  useEffect(() => {
+    latest.current = refs
+  }, [refs])
 
   async function choose() {
     if (!workspaceId || active.current) return

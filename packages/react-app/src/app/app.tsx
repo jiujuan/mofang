@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import { Info } from 'lucide-react'
 import type { HostFiles, PlatformClient } from '@mofang/client'
 import type { LocalRole } from '@mofang/contracts/public'
-import { WorkbenchLayout } from '../layouts/workbench-layout.js'
+import { WorkbenchLayout, type WorkbenchLayoutHandle } from '../layouts/workbench-layout.js'
 import { TaskCanvas } from '../features/workbench/task-canvas.js'
 import { useWorkspaces } from '../features/workspaces/use-workspaces.js'
 import { WorkspaceEditor } from '../features/workspaces/workspace-editor.js'
@@ -69,10 +69,10 @@ function Workbench({ client, files, initialAdminSection }: AppProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [workspacesCollapsed, setWorkspacesCollapsed] = useState(false)
   const [openDocument, setOpenDocument] = useState<{ taskId: string; artifactId: string }>()
-  const [revealContext, setRevealContext] = useState(0)
   const [searchDraft, setSearchDraft] = useState('')
   const [search, setSearch] = useState<string | undefined>(undefined)
   const navigation = useRef(0)
+  const layout = useRef<WorkbenchLayoutHandle>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const workspace = workbenchAllowed && status.localReady && !spaces.query.isError ? spaces.selected : undefined
   const workspaceId = workspace?.workspace_id
@@ -313,6 +313,7 @@ function Workbench({ client, files, initialAdminSection }: AppProps) {
   return (
     <>
       <WorkbenchLayout
+        ref={layout}
         ready={ready}
         workspace={workspace}
         taskTitle={taskTitle}
@@ -386,7 +387,6 @@ function Workbench({ client, files, initialAdminSection }: AppProps) {
             )}
         contextTitle={activeMarkdown ? '文档内容' : '任务详情'}
         documentOpen={!!activeMarkdown}
-        revealContextSignal={revealContext}
         context={activeMarkdown && task
           ? (
               <div className="workbench-context-scroll min-h-0 flex-1 overflow-auto p-4">
@@ -432,7 +432,7 @@ function Workbench({ client, files, initialAdminSection }: AppProps) {
                 onOpenDocument={artifactId => {
                   if (!task) return
                   setOpenDocument({ taskId: task.task_id, artifactId })
-                  setRevealContext(value => value + 1)
+                  layout.current?.revealContext()
                 }}
               />
             )

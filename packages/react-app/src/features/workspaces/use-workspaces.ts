@@ -40,16 +40,16 @@ export function useWorkspaces(client: PlatformClient, enabled: boolean) {
     ?? query.data?.[0]
   const validId = selected?.workspace_id ?? null
 
+  // 有效选择在渲染时派生（见上面的回退链），effect 只负责把它写回本机偏好。
   useEffect(() => {
     if (!enabled || !query.isSuccess) return
-    select(current => current === selectedId ? validId : current)
     try {
       if (validId) localStorage.setItem(selectionKey, validId)
       else localStorage.removeItem(selectionKey)
     } catch {
       // The workbench can still switch spaces without local preferences.
     }
-  }, [enabled, query.isSuccess, selectedId, validId])
+  }, [enabled, query.isSuccess, validId])
 
   async function accept(workspace: Workspace, created: boolean) {
     await queries.cancelQueries({ queryKey: workspaceKey, exact: true })

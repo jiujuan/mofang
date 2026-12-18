@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
 import type { SessionFrame, TaskView } from '@mofang/contracts/public'
@@ -80,9 +80,10 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
   const cache = useQueryClient()
   const [scopedStream, setScopedStream] = useState<{ id: string | undefined; state: StreamState }>()
   const stream = scopedStream?.id === id ? scopedStream?.state ?? initialStream : initialStream
-  const setStream = (apply: (previous: StreamState) => StreamState) => {
+  // 按 id 保持稳定，订阅 effect 才能把它列进依赖而不会每次渲染都重新订阅。
+  const setStream = useCallback((apply: (previous: StreamState) => StreamState) => {
     setScopedStream(previous => ({ id, state: apply(previous?.id === id ? previous?.state ?? initialStream : initialStream) }))
-  }
+  }, [id])
   const [retry, setRetry] = useState(0)
   const query = useQuery({
     queryKey: taskKey(id), enabled: enabled && !!workspace && !!id, retry: false,
@@ -147,7 +148,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
           break
       }
     })
-  }, [cache, client, enabled, id, retry, session, workspace])
+  }, [cache, client, enabled, id, retry, session, setStream, workspace])
 
   return {
     query, task, stream, revoked,

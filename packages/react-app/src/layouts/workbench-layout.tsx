@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore } from 'react'
+import type { CSSProperties, ReactNode, Ref } from 'react'
 import { Boxes, ChevronDown, ChevronRight, FolderPlusCorner, PanelLeft, PanelRight, X } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../ui/button.js'
@@ -82,6 +82,11 @@ function useCompactPanel(query: string) {
   )
 }
 
+// 父组件通过 ref 触发的操作：在事件处理函数里调用，不必借 state 和 effect 中转。
+export interface WorkbenchLayoutHandle {
+  revealContext(): void
+}
+
 interface WorkbenchLayoutProps {
   ready: boolean
   workspace: Workspace | undefined
@@ -99,7 +104,7 @@ interface WorkbenchLayoutProps {
   context: ReactNode
   contextTitle?: string
   documentOpen?: boolean
-  revealContextSignal?: number
+  ref?: Ref<WorkbenchLayoutHandle>
   canAdmin: boolean
   onAdmin(): void
   roleSwitcher: ReactNode
@@ -108,7 +113,7 @@ interface WorkbenchLayoutProps {
 export function WorkbenchLayout({
   ready, workspace, taskTitle, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, workspacesCollapsed, onToggleWorkspaces,
   workspaceCount, sidebar, children, status, composer, context, contextTitle = '任务详情', documentOpen = false,
-  revealContextSignal = 0, canAdmin, onAdmin, roleSwitcher,
+  ref, canAdmin, onAdmin, roleSwitcher,
 }: WorkbenchLayoutProps) {
   const sidebarCompact = useCompactPanel(sidebarMedia)
   const contextCompact = useCompactPanel(contextMedia)
@@ -193,15 +198,6 @@ export function WorkbenchLayout({
   } as CSSProperties
   const heading = workspace ? `${workspace.name}${taskTitle ? ` / ${taskTitle}` : ''}` : '工作台'
 
-  useEffect(() => {
-    if (!revealContextSignal) return
-    if (contextCompact) setContextDrawer(true)
-    else {
-      setContextHidden(false)
-      requestAnimationFrame(() => contextCloseButton.current?.focus())
-    }
-  }, [revealContextSignal, contextCompact])
-
   function closeContext() {
     if (contextCompact) setContextDrawer(false)
     else {
@@ -217,6 +213,8 @@ export function WorkbenchLayout({
       requestAnimationFrame(() => contextCloseButton.current?.focus())
     }
   }
+
+  useImperativeHandle(ref, () => ({ revealContext: openContext }))
 
   const sidebarPanel = (
     <>
