@@ -167,11 +167,12 @@ function inspectDatabase() {
     assert.equal(workspaces[1].owner_id, users[0].id)
     assert.equal(workspaces[1].name, '重启核对')
     assert.equal(workspaces[1].revision, 2)
-    const agents = db.prepare('SELECT id, current_version_id FROM agents').all()
-    assert.equal(agents.length, 1)
-    assert.equal(agents[0].id, 'pi')
-    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_versions').get().total, 1)
-    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_bindings').get().total, 2)
+    // An account holding Admin gets the built-in Pi and Codex presets; each publish writes one version and
+    // two catalog bindings (profile, model policy).
+    const agents = db.prepare('SELECT id, current_version_id FROM agents ORDER BY id').all()
+    assert.deepEqual(agents.map(agent => agent.id), ['codex', 'pi'])
+    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_versions').get().total, agents.length)
+    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_bindings').get().total, agents.length * 2)
     const tasks = db.prepare('SELECT id, workspace_id, agent_version_id, result, revision FROM tasks').all()
     assert.ok(tasks.length <= 1)
     assert.equal(db.prepare('SELECT count(*) AS total FROM requests').get().total, 2 + tasks.length * 2)
@@ -184,7 +185,8 @@ function inspectDatabase() {
     }
     if (tasks.length) {
       assert.equal(tasks[0].workspace_id, workspaces[1].id)
-      assert.equal(tasks[0].agent_version_id, agents[0].current_version_id)
+      // The smoke task always selects the Pi preset (see checkTaskBridge in the main process).
+      assert.equal(tasks[0].agent_version_id, agents.find(agent => agent.id === 'pi').current_version_id)
       assert.equal(tasks[0].result, 'cancelled')
       assert.equal(sessions[0].last_sequence, 2)
       assert.equal(executions[0].state, 'Cancelled')

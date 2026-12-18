@@ -257,6 +257,10 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   await waitFor("innerWidth <= 768 && document.querySelector('[aria-label=打开工作空间]')", 'minimum Electron window')
   await click(spaces)
   await waitFor("document.querySelector('dialog.workbench-sidebar[open]')", 'workspace drawer')
+  // 抽屉内的焦点顺序：关闭按钮、任务搜索框，然后才是第一个工作空间。
+  await waitFor(active(button('关闭工作空间')), 'workspace drawer initial focus')
+  await key('Tab', 9)
+  await waitFor(active('[data-task-search]'), 'Tab to the task search field')
   await key('Tab', 9)
   await waitFor("document.activeElement.matches('[data-workspace-id]')", 'Tab through the workspace drawer')
   await capture(window, 'minimum')
@@ -345,7 +349,7 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
 }
 
 export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: string) {
-  const { evaluate, waitFor, click, clickText, text, current, defaultId, ready } = renderer(window)
+  const { evaluate, waitFor, click, button, text, current, defaultId, ready } = renderer(window)
   await waitFor(ready, 'restarted workbench')
   assert.equal(await current(), selectedId)
   assert.equal(await evaluate("document.querySelector('[data-current-workspace]').textContent"), '重启后保留的名称')
@@ -361,14 +365,16 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   await waitFor(text('未检测到 Pi，未检测到 Magpie 网关'), 'missing Pi and Magpie')
   await click(task)
   await waitFor(`document.querySelector('[data-open-task] [data-turn-status-line]')?.textContent.includes('已交付')`, 'stored delivery without Pi')
-  await waitFor(text('成果已通过核验') + " && !!document.querySelector('[data-artifact-sha]')", 'offline history and delivery evidence')
-  await clickText('预览')
+  // 离线时的交付证据有两处：对话里的本轮交付行，以及右侧详情里的产物摘要（位于折叠的交付物内，仍在 DOM 中）。
+  await waitFor(text('本轮交付：必交 result（已核验）') + " && !!document.querySelector('[data-artifact-sha]')", 'offline history and delivery evidence')
+  // 回答以核验后的 Markdown 文档卡片呈现，点击后在右栏打开全文。
+  await click(button('在右侧查看 result.md 全文'))
   await waitFor(`(() => {
-    const dialog = document.querySelector('dialog[open]')
-    if (!dialog) return false
-    const content = dialog.textContent ?? ''
+    const viewer = document.querySelector('[aria-labelledby="document-title"]')
+    if (!viewer) return false
+    const content = viewer.textContent ?? ''
     return content.includes('Mofang 成果 🧪') && content.includes('Markdown 文档') && content.includes('已核验') &&
-      !!dialog.querySelector('[data-preview-kind="markdown"]')
+      !!viewer.querySelector('[data-preview-kind="markdown"]')
   })()`, 'offline result preview')
   console.log('Mofang workbench restored workspace, default fallback and verified offline preview after restart')
 }
