@@ -290,7 +290,8 @@ test('Codex routes tool and approval requests through decisions and never leaks 
       if (scenario === 'bad_protocol') {
         assert.equal(observed.some(item => item.method === 'thread/start'), false)
       }
-      assert.doesNotMatch(JSON.stringify(f.reports), /opaque error|429|示例正文|out\/report\.md|正文内容/)
+      // 状态码两侧不能紧邻字母、数字或小数点：随机的十六进制 ID 与毫秒时间戳里也可能出现 429。
+      assert.doesNotMatch(JSON.stringify(f.reports), /opaque error|(?<![\w.])429(?!\w)|示例正文|out\/report\.md|正文内容/)
       await f.clean()
     })
   }
