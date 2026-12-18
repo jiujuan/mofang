@@ -36,8 +36,11 @@ export interface ResolvedPiBinding extends BindingSelection {
 }
 
 export class ModelAccessError extends PlatformError {
-  constructor(readonly access: ModelAccess) {
+  readonly access: ModelAccess
+
+  constructor(access: ModelAccess) {
     super('MODEL_ACCESS_RESTRICTED')
+    this.access = access
   }
 }
 

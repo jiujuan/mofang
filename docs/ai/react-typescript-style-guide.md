@@ -115,7 +115,9 @@
 
 ### 5.1 严格检查与类型推断
 
-**必须** 继承[共享 TS 配置](../../tsconfig.base.json)，保留 `strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes` 和 `verbatimModuleSyntax`。运行环境不同的入口分别配置 `lib`、`types` 和模块解析。
+**必须** 继承[共享 TS 配置](../../tsconfig.base.json)，保留 `strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、`verbatimModuleSyntax`、`erasableSyntaxOnly`、`noUnusedLocals` 和 `noUnusedParameters`。运行环境不同的入口分别配置 `lib`、`types` 和模块解析。
+
+- `erasableSyntaxOnly` 禁止枚举、命名空间和参数属性：测试与冒烟靠 Node 的类型擦除直接加载 `.ts` 源码，这些语法无法被擦除。需要只读字段时显式声明，再在构造函数里赋值。
 
 - 未知输入和捕获的异常先按 `unknown` 处理，通过 Schema 或类型守卫收窄。禁止用 `any`、双重断言或 `!` 掩盖未验证的值。
 - 数组索引、字典查询和 DOM 查询都可能取不到值。先处理缺失分支，再访问成员。根节点缺失时可抛出不带敏感数据的启动错误。

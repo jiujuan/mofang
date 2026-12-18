@@ -66,7 +66,7 @@ flowchart TB
 ```
 
 - **pnpm** 管理依赖图和安装。根 `packageManager` 写入实测的精确 pnpm 版本。内部依赖使用 `workspace:*`，包通过 `exports` 公开入口。CI 使用 `pnpm install --frozen-lockfile`。各包声明自己实际导入的依赖，根目录保留全局开发工具。
-- **TypeScript** 在根配置启用 `strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`。项目引用由 `tsc -b` 统一检查。Node 入口用 `NodeNext`，Renderer 用 `ESNext` 与 `Bundler`，共享包分别验证被两种入口解析。Renderer 的 `types` 仅包含浏览器侧声明，Preload 单独构建。静态类型无法限制实际导入，另做包边界和产物检查。
+- **TypeScript** 在根配置启用 `strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`，并用 `erasableSyntaxOnly` 保证源码可被 Node 的类型擦除直接加载。项目引用由 `tsc -b` 统一检查。Node 入口用 `NodeNext`，Renderer 用 `ESNext` 与 `Bundler`，共享包分别验证被两种入口解析。Renderer 的 `types` 仅包含浏览器侧声明，Preload 单独构建。静态类型无法限制实际导入，另做包边界和产物检查。
 - **共享版本** React 与 React DOM 对齐版本，由渲染入口提供同一运行实例。`react-app` 用 peer 约束配合本包开发依赖。公共契约和 Host 使用同一套 Zod 4 实例，避免类型、元数据注册表和生成结果分叉。
 - **核心包** 宿主从 `@mofang/platform-core` 导入 `createPlatform`。存储实现从 `@mofang/platform-core/dependencies` 仅导入接口类型。`contracts/public` 供页面和业务端使用，`contracts/internal` 仅供可信进程使用。Fastify、Drizzle、Electron 保留在各自的适配层。
 

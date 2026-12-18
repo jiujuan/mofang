@@ -35,7 +35,11 @@ export function connectionStateForExecution(state: string): TaskReceipt['connect
 
 // Domain view over the latest turn row. All task state and result projections read through this object.
 export class Task {
-  constructor(readonly record: TaskRecord) {}
+  readonly record: TaskRecord
+
+  constructor(record: TaskRecord) {
+    this.record = record
+  }
 
   get id() { return this.record.task.id }
   get sessionId() { return this.record.session.id }

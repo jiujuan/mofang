@@ -15,7 +15,12 @@ import type {
 } from './deliveries-repo.js'
 
 export class ResultFileError extends Error {
-  constructor(readonly failure: ResultFailure) { super(failure.reason) }
+  readonly failure: ResultFailure
+
+  constructor(failure: ResultFailure) {
+    super(failure.reason)
+    this.failure = failure
+  }
 }
 
 export interface ArtifactContent {
