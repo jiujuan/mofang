@@ -40,6 +40,17 @@ pnpm start
 pnpm --filter @mofang/desktop exec node smoke.mjs ./out/Mofang-win32-x64/Mofang.exe
 ```
 
+### 持续集成
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在推送到 `main`、提交合并请求和手动触发时运行，使用 Windows 构建机，依次执行两个作业：
+
+| 作业 | 内容 |
+|---|---|
+| 检查与测试 | `pnpm install --frozen-lockfile` 之后依次执行 `pnpm engines:check`、`pnpm lint`、`pnpm check:boundaries`、`pnpm typecheck` 和 `pnpm test` |
+| 桌面端到端 | 上一个作业通过后执行 `pnpm test:e2e:desktop`；构建机上没有 Pi，任务工作台一段的冒烟自行跳过并输出提示 |
+
+`engines:check` 单独排在最前面，因为 `typecheck` 与 `test` 开头都会重新生成引擎配置，过期的生成文件要先暴露为失败。Node 与 pnpm 的版本分别取自 `.node-version` 和 `package.json` 的 `packageManager`。仓库用 [`.gitattributes`](.gitattributes) 固定按 LF 检出，避免构建机把生成文件转成 CRLF 后让这项检查失败。
+
 ### Windows 发布包验收
 
 Windows 包内置 Electron 的 Node 运行时。执行需要 PATH 可发现 Pi 1.10.0 的 npm 包和 Magpie `magpie.com`（版本须不低于 `engineConfig.pi.minimumMagpieVersion` 且不在黑名单；身份、目录与命令格式契约通过即放行，升级通常无需改配置）。Node.js 和 pnpm 用于从源码构建以及运行仓库的验收脚本。请从普通终端检查 `pi --version`、`magpie --version` 和 `magpie status`，再从解包目录启动应用。

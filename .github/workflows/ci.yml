@@ -1,0 +1,71 @@
+# 持续集成：推送与合并请求时执行与本地 pnpm check 相同的检查，另跑一次桌面端到端冒烟。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支上的新推送取消尚未结束的旧运行，避免排队浪费构建分钟。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: 检查与测试
+    # 首个桌面包与 SQLite 预编译文件都在 Windows x64 上验证过，沿用同一平台。
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # 单元、契约与集成测试不启动 Electron，跳过二进制下载以缩短安装时间。
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+      # 不指定版本：该 Action 读取 package.json 的 packageManager 字段，与本地约束保持同一来源。
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+      # 单独放在最前面：typecheck 与 test 开头都会执行 engines:generate，
+      # 那会悄悄重写过期的生成文件；先检查才能让过期暴露为失败。
+      - name: 引擎配置生成物未过期
+        run: pnpm engines:check
+      - name: Lint
+        run: pnpm lint
+      - name: 依赖边界
+        run: pnpm check:boundaries
+      - name: 类型检查
+        run: pnpm typecheck
+      - name: 构建与单元、契约、集成测试
+        run: pnpm test
+
+  desktop-e2e:
+    name: 桌面端到端
+    # 基础检查失败时不再执行耗时的冒烟。
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+      # 构建机上没有 Pi，任务工作台那一段冒烟会自行跳过并输出提示，其余流程照常验证。
+      - name: 桌面端到端冒烟
+        run: pnpm test:e2e:desktop

@@ -17,3 +17,8 @@ coverage/
 Thumbs.db
 apps/platform-host/openapi.v1.json
 apps/desktop/.resources/
+
+# 本地编码助手与工具的运行残留
+.workbuddy/
+.workbuddy-ai/
+.github/modernize/

@@ -1,0 +1,3 @@
+# 与 .editorconfig 的 end_of_line = lf 保持一致：任何平台检出都是 LF。
+# tooling/config/generate-engines.mjs 的 --check 按字节比较生成文件，检出时转成 CRLF 会让它失败。
+* text=auto eol=lf
