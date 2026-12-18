@@ -31,7 +31,7 @@ function attemptStatus(status: DeliveryTurn['task_result'], executionState: Deli
     tone: turnStatusTone({ status, execution_state: executionState }),
   }
 }
-const failurePhaseLabel = { preparation: '准备', execution: '执行', delivery: '交付' } as const
+const failurePhaseLabel = { preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区' } as const
 type FileAction = 'preview' | 'copy' | 'save' | 'provenance'
 type DeliveryItem = DeliveryTurn['items'][number]
 type DeliveryArtifact = DeliveryItem['artifacts'][number]

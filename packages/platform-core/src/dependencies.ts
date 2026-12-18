@@ -1,3 +1,4 @@
+// Platform dependency ports and transaction boundary shared by application use cases and storage implementations.
 import type { PlatformStatus } from '@mofang/contracts/public'
 import type { IdentityRepo } from './identity/identity-repo.js'
 import type { WorkspacesRepo } from './workspaces/workspaces-repo.js'
@@ -11,6 +12,10 @@ import type { DeliveriesRepo } from './delivery/deliveries-repo.js'
 import type { ContextRepo } from './context/context-repo.js'
 import type { LeasesRepo } from './execution/lease-repo.js'
 
+export type {
+  DefaultWorkspace, DirectoryGrantRecord, TaskWorkspaceRecord, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
+  WorkspaceCounts, WorkspaceDirectoryPatch, WorkspaceDirectoryRecord, WorkspaceRecord, WorkspacesRepo,
+} from './workspaces/workspaces-repo.js'
 export type { LocalAccount } from './identity/identity-repo.js'
 export type { LocalRole } from './identity/identity-repo.js'
 export type { ToolCatalogRecord, ToolCatalogRepo, ToolStatus } from './governance/tool-catalog.js'

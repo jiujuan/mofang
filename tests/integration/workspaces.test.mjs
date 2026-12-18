@@ -502,3 +502,71 @@ test('desktop file picker sends bounded bytes without leaking host paths or bypa
   assert.equal((await staleDialog({ workspace_id: ws }, { signal: signal(), isCurrent: () => false })).error.code, 'ACCESS_DENIED')
   assert.equal(dialogs, 0)
 })
+
+test('workspace reads project bound directories and synthesize a path-free default view for legacy rows', async t => {
+  const host = await fixture(t)
+  const { call } = connect(host.dispatch, host.session)
+  const created = await call(createWorkspaceOperation, { name: '目录空间' }, command('create-dir'))
+  assert.equal(created.ok, true, JSON.stringify(created.error))
+  const id = created.data.workspace_id
+  const legacyView = {
+    directory_id: `default:${id}`,
+    display_name: '目录空间',
+    kind: 'default',
+    trust: 'untrusted',
+    isolation_policy: 'parallel',
+    resolved_mode: 'direct',
+  }
+  assert.deepEqual(created.data.directory, legacyView)
+  assert.equal(JSON.stringify(created.data).includes('canonical_path'), false)
+
+  const db = host.inspect()
+  const sentinelPath = 'C:/private-host-folder/secret-project'
+  db.prepare(`INSERT INTO workspace_directories
+    (id, workspace_id, owner_id, device_id, kind, canonical_path, display_name, fingerprint, trust_state,
+      isolation_policy, revision, created_at, updated_at)
+    VALUES ('D-bound', ?, ?, 'local', 'selected', ?, '客户资料', 'fp-bound', 'trusted', 'serial', 3, 1, 1)`)
+    .run(id, host.session.actorId, sentinelPath)
+  // A workspace created before directory binding existed has no row and must still be readable.
+  db.prepare(`INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+    VALUES ('W-legacy', ?, '旧空间', 0, 2, 2)`).run(host.session.actorId)
+
+  const listed = (await call(listWorkspacesOperation, {})).data.items
+  const bound = listed.find(item => item.workspace_id === id)
+  assert.deepEqual(bound.directory, {
+    directory_id: 'D-bound',
+    display_name: '客户资料',
+    kind: 'selected',
+    trust: 'trusted',
+    isolation_policy: 'serial',
+    resolved_mode: 'staging',
+  })
+  const legacy = listed.find(item => item.workspace_id === 'W-legacy')
+  assert.deepEqual(legacy.directory, {
+    directory_id: 'default:W-legacy',
+    display_name: '旧空间',
+    kind: 'default',
+    trust: 'untrusted',
+    isolation_policy: 'parallel',
+    resolved_mode: 'direct',
+  })
+  const serialized = JSON.stringify(listed)
+  assert.equal(serialized.includes(sentinelPath), false)
+  assert.equal(serialized.includes('canonical_path'), false)
+  assert.equal(serialized.includes('work_root'), false)
+  assert.equal(serialized.includes('fingerprint'), false)
+
+  const renamed = await call(renameWorkspaceOperation, {
+    workspace_id: id, name: '目录空间改名', expected_revision: created.data.revision,
+  }, command('rename-dir'))
+  assert.equal(renamed.ok, true, JSON.stringify(renamed.error))
+  assert.deepEqual(renamed.data.directory, bound.directory)
+  assert.equal(JSON.stringify(renamed.data).includes(sentinelPath), false)
+
+  // New directory selection is accepted by the v1 contract but not enabled until the directory use cases land.
+  const withDirectory = await call(createWorkspaceOperation, {
+    name: '待启用目录', directory: { mode: 'default' },
+  }, command('create-with-directory'))
+  assert.equal(withDirectory.error.code, 'CAPABILITY_REQUIRED')
+  assert.equal(db.prepare("SELECT count(*) AS n FROM workspaces WHERE name = '待启用目录'").get().n, 0)
+})

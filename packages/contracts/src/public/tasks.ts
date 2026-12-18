@@ -39,9 +39,14 @@ export const continueTaskSchema = z.strictObject({
   message: textSchema,
   input_refs: z.array(idSchema.regex(/^[^/\\:]+$/)),
   artifact_refs: z.array(idSchema.regex(/^[^/\\:]+$/)).optional(),
+  // Set when continuing on a pending workspace copy; both fields identify the earliest pending changeset.
+  pending_changeset_id: idSchema.optional(),
+  pending_changeset_revision: revisionSchema.optional(),
+}).refine(input => (input.pending_changeset_id === undefined) === (input.pending_changeset_revision === undefined), {
+  message: 'pending_changeset_pair_required', path: [],
 })
 
-export const mvpContinueTaskSchema = continueTaskSchema.extend({
+export const mvpContinueTaskSchema = continueTaskSchema.safeExtend({
   message: z.string().trim().min(1).max(8000),
   input_refs: continueTaskSchema.shape.input_refs.max(32),
   artifact_refs: z.array(idSchema.regex(/^[^/\\:]+$/)).max(0).optional(),

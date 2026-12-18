@@ -175,6 +175,13 @@ export function progressTitle(event: SessionEvent) {
     case 'tool.started': return `工具执行中 · ${event.payload.tool_name}`
     case 'tool.finished': return `工具已完成 · ${event.payload.tool_name}`
     case 'tool.failed': return `工具执行失败 · ${event.payload.tool_name}`
+    case 'workspace.directory_bound': return '工作空间目录已绑定'
+    case 'workspace.directory_trust_changed': return '工作空间目录信任状态已更新'
+    case 'workspace.directory_unavailable': return '工作空间目录不可用'
+    case 'task.workspace_ready': return '任务工作副本已就绪'
+    case 'execution.changes_ready': return '文件变更集已生成'
+    case 'execution.conflict_detected': return '文件回写存在冲突'
+    case 'execution.changes_applied': return '文件变更已回写'
   }
 }
 
@@ -278,7 +285,7 @@ export function failureHint(code: string | null | undefined) {
   return code ? failureHints[code] : undefined
 }
 
-const failurePhases = { preparation: '准备', execution: '执行', delivery: '交付' } as const
+const failurePhases = { preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区' } as const
 
 export function failureMessage(error: Pick<TurnTimeline['errors'][number], 'code' | 'failure_phase'>) {
   const hint = failureHint(error.code)

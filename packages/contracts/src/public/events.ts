@@ -1,3 +1,4 @@
+// Public session event, replay frame and timeline contracts shared by Desktop IPC and HTTP transports.
 import { z } from 'zod/v4'
 import { eventSequenceSchema, idSchema, revisionSchema, sha256Schema, textSchema, timestampSchema } from '../shared/fields.js'
 import { deliverySummarySchema } from './deliveries.js'
@@ -7,6 +8,10 @@ import type { Operation } from './operation.js'
 import { pageLimitSchema } from './pagination.js'
 import { eventCursorSchema, taskViewSchema } from './tasks.js'
 import { toolPolicyDecisions, toolPolicyReasonCodes } from './tools.js'
+import {
+  workspaceChangeSummarySchema, workspaceDirectoryKindSchema, workspaceDirectoryTrustSchema,
+  workspaceIsolationPolicySchema, workspaceResolvedModeSchema,
+} from './workspaces.js'
 
 const eventBaseSchema = z.object({
   event_id: idSchema,
@@ -101,6 +106,69 @@ export const sessionEventSchema = z.discriminatedUnion('event_type', [
       request_id: idSchema,
       duration_ms: z.int().min(0).max(86_400_000).optional(),
       error_summary: z.string().max(512),
+    }),
+  }),
+  // Workspace directory and changeset lifecycle events carry identifiers, enums and revisions only.
+  eventBaseSchema.extend({
+    event_type: z.literal('workspace.directory_bound'),
+    payload: z.strictObject({
+      workspace_id: idSchema,
+      directory_id: idSchema,
+      kind: workspaceDirectoryKindSchema,
+      trust: workspaceDirectoryTrustSchema,
+      isolation_policy: workspaceIsolationPolicySchema,
+      resolved_mode: workspaceResolvedModeSchema,
+      revision: revisionSchema,
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('workspace.directory_trust_changed'),
+    payload: z.strictObject({
+      workspace_id: idSchema,
+      directory_id: idSchema,
+      trust: workspaceDirectoryTrustSchema,
+      revision: revisionSchema,
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('workspace.directory_unavailable'),
+    payload: z.strictObject({
+      workspace_id: idSchema,
+      directory_id: idSchema,
+      trust: z.enum(['missing', 'unavailable']),
+      revision: revisionSchema,
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('task.workspace_ready'),
+    payload: z.strictObject({
+      workspace_id: idSchema,
+      directory_id: idSchema,
+      resolved_mode: workspaceResolvedModeSchema,
+      revision: revisionSchema,
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('execution.changes_ready'),
+    payload: z.strictObject({
+      changeset_id: idSchema,
+      revision: revisionSchema,
+      summary: workspaceChangeSummarySchema,
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('execution.conflict_detected'),
+    payload: z.strictObject({
+      changeset_id: idSchema,
+      revision: revisionSchema,
+      conflict_count: z.int().nonnegative().max(512),
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('execution.changes_applied'),
+    payload: z.strictObject({
+      changeset_id: idSchema,
+      revision: revisionSchema,
     }),
   }),
 ])

@@ -1,3 +1,4 @@
+// Public workspace, directory-binding and workspace-changeset contracts shared across transports.
 import { z } from 'zod/v4'
 import { idSchema, revisionSchema, sha256Schema, timestampSchema } from '../shared/fields.js'
 import { apiErrorSchema } from './errors.js'
@@ -7,13 +8,37 @@ import { pageInputFields, pageSchema } from './pagination.js'
 
 export const workspaceNameSchema = z.string().trim().min(1).max(64)
 const workspaceNameInput = z.string().refine(name => !/\p{Cc}/u.test(name)).pipe(workspaceNameSchema)
+const directoryDisplayNameSchema = z.string().refine(name => !/\p{Cc}/u.test(name)).pipe(z.string().trim().min(1).max(255))
+
+export const workspaceDirectoryKindSchema = z.enum(['default', 'selected'])
+export const workspaceDirectoryTrustSchema = z.enum(['trusted', 'untrusted', 'missing', 'unavailable'])
+export const workspaceIsolationPolicySchema = z.enum(['parallel', 'serial', 'direct'])
+export const workspaceResolvedModeSchema = z.enum(['direct', 'worktree', 'staging'])
+export const workspaceTrustDecisionSchema = z.enum(['trusted', 'rejected', 'revoked'])
+
+// Public directory view carries only approved identifiers and display metadata; host paths stay local.
+export const workspaceDirectorySchema = z.strictObject({
+  directory_id: idSchema,
+  display_name: directoryDisplayNameSchema,
+  kind: workspaceDirectoryKindSchema,
+  trust: workspaceDirectoryTrustSchema,
+  isolation_policy: workspaceIsolationPolicySchema,
+  resolved_mode: workspaceResolvedModeSchema,
+})
+
 export const workspaceSchema = z.object({
   workspace_id: idSchema,
   name: workspaceNameSchema,
   revision: revisionSchema,
   is_default: z.boolean(),
   updated_at: timestampSchema,
+  directory: workspaceDirectorySchema.optional(),
 })
+
+export const workspaceDirectorySelectionSchema = z.union([
+  z.strictObject({ mode: z.literal('default') }),
+  z.strictObject({ grant_id: idSchema }),
+])
 
 export const listWorkspacesOperation = {
   name: 'workspaces.list', kind: 'query', idempotency: 'none',
@@ -27,15 +52,195 @@ export const listWorkspacesOperation = {
 
 export const createWorkspaceOperation = {
   name: 'workspaces.create', kind: 'command', idempotency: 'required',
-  input: z.strictObject({ name: workspaceNameInput }),
+  input: z.strictObject({
+    name: workspaceNameInput,
+    directory: workspaceDirectorySelectionSchema.optional(),
+  }),
   output: workspaceSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
 
+// Rename keeps the original strict field set; directory selection is intentionally rejected here.
 export const renameWorkspaceOperation = {
   name: 'workspaces.rename', kind: 'command', idempotency: 'required',
-  input: createWorkspaceOperation.input.extend({ workspace_id: idSchema, expected_revision: revisionSchema }),
+  input: z.strictObject({
+    workspace_id: idSchema,
+    expected_revision: revisionSchema,
+    name: workspaceNameInput,
+  }),
   output: workspaceSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const workspaceDirectoryStateSchema = z.strictObject({
+  workspace_id: idSchema,
+  revision: revisionSchema,
+  directory: workspaceDirectorySchema,
+})
+
+export const workspaceDirectoryOccupantSchema = z.strictObject({
+  workspace_id: idSchema,
+  name: workspaceNameSchema,
+})
+
+export const workspaceDirectoryStatusSchema = z.strictObject({
+  workspace_id: idSchema,
+  pending_binding: z.boolean(),
+  directory: workspaceDirectorySchema.optional(),
+  occupied_workspaces: z.array(workspaceDirectoryOccupantSchema).max(16),
+})
+
+// First bind uses revision 0 for a workspace that has no binding yet; later rebinds pass the current revision.
+const bindRevisionSchema = z.int().nonnegative()
+
+export const bindDirectoryOperation = {
+  name: 'workspaces.bindDirectory', kind: 'command', idempotency: 'required',
+  input: z.strictObject({
+    workspace_id: idSchema,
+    expected_revision: bindRevisionSchema,
+    grant_id: idSchema,
+  }),
+  output: workspaceDirectoryStateSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const trustDirectoryOperation = {
+  name: 'workspaces.trustDirectory', kind: 'command', idempotency: 'required',
+  input: z.strictObject({
+    workspace_id: idSchema,
+    directory_id: idSchema.optional(),
+    expected_revision: revisionSchema,
+    decision: workspaceTrustDecisionSchema,
+  }),
+  output: workspaceDirectoryStateSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const setIsolationPolicyOperation = {
+  name: 'workspaces.setIsolationPolicy', kind: 'command', idempotency: 'required',
+  input: z.strictObject({
+    workspace_id: idSchema,
+    expected_revision: revisionSchema,
+    isolation_policy: workspaceIsolationPolicySchema,
+  }),
+  output: workspaceDirectoryStateSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const directoryStatusOperation = {
+  name: 'workspaces.directoryStatus', kind: 'query', idempotency: 'none',
+  input: z.strictObject({ workspace_id: idSchema }),
+  output: workspaceDirectoryStatusSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+// Relative paths only: absolute host paths, traversal segments and Windows separators are rejected.
+export const workspaceRelativePathSchema = z.string().trim().min(1).max(1024).refine(path =>
+  !path.includes('\\') && !path.includes(':') && !path.startsWith('/') && !/\p{Cc}/u.test(path) &&
+  path.split('/').every(segment => segment.length > 0 && segment !== '.' && segment !== '..'),
+'relative_path')
+
+export const workspaceChangeSummarySchema = z.strictObject({
+  added: z.int().nonnegative(),
+  modified: z.int().nonnegative(),
+  deleted: z.int().nonnegative(),
+  total: z.int().nonnegative(),
+}).refine(summary => summary.total === summary.added + summary.modified + summary.deleted, {
+  message: 'summary_total_mismatch', path: ['total'],
+})
+
+export const workspaceChangeConflictSchema = z.strictObject({
+  path: workspaceRelativePathSchema,
+  kind: z.enum(['modified', 'deleted', 'type_changed', 'case_collision']),
+})
+
+export const workspaceChangeConflictChoiceSchema = z.enum(['overwrite', 'keep_both', 'skip'])
+
+export const workspaceChangeConflictResolutionSchema = z.strictObject({
+  path: workspaceRelativePathSchema,
+  choice: workspaceChangeConflictChoiceSchema,
+})
+
+export const workspaceChangesetStatusSchema = z.enum([
+  'pending', 'conflicted', 'applying', 'recovery_required', 'applied', 'discarded', 'superseded', 'expired', 'failed',
+])
+
+export const workspaceChangesSchema = z.strictObject({
+  changeset_id: idSchema,
+  execution_id: idSchema,
+  task_id: idSchema,
+  turn_id: idSchema,
+  status: workspaceChangesetStatusSchema,
+  revision: revisionSchema,
+  summary: workspaceChangeSummarySchema,
+  conflicts: z.array(workspaceChangeConflictSchema).max(512),
+  can_apply: z.boolean(),
+  allowed_actions: z.array(z.enum(['apply', 'discard'])).max(2)
+    .refine(actions => new Set(actions).size === actions.length, { message: 'duplicate_action', path: [] }),
+})
+
+export const workspaceChangesResultSchema = z.strictObject({
+  execution_id: idSchema,
+  changeset: workspaceChangesSchema.nullable(),
+})
+
+export const workspaceChangePreviewItemSchema = z.strictObject({
+  path: workspaceRelativePathSchema,
+  action: z.enum(['create', 'overwrite', 'delete', 'keep_both', 'skip']),
+  target_path: workspaceRelativePathSchema.optional(),
+})
+
+export const workspaceChangePreviewSchema = z.strictObject({
+  changeset_id: idSchema,
+  execution_id: idSchema,
+  revision: revisionSchema,
+  preview_digest: sha256Schema,
+  items: z.array(workspaceChangePreviewItemSchema).max(2048),
+})
+
+const conflictsField = z.array(workspaceChangeConflictResolutionSchema).max(512)
+  .refine(items => new Set(items.map(item => item.path)).size === items.length, {
+    message: 'duplicate_conflict_path', path: [],
+  })
+
+export const workspaceChangesOperation = {
+  name: 'executions.workspaceChanges', kind: 'query', idempotency: 'none',
+  input: z.strictObject({ execution_id: idSchema }),
+  output: workspaceChangesResultSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const previewWorkspaceChangesOperation = {
+  name: 'executions.previewWorkspaceChanges', kind: 'query', idempotency: 'none',
+  input: z.strictObject({
+    execution_id: idSchema,
+    expected_revision: revisionSchema,
+    conflicts: conflictsField.optional(),
+  }),
+  output: workspaceChangePreviewSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const resolveWorkspaceChangesOperation = {
+  name: 'executions.resolveWorkspaceChanges', kind: 'command', idempotency: 'required',
+  input: z.strictObject({
+    execution_id: idSchema,
+    expected_revision: revisionSchema,
+    resolution: z.enum(['apply', 'discard']),
+    conflicts: conflictsField.optional(),
+  }),
+  output: workspaceChangesSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const closeWorkspaceChangesRecoveryOperation = {
+  name: 'executions.closeWorkspaceChangesRecovery', kind: 'command', idempotency: 'required',
+  input: z.strictObject({
+    changeset_id: idSchema,
+    operation_id: idSchema,
+    expected_revision: revisionSchema,
+  }),
+  output: workspaceChangesSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
 
@@ -69,7 +274,17 @@ export const uploadInputsOperation = {
 
 export const createWorkspaceRequestSchema = commandRequestSchema(createWorkspaceOperation)
 export const renameWorkspaceRequestSchema = commandRequestSchema(renameWorkspaceOperation)
+export const bindDirectoryRequestSchema = commandRequestSchema(bindDirectoryOperation)
+export const trustDirectoryRequestSchema = commandRequestSchema(trustDirectoryOperation)
+export const setIsolationPolicyRequestSchema = commandRequestSchema(setIsolationPolicyOperation)
+export const resolveWorkspaceChangesRequestSchema = commandRequestSchema(resolveWorkspaceChangesOperation)
+export const closeWorkspaceChangesRecoveryRequestSchema = commandRequestSchema(closeWorkspaceChangesRecoveryOperation)
+
 export type Workspace = z.output<typeof workspaceSchema>
+export type WorkspaceDirectory = z.output<typeof workspaceDirectorySchema>
+export type WorkspaceDirectoryStatus = z.output<typeof workspaceDirectoryStatusSchema>
+export type WorkspaceChanges = z.output<typeof workspaceChangesSchema>
+export type WorkspaceChangePreview = z.output<typeof workspaceChangePreviewSchema>
 export type InputRef = z.output<typeof inputRefSchema>
 export type UploadInputsInput = z.output<typeof uploadInputsOperation.input>
 export type UploadInputsResult = z.output<typeof uploadInputsOperation.output>

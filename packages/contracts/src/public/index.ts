@@ -60,8 +60,20 @@ export {
 export {
   createWorkspaceOperation, createWorkspaceRequestSchema, listWorkspacesOperation, renameWorkspaceOperation,
   renameWorkspaceRequestSchema, workspaceNameSchema, workspaceSchema,
+  workspaceDirectorySchema, workspaceDirectoryKindSchema, workspaceDirectoryTrustSchema,
+  workspaceIsolationPolicySchema, workspaceResolvedModeSchema, workspaceTrustDecisionSchema,
+  workspaceDirectorySelectionSchema, workspaceDirectoryStateSchema, workspaceDirectoryStatusSchema,
+  workspaceDirectoryOccupantSchema, workspaceRelativePathSchema, workspaceChangeSummarySchema,
+  workspaceChangeConflictSchema, workspaceChangeConflictChoiceSchema, workspaceChangeConflictResolutionSchema,
+  workspaceChangesetStatusSchema, workspaceChangesSchema, workspaceChangesResultSchema,
+  workspaceChangePreviewItemSchema, workspaceChangePreviewSchema,
+  bindDirectoryOperation, trustDirectoryOperation, setIsolationPolicyOperation, directoryStatusOperation,
+  workspaceChangesOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
+  closeWorkspaceChangesRecoveryOperation, bindDirectoryRequestSchema, trustDirectoryRequestSchema,
+  setIsolationPolicyRequestSchema, resolveWorkspaceChangesRequestSchema, closeWorkspaceChangesRecoveryRequestSchema,
   inputRefSchema, inputRefListSchema, inputUploadFileSchema, uploadInputsOperation,
-  type InputRef, type UploadInputsInput, type UploadInputsResult, type Workspace,
+  type Workspace, type WorkspaceDirectory, type WorkspaceDirectoryStatus, type WorkspaceChanges,
+  type WorkspaceChangePreview, type InputRef, type UploadInputsInput, type UploadInputsResult,
 } from './workspaces.js'
 export {
   agentRunSummaryOperation, agentRunSummarySchema, listAgentsOperation, modelAccessSchema,

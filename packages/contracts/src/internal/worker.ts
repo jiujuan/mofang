@@ -1,3 +1,4 @@
+// Trusted Host-Worker command, response and report protocol; host paths and credentials stay internal.
 import { z } from 'zod/v4'
 import {
   gatewayRouteSchema, revisionSchema, sha256Schema, stableIdSchema, textSchema, timestampSchema,
@@ -14,6 +15,13 @@ const correlation = {
 }
 const execution = { execution_id: stableIdSchema, revision: revisionSchema }
 const executionRef = { ...correlation, ...execution }
+// Trusted Host-to-Worker workspace plan; paths never appear in public DTOs, events or logs.
+const startWorkspacePlanSchema = z.strictObject({
+  mode: z.enum(['direct', 'worktree', 'staging']),
+  work_root: z.string().trim().min(1).max(4096),
+  inputs_root: z.string().trim().min(1).max(4096).optional(),
+  output_root: z.string().trim().min(1).max(4096).optional(),
+})
 const startPlanSchema = z.strictObject({
   runtime: runtimeKindSchema,
   runtime_profile_id: stableIdSchema,
@@ -24,6 +32,7 @@ const startPlanSchema = z.strictObject({
   context: turnContextViewSchema.optional(),
   // Fixed policy snapshot captured at task acceptance/continuation; missing on old snapshots means "no tools".
   tool_policy: toolPolicySnapshotSchema.optional(),
+  workspace: startWorkspacePlanSchema.optional(),
 })
 
 export const workerCommandSchema = z.discriminatedUnion('command', [

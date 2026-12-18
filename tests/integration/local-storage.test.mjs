@@ -124,10 +124,10 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 4)
-  assert.equal(count(db, '__drizzle_migrations'), 14)
+  assert.equal(count(db, '__drizzle_migrations'), 15)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 33)
+  assert.equal(tables.length, 37)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(db.pragma('foreign_key_check'), [])
 })
@@ -294,7 +294,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 14)
+  assert.equal(count(db, '__drizzle_migrations'), 15)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -369,12 +369,12 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 14)
+  assert.equal(count(upgraded, '__drizzle_migrations'), 15)
   assert.equal(count(upgraded, 'user_roles'), 4)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 33)
+  assert.equal(tables.length, 37)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(upgraded.prepare("SELECT * FROM tasks WHERE id = 'T-1'").get(), before.task)
   assert.deepEqual(upgraded.prepare("SELECT * FROM sessions WHERE id = 'S-1'").get(), before.session)
@@ -713,4 +713,80 @@ test('retry schema allows later attempts while keeping one active attempt per tu
   db.prepare("UPDATE events SET attempt_no = 3 WHERE id = 'EV2'").run()
   assert.equal(db.prepare("SELECT attempt_no FROM events WHERE id = 'EV2'").get().attempt_no, 3)
   db.close()
+})
+
+test('workspace repository persists bindings, one-time grants, task workspaces and changeset revisions', async t => {
+  const { setup, connect } = await profile(t)
+  const { storage } = setup()
+  const db = connect()
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U', 'owner', 'Owner', 'cred', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W', 'U', '空间', 1, 1, 1);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A', 'U', 'draft', 1);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV', 'A', 1, 'Pi', '{}', '{}', 'digest', 'U', 1);
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ', 'U', 'tasks.submit', 'key', 'hash', 'T', '{}', 1);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, result, diagnostic_id,
+      revision, accepted_at, updated_at)
+      VALUES ('T', 'REQ', 'U', 'W', 'AV', '目标', 'pending', 'DIAG', 1, 1, 1);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at) VALUES ('S', 'T', 1, 1, 1);
+    INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+      VALUES ('U1', 'T', 'S', 1, 'REQ', 'pending', 1);
+    INSERT INTO executions (id, task_id, session_id, turn_id, attempt_no, state, created_at)
+      VALUES ('E', 'T', 'S', 'U1', 1, 'Queued', 1);
+  `)
+  const directory = storage.transaction(tx => tx.workspaces.addDirectory({
+    id: 'D', workspaceId: 'W', ownerId: 'U', deviceId: 'local', kind: 'selected',
+    canonicalPath: 'test-host-path', displayName: '资料', fingerprint: 'fp-1', trustState: 'untrusted',
+    isolationPolicy: 'parallel', revision: 1, createdAt: 1000, updatedAt: 1000,
+  }))
+  assert.equal(directory.revision, 1)
+  assert.equal(storage.transaction(tx => tx.workspaces.findDirectory('U', 'W', 'local'))?.id, 'D')
+  assert.equal(storage.transaction(tx => tx.workspaces.findDirectoryById('U', 'D'))?.canonicalPath, 'test-host-path')
+  assert.equal(storage.transaction(tx => tx.workspaces.listDirectoriesByPath('local', 'test-host-path')).length, 1)
+  const updated = storage.transaction(tx => tx.workspaces.updateDirectory('U', 'W', 'local', 1, {
+    trustState: 'trusted', isolationPolicy: 'serial', displayName: '资料库', updatedAt: 2000,
+  }))
+  assert.deepEqual([updated?.revision, updated?.trustState, updated?.isolationPolicy, updated?.displayName],
+    [2, 'trusted', 'serial', '资料库'])
+  assert.equal(storage.transaction(tx => tx.workspaces.updateDirectory('U', 'W', 'local', 1, {
+    trustState: 'untrusted', updatedAt: 3000,
+  })), undefined)
+
+  const grant = {
+    tokenHash: 'a'.repeat(64), ownerId: 'U', deviceId: 'local', canonicalPath: 'test-host-path',
+    displayName: '资料库', expiresAt: 2000, consumedAt: null, createdAt: 1000,
+  }
+  storage.transaction(tx => tx.workspaces.addGrant(grant))
+  assert.equal(storage.transaction(tx => tx.workspaces.findGrant(grant.tokenHash))?.displayName, '资料库')
+  assert.equal(storage.transaction(tx => tx.workspaces.consumeGrant(grant.tokenHash, 1500)), true)
+  assert.equal(storage.transaction(tx => tx.workspaces.consumeGrant(grant.tokenHash, 1600)), false)
+  assert.equal(storage.transaction(tx => tx.workspaces.findGrant(grant.tokenHash))?.consumedAt, 1500)
+
+  storage.transaction(tx => tx.workspaces.addTaskWorkspace({
+    taskId: 'T', workspaceDirId: 'D', mode: 'staging', workRoot: 'test-work-root', baseRef: 'base-1',
+    status: 'pending', errorCode: null, createdAt: 1000, updatedAt: 1000, cleanedAt: null,
+  }))
+  assert.equal(storage.transaction(tx => tx.workspaces.findTaskWorkspace('T'))?.status, 'pending')
+  const ready = storage.transaction(tx => tx.workspaces.updateTaskWorkspace('T', {
+    status: 'ready', mode: 'staging', updatedAt: 2000,
+  }))
+  assert.deepEqual([ready?.status, ready?.mode, ready?.updatedAt], ['ready', 'staging', 2000])
+
+  storage.transaction(tx => tx.workspaces.addChangeset({
+    id: 'CS', executionId: 'E', taskId: 'T', turnId: 'U1', status: 'pending',
+    summaryJson: JSON.stringify({ added: 1, modified: 0, deleted: 0, total: 1 }), conflictsJson: null,
+    revision: 1, appliedAt: null, createdAt: 1000, updatedAt: 1000,
+  }))
+  assert.equal(storage.transaction(tx => tx.workspaces.findChangesetByExecution('E'))?.id, 'CS')
+  assert.equal(storage.transaction(tx => tx.workspaces.findChangeset('CS'))?.status, 'pending')
+  const applied = storage.transaction(tx => tx.workspaces.updateChangeset('CS', 1, {
+    status: 'applied', appliedAt: 2000, updatedAt: 2000,
+  }))
+  assert.deepEqual([applied?.status, applied?.revision, applied?.appliedAt], ['applied', 2, 2000])
+  assert.equal(storage.transaction(tx => tx.workspaces.updateChangeset('CS', 1, { status: 'failed', updatedAt: 3000 })), undefined)
+  assert.deepEqual(db.pragma('foreign_key_check'), [])
 })

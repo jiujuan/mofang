@@ -15,7 +15,7 @@ export const taskResultSchema = z.enum([
   'pending', 'awaiting_input', 'cancelled', 'interrupted', 'timed_out', 'execution_failed', 'delivery_failed', 'delivered',
 ])
 export const runtimeOutcomeSchema = z.enum(['normal', 'failed', 'interrupted', 'unknown'])
-export const failurePhaseSchema = z.enum(['preparation', 'execution', 'delivery'])
+export const failurePhaseSchema = z.enum(['preparation', 'execution', 'delivery', 'workspace'])
 
 // One classification row per state. Adding a state to executionStates fails type checking here until it is classified.
 // Terminality is the complement of unsettled, and in-progress display is unsettled && !pendingConfirmation.

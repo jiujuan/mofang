@@ -59,6 +59,12 @@ const operationMessages = {
   ARTIFACT_COPY_FAILED: '无法将成果复制到剪贴板，请重试。',
   RETRY_NOT_ALLOWED: '当前交付状态不允许重传，或原执行尚未确认结束。',
   SOURCE_UNAVAILABLE: '原交付源文件已失效或完整性核验失败，无法重传。',
+  DIRECTORY_UNTRUSTED: '工作空间目录尚未信任，请先确认信任后再试。',
+  DIRECTORY_UNAVAILABLE: '工作空间目录当前不可用，请检查目录或重新选择。',
+  DIRECTORY_GRANT_INVALID: '目录授权凭据无效或已过期，请重新选择目录。',
+  DIRECTORY_BUSY: '该目录当前正被其他执行占用，请稍后重试。',
+  WORKSPACE_CONFLICT: '工作空间目录绑定发生冲突，请核对后重试。',
+  GIT_UNAVAILABLE: '当前环境不支持 Git 工作副本，请改用其他隔离方式。',
   INTERNAL_ERROR: '本机平台暂时无法完成请求。',
 } as const
 

@@ -1,4 +1,4 @@
-export type SlotScopeKind = 'system' | 'workspace' | 'engine'
+export type SlotScopeKind = 'system' | 'workspace' | 'engine' | 'directory'
 
 export interface SlotLimits {
   system: number

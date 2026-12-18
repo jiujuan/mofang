@@ -8,7 +8,7 @@ const startupLabels: Record<RuntimeDiagnosticEntry['startup_stage'], string> = {
   not_started: '未启动', command_queued: '命令已排队', command_sent: '命令已发送',
   command_accepted: '执行器已受理', runtime_started: '引擎已启动', unknown: '阶段未知',
 }
-const phaseLabels = { preparation: '准备', execution: '执行', delivery: '交付' } as const
+const phaseLabels = { preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区' } as const
 
 function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString() : '未知'

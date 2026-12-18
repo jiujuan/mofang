@@ -5,7 +5,7 @@ import {
 } from 'drizzle-orm/sqlite-core'
 import { requests, tasks } from './tasks.js'
 import { users } from './identity.js'
-import { inputRefs } from './workspaces.js'
+import { inputRefs, workspaceDirectories } from './workspaces.js'
 
 export const sessions = sqliteTable('sessions', {
   id: text('id').primaryKey(),
@@ -114,7 +114,7 @@ export const executions = sqliteTable('executions', {
     'Interrupting','Recovering','Unknown','NeedsAttention','Finalizing','Cancelled','Interrupted',
     'TimedOut','Failed','Succeeded')`),
   check('runtime_outcome', sql`${t.runtimeOutcome} in ('normal','failed','interrupted','unknown')`),
-  check('failure_phase', sql`${t.failurePhase} in ('preparation','execution','delivery')`),
+  check('failure_phase', sql`${t.failurePhase} in ('preparation','execution','delivery','workspace')`),
   check('failed_execution_phase', sql`${t.state} <> 'Failed' or ${t.failurePhase} is not null`),
   check('cancelled_before_start', sql`${t.state} <> 'Cancelled' or ${t.startedAt} is null`),
 ])
@@ -205,7 +205,7 @@ export const slotHolds = sqliteTable('slot_holds', {
 }, t => [
   primaryKey({ columns: [t.leaseId, t.scopeKind] }),
   uniqueIndex('occupied_slot').on(t.scopeKind, t.scopeId, t.slotNo).where(sql`${t.releasedAt} is null`),
-  check('slot_scope_kind', sql`${t.scopeKind} in ('system','workspace','engine')`),
+  check('slot_scope_kind', sql`${t.scopeKind} in ('system','workspace','engine','directory')`),
   check('slot_scope_id', sql`length(trim(${t.scopeId})) between 1 and 512`),
   check('slot_no', sql`${t.slotNo} >= 1`),
 ])
@@ -245,4 +245,49 @@ export const reviews = sqliteTable('reviews', {
   check('review_conclusion', sql`${t.conclusion} in ('unresolved','running','not_sent','stopped','timed_out','failed','normal')`),
   check('review_evidence', sql`json_valid(${t.evidenceJson})`),
   check('review_reason', sql`length(trim(${t.reason})) between 1 and 1000`),
+])
+
+// Per-task workspace copy bound to one directory record; host paths stay in local storage.
+export const taskWorkspaces = sqliteTable('task_workspaces', {
+  taskId: text('task_id').primaryKey().references(() => tasks.id),
+  workspaceDirId: text('workspace_dir_id').notNull().references(() => workspaceDirectories.id),
+  mode: text('mode'),
+  workRoot: text('work_root'),
+  baseRef: text('base_ref'),
+  status: text('status').notNull().default('pending'),
+  errorCode: text('error_code'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  cleanedAt: integer('cleaned_at'),
+}, t => [
+  index('task_workspaces_by_directory').on(t.workspaceDirId, t.status),
+  check('task_workspace_mode', sql`${t.mode} is null or ${t.mode} in ('direct','worktree','staging')`),
+  check('task_workspace_status', sql`${t.status} in ('pending','provisioning','ready','failed','cleaned')`),
+  check('task_workspace_times', sql`${t.updatedAt} >= ${t.createdAt}
+    and (${t.cleanedAt} is null or ${t.cleanedAt} >= ${t.createdAt})`),
+])
+
+// One immutable changeset per execution; task/turn/execution ownership is enforced by composite foreign keys.
+export const workspaceChangesets = sqliteTable('workspace_changesets', {
+  id: text('id').primaryKey(),
+  executionId: text('execution_id').notNull().unique(),
+  taskId: text('task_id').notNull(),
+  turnId: text('turn_id').notNull(),
+  status: text('status').notNull(),
+  summaryJson: text('summary_json').notNull(),
+  conflictsJson: text('conflicts_json'),
+  revision: integer('revision').notNull().default(1),
+  appliedAt: integer('applied_at'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  foreignKey({ columns: [t.executionId, t.taskId], foreignColumns: [executions.id, executions.taskId] }),
+  foreignKey({ columns: [t.executionId, t.turnId], foreignColumns: [executions.id, executions.turnId] }),
+  foreignKey({ columns: [t.taskId], foreignColumns: [taskWorkspaces.taskId] }),
+  foreignKey({ columns: [t.turnId, t.taskId], foreignColumns: [turns.id, turns.taskId] }),
+  index('workspace_changesets_by_task').on(t.taskId, t.createdAt),
+  check('workspace_changeset_status', sql`${t.status} in ('pending','conflicted','applying','recovery_required',
+    'applied','discarded','superseded','expired','failed')`),
+  check('workspace_changeset_content', sql`${t.revision} > 0 and json_valid(${t.summaryJson})
+    and (${t.conflictsJson} is null or json_valid(${t.conflictsJson}))`),
 ])

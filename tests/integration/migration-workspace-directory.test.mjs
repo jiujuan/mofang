@@ -1,0 +1,240 @@
+// Migration coverage for workspace directory tables, rebuilt leases/executions and legacy data preservation.
+import assert from 'node:assert/strict'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+
+const requireStorage = createRequire(resolve('packages/storage/package.json'))
+const Database = requireStorage('better-sqlite3')
+const migrations = resolve('apps/platform-host/dist/migrations')
+
+async function tempDatabase(t) {
+  const folder = await mkdtemp(join(tmpdir(), 'mofang-workspace-migration-'))
+  const cleanups = []
+  t.after(async () => {
+    for (const cleanup of cleanups.reverse()) await cleanup()
+    await rm(folder, { recursive: true, force: true })
+  })
+  return { folder, filename: join(folder, 'test.sqlite'), cleanup: callback => cleanups.push(callback) }
+}
+
+function connect(filename, cleanup) {
+  const db = new Database(filename)
+  db.pragma('foreign_keys = ON')
+  cleanup(() => db.close())
+  return db
+}
+
+async function legacyMigrations(folder, count) {
+  const target = join(folder, `migrations-${count}`)
+  await mkdir(join(target, 'meta'), { recursive: true })
+  const journal = JSON.parse(await readFile(join(migrations, 'meta', '_journal.json'), 'utf8'))
+  const entries = journal.entries.slice(0, count)
+  await writeFile(join(target, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }))
+  for (const { tag } of entries) await copyFile(join(migrations, tag + '.sql'), join(target, tag + '.sql'))
+  return target
+}
+
+const digest = 'a'.repeat(64)
+const hash = 'b'.repeat(64)
+
+function seedLegacyData(db) {
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U-1', 'owner', 'Owner', 'cred-1', 'active', 100);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W-1', 'U-1', '默认空间', 1, 100, 100);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A-1', 'U-1', 'draft', 100);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV-1', 'A-1', 1, 'Pi', '{}', '{}', 'digest-1', 'U-1', 100);
+    UPDATE agents SET status = 'active', current_version_id = 'AV-1' WHERE id = 'A-1';
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ-1', 'U-1', 'tasks.submit', 'key-1', 'hash-1', 'T-1', '{"task_id":"T-1"}', 1000);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, instructions, result,
+      diagnostic_id, revision, accepted_at, updated_at)
+      VALUES ('T-1', 'REQ-1', 'U-1', 'W-1', 'AV-1', '目标', '说明', 'delivered', 'DIAG-1', 3, 1000, 2000);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at)
+      VALUES ('S-1', 'T-1', 2, 1, 1000);
+    INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+      VALUES ('U-1', 'T-1', 'S-1', 1, 'REQ-1', 'delivered', 1000);
+    INSERT INTO executions (id, task_id, session_id, turn_id, attempt_no, state, runtime_outcome, failure_phase,
+      revision, created_at, started_at, runtime_ended_at, finished_at)
+      VALUES ('E-1', 'T-1', 'S-1', 'U-1', 1, 'Succeeded', 'normal', NULL, 4, 1000, 1100, 1500, 2000);
+    INSERT INTO leases (id, execution_id, worker_id, epoch, claimed_at, heartbeat_at, expires_at)
+      VALUES ('L-1', 'E-1', 'worker', 1, 1000, 1000, 2000);
+    INSERT INTO slot_holds (lease_id, scope_kind, scope_id, slot_no)
+      VALUES ('L-1', 'system', 'local', 1), ('L-1', 'workspace', 'W-1', 1), ('L-1', 'engine', 'pi', 1);
+  `)
+}
+
+test('a fresh database creates the workspace directory tables with strict checks and constraints', async t => {
+  const { filename, cleanup } = await tempDatabase(t)
+  openStorage(filename, migrations).close()
+  const db = connect(filename, cleanup)
+  assert.equal(db.pragma('integrity_check', { simple: true }), 'ok')
+  assert.deepEqual(db.pragma('foreign_key_check'), [])
+  const tables = db.pragma('table_list').filter(table => table.schema === 'main' &&
+    !table.name.startsWith('sqlite_') && table.name !== '__drizzle_migrations')
+  assert.equal(tables.length, 37)
+  assert.ok(tables.every(table => table.strict === 1), 'every table remains STRICT')
+  for (const name of ['workspace_directories', 'directory_grants', 'task_workspaces', 'workspace_changesets']) {
+    assert.equal(tables.some(table => table.name === name), true, name)
+  }
+  assert.equal(db.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U-1', 'owner', 'Owner', 'cred-1', 'active', 1),
+             ('U-2', 'other', 'Other', 'cred-2', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W-1', 'U-1', '空间一', 1, 1, 1), ('W-2', 'U-2', '空间二', 0, 1, 1);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A-1', 'U-1', 'draft', 1);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV-1', 'A-1', 1, 'Pi', '{}', '{}', 'digest-1', 'U-1', 1);
+    UPDATE agents SET status = 'active', current_version_id = 'AV-1' WHERE id = 'A-1';
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ-1', 'U-1', 'tasks.submit', 'key-1', 'hash-1', 'T-1', '{}', 1),
+             ('REQ-2', 'U-1', 'tasks.submit', 'key-2', 'hash-2', 'T-2', '{}', 1);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, result, diagnostic_id,
+      revision, accepted_at, updated_at)
+      VALUES ('T-1', 'REQ-1', 'U-1', 'W-1', 'AV-1', '目标', 'pending', 'DIAG-1', 1, 1, 1),
+             ('T-2', 'REQ-2', 'U-1', 'W-1', 'AV-1', '目标二', 'pending', 'DIAG-2', 1, 1, 1);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at) VALUES ('S-1', 'T-1', 1, 1, 1), ('S-2', 'T-2', 1, 1, 1);
+    INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+      VALUES ('U-1', 'T-1', 'S-1', 1, 'REQ-1', 'pending', 1), ('U-2', 'T-2', 'S-2', 1, 'REQ-2', 'pending', 1);
+    INSERT INTO executions (id, task_id, session_id, turn_id, attempt_no, state, failure_phase, created_at)
+      VALUES ('E-1', 'T-1', 'S-1', 'U-1', 1, 'Failed', 'workspace', 1), ('E-2', 'T-2', 'S-2', 'U-2', 1, 'Queued', NULL, 1);
+  `)
+  // Workspace directory checks and cross-owner foreign key.
+  const addDirectory = db.prepare(`INSERT INTO workspace_directories
+    (id, workspace_id, owner_id, device_id, kind, canonical_path, display_name, fingerprint, trust_state,
+      isolation_policy, revision, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1)`)
+  addDirectory.run('D-1', 'W-1', 'U-1', 'local', 'default', 'test-path-a', '目录一', 'fp-1', 'trusted', 'parallel')
+  addDirectory.run('D-2', 'W-2', 'U-2', 'local', 'selected', 'test-path-b', '目录二', 'fp-2', 'untrusted', 'serial')
+  assert.throws(() => addDirectory.run('D-bad-owner', 'W-1', 'U-2', 'other-device', 'default', 'p', 'n', 'f', 'trusted', 'parallel'),
+    { code: 'SQLITE_CONSTRAINT_FOREIGNKEY' })
+  assert.throws(() => addDirectory.run('D-dup-device', 'W-1', 'U-1', 'local', 'default', 'p', 'n', 'f', 'trusted', 'parallel'),
+    { code: 'SQLITE_CONSTRAINT_UNIQUE' })
+  assert.throws(() => addDirectory.run('D-bad-kind', 'W-1', 'U-1', 'other', 'managed', 'p', 'n', 'f', 'trusted', 'parallel'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addDirectory.run('D-bad-trust', 'W-1', 'U-1', 'other', 'default', 'p', 'n', 'f', 'revoked', 'parallel'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addDirectory.run('D-bad-policy', 'W-1', 'U-1', 'other', 'default', 'p', 'n', 'f', 'trusted', 'shared'),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+
+  // Directory grants store only token digests and expire after creation.
+  const addGrant = db.prepare(`INSERT INTO directory_grants
+    (token_hash, owner_id, device_id, canonical_path, display_name, expires_at, consumed_at, created_at)
+    VALUES (?, 'U-1', 'local', 'test-path-a', '目录一', 100, ?, 1)`)
+  addGrant.run(digest, null)
+  assert.throws(() => addGrant.run('short', null), { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addGrant.run(hash, 0), { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => db.prepare(`INSERT INTO directory_grants
+    (token_hash, owner_id, device_id, canonical_path, display_name, expires_at, created_at)
+    VALUES (?, 'missing', 'local', 'p', 'n', 100, 1)`).run('c'.repeat(64)),
+  { code: 'SQLITE_CONSTRAINT_FOREIGNKEY' })
+
+  // Task workspaces bind a task to a directory record.
+  const addTaskWorkspace = db.prepare(`INSERT INTO task_workspaces
+    (task_id, workspace_dir_id, mode, work_root, base_ref, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 1, 1)`)
+  addTaskWorkspace.run('T-1', 'D-1', 'staging', 'test-work-root', 'base-1', 'ready')
+  addTaskWorkspace.run('T-2', 'D-1', 'staging', 'test-work-root-2', 'base-2', 'ready')
+  assert.throws(() => addTaskWorkspace.run('missing-task', 'D-1', 'staging', 'p', 'b', 'ready'),
+    { code: 'SQLITE_CONSTRAINT_FOREIGNKEY' })
+  assert.throws(() => addTaskWorkspace.run('T-1', 'missing-dir', 'staging', 'p', 'b', 'ready'),
+    { code: 'SQLITE_CONSTRAINT_PRIMARYKEY' })
+  assert.throws(() => db.prepare(`INSERT INTO task_workspaces
+    (task_id, workspace_dir_id, mode, status, created_at, updated_at) VALUES ('missing-task', 'D-1', 'copy', 'ready', 1, 1)`).run(),
+  { code: 'SQLITE_CONSTRAINT_CHECK' })
+
+  // Changesets require matching execution/task/turn ownership and one row per execution.
+  const addChangeset = db.prepare(`INSERT INTO workspace_changesets
+    (id, execution_id, task_id, turn_id, status, summary_json, conflicts_json, revision, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 1)`)
+  const summary = JSON.stringify({ added: 1, modified: 0, deleted: 0, total: 1 })
+  addChangeset.run('CS-1', 'E-1', 'T-1', 'U-1', 'pending', summary, null)
+  assert.throws(() => addChangeset.run('CS-dup', 'E-1', 'T-1', 'U-1', 'pending', summary, null),
+    { code: 'SQLITE_CONSTRAINT_UNIQUE' })
+  assert.throws(() => addChangeset.run('CS-bad-task', 'E-2', 'T-1', 'U-2', 'pending', summary, null),
+    { code: 'SQLITE_CONSTRAINT_FOREIGNKEY' })
+  assert.throws(() => addChangeset.run('CS-bad-turn', 'E-2', 'T-2', 'U-1', 'pending', summary, null),
+    { code: 'SQLITE_CONSTRAINT_FOREIGNKEY' })
+  assert.throws(() => addChangeset.run('CS-bad-status', 'E-2', 'T-2', 'U-2', 'unknown', summary, null),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.throws(() => addChangeset.run('CS-bad-json', 'E-2', 'T-2', 'U-2', 'pending', 'not-json', null),
+    { code: 'SQLITE_CONSTRAINT_CHECK' })
+
+  // Lease slots now include the physical-directory scope.
+  db.exec(`INSERT INTO leases (id, execution_id, worker_id, epoch, claimed_at, heartbeat_at, expires_at)
+    VALUES ('L-1', 'E-1', 'worker', 1, 1, 1, 100), ('L-2', 'E-2', 'worker', 1, 1, 1, 100)`)
+  const addHold = db.prepare('INSERT INTO slot_holds (lease_id, scope_kind, scope_id, slot_no) VALUES (?, ?, ?, ?)')
+  addHold.run('L-1', 'directory', 'D-1', 1)
+  assert.throws(() => addHold.run('L-2', 'directory', 'D-1', 1), { code: 'SQLITE_CONSTRAINT_UNIQUE' })
+  addHold.run('L-2', 'directory', 'D-2', 1)
+  assert.throws(() => addHold.run('L-2', 'cluster', 'local', 1), { code: 'SQLITE_CONSTRAINT_CHECK' })
+  assert.deepEqual(db.pragma('foreign_key_check'), [])
+})
+
+test('upgrades a 0013 database in place, preserving leases, executions and historical task data', async t => {
+  const { folder, filename, cleanup } = await tempDatabase(t)
+  const legacy = await legacyMigrations(folder, 14)
+  openStorage(filename, legacy).close()
+  const legacyDb = connect(filename, cleanup)
+  assert.equal(legacyDb.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 14)
+  seedLegacyData(legacyDb)
+  const before = {
+    execution: legacyDb.prepare("SELECT * FROM executions WHERE id = 'E-1'").get(),
+    holds: legacyDb.prepare("SELECT * FROM slot_holds WHERE lease_id = 'L-1' ORDER BY scope_kind").all(),
+    task: legacyDb.prepare("SELECT * FROM tasks WHERE id = 'T-1'").get(),
+    request: legacyDb.prepare("SELECT * FROM requests WHERE id = 'REQ-1'").get(),
+  }
+  legacyDb.close()
+
+  openStorage(filename, migrations).close()
+  // Reopening an upgraded database is a no-op and must stay healthy.
+  openStorage(filename, migrations).close()
+
+  const upgraded = connect(filename, cleanup)
+  assert.equal(upgraded.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+  assert.equal(upgraded.pragma('integrity_check', { simple: true }), 'ok')
+  assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
+  const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' &&
+    !table.name.startsWith('sqlite_') && table.name !== '__drizzle_migrations')
+  assert.equal(tables.length, 37)
+  assert.ok(tables.every(table => table.strict === 1), 'rebuilt and new tables stay STRICT')
+
+  assert.deepEqual(upgraded.prepare("SELECT * FROM executions WHERE id = 'E-1'").get(), before.execution)
+  assert.deepEqual(upgraded.prepare("SELECT * FROM slot_holds WHERE lease_id = 'L-1' ORDER BY scope_kind").all(), before.holds)
+  assert.deepEqual(upgraded.prepare("SELECT * FROM tasks WHERE id = 'T-1'").get(), before.task)
+  assert.deepEqual(upgraded.prepare("SELECT * FROM requests WHERE id = 'REQ-1'").get(), before.request)
+  const indexes = new Set(upgraded.prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+    .all().map(row => row.name))
+  for (const name of [
+    'occupied_slot', 'one_live_lease', 'stale_leases', 'execution_queue', 'one_active_attempt',
+    'executions_id_task_id_unique', 'executions_id_turn_id_unique', 'executions_id_session_id_unique',
+    'workspace_directories_workspace_id_device_id_unique', 'workspace_changesets_execution_id_unique',
+  ]) assert.equal(indexes.has(name), true, name)
+
+  // Old slot rows remain valid and the new directory scope plus workspace failure phase work after upgrade.
+  const addHold = upgraded.prepare('INSERT INTO slot_holds (lease_id, scope_kind, scope_id, slot_no) VALUES (?, ?, ?, ?)')
+  addHold.run('L-1', 'directory', 'D-1', 1)
+  upgraded.exec(`UPDATE executions SET state = 'Failed', failure_phase = 'workspace' WHERE id = 'E-1'`)
+  assert.equal(upgraded.prepare("SELECT failure_phase FROM executions WHERE id = 'E-1'").get().failure_phase, 'workspace')
+  assert.equal(upgraded.prepare("SELECT count(*) AS n FROM workspace_directories").get().n, 0)
+  upgraded.close()
+
+  // Repository reads still return historical workspace data without creating any directory binding.
+  const storage = openStorage(filename, migrations)
+  const read = storage.transaction(tx => {
+    const workspace = tx.workspaces.findOwned('U-1', 'W-1')
+    const directory = tx.workspaces.findDirectory('U-1', 'W-1', 'local')
+    return { workspaceId: workspace?.id, name: workspace?.name, revision: workspace?.revision, directory }
+  })
+  assert.deepEqual(read, { workspaceId: 'W-1', name: '默认空间', revision: 1, directory: undefined })
+  storage.close()
+})

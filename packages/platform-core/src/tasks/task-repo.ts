@@ -227,7 +227,7 @@ export type TaskTransition = { eventId: string; now: number } & (
   { state: 'Interrupted' | 'TimedOut' } |
   { state: 'Finalizing'; evidence: Omit<Extract<RuntimeEvidence, { outcome: 'normal' }>, 'candidate_text'> } |
   { state: 'Succeeded'; item: TaskReceipt['delivery_items'][number]; artifactId: string } |
-  { state: 'Failed'; errorCode: string; phase?: 'preparation' | 'execution' | 'delivery' }
+  { state: 'Failed'; errorCode: string; phase?: 'preparation' | 'execution' | 'delivery' | 'workspace' }
 )
 
 export type ContentEventType = 'assistant.thinking' | 'assistant.answer' |

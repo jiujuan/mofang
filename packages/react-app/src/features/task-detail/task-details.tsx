@@ -118,7 +118,7 @@ export function ExecutionSummary({ task, failureCode, children }: {
           {task.queue_wait && <p className="text-muted-foreground">
             {task.queue_wait.reason === 'rate_limited' ? '模型请求受限' : '模型额度用尽'}，预计恢复于 {new Date(task.queue_wait.cooldown_until).toLocaleString()}。
           </p>}
-          {task.failure_phase && <p className="text-muted-foreground">失败阶段 {{ preparation: '准备', execution: '执行', delivery: '交付' }[task.failure_phase]}</p>}
+          {task.failure_phase && <p className="text-muted-foreground">失败阶段 {{ preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区' }[task.failure_phase]}</p>}
           {task.review_summary && <p className="text-muted-foreground">
             {task.review_summary === 'request_failed' ? '模型请求失败，具体原因未确认。请刷新模型目录后核对。' : task.review_summary}
           </p>}
