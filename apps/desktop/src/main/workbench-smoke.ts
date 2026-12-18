@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { commandMetadataSchema, operationFailure, type Operation } from '@mofang/contracts/public'
+import { screen } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { startServices } from './processes.js'
 
@@ -138,7 +139,16 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   const dimensions = await evaluate<{ width: number, height: number, sidebar: number, context: number, canvas: number }>(`({
     width: innerWidth, height: innerHeight, ...${paneWidths}
   })`)
-  assert.equal(Math.abs(dimensions.width - 1152) <= 4 && Math.abs(dimensions.height - 760) <= 4, true, JSON.stringify(dimensions))
+  // 设计尺寸是 1152×760 的内容区，窗口外框按宽 16、高 40 预留。
+  const { workAreaSize } = screen.getPrimaryDisplay()
+  const designFits = workAreaSize.width >= 1168 && workAreaSize.height >= 800
+  if (designFits) {
+    assert.equal(Math.abs(dimensions.width - 1152) <= 4 && Math.abs(dimensions.height - 760) <= 4, true, JSON.stringify(dimensions))
+  } else {
+    // 屏幕放不下时系统会把窗口限制在屏幕内（1024×768 的构建机上只有 1008×681），设计尺寸无从核对。
+    // 之后的断言都相对实际宽度，三栏仍须按默认布局排布。
+    console.log(`Mofang workbench default window limited to ${dimensions.width}x${dimensions.height} by a ${workAreaSize.width}x${workAreaSize.height} work area`)
+  }
   // CSS grid tracks: 58px rail, 220px sidebar, 8px grips and 292px context; no pane borders at this width.
   assert.deepEqual([dimensions.sidebar, dimensions.context, dimensions.canvas], [220, 292, dimensions.width - 586])
   const pinned = `(() => {
@@ -178,6 +188,18 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   await capture(window, 'default')
 
   // 分隔条：hover 高亮、拖动改宽、上下限钳制、键盘调整、双击复位与持久化。
+  // 把手用 aria 值公开前端算出的上下限：主画布保留最小宽度后，小屏幕上的上限会低于设计值 360 和 480。
+  const gripRange = (selector: string) => evaluate<{ now: number, min: number, max: number }>(`(() => {
+    const grip = document.querySelector(${JSON.stringify(selector)})
+    return {
+      now: Number(grip.getAttribute('aria-valuenow')), min: Number(grip.getAttribute('aria-valuemin')),
+      max: Number(grip.getAttribute('aria-valuemax')),
+    }
+  })()`)
+  const sidebarWidth = `${paneWidths}.sidebar`
+  const sidebarRange = await gripRange(sidebarGrip)
+  assert.deepEqual([sidebarRange.now, sidebarRange.min], [220, 160], `sidebar grip range: ${JSON.stringify(sidebarRange)}`)
+  if (designFits) assert.equal(sidebarRange.max, 360, `sidebar grip max at the design window size: ${JSON.stringify(sidebarRange)}`)
   const lineColor = async (selector: string) => evaluate<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}), '::before').backgroundColor`)
   const resting = await lineColor(sidebarGrip)
   const center = await evaluate<{ x: number, y: number }>(`(() => {
@@ -188,7 +210,7 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   assert.notEqual(await lineColor(sidebarGrip), resting, 'grip highlights on hover')
 
   await drag(sidebarGrip, 60)
-  await waitFor("document.querySelector('aside.workbench-sidebar').clientWidth > 250", 'sidebar widened by drag')
+  await waitFor(`Math.abs(${sidebarWidth} - ${Math.min(220 + 60, sidebarRange.max)}) <= 1`, 'sidebar widened by drag')
   const dragged = await evaluate<{ sidebar: number, context: number, canvas: number, stored: string }>(`({
     ...${paneWidths}, stored: localStorage.getItem('mofang:panel-widths')
   })`)
@@ -197,13 +219,13 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   assert.deepEqual(JSON.parse(dragged.stored ?? '{}').sidebar, dragged.sidebar, 'width persisted to localStorage')
 
   await drag(sidebarGrip, 1000)
-  await waitFor("document.querySelector('aside.workbench-sidebar').clientWidth === 360", 'sidebar clamped to max')
+  await waitFor(`${sidebarWidth} === ${sidebarRange.max}`, 'sidebar clamped to max')
   await drag(sidebarGrip, -1000)
-  await waitFor("document.querySelector('aside.workbench-sidebar').clientWidth === 160", 'sidebar clamped to min')
+  await waitFor(`${sidebarWidth} === 160`, 'sidebar clamped to min')
 
   await click(sidebarGrip)
   await key('End', 35)
-  assert.equal((await evaluate<{ sidebar: number }>(paneWidths)).sidebar, 360, 'End moves grip to max')
+  assert.equal((await evaluate<{ sidebar: number }>(paneWidths)).sidebar, sidebarRange.max, 'End moves grip to max')
   await key('Home', 36)
   assert.equal((await evaluate<{ sidebar: number }>(paneWidths)).sidebar, 160, 'Home moves grip to min')
   await key('ArrowRight', 39)
@@ -233,8 +255,10 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(railWorkspace)})?.getAttribute('aria-expanded') ?? 'expanded'`), 'expanded', 'rail entry absent when expanded')
   assert.equal(await evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(collapseButton)})`), true, 'focus returns to collapse button on expand')
 
+  const contextRange = await gripRange(contextGrip)
+  assert.equal(contextRange.now, 292, `context grip range: ${JSON.stringify(contextRange)}`)
   await drag(contextGrip, -50)
-  await waitFor("document.querySelector('aside.workbench-context').clientWidth > 320", 'context widened by left drag')
+  await waitFor(`Math.abs(${paneWidths}.context - ${Math.min(292 + 50, contextRange.max)}) <= 1`, 'context widened by left drag')
   await evaluate(`document.querySelector(${JSON.stringify(contextGrip)}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await waitFor("document.querySelector('aside.workbench-context').clientWidth === 292", 'context reset')
 

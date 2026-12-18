@@ -67,5 +67,6 @@ jobs:
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
       # 构建机上没有 Pi，任务工作台那一段冒烟会自行跳过并输出提示，其余流程照常验证。
+      # 构建机的屏幕只有 1024×768，窗口会被系统限制在屏幕内：布局冒烟会输出 default window limited to，并按可用区域核对。
       - name: 桌面端到端冒烟
         run: pnpm test:e2e:desktop

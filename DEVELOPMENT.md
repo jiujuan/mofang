@@ -47,7 +47,7 @@ pnpm --filter @mofang/desktop exec node smoke.mjs ./out/Mofang-win32-x64/Mofang.
 | 作业 | 内容 |
 |---|---|
 | 检查与测试 | `pnpm install --frozen-lockfile` 之后依次执行 `pnpm engines:check`、`pnpm lint`、`pnpm check:boundaries`、`pnpm typecheck` 和 `pnpm test` |
-| 桌面端到端 | 上一个作业通过后执行 `pnpm test:e2e:desktop`；构建机上没有 Pi，任务工作台一段的冒烟自行跳过并输出提示 |
+| 桌面端到端 | 上一个作业通过后执行 `pnpm test:e2e:desktop`；构建机上没有 Pi，任务工作台一段的冒烟自行跳过并输出提示；屏幕只有 1024×768，窗口被限制在屏幕内时布局冒烟输出 `default window limited to`，并按显示器可用区域核对 |
 
 `engines:check` 单独排在最前面，因为 `typecheck` 与 `test` 开头都会重新生成引擎配置，过期的生成文件要先暴露为失败。Node 与 pnpm 的版本分别取自 `.node-version` 和 `package.json` 的 `packageManager`。仓库用 [`.gitattributes`](.gitattributes) 固定按 LF 检出，避免构建机把生成文件转成 CRLF 后让这项检查失败。
 
