@@ -230,13 +230,18 @@ export type TaskTransition = { eventId: string; now: number } & (
   { state: 'Failed'; errorCode: string; phase?: 'preparation' | 'execution' | 'delivery' }
 )
 
+export type ContentEventType = 'assistant.thinking' | 'assistant.answer' |
+  'tool.requested' | 'tool.decided' | 'tool.started' | 'tool.finished' | 'tool.failed'
+
 export interface ContentEvent {
   id: string
-  type: 'assistant.thinking' | 'assistant.answer'
+  type: ContentEventType
   payloadJson: string
   sourceKey: string
   occurredAt: number
   now: number
+  // Host-decided tool events are platform-sourced; adapter/worker progress defaults to 'adapter'.
+  source?: 'adapter' | 'platform'
 }
 
 export type ExecutionEvidenceKind = 'command' | 'receipt' | 'event' | 'lease' | 'review'
@@ -301,6 +306,8 @@ export interface TasksRepo extends EventRepo {
   eventSequence(sessionId: string, eventId: string): number | undefined
   events(task: TaskRecord, after: number, limit: number): Extract<SessionFrame, { kind: 'event' }>[]
   appendContent(row: TaskRecord, event: ContentEvent): boolean
+  // Raw fixed policy snapshot content for an execution; old snapshots may omit tool_policy.
+  policyContent(executionId: string): string | undefined
   interrupt(executionId: string): ExecutionCommandRecord | undefined
   markCommand(id: string, phase: string, previous: string, sent?: { generation: string; now: number }): void
   recordReceipt(receipt: ExecutionReceipt): boolean

@@ -1,11 +1,12 @@
 import { z } from 'zod/v4'
-import { eventSequenceSchema, idSchema, revisionSchema, textSchema, timestampSchema } from '../shared/fields.js'
+import { eventSequenceSchema, idSchema, revisionSchema, sha256Schema, textSchema, timestampSchema } from '../shared/fields.js'
 import { deliverySummarySchema } from './deliveries.js'
 import { apiErrorSchema } from './errors.js'
 import { executionStateSchema, failurePhaseSchema, runtimeOutcomeSchema, taskResultSchema } from './executions.js'
 import type { Operation } from './operation.js'
 import { pageLimitSchema } from './pagination.js'
 import { eventCursorSchema, taskViewSchema } from './tasks.js'
+import { toolPolicyDecisions, toolPolicyReasonCodes } from './tools.js'
 
 const eventBaseSchema = z.object({
   event_id: idSchema,
@@ -59,6 +60,48 @@ export const sessionEventSchema = z.discriminatedUnion('event_type', [
   eventBaseSchema.extend({
     event_type: z.literal('assistant.answer'),
     payload: z.object({ delta: z.string().min(1).max(4096) }),
+  }),
+  // Controlled tool lifecycle: host records requests/decisions, worker reports execution summaries.
+  // Payloads carry only the tool id, argument hash, redacted summary, decision, duration and bounded result/error text.
+  eventBaseSchema.extend({
+    event_type: z.literal('tool.requested'),
+    payload: z.object({
+      tool_name: z.string().trim().min(1).max(128),
+      arguments_hash: sha256Schema,
+      argument_summary: z.string().max(1024),
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('tool.decided'),
+    payload: z.object({
+      tool_name: z.string().trim().min(1).max(128),
+      arguments_hash: sha256Schema,
+      decision: z.enum(toolPolicyDecisions),
+      reason_code: z.enum(toolPolicyReasonCodes),
+      argument_summary: z.string().max(1024),
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('tool.started'),
+    payload: z.object({ tool_name: z.string().trim().min(1).max(128), request_id: idSchema }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('tool.finished'),
+    payload: z.object({
+      tool_name: z.string().trim().min(1).max(128),
+      request_id: idSchema,
+      duration_ms: z.int().min(0).max(86_400_000).optional(),
+      result_summary: z.string().max(512),
+    }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('tool.failed'),
+    payload: z.object({
+      tool_name: z.string().trim().min(1).max(128),
+      request_id: idSchema,
+      duration_ms: z.int().min(0).max(86_400_000).optional(),
+      error_summary: z.string().max(512),
+    }),
   }),
 ])
 

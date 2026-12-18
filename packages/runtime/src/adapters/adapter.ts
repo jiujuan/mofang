@@ -12,6 +12,25 @@ export interface ExecutionResult {
   ownedExit: boolean
 }
 
+export interface ToolRequestInput {
+  tool_name: string
+  args: Record<string, unknown>
+  /** Relative symlink prefixes inside the execution root that touch the requested path. */
+  symlinks?: readonly string[] | undefined
+}
+
+export interface ToolRequestResult {
+  request_id: string
+  decision: 'allow' | 'deny'
+  reason_code?: string | undefined
+}
+
+export interface ToolLifecycleEvent {
+  status: 'started' | 'finished' | 'failed'
+  detail?: string | undefined
+  duration_ms?: number | undefined
+}
+
 export interface ExecutionHooks {
   onPhase(state: ExecutionPhase): void
   onProgress?: (channel: ProgressChannel, delta: string) => void
@@ -24,6 +43,13 @@ export interface ExecutionHooks {
    * it in `runtime_session_bindings` as provenance. It never replaces platform task/session ids.
    */
   onNativeSession?: (nativeSessionId: string) => void
+  /**
+   * Asks the Host to decide a tool request. Resolves only on a final allow/deny; a pending
+   * approval keeps waiting until the Host/Worker timeout or cancellation resolves it as deny.
+   */
+  requestTool?: (input: ToolRequestInput) => Promise<ToolRequestResult>
+  /** Reports an allowed tool's lifecycle event to the Host for idempotent timeline persistence. */
+  reportToolEvent?: (result: ToolRequestResult, event: ToolLifecycleEvent) => void
 }
 
 export interface RuntimeExecution {

@@ -1,7 +1,11 @@
 import { z } from 'zod/v4'
-import { gatewayRouteSchema, revisionSchema, stableIdSchema, textSchema, timestampSchema } from '../shared/fields.js'
+import {
+  gatewayRouteSchema, revisionSchema, sha256Schema, stableIdSchema, textSchema, timestampSchema,
+} from '../shared/fields.js'
+import { toolPolicyReasonCodes } from '../public/tools.js'
 import { runtimeKindSchema, runtimeProbeInfoFields } from './runtime.js'
 import { turnContextViewSchema } from './task-snapshots.js'
+import { toolPolicySnapshotSchema } from './tools.js'
 
 const correlation = {
   version: z.literal(1),
@@ -18,6 +22,8 @@ const startPlanSchema = z.strictObject({
   goal: z.string().trim().min(1).max(8000),
   instructions: z.string().optional(),
   context: turnContextViewSchema.optional(),
+  // Fixed policy snapshot captured at task acceptance/continuation; missing on old snapshots means "no tools".
+  tool_policy: toolPolicySnapshotSchema.optional(),
 })
 
 export const workerCommandSchema = z.discriminatedUnion('command', [
@@ -30,6 +36,11 @@ export const workerCommandSchema = z.discriminatedUnion('command', [
   z.strictObject({
     ...executionRef, kind: z.literal('worker.command'), command: z.literal('inspect'),
     previous_generation: z.uuid().optional(),
+  }),
+  z.strictObject({
+    ...executionRef, kind: z.literal('worker.command'), command: z.literal('tool_decision'),
+    request_id: z.uuid(), decision: z.enum(['allow', 'deny', 'pending_approval']),
+    reason_code: z.enum(toolPolicyReasonCodes),
   }),
   z.strictObject({ ...correlation, kind: z.literal('worker.command'), command: z.literal('close') }),
 ])
@@ -162,9 +173,40 @@ export const workerReportSchema = z.strictObject({
   native_session_id: z.string().trim().min(1).max(512).optional(),
 })
 
+// Worker -> Host tool request: arguments stay in-process and are re-validated by the host policy engine;
+// only the hash and redacted summary may reach persisted events.
+const toolMessageRef = { ...executionRef, kind: z.literal('worker.tool_request') }
+export const workerToolRequestSchema = z.strictObject({
+  ...toolMessageRef,
+  request_id: z.uuid(),
+  tool_name: z.string().trim().min(1).max(128),
+  arguments: z.record(z.string(), z.unknown()).refine(value => {
+    try { return JSON.stringify(value).length <= 64 * 1024 } catch { return false }
+  }, 'tool_arguments_too_large'),
+  arguments_hash: sha256Schema,
+  argument_summary: z.string().max(1024),
+  allowed_roots: z.array(z.string().trim().min(1).max(64)).min(1).max(8),
+  symlinks: z.array(z.string().min(1).max(4096)).max(64),
+  occurred_at: timestampSchema,
+})
+
+// Worker -> Host tool lifecycle summary for an allowed request (idempotent by request_id + status on the host).
+export const workerToolEventSchema = z.strictObject({
+  kind: z.literal('worker.tool_event'),
+  ...executionRef,
+  request_id: z.uuid(),
+  status: z.enum(['started', 'finished', 'failed']),
+  occurred_at: timestampSchema,
+  duration_ms: z.int().min(0).max(86_400_000).optional(),
+  detail: z.string().max(512).optional(),
+})
+
 export type WorkerCommand = z.output<typeof workerCommandSchema>
 export type WorkerResponse = z.output<typeof workerResponseSchema>
 export type WorkerReport = z.output<typeof workerReportSchema>
+export type WorkerToolRequest = z.output<typeof workerToolRequestSchema>
+export type WorkerToolEvent = z.output<typeof workerToolEventSchema>
+export type WorkerMessage = WorkerReport | WorkerToolRequest | WorkerToolEvent
 export type RuntimeProbeContract = z.output<typeof runtimeProbeSchema>
 export type WorkerProgress = z.output<typeof workerProgressSchema>
 export type RuntimeEvidence = z.output<typeof runtimeEvidenceSchema>

@@ -427,19 +427,29 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
     },
     appendContent(row, event) {
       const db = database()
-      const sequence = row.session.lastSequence + 1
+      // One transaction may append several events (e.g. tool requested + decided), so read the
+      // current session cursor instead of trusting the row snapshot loaded earlier.
+      const current = db.select({ lastSequence: sessions.lastSequence }).from(sessions)
+        .where(eq(sessions.id, row.session.id)).get()
+      if (!current) return false
+      const sequence = current.lastSequence + 1
       const inserted = db.insert(events).values({
         id: event.id, sessionId: row.session.id, executionId: row.execution.id, turnId: row.execution.turnId,
         attemptNo: row.execution.attemptNo, sequence, taskRevision: row.task.revision, eventVersion: 1,
-        eventType: event.type, source: 'adapter',
+        eventType: event.type, source: event.source ?? 'adapter',
         sourceKey: event.sourceKey, payloadJson: event.payloadJson, occurredAt: event.occurredAt, receivedAt: event.now,
       }).onConflictDoNothing({ target: [events.sessionId, events.source, events.sourceKey] }).run()
       if (inserted.changes !== 1) return false
       const cursor = db.update(sessions).set({ lastSequence: sequence })
-        .where(and(eq(sessions.id, row.session.id), eq(sessions.lastSequence, row.session.lastSequence))).run()
+        .where(and(eq(sessions.id, row.session.id), eq(sessions.lastSequence, current.lastSequence))).run()
       if (cursor.changes !== 1) throw new Error('Stale session sequence')
       markSessionEvent?.(row.session.id)
       return true
+    },
+    policyContent(executionId) {
+      return database().select({ contentJson: snapshots.contentJson }).from(snapshots)
+        .where(and(eq(snapshots.executionId, executionId), eq(snapshots.kind, 'policy'), eq(snapshots.sequence, 1)))
+        .get()?.contentJson
     },
     interrupt(executionId) {
       return database().select().from(commands).where(and(eq(commands.executionId, executionId), eq(commands.kind, 'interrupt'))).get()

@@ -2,6 +2,7 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
+import { setTimeout } from 'node:timers'
 
 const cwd = process.cwd()
 const parent = dirname(cwd)
@@ -77,8 +78,28 @@ lines.on('line', line => {
     if (scenario === 'truncated') finish('length')
     if (scenario === 'error') finish('error', 'opaque error body 429')
     if (scenario === 'tool') {
-      send({ type: 'tool_execution_start' })
-      finish()
+      send({ type: 'tool_execution_start', toolCallId: 'tc-1', toolName: 'fs.read', args: { path: 'out/note.md' } })
+      setTimeout(() => {
+        send({ type: 'tool_execution_end', toolCallId: 'tc-1', isError: false })
+        finish()
+      }, 10)
+      return
+    }
+    if (scenario === 'tool_fail') {
+      send({ type: 'tool_execution_start', toolCallId: 'tc-1', toolName: 'fs.read', args: { path: 'out/note.md' } })
+      setTimeout(() => {
+        send({ type: 'tool_execution_end', toolCallId: 'tc-1', isError: true })
+        finish()
+      }, 10)
+      return
+    }
+    if (scenario === 'tool_denied') {
+      send({ type: 'tool_execution_start', toolCallId: 'tc-1', toolName: 'shell.exec', args: { command: 'curl', args: [] } })
+      setTimeout(() => {
+        send({ type: 'tool_execution_end', toolCallId: 'tc-1', isError: false })
+        finish()
+      }, 10)
+      return
     }
     if (scenario === 'queued' || scenario === 'queued_only') finish()
     if (scenario === 'end_only') send({ type: 'agent_end' })

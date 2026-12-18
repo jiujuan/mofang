@@ -285,6 +285,9 @@ export function connectCodex(child, onEvent) {
     respondError(id, code, message) {
       write({ jsonrpc: '2.0', id, error: { code, message } })
     },
+    respond(id, result) {
+      write({ jsonrpc: '2.0', id, result })
+    },
     async close(graceMs) {
       if (exit) return true
       stdin.end()

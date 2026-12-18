@@ -3,8 +3,10 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { hostMessage, hostSessionEvent, localProofRequest, workerHello, workerProgressSchema, workerReportSchema } from '../../packages/contracts/dist/internal/index.js'
+import * as internal from '../../packages/contracts/dist/internal/index.js'
 import { getStatusOperation, operationResponseSchema } from '../../packages/contracts/dist/public/index.js'
 import { createWorkerHello } from '../../packages/runtime/dist/runner/index.js'
+import v1 from '../fixtures/contracts/v1.json' with { type: 'json' }
 
 test('a Worker must present a valid startup generation and protocol version', () => {
   const generation = randomUUID()
@@ -76,5 +78,48 @@ test('Host session hints are strict, content-free and versioned', () => {
   assert.deepEqual(hostSessionEvent.parse(hint), hint)
   for (const patch of [{ version: 2 }, { kind: 'host.other' }, { session_id: '' }, { session_id: 'bad id' }, { delta: '正文' }]) {
     assert.equal(hostSessionEvent.safeParse({ ...hint, ...patch }).success, false)
+  }
+})
+
+test('Worker tool requests, decisions and lifecycle events are strict internal messages', () => {
+  const request = v1.workerToolRequest
+  const event = v1.workerToolEvent
+  const decision = v1.workerToolDecision
+  assert.deepEqual(internal.workerToolRequestSchema.parse(request), request)
+  assert.deepEqual(internal.workerToolEventSchema.parse(event), event)
+  assert.deepEqual(internal.parseWorkerCommand(decision, decision.generation), decision)
+  assert.equal(internal.parseWorkerCommand({ ...decision, generation: randomUUID() }, decision.generation), null)
+  for (const patch of [
+    { arguments_hash: 'short' }, { tool_name: '' }, { allowed_roots: [] }, { symlinks: [''] },
+    { allowed_roots: Array.from({ length: 9 }, () => '.') },
+    { arguments: { path: 'x'.repeat(40_000), extra: 'y'.repeat(40_000) } }, { raw_stderr: 'secret' }, { version: 2 },
+  ]) {
+    assert.equal(internal.workerToolRequestSchema.safeParse({ ...request, ...patch }).success, false,
+      JSON.stringify(patch).slice(0, 80))
+  }
+  for (const patch of [
+    { status: 'running' }, { duration_ms: -1 }, { detail: 'x'.repeat(513) }, { arguments: { path: 'a' } },
+    { request_id: 'not-a-uuid' },
+  ]) {
+    assert.equal(internal.workerToolEventSchema.safeParse({ ...event, ...patch }).success, false)
+  }
+  const pending = { ...decision, decision: 'pending_approval', reason_code: 'approval_required' }
+  assert.deepEqual(internal.workerCommandSchema.parse(pending), pending)
+  for (const patch of [{ decision: 'ask' }, { request_id: 'not-a-uuid' }, { reason_code: 'unknown_reason' }]) {
+    assert.equal(internal.workerCommandSchema.safeParse({ ...decision, ...patch }).success, false)
+  }
+})
+
+test('start plans may carry a fixed tool policy and reject malformed snapshots', () => {
+  const start = v1.workerStartWithToolPolicy
+  assert.deepEqual(internal.workerCommandSchema.parse(start), start)
+  assert.deepEqual(start.plan.tool_policy, v1.toolPolicySnapshot)
+  for (const patch of [
+    { schema_version: 2 }, { approval_mode: 'optional' }, { allowed_tools: ['fs.read', 'fs.read'] },
+    { allowed_tools: ['fs.write'] }, { tools: [{ ...start.plan.tool_policy.tools[0], status: 'disabled' }] },
+    { extra: true },
+  ]) {
+    const candidate = { ...start, plan: { ...start.plan, tool_policy: { ...start.plan.tool_policy, ...patch } } }
+    assert.equal(internal.workerCommandSchema.safeParse(candidate).success, false, JSON.stringify(patch))
   }
 })

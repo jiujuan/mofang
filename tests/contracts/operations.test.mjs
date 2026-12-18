@@ -232,6 +232,9 @@ test('tools.list maps the read-only catalog query and policy decision vocabulary
     ['deny', 'credential_field_forbidden'],
     ['deny', 'command_not_allowed'],
     ['deny', 'approval_unavailable'],
+    ['deny', 'approval_timed_out'],
+    ['deny', 'execution_stopped'],
+    ['deny', 'worker_disconnected'],
     ['deny', 'default_deny'],
     ['require_approval', 'approval_required'],
   ]) {

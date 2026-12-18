@@ -1,4 +1,7 @@
-import { piTaskSpecSchema, workerCommandSchema, type WorkerCommand } from '@mofang/contracts/internal'
+import {
+  piTaskSpecSchema, toolPolicySnapshotSchema, workerCommandSchema,
+  type ToolPolicySnapshot, type WorkerCommand,
+} from '@mofang/contracts/internal'
 import type { QueueWait } from '@mofang/contracts/public'
 import { ModelAccessError, type PiCatalog } from '../application/pi-catalog.js'
 import { PlatformError } from '../application/platform-error.js'
@@ -103,6 +106,19 @@ export function createScheduler({
             const { resolved, profile } = checked.verify(tx)
             timeoutMs = profile.execution_timeout_ms
             const context = loadTurnContextView(tx, row.execution.id, hash)
+            // The start plan carries only the fixed policy snapshot captured at acceptance/continuation;
+            // missing tool_policy on old snapshots fails closed to "no tools" in the Worker.
+            let toolPolicy: ToolPolicySnapshot | undefined
+            const policyJson = tx.tasks.policyContent(row.execution.id)
+            if (policyJson) {
+              try {
+                const snapshot = JSON.parse(policyJson) as { tool_policy?: unknown }
+                const parsedPolicy = toolPolicySnapshotSchema.safeParse(snapshot?.tool_policy)
+                if (parsedPolicy.success) toolPolicy = parsedPolicy.data
+              } catch {
+                // Malformed snapshots carry no allowlisted tools.
+              }
+            }
             const parsed = workerCommandSchema.parse({
               version: 1, generation: receiver.generation, kind: 'worker.command',
               command: 'start', command_id: row.start.id, execution_id: row.execution.id, revision: row.execution.revision + 1,
@@ -111,6 +127,7 @@ export function createScheduler({
                 route: resolved.route, model_binding_id: resolved.model_binding_id, goal: row.task.goal,
                 ...(row.task.instructions === null ? {} : { instructions: row.task.instructions }),
                 ...(context ? { context } : {}),
+                ...(toolPolicy ? { tool_policy: toolPolicy } : {}),
               },
             })
             if (parsed.command !== 'start') throw new Error('Expected a start command')

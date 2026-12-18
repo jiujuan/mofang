@@ -1,11 +1,16 @@
 // Runtime Worker: owns per-execution adapters and state so Pi and Codex share one worker contract.
-import { createHash } from 'node:crypto'
+import { Buffer } from 'node:buffer'
+import { createHash, randomUUID } from 'node:crypto'
+import { clearTimeout, setTimeout } from 'node:timers'
 import {
   parseWorkerCommand, workerProgressSchema, workerReportSchema, workerResponseSchema,
-  type RuntimeEvidence, type RuntimeKind, type WorkerCommand, type WorkerProgress, type WorkerReport,
-  type WorkerResponse, type WorkerRunState,
+  workerToolEventSchema, workerToolRequestSchema,
+  type RuntimeEvidence, type RuntimeKind, type WorkerCommand, type WorkerMessage, type WorkerProgress,
+  type WorkerReport, type WorkerResponse, type WorkerRunState,
 } from '@mofang/contracts/internal'
-import type { ExecutionHooks, RuntimeAdapter, RuntimeExecution } from '../adapters/adapter.js'
+import type {
+  ExecutionHooks, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
+} from '../adapters/adapter.js'
 import { createCodexAdapter, type CodexExecutionDependencies } from '../adapters/codex/codex-execution.js'
 import { probePiCatalog } from '../adapters/pi-rpc/magpie-probe.js'
 import { createPiAdapter, type PiExecutionDependencies } from '../adapters/pi-rpc/pi-execution.js'
@@ -44,13 +49,35 @@ function unconfirmed(reason: Extract<RuntimeEvidence, { outcome: 'unknown' }>['r
   return { state: 'unknown', last_trusted_at: at, evidence: { outcome: 'unknown', evidence: 'unconfirmed', reason } }
 }
 
-export function createRuntimeWorker(generation: string, send: (report: WorkerReport) => void, {
-  probe = probePiCatalog, execution, clock = Date.now, onProgress,
+interface PendingToolRequest {
+  generation: string
+  executionId: string
+  requestId: string
+  timer: ReturnType<typeof setTimeout> | undefined
+  settle(decision: 'allow' | 'deny', reasonCode: string): void
+}
+
+function toolRequestKey(executionId: string, requestId: string): string {
+  return executionId + ':' + requestId
+}
+
+// Bounded, value-free summary for the wire request; the Host recomputes its own redacted summary.
+function summarizeToolRequest(toolName: string, args: Record<string, unknown>): string {
+  const parts = [toolName.slice(0, 128)]
+  const keys = Object.keys(args).sort()
+  if (keys.length) parts.push('fields=' + keys.slice(0, 16).join(','))
+  if (typeof args.content === 'string') parts.push('content_bytes=' + Buffer.byteLength(args.content))
+  return parts.join(' ').slice(0, 1024)
+}
+
+export function createRuntimeWorker(generation: string, send: (message: WorkerMessage) => void, {
+  probe = probePiCatalog, execution, clock = Date.now, onProgress, toolDecisionTimeoutMs = 120_000,
 }: {
   probe?: typeof probePiCatalog
   execution?: WorkerExecutionOptions
   clock?: () => number
   onProgress?: (progress: WorkerProgress) => void
+  toolDecisionTimeoutMs?: number
 } = {}) {
   const { codex: codexOptions, ...piOptions } = execution ?? {}
   const adapters: Record<RuntimeKind, RuntimeAdapter> = {
@@ -61,17 +88,20 @@ export function createRuntimeWorker(generation: string, send: (report: WorkerRep
     }),
   }
   const runs = new Map<string, Run>()
+  const pendingTools = new Map<string, PendingToolRequest>()
   let stopping: Promise<boolean> | undefined
   let unconfirmedExit = false
   const started = new Set<string>()
   const receipts = new Map<string, { digest: string; response: Promise<WorkerResponse> }>()
 
-  function publish(run: Run, command: ExecutionCommand, state: WorkerRunState) {
+  function publish(run: Run, command: { command_id: string; execution_id: string; revision: number },
+    state: WorkerRunState) {
     const occurredAt = new Date(clock()).toISOString()
     run.state = state
     if (state.state !== 'unknown') run.observedAt = occurredAt
     send(workerReportSchema.parse({
-      kind: 'worker.report', version: 1, generation, command_id: command.command_id, ...executionRef(command),
+      kind: 'worker.report', version: 1, generation, command_id: command.command_id,
+      execution_id: command.execution_id, revision: command.revision,
       source_key: run.start.command_id + '-' + ++run.sequence, occurred_at: occurredAt, run: state,
       ...(run.diagnostics.length ? { diagnostics: run.diagnostics } : {}),
       // Omit until the adapter knows its native id: Pi reports it before 'starting', while Codex
@@ -80,18 +110,101 @@ export function createRuntimeWorker(generation: string, send: (report: WorkerRep
     }))
   }
 
+  function denyToolRequestsFor(executionId: string, reasonCode: string) {
+    for (const entry of [...pendingTools.values()]) {
+      if (entry.executionId === executionId) entry.settle('deny', reasonCode)
+    }
+  }
+
+  function denyAllToolRequests(reasonCode: string) {
+    for (const entry of [...pendingTools.values()]) entry.settle('deny', reasonCode)
+  }
+
+  function requestToolForRun(
+    startRef: { command_id: string; execution_id: string; revision: number },
+    toolDecisionTimeoutMsSafe: number,
+    input: ToolRequestInput,
+  ): Promise<ToolRequestResult> {
+    const requestId = randomUUID()
+    let serialized: string
+    try {
+      serialized = JSON.stringify(input.args)
+    } catch {
+      return Promise.resolve({ request_id: requestId, decision: 'deny', reason_code: 'invalid_arguments' })
+    }
+    const argumentsHash = createHash('sha256').update(serialized).digest('hex')
+    const key = toolRequestKey(startRef.execution_id, requestId)
+    return new Promise<ToolRequestResult>(resolve => {
+      let settled = false
+      const timer: { id?: ReturnType<typeof setTimeout> } = {}
+      const finish = (decision: 'allow' | 'deny', reasonCode: string) => {
+        if (settled) return
+        settled = true
+        if (timer.id !== undefined) clearTimeout(timer.id)
+        pendingTools.delete(key)
+        resolve({ request_id: requestId, decision, reason_code: reasonCode })
+      }
+      timer.id = setTimeout(() => finish('deny', 'approval_timed_out'), toolDecisionTimeoutMsSafe)
+      timer.id.unref?.()
+      pendingTools.set(key, {
+        generation, executionId: startRef.execution_id, requestId, timer: timer.id, settle: finish,
+      })
+      try {
+        send(workerToolRequestSchema.parse({
+          kind: 'worker.tool_request', version: 1, generation, command_id: startRef.command_id,
+          execution_id: startRef.execution_id, revision: startRef.revision,
+          request_id: requestId, tool_name: input.tool_name, arguments: input.args,
+          arguments_hash: argumentsHash, argument_summary: summarizeToolRequest(input.tool_name, input.args),
+          allowed_roots: ['.'], symlinks: [...new Set(input.symlinks ?? [])].slice(0, 64),
+          occurred_at: new Date(clock()).toISOString(),
+        }))
+      } catch {
+        // Invalid or oversized requests fail closed without leaving a pending entry behind.
+        finish('deny', 'invalid_arguments')
+      }
+    })
+  }
+
+  function reportToolEventForRun(
+    startRef: { command_id: string; execution_id: string; revision: number },
+    result: ToolRequestResult,
+    event: ToolLifecycleEvent,
+  ) {
+    if (!result.request_id) return
+    try {
+      send(workerToolEventSchema.parse({
+        kind: 'worker.tool_event', version: 1, generation, command_id: startRef.command_id,
+        execution_id: startRef.execution_id, revision: startRef.revision, request_id: result.request_id,
+        status: event.status, occurred_at: new Date(clock()).toISOString(),
+        ...(event.duration_ms === undefined ? {}
+          : { duration_ms: Math.min(86_400_000, Math.max(0, Math.trunc(event.duration_ms))) }),
+        ...(event.detail === undefined ? {} : { detail: event.detail.slice(0, 512) }),
+      }))
+    } catch {
+      // Tool lifecycle events are best-effort reporting and must never disturb the run.
+    }
+  }
+
+  function deliverToolDecision(command: Extract<WorkerCommand, { command: 'tool_decision' }>) {
+    const entry = pendingTools.get(toolRequestKey(command.execution_id, command.request_id))
+    if (!entry || entry.generation !== command.generation) return
+    if (command.decision === 'pending_approval') return
+    entry.settle(command.decision, command.reason_code)
+  }
+
   function close() {
     stopping ??= (async () => {
       const controls = [...runs.values()]
         .map(run => run.control)
         .filter((control): control is RuntimeExecution => control !== undefined)
       const results = await Promise.all(controls.map(control => control.close()))
+      denyAllToolRequests('execution_stopped')
       return results.every(result => result.ownedExit) && !unconfirmedExit
     })()
     return stopping
   }
 
-  async function execute(command: WorkerCommand): Promise<WorkerResponse> {
+  async function execute(command: Exclude<WorkerCommand, { command: 'tool_decision' }>): Promise<WorkerResponse> {
     const fields = {
       kind: 'worker.response' as const, version: 1 as const, generation, command_id: command.command_id, command: command.command,
       ...('execution_id' in command ? executionRef(command) : {}),
@@ -117,12 +230,22 @@ export function createRuntimeWorker(generation: string, send: (report: WorkerRep
         revision: command.revision, state: { state: 'preparing' }, observedAt: null, diagnostics: [], sequence: 0, done: false,
       }
       let progressSequence = 0
+      const startRef = { command_id: command.command_id, execution_id: command.execution_id, revision: command.revision }
       const hooks: ExecutionHooks = {
         onPhase(state) { publish(run, command, { state }) },
         onNativeSession(nativeSessionId) {
           // Match the worker report contract (trimmed 1..512 chars) and keep the value verbatim
           // so binding lookups keyed by the native id stay stable across repeated reports.
           if (nativeSessionId.trim() && nativeSessionId.length <= 512) run.nativeSessionId = nativeSessionId
+        },
+        requestTool(input) {
+          if (run.done || stopping) {
+            return Promise.resolve({ request_id: randomUUID(), decision: 'deny', reason_code: 'execution_stopped' })
+          }
+          return requestToolForRun(startRef, toolDecisionTimeoutMs, input)
+        },
+        reportToolEvent(result, event) {
+          reportToolEventForRun(startRef, result, event)
         },
         ...(onProgress ? {
           onProgress(channel, delta) {
@@ -152,6 +275,7 @@ export function createRuntimeWorker(generation: string, send: (report: WorkerRep
       void control.done.then(({ evidence, ownedExit, diagnostics }) => {
         run.done = true
         run.control = undefined
+        denyToolRequestsFor(command.execution_id, 'execution_stopped')
         if (!ownedExit) unconfirmedExit = true
         run.diagnostics = diagnostics
         const state: WorkerRunState = !ownedExit ? unconfirmed('identity_unconfirmed', run.observedAt)
@@ -176,6 +300,7 @@ export function createRuntimeWorker(generation: string, send: (report: WorkerRep
     if (!accepted) return failed('invalid_state')
     run.interrupt = command
     run.revision = command.revision
+    denyToolRequestsFor(command.execution_id, 'execution_stopped')
     publish(run, command, { state: 'interrupting' })
     return await accepted ? reply({ ok: true, disposition: 'accepted' }) : failed('runtime_error')
   }
@@ -183,6 +308,10 @@ export function createRuntimeWorker(generation: string, send: (report: WorkerRep
   async function handle(raw: unknown) {
     const command = parseWorkerCommand(raw, generation)
     if (!command) return
+    if (command.command === 'tool_decision') {
+      deliverToolDecision(command)
+      return
+    }
     if (command.command === 'probe' || command.command === 'inspect') return execute(command)
     const digest = createHash('sha256').update(JSON.stringify(command)).digest('hex')
     const prior = receipts.get(command.command_id)

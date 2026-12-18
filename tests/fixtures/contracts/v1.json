@@ -1239,5 +1239,218 @@
     "reason_code": "approval_required",
     "tool_id": "shell.exec",
     "argument_summary": "shell.exec command=node args=scripts/build.mjs"
+  },
+  "toolRequested": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-43",
+      "event_version": 1,
+      "event_type": "tool.requested",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 43,
+      "source": "platform",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:01Z",
+      "payload": {
+        "tool_name": "fs.read",
+        "arguments_hash": "0e1c28c4016651e3f0f23587d70c5e208b0da187c7632b425a1f23e8b967eb17",
+        "argument_summary": "fs.read path=out/note.md"
+      }
+    }
+  },
+  "toolDecided": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-44",
+      "event_version": 1,
+      "event_type": "tool.decided",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 44,
+      "source": "platform",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:01Z",
+      "payload": {
+        "tool_name": "fs.read",
+        "arguments_hash": "0e1c28c4016651e3f0f23587d70c5e208b0da187c7632b425a1f23e8b967eb17",
+        "decision": "allow",
+        "reason_code": "allowed_workspace_operation",
+        "argument_summary": "fs.read path=out/note.md"
+      }
+    }
+  },
+  "toolStarted": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-45",
+      "event_version": 1,
+      "event_type": "tool.started",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 45,
+      "source": "adapter",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:01Z",
+      "payload": {
+        "tool_name": "fs.read",
+        "request_id": "11111111-1111-4111-8111-111111111111"
+      }
+    }
+  },
+  "toolFinished": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-46",
+      "event_version": 1,
+      "event_type": "tool.finished",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 46,
+      "source": "adapter",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:01Z",
+      "payload": {
+        "tool_name": "fs.read",
+        "request_id": "11111111-1111-4111-8111-111111111111",
+        "duration_ms": 42,
+        "result_summary": "tool_execution_completed"
+      }
+    }
+  },
+  "toolFailed": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-47",
+      "event_version": 1,
+      "event_type": "tool.failed",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 47,
+      "source": "adapter",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:01Z",
+      "payload": {
+        "tool_name": "fs.read",
+        "request_id": "11111111-1111-4111-8111-111111111111",
+        "duration_ms": 30,
+        "error_summary": "tool_execution_failed"
+      }
+    }
+  },
+  "workerToolRequest": {
+    "kind": "worker.tool_request",
+    "version": 1,
+    "generation": "0fa1fdb5-0a7d-4ead-a978-a6a919255405",
+    "command_id": "1b6538c8-f612-4533-8673-2da11d24256e",
+    "execution_id": "E-17",
+    "revision": 2,
+    "request_id": "11111111-1111-4111-8111-111111111111",
+    "tool_name": "fs.read",
+    "arguments": {
+      "path": "out/note.md"
+    },
+    "arguments_hash": "0e1c28c4016651e3f0f23587d70c5e208b0da187c7632b425a1f23e8b967eb17",
+    "argument_summary": "fs.read path=out/note.md",
+    "allowed_roots": [
+      "."
+    ],
+    "symlinks": [],
+    "occurred_at": "2026-12-18T09:00:00Z"
+  },
+  "workerToolEvent": {
+    "kind": "worker.tool_event",
+    "version": 1,
+    "generation": "0fa1fdb5-0a7d-4ead-a978-a6a919255405",
+    "command_id": "1b6538c8-f612-4533-8673-2da11d24256e",
+    "execution_id": "E-17",
+    "revision": 2,
+    "request_id": "11111111-1111-4111-8111-111111111111",
+    "status": "finished",
+    "occurred_at": "2026-12-18T09:00:01Z",
+    "duration_ms": 42,
+    "detail": "tool_execution_completed"
+  },
+  "workerToolDecision": {
+    "kind": "worker.command",
+    "version": 1,
+    "generation": "0fa1fdb5-0a7d-4ead-a978-a6a919255405",
+    "command_id": "1b6538c8-f612-4533-8673-2da11d24256e",
+    "execution_id": "E-17",
+    "revision": 2,
+    "command": "tool_decision",
+    "request_id": "11111111-1111-4111-8111-111111111111",
+    "decision": "allow",
+    "reason_code": "allowed_workspace_operation"
+  },
+  "toolPolicySnapshot": {
+    "schema_version": 1,
+    "policy_rules_version": 1,
+    "allowed_tools": [
+      "fs.read"
+    ],
+    "approval_mode": "required",
+    "tools": [
+      {
+        "catalog_version_id": "fs-v1",
+        "tool_id": "fs.read",
+        "version": 1,
+        "status": "enabled",
+        "name": "读取文件",
+        "risk_level": "low",
+        "rules": {
+          "kind": "workspace_read",
+          "path_max_length": 512
+        }
+      }
+    ]
+  },
+  "workerStartWithToolPolicy": {
+    "kind": "worker.command",
+    "version": 1,
+    "command": "start",
+    "command_id": "1b6538c8-f612-4533-8673-2da11d24256e",
+    "generation": "0fa1fdb5-0a7d-4ead-a978-a6a919255405",
+    "execution_id": "E-17",
+    "revision": 2,
+    "plan": {
+      "runtime": "pi",
+      "runtime_profile_id": "pi-rpc",
+      "model_binding_id": "binding-2",
+      "route": "agnes-cn/agnes-3.0-flash",
+      "goal": "验证契约",
+      "tool_policy": {
+        "schema_version": 1,
+        "policy_rules_version": 1,
+        "allowed_tools": [
+          "fs.read"
+        ],
+        "approval_mode": "required",
+        "tools": [
+          {
+            "catalog_version_id": "fs-v1",
+            "tool_id": "fs.read",
+            "version": 1,
+            "status": "enabled",
+            "name": "读取文件",
+            "risk_level": "low",
+            "rules": {
+              "kind": "workspace_read",
+              "path_max_length": 512
+            }
+          }
+        ]
+      }
+    }
   }
 }

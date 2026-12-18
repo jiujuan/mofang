@@ -21,15 +21,38 @@ async function fixture(t, scenario, options = {}, onProgress) {
   const scenarioPath = join(parent, 'peer.txt')
   await writeFile(scenarioPath, scenario)
   const generation = randomUUID()
+  const messages = []
   const reports = []
   const listeners = new Set()
-  const worker = createRuntimeWorker(generation, report => {
-    reports.push(report)
-    for (const listener of listeners) listener(report)
-  }, { execution: {
-    parent, find: async () => ({ entry: peer, version: '1.10.0' }),
-    locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }), ...options,
-  }, ...(onProgress ? { onProgress } : {}) })
+  const messageListeners = new Set()
+  const { workerOptions = {}, toolDecision = { decision: 'deny', reason_code: 'default_deny' }, ...executionOptions } = options
+  let worker
+  // The fixture plays the Host side of the tool decision protocol when a policy decision is configured.
+  const decideTool = message => {
+    if (message.kind !== 'worker.tool_request' || toolDecision === null) return
+    const choice = typeof toolDecision === 'function' ? toolDecision(message) : toolDecision
+    if (!choice) return
+    void worker.handle({
+      kind: 'worker.command', version: 1, generation, command_id: randomUUID(),
+      command: 'tool_decision', execution_id: message.execution_id, revision: message.revision,
+      request_id: message.request_id, decision: choice.decision, reason_code: choice.reason_code,
+    })
+  }
+  worker = createRuntimeWorker(generation, message => {
+    messages.push(message)
+    for (const listener of messageListeners) listener(message)
+    decideTool(message)
+    if (message.kind !== 'worker.report') return
+    reports.push(message)
+    for (const listener of listeners) listener(message)
+  }, {
+    execution: {
+      parent, find: async () => ({ entry: peer, version: '1.10.0' }),
+      locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }), ...executionOptions,
+    },
+    ...(onProgress ? { onProgress } : {}),
+    ...workerOptions,
+  })
   t.after(async () => {
     await worker.close()
     await rm(parent, { recursive: true, force: true })
@@ -70,7 +93,33 @@ async function fixture(t, scenario, options = {}, onProgress) {
   async function clean() {
     assert.equal((await readdir(parent)).some(file => file.startsWith('mofang-pi-')), false)
   }
-  return { command, start, followup, worker, reports, waitReport, observed, clean, parent, generation }
+  async function waitMessage(predicate, timeoutMs = 8000) {
+    const prior = messages.find(predicate)
+    if (prior) return prior
+    const signal = AbortSignal.timeout(timeoutMs)
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        messageListeners.delete(listener)
+        reject(new Error('Expected Worker message did not arrive'))
+      }
+      function listener(message) {
+        if (!predicate(message)) return
+        signal.removeEventListener('abort', abort)
+        messageListeners.delete(listener)
+        resolve(message)
+      }
+      messageListeners.add(listener)
+      signal.addEventListener('abort', abort, { once: true })
+    })
+  }
+  const decide = (request, decision, reasonCode = 'default_deny') => worker.handle({
+    kind: 'worker.command', version: 1, generation, command_id: randomUUID(),
+    command: 'tool_decision', execution_id: request.execution_id, revision: request.revision,
+    request_id: request.request_id, decision, reason_code: reasonCode,
+  })
+  return {
+    command, start, followup, worker, reports, messages, waitReport, waitMessage, decide, observed, clean, parent, generation,
+  }
 }
 
 test('start deduplicates once per execution, resolves early events and uses a fresh private Pi process', async t => {
@@ -161,7 +210,7 @@ test('settlement distinguishes completion, incomplete output, unexpected tools, 
     queued: { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '收到 😀' },
     queued_only: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'missing_settled' },
     empty: { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' },
-    tool: { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' },
+    tool: { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '收到 😀' },
     truncated: { outcome: 'failed', evidence: 'settled_with_failure', code: 'stream_incomplete' },
     error: { outcome: 'failed', evidence: 'settled_with_failure', code: 'request_failed' },
     end_only: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'timeout' },
@@ -177,6 +226,67 @@ test('settlement distinguishes completion, incomplete output, unexpected tools, 
       await f.clean()
     })
   }
+})
+
+test('Pi tool calls route through Host decisions and only allowed calls publish lifecycle events', async t => {
+  const toolRequestOf = messages => messages.find(message => message.kind === 'worker.tool_request')
+  const toolEventsOf = messages => messages.filter(message => message.kind === 'worker.tool_event')
+  await t.test('allowed tool', async t => {
+    const f = await fixture(t, 'tool', { toolDecision: { decision: 'allow', reason_code: 'allowed_workspace_operation' } })
+    const start = f.start()
+    await f.worker.handle(start)
+    const final = await f.waitReport(start)
+    assert.equal(final.run.state, 'finished')
+    assert.equal(final.run.evidence.outcome, 'normal')
+    const request = toolRequestOf(f.messages)
+    assert.equal(request.tool_name, 'fs.read')
+    assert.deepEqual(request.arguments, { path: 'out/note.md' })
+    assert.deepEqual(request.allowed_roots, ['.'])
+    assert.deepEqual(request.symlinks, [])
+    assert.match(request.arguments_hash, /^[a-f0-9]{64}$/)
+    const events = toolEventsOf(f.messages)
+    assert.deepEqual(events.map(event => event.status), ['started', 'finished'])
+    assert.equal(events[0].request_id, request.request_id)
+    assert.equal(events[1].request_id, request.request_id)
+    assert.equal(events[1].detail, 'tool_execution_completed')
+    assert.ok(events[1].duration_ms >= 0)
+    assert.doesNotMatch(JSON.stringify(events), /out\/note\.md|正文/)
+    await f.clean()
+  })
+  await t.test('denied tool', async t => {
+    const f = await fixture(t, 'tool_denied', { toolDecision: { decision: 'deny', reason_code: 'command_not_allowed' } })
+    const start = f.start()
+    await f.worker.handle(start)
+    const final = await f.waitReport(start)
+    assert.equal(final.run.state, 'finished')
+    assert.equal(final.run.evidence.outcome, 'normal')
+    const request = toolRequestOf(f.messages)
+    assert.equal(request.tool_name, 'shell.exec')
+    assert.deepEqual(request.arguments, { command: 'curl', args: [] })
+    assert.deepEqual(toolEventsOf(f.messages), [])
+    await f.clean()
+  })
+  await t.test('failed tool', async t => {
+    const f = await fixture(t, 'tool_fail', { toolDecision: { decision: 'allow', reason_code: 'allowed_workspace_operation' } })
+    const start = f.start()
+    await f.worker.handle(start)
+    const final = await f.waitReport(start)
+    assert.equal(final.run.state, 'finished')
+    const events = toolEventsOf(f.messages)
+    assert.deepEqual(events.map(event => event.status), ['started', 'failed'])
+    assert.equal(events[1].detail, 'tool_execution_failed')
+    await f.clean()
+  })
+  await t.test('unanswered request never emits lifecycle events', async t => {
+    const f = await fixture(t, 'tool', { toolDecision: null, workerOptions: { toolDecisionTimeoutMs: 40 } })
+    const start = f.start()
+    await f.worker.handle(start)
+    const final = await f.waitReport(start)
+    assert.equal(final.run.state, 'finished')
+    assert.ok(toolRequestOf(f.messages))
+    assert.deepEqual(toolEventsOf(f.messages), [])
+    await f.clean()
+  })
 })
 
 test('interrupt uses only the owned run and correlates abort settlement even before the abort response', async t => {

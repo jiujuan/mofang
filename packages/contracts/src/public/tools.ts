@@ -55,6 +55,9 @@ export const toolPolicyReasonCodes = [
   'credential_field_forbidden',
   'command_not_allowed',
   'approval_unavailable',
+  'approval_timed_out',
+  'execution_stopped',
+  'worker_disconnected',
   'default_deny',
 ] as const
 

@@ -27,9 +27,10 @@ export {
 export {
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
   runtimeEnginesProbeSchema, runtimeEvidenceSchema, runtimeProbeSchema, workerCommandSchema, workerProgressSchema,
-  workerReportSchema, workerResponseSchema, workerRunStateSchema,
-  type PiCatalogProbe, type RuntimeCatalogProbe, type RuntimeEvidence, type RuntimeProbeContract, type WorkerCommand, type WorkerProgress,
-  type WorkerReport, type WorkerResponse, type WorkerRunState,
+  workerReportSchema, workerResponseSchema, workerRunStateSchema, workerToolEventSchema, workerToolRequestSchema,
+  type PiCatalogProbe, type RuntimeCatalogProbe, type RuntimeEvidence, type RuntimeProbeContract, type WorkerCommand,
+  type WorkerMessage, type WorkerProgress, type WorkerReport, type WorkerResponse, type WorkerRunState,
+  type WorkerToolEvent, type WorkerToolRequest,
 } from './worker.js'
 export {
   TOOL_POLICY_RULES_VERSION, toolIdSchema, toolRulesSchema, toolCatalogSpecSchema,

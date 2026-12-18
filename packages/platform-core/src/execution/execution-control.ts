@@ -1,11 +1,16 @@
 // Execution control: consumes worker evidence, drives state transitions, timeouts and reconciliation.
 import {
-  parseWorkerResponse, piTaskSpecSchema, workerProgressSchema, workerReportSchema, workerResponseSchema, type WorkerCommand,
-  type WorkerProgress, type WorkerRunState,
+  parseWorkerResponse, piTaskSpecSchema, toolPolicySnapshotSchema, workerCommandSchema, workerProgressSchema,
+  workerReportSchema, workerResponseSchema, workerToolEventSchema, workerToolRequestSchema,
+  type ToolPolicySnapshot, type WorkerCommand, type WorkerProgress, type WorkerRunState,
+  type WorkerToolEvent, type WorkerToolRequest,
 } from '@mofang/contracts/internal'
+import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type { WorkspaceDependencies } from '../application/workspaces.js'
+import { filterSensitiveContent } from '../context/sensitive-filter.js'
 import { bindExecutionSession } from '../context/context-repo.js'
 import type { LocalTransaction } from '../dependencies.js'
+import { decideToolCall } from '../governance/tool-policy.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
 import { defaultLeaseTtlMs, reclaimOrphanedSlots, renewSlots } from './lease.js'
@@ -24,11 +29,63 @@ interface ExecutionDependencies extends WorkspaceDependencies {
   queue: ReturnType<typeof createScheduler>
   connection(): WorkerConnection | undefined
   stage(executionId: string, text: string, digest: string): void
+  // T05 will persist approvals; T04 keeps pending decisions in memory with a bounded deadline.
+  toolApprovalTimeoutMs?: number
+}
+
+interface ToolRequestOutcome {
+  decision: 'allow' | 'deny' | 'pending_approval'
+  reasonCode: ToolPolicyReasonCode
+  toolName: string
+  argumentsHash: string
+  argumentSummary: string
+}
+
+interface PendingToolApproval {
+  key: string
+  generation: string
+  executionId: string
+  commandId: string
+  revision: number
+  requestId: string
+  deadline: number
+  toolName: string
+  argumentsHash: string
+  argumentSummary: string
 }
 
 const startAcknowledgementMs = 15_000
 const stopGraceMs = 8_000
+const defaultToolApprovalTimeoutMs = 60_000
 const envelope = { kind: 'worker.command', version: 1 } as const
+
+function stripControlCharacters(text: string): string {
+  let result = ''
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    result += code <= 0x1f || code === 0x7f ? ' ' : text[index]
+  }
+  return result
+}
+
+function normalizeToolName(value: string): string {
+  return stripControlCharacters(value).trim().slice(0, 128) || 'unknown'
+}
+
+function sanitizeToolSummary(text: string, max = 1024): string {
+  return stripControlCharacters(filterSensitiveContent(text)).trim().slice(0, max)
+}
+
+function parseToolPolicy(contentJson: string | undefined): ToolPolicySnapshot | undefined {
+  if (!contentJson) return undefined
+  try {
+    const parsed = JSON.parse(contentJson) as { tool_policy?: unknown }
+    const policy = toolPolicySnapshotSchema.safeParse(parsed?.tool_policy)
+    return policy.success ? policy.data : undefined
+  } catch {
+    return undefined
+  }
+}
 
 function runtimeOf(row: TaskRecord): 'pi' | 'codex' {
   try {
@@ -46,10 +103,222 @@ type PlannedAction = {
   reconcile?: boolean
 }
 
-export function createExecutionControl({ transaction, clock, newId, hash, queue, connection, stage }: ExecutionDependencies) {
+export function createExecutionControl({
+  transaction, clock, newId, hash, queue, connection, stage,
+  toolApprovalTimeoutMs = defaultToolApprovalTimeoutMs,
+}: ExecutionDependencies) {
   let pending: Promise<void> | undefined
   let closing = false
   let lastInspection: { executionId: string; generation: string; at: number } | undefined
+  const toolOutcomes = new Map<string, ToolRequestOutcome>()
+  const pendingApprovals = new Map<string, PendingToolApproval>()
+
+  function toolKey(generation: string, executionId: string, requestId: string): string {
+    return generation + '|' + executionId + '|' + requestId
+  }
+
+  function writeToolEvent(tx: LocalTransaction, row: TaskRecord, input: {
+    type: 'tool.requested' | 'tool.decided' | 'tool.started' | 'tool.finished' | 'tool.failed'
+    sourceKey: string
+    payload: Record<string, unknown>
+    source: 'platform' | 'adapter'
+    occurredAt?: number
+  }) {
+    const now = clock()
+    tx.tasks.appendContent(row, {
+      id: newId(), type: input.type, payloadJson: JSON.stringify(input.payload),
+      sourceKey: input.sourceKey, occurredAt: input.occurredAt ?? now, now, source: input.source,
+    })
+  }
+
+  function writeToolDecisionEvents(tx: LocalTransaction, row: TaskRecord, request: WorkerToolRequest,
+    outcome: ToolRequestOutcome) {
+    const occurredAt = clock()
+    writeToolEvent(tx, row, {
+      type: 'tool.requested', source: 'platform', sourceKey: request.request_id + '-requested', occurredAt,
+      payload: {
+        tool_name: outcome.toolName, arguments_hash: outcome.argumentsHash, argument_summary: outcome.argumentSummary,
+      },
+    })
+    writeToolEvent(tx, row, {
+      type: 'tool.decided', source: 'platform', sourceKey: request.request_id + '-decided-0', occurredAt,
+      payload: {
+        tool_name: outcome.toolName, arguments_hash: outcome.argumentsHash,
+        decision: outcome.decision === 'pending_approval' ? 'require_approval' : outcome.decision,
+        reason_code: outcome.reasonCode, argument_summary: outcome.argumentSummary,
+      },
+    })
+  }
+
+  function sendToolDecision(peer: WorkerConnection, input: {
+    executionId: string; requestId: string; revision: number; commandId: string
+  }, outcome: ToolRequestOutcome) {
+    try {
+      peer.send(workerCommandSchema.parse({
+        version: 1, kind: 'worker.command', generation: peer.generation, command_id: newId(),
+        command: 'tool_decision', execution_id: input.executionId, revision: input.revision,
+        request_id: input.requestId, decision: outcome.decision, reason_code: outcome.reasonCode,
+      }))
+    } catch {
+      // A closing peer leaves the request pending until timeout or stop reconciliation.
+    }
+  }
+
+  function finalizePendingApproval(entry: PendingToolApproval, reasonCode: ToolPolicyReasonCode, options: {
+    quiet?: boolean
+    suffix?: string
+  } = {}) {
+    if (!pendingApprovals.delete(entry.key)) return
+    const denied: ToolRequestOutcome = {
+      decision: 'deny', reasonCode, toolName: entry.toolName,
+      argumentsHash: entry.argumentsHash, argumentSummary: entry.argumentSummary,
+    }
+    const persisted = transaction(tx => {
+      const row = tx.tasks.execution(entry.executionId)
+      if (!row || row.start.id !== entry.commandId || row.start.generation !== entry.generation) return undefined
+      writeToolEvent(tx, row, {
+        type: 'tool.decided', source: 'platform', sourceKey: entry.requestId + (options.suffix ?? '-decided-final'),
+        occurredAt: clock(),
+        payload: {
+          tool_name: denied.toolName, arguments_hash: denied.argumentsHash, decision: 'deny',
+          reason_code: denied.reasonCode, argument_summary: denied.argumentSummary,
+        },
+      })
+      return denied
+    })
+    const outcome = persisted ?? denied
+    toolOutcomes.set(entry.key, outcome)
+    if (options.quiet) return
+    const peer = connection()
+    if (peer && peer.generation === entry.generation) {
+      sendToolDecision(peer, {
+        executionId: entry.executionId, requestId: entry.requestId, revision: entry.revision, commandId: entry.commandId,
+      }, outcome)
+    }
+  }
+
+  function expireToolApprovals() {
+    if (pendingApprovals.size === 0) return
+    const now = clock()
+    for (const entry of [...pendingApprovals.values()]) {
+      if (entry.deadline <= now) finalizePendingApproval(entry, 'approval_timed_out')
+    }
+  }
+
+  function denyPendingApprovalsFor(executionId: string, reasonCode: ToolPolicyReasonCode) {
+    for (const entry of [...pendingApprovals.values()]) {
+      if (entry.executionId === executionId) finalizePendingApproval(entry, reasonCode)
+    }
+  }
+
+  function handleToolRequest(request: WorkerToolRequest) {
+    const peer = connection()
+    if (!peer || request.generation !== peer.generation) return
+    const key = toolKey(request.generation, request.execution_id, request.request_id)
+    const known = toolOutcomes.get(key)
+    if (known) {
+      // A retransmitted request returns the same decision without duplicating timeline events.
+      sendToolDecision(peer, {
+        executionId: request.execution_id, requestId: request.request_id,
+        revision: request.revision, commandId: request.command_id,
+      }, known)
+      return
+    }
+    const outcome = transaction(tx => {
+      const row = tx.tasks.execution(request.execution_id)
+      if (!row || row.start.id !== request.command_id || row.start.generation !== peer.generation ||
+          row.start.revision !== request.revision) return undefined
+      const toolName = normalizeToolName(request.tool_name)
+      const reject = (reasonCode: ToolPolicyReasonCode, summary = sanitizeToolSummary(toolName)):
+        ToolRequestOutcome => {
+          const denied: ToolRequestOutcome = {
+            decision: 'deny', reasonCode, toolName,
+            argumentsHash: request.arguments_hash, argumentSummary: summary,
+          }
+          writeToolDecisionEvents(tx, row, request, denied)
+          return denied
+        }
+      if (row.execution.state !== 'Starting' && row.execution.state !== 'Running') {
+        return reject('execution_stopped')
+      }
+      // The Host is the sole authority: claimed roots are limited to the execution cwd and facts are bounded.
+      if (request.allowed_roots.some(root => root !== '.')) return reject('invalid_arguments')
+      if (request.symlinks.some(link => stripControlCharacters(link) !== link)) return reject('invalid_arguments')
+      let computedHash: string
+      try {
+        computedHash = hash(JSON.stringify(request.arguments))
+      } catch {
+        return reject('invalid_arguments')
+      }
+      if (computedHash !== request.arguments_hash) return reject('invalid_arguments')
+      const policy = parseToolPolicy(tx.tasks.policyContent(row.execution.id))
+      const binding = policy?.tools.find(tool => tool.tool_id === toolName)
+      const target = binding
+        ? { tool_id: binding.tool_id, status: 'enabled' as const, risk_level: binding.risk_level, rules: binding.rules }
+        : { tool_id: toolName, status: 'unregistered' as const }
+      const agentPolicy = policy
+        ? { allowed_tools: policy.allowed_tools, approval_mode: policy.approval_mode }
+        : { allowed_tools: [] as string[], approval_mode: 'none' as const }
+      const decision = decideToolCall({
+        tool: target, args: request.arguments, agentPolicy,
+        executionContext: { allowed_roots: request.allowed_roots, symlinks: request.symlinks },
+      })
+      const result: ToolRequestOutcome = {
+        decision: decision.decision === 'require_approval' ? 'pending_approval' : decision.decision,
+        reasonCode: decision.reason_code, toolName,
+        argumentsHash: request.arguments_hash,
+        argumentSummary: sanitizeToolSummary(decision.argument_summary),
+      }
+      writeToolDecisionEvents(tx, row, request, result)
+      if (result.decision === 'pending_approval') {
+        pendingApprovals.set(key, {
+          key, generation: request.generation, executionId: request.execution_id,
+          commandId: request.command_id, revision: request.revision, requestId: request.request_id,
+          deadline: clock() + toolApprovalTimeoutMs, toolName: result.toolName,
+          argumentsHash: result.argumentsHash, argumentSummary: result.argumentSummary,
+        })
+      }
+      return result
+    })
+    if (!outcome) return
+    toolOutcomes.set(key, outcome)
+    sendToolDecision(peer, {
+      executionId: request.execution_id, requestId: request.request_id,
+      revision: request.revision, commandId: request.command_id,
+    }, outcome)
+  }
+
+  function handleToolEvent(event: WorkerToolEvent) {
+    const peer = connection()
+    if (!peer || event.generation !== peer.generation) return
+    const outcome = toolOutcomes.get(toolKey(event.generation, event.execution_id, event.request_id))
+    // Only lifecycle reports for an allowed request may enter the timeline.
+    if (!outcome || outcome.decision !== 'allow') return
+    transaction(tx => {
+      const row = tx.tasks.execution(event.execution_id)
+      if (!row || row.start.id !== event.command_id || row.start.generation !== peer.generation ||
+          row.start.revision !== event.revision || !isInspectableExecutionState(row.execution.state)) return
+      const detail = sanitizeToolSummary(event.detail ?? '', 512)
+      if (event.status === 'started') {
+        writeToolEvent(tx, row, {
+          type: 'tool.started', source: 'adapter', sourceKey: event.request_id + '-started',
+          payload: { tool_name: outcome.toolName, request_id: event.request_id },
+        })
+        return
+      }
+      writeToolEvent(tx, row, {
+        type: event.status === 'finished' ? 'tool.finished' : 'tool.failed',
+        source: 'adapter', sourceKey: event.request_id + '-' + event.status,
+        payload: {
+          tool_name: outcome.toolName, request_id: event.request_id,
+          ...(event.duration_ms === undefined ? {} : { duration_ms: event.duration_ms }),
+          ...(event.status === 'finished'
+            ? { result_summary: detail || 'completed' }
+            : { error_summary: detail || 'failed' }),
+        },
+      })
+    })
+  }
 
   function uncertain(row: TaskRecord, code: string) {
     transaction(({ tasks }) => {
@@ -146,6 +415,10 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
         if (interrupt) tasks.markCommand(interrupt.id, 'settled', interrupt.phase)
       }
     })
+    // Any approval still waiting when the execution settles is denied; it is never replayed later.
+    if (run.state === 'finished' || run.state === 'unknown') {
+      denyPendingApprovalsFor(execution.id, 'execution_stopped')
+    }
   }
 
   function recordProgress(progress: WorkerProgress) {
@@ -170,6 +443,16 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
     const progress = workerProgressSchema.safeParse(raw)
     if (progress.success) {
       recordProgress(progress.data)
+      return
+    }
+    const toolRequest = workerToolRequestSchema.safeParse(raw)
+    if (toolRequest.success) {
+      handleToolRequest(toolRequest.data)
+      return
+    }
+    const toolEvent = workerToolEventSchema.safeParse(raw)
+    if (toolEvent.success) {
+      handleToolEvent(toolEvent.data)
       return
     }
     const peer = connection()
@@ -232,11 +515,12 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
   async function schedule(session: LocalSession) {
     const peer = connection()
     if (!peer) return
-    const actions = transaction(tx => {
+    const result = transaction(tx => {
       const now = clock()
       // Defensive reclaim only touches leases whose execution already left the holding states.
       reclaimOrphanedSlots(tx, now)
       const planned: PlannedAction[] = []
+      const stopped: string[] = []
       for (const row of tx.tasks.occupied()) {
         if (holdsSlots(row.execution.state)) renewSlots(tx, row.execution.id, now, now + defaultLeaseTtlMs)
         if (row.execution.state === 'Preparing' && row.start.phase === 'claimed') {
@@ -258,6 +542,7 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
         if (execution.state === 'Starting' || execution.state === 'Running') {
           if (closing || (execution.deadlineAt !== null && execution.deadlineAt <= now)) {
             requestStop(tx, row, closing ? 'shutdown' : 'timeout')
+            stopped.push(execution.id)
             continue
           }
           const startedTooLongAgo = row.start.sentAt !== null && now - row.start.sentAt >= startAcknowledgementMs
@@ -268,6 +553,7 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
           continue
         }
         const stop = tx.tasks.interrupt(execution.id)
+        if (execution.state === 'Interrupting') stopped.push(execution.id)
         if (execution.state === 'Interrupting' && stop?.phase === 'pending') {
           const reason = execution.stopReason === 'timeout' || execution.stopReason === 'shutdown' ? execution.stopReason : 'user_request'
           tx.tasks.markCommand(stop.id, 'sending', 'pending', { generation: peer.generation, now })
@@ -279,9 +565,12 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
           planned.push({ row, reconcile: true })
         }
       }
-      return planned
+      return { planned, stopped }
     })
-    for (const action of actions ?? []) {
+    for (const executionId of new Set(result?.stopped ?? [])) {
+      denyPendingApprovalsFor(executionId, 'execution_stopped')
+    }
+    for (const action of result?.planned ?? []) {
       if (action.command) {
         try {
           peer.send(action.command)
@@ -305,10 +594,15 @@ export function createExecutionControl({ transaction, clock, newId, hash, queue,
       stage(executionId, text, digest)
     },
     tick(session: LocalSession) {
+      expireToolApprovals()
       pending ??= schedule(session).finally(() => { pending = undefined })
       return pending
     },
     disconnect() {
+      for (const entry of [...pendingApprovals.values()]) {
+        finalizePendingApproval(entry, 'worker_disconnected', { quiet: true })
+      }
+      toolOutcomes.clear()
       transaction(({ tasks }) => {
         const now = clock()
         for (const row of tasks.occupied()) {

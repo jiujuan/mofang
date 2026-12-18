@@ -1,7 +1,10 @@
 import { Buffer } from 'node:buffer'
 import { clearTimeout, setTimeout } from 'node:timers'
 import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contracts/internal'
-import type { RuntimeAdapter } from '../adapter.js'
+import type {
+  RuntimeAdapter, ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
+} from '../adapter.js'
+import { symlinkPrefixes } from '../tool-facts.js'
 import { piPromptForPlan } from '../context.js'
 import { locatePiGateway } from './magpie-probe.js'
 import { findPi, launchPi, piProvider, piVersionAllowed, routes } from './pi-probe-rpc.mjs'
@@ -26,6 +29,8 @@ export interface PiExecutionDependencies {
    * execution's native conversation for provenance/binding without enabling resume.
    */
   onNativeSession?: (nativeSessionId: string) => void
+  requestTool?: (input: ToolRequestInput) => Promise<ToolRequestResult>
+  reportToolEvent?: (result: ToolRequestResult, event: ToolLifecycleEvent) => void
   setupMs?: number
   executionMs?: number
   stopMs?: number
@@ -60,17 +65,17 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
 
 export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: Phase) => void, {
   find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent, onProgress, onNativeSession,
-  setupMs = 15_000, executionMs = 300_000, stopMs = 5_000, exitGraceMs = 1500,
+  requestTool, reportToolEvent, setupMs = 15_000, executionMs = 300_000, stopMs = 5_000, exitGraceMs = 1500,
 }: PiExecutionDependencies = {}) {
   const cancel = new AbortController()
   let rpc: ReturnType<typeof connectPiRpc> | undefined
   let cleanup: (() => Promise<void>) | undefined
+  let executionRoot: string | undefined
   let promptSent = false
   let nativeStarted = false
   let nativeEnded = false
   let disposition: 'started' | 'queued' | undefined
   let settled: boolean | undefined
-  let toolUsed = false
   let assistant: { reason: unknown; text: string } | undefined
   let interrupt: { id: string; accepted: Promise<boolean> } | undefined
   let finalizing = false
@@ -120,6 +125,77 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     }
   }
 
+  // Pi 1.10 launches with --no-tools: native tool execution is disabled rather than interceptable.
+  // If the engine still reports a tool lifecycle (or a future capability enables tools), route every
+  // call through the Host decision first and only publish lifecycle events for allowed calls.
+  interface PiToolState {
+    toolName: string
+    startedAt: number
+    result?: ToolRequestResult
+    started: boolean
+    completed?: { failed: boolean }
+    finished: boolean
+  }
+  const piTools = new Map<string, PiToolState>()
+  let piToolSequence = 0
+
+  function reportTool(state: PiToolState, event: ToolLifecycleEvent) {
+    if (!state.result) return
+    try {
+      reportToolEvent?.(state.result, event)
+    } catch {
+      // Lifecycle reporting must not disturb settlement evidence.
+    }
+  }
+
+  function finishPiTool(state: PiToolState) {
+    if (!state.result || !state.started || state.completed === undefined || state.finished) return
+    state.finished = true
+    const failed = state.completed.failed
+    reportTool(state, {
+      status: failed ? 'failed' : 'finished',
+      detail: failed ? 'tool_execution_failed' : 'tool_execution_completed',
+      duration_ms: Math.max(0, Date.now() - state.startedAt),
+    })
+  }
+
+  function resolvePiTool(state: PiToolState, result: ToolRequestResult) {
+    state.result = result
+    if (result.decision !== 'allow') return
+    if (!state.started) {
+      state.started = true
+      reportTool(state, { status: 'started' })
+    }
+    finishPiTool(state)
+  }
+
+  function beginPiTool(key: string, toolName: string, args: Record<string, unknown>) {
+    const state: PiToolState = { toolName, startedAt: Date.now(), started: false, finished: false }
+    piTools.set(key, state)
+    const input: ToolRequestInput = {
+      tool_name: toolName, args,
+      symlinks: symlinkPrefixes(executionRoot, args.path),
+    }
+    const request = requestTool
+      ? requestTool(input)
+      : Promise.resolve({ request_id: '', decision: 'deny' as const, reason_code: 'default_deny' })
+    void request.then(
+      result => resolvePiTool(state, result),
+      () => resolvePiTool(state, { request_id: '', decision: 'deny', reason_code: 'default_deny' }),
+    )
+  }
+
+  function endPiTool(key: string, failed: boolean) {
+    const state = piTools.get(key)
+    if (!state) return
+    state.completed = { failed }
+    if (state.result && state.result.decision === 'allow' && !state.started) {
+      state.started = true
+      reportTool(state, { status: 'started' })
+    }
+    finishPiTool(state)
+  }
+
   function observe(event: { type: string } & Record<string, unknown>) {
     if (!promptSent || settled !== undefined) return
     switch (event.type) {
@@ -137,10 +213,8 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
       }
       case 'message_end': {
         const message = object(event.message)
-        toolUsed ||= message?.role === 'toolResult'
         if (message?.role === 'assistant') {
           const parts = Array.isArray(message.content) ? message.content.map(object) : []
-          toolUsed ||= message.stopReason === 'toolUse' || parts.some(part => part?.type === 'toolCall')
           const thinking = parts.map(part => part?.type === 'thinking' && typeof part.thinking === 'string' ? part.thinking : '').join('')
           const text = parts.map(part => part?.type === 'text' && typeof part.text === 'string' ? part.text : '').join('')
           // Fill any gap when the provider sent final blocks without incremental deltas.
@@ -150,11 +224,22 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         }
         break
       }
-      case 'tool_execution_start':
-      case 'tool_execution_update':
-      case 'tool_execution_end':
-        toolUsed = true
+      case 'tool_execution_start': {
+        const key = typeof event.toolCallId === 'string' && event.toolCallId.trim()
+          ? event.toolCallId.slice(0, 128) : 'tool-' + ++piToolSequence
+        const toolName = typeof event.toolName === 'string' && event.toolName.trim()
+          ? event.toolName.trim().slice(0, 128) : 'unknown'
+        beginPiTool(key, toolName, object(event.args) ?? {})
         break
+      }
+      case 'tool_execution_update':
+        break
+      case 'tool_execution_end': {
+        const key = typeof event.toolCallId === 'string' && event.toolCallId.trim()
+          ? event.toolCallId.slice(0, 128) : 'tool-' + piToolSequence
+        endPiTool(key, event.isError === true)
+        break
+      }
       case 'agent_end':
         nativeEnded = true
         break
@@ -182,6 +267,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
       headers: { 'x-magpie-account': gateway.accountPin, 'x-magpie-session': 'mofang-' + execution_id },
     })
     cleanup = launched.cleanup
+    executionRoot = launched.root
     rpc = connectPiRpc(launched.child, observe)
     await rpc.request('set_auto_retry', { enabled: false }, setup)
     const state = object(await rpc.request('get_state', {}, setup))
@@ -221,7 +307,6 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
       return unknown('missing_settled')
     }
     if (!nativeEnded) return unknown('missing_settled')
-    if (toolUsed) return settledFailure('invalid_answer')
     if (assistant?.reason === 'error') return settledFailure('request_failed')
     if (assistant?.reason === 'length') return settledFailure('stream_incomplete')
     if (assistant?.reason !== 'stop' || !assistant.text.trim() || Buffer.byteLength(assistant.text) > maxAnswerBytes) {
@@ -295,6 +380,8 @@ export function createPiAdapter(deps: Omit<PiExecutionDependencies, 'onProgress'
         ...(hooks.onProgress ? { onProgress: hooks.onProgress } : {}),
         // Forward the Pi session id so Worker reports and bindings behave like Codex threads.
         ...(hooks.onNativeSession ? { onNativeSession: hooks.onNativeSession } : {}),
+        ...(hooks.requestTool ? { requestTool: hooks.requestTool } : {}),
+        ...(hooks.reportToolEvent ? { reportToolEvent: hooks.reportToolEvent } : {}),
       })
     },
   }

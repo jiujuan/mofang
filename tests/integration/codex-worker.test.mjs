@@ -31,15 +31,36 @@ function contextWindow() {
   }
 }
 
-async function codexFixture(t, scenario, { found, find, codex: codexOverrides = {} } = {}, onProgress) {
+async function codexFixture(t, scenario, {
+  found, find, codex: codexOverrides = {}, worker: workerOptions = {},
+  toolDecision = { decision: 'deny', reason_code: 'default_deny' },
+} = {}, onProgress) {
   const parent = await mkdtemp(join(await realpath(tmpdir()), 'mofang-codex-test-'))
   await writeFile(join(parent, 'codex-scenario.txt'), scenario)
   const generation = randomUUID()
+  const messages = []
   const reports = []
   const listeners = new Set()
-  const worker = createRuntimeWorker(generation, report => {
-    reports.push(report)
-    for (const listener of listeners) listener(report)
+  const messageListeners = new Set()
+  let worker
+  // The fixture plays the Host side of the tool decision protocol when a policy decision is configured.
+  const decideTool = message => {
+    if (message.kind !== 'worker.tool_request' || toolDecision === null) return
+    const choice = typeof toolDecision === 'function' ? toolDecision(message) : toolDecision
+    if (!choice) return
+    void worker.handle({
+      kind: 'worker.command', version: 1, generation, command_id: randomUUID(),
+      command: 'tool_decision', execution_id: message.execution_id, revision: message.revision,
+      request_id: message.request_id, decision: choice.decision, reason_code: choice.reason_code,
+    })
+  }
+  worker = createRuntimeWorker(generation, message => {
+    messages.push(message)
+    for (const listener of messageListeners) listener(message)
+    decideTool(message)
+    if (message.kind !== 'worker.report') return
+    reports.push(message)
+    for (const listener of listeners) listener(message)
   }, {
     execution: {
       codex: {
@@ -50,6 +71,7 @@ async function codexFixture(t, scenario, { found, find, codex: codexOverrides = 
       },
     },
     ...(onProgress ? { onProgress } : {}),
+    ...workerOptions,
   })
   t.after(async () => {
     await worker.close()
@@ -94,7 +116,33 @@ async function codexFixture(t, scenario, { found, find, codex: codexOverrides = 
   async function clean() {
     assert.equal((await readdir(parent)).some(file => file.startsWith('mofang-codex-')), false)
   }
-  return { command, start, followup, worker, reports, waitReport, observed, clean, parent, generation }
+  async function waitMessage(predicate, timeoutMs = 8000) {
+    const prior = messages.find(predicate)
+    if (prior) return prior
+    const signal = AbortSignal.timeout(timeoutMs)
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        messageListeners.delete(listener)
+        reject(new Error('Expected Worker message did not arrive'))
+      }
+      function listener(message) {
+        if (!predicate(message)) return
+        signal.removeEventListener('abort', abort)
+        messageListeners.delete(listener)
+        resolve(message)
+      }
+      messageListeners.add(listener)
+      signal.addEventListener('abort', abort, { once: true })
+    })
+  }
+  const decide = (request, decision, reasonCode = 'default_deny', extra = {}) => worker.handle({
+    kind: 'worker.command', version: 1, generation, command_id: randomUUID(),
+    command: 'tool_decision', execution_id: request.execution_id, revision: request.revision,
+    request_id: request.request_id, decision, reason_code: reasonCode, ...extra,
+  })
+  return {
+    command, start, followup, worker, reports, messages, waitReport, waitMessage, decide, observed, clean, parent, generation,
+  }
 }
 
 test('Codex completes a turn with context input, native thread binding and isolated process', async t => {
@@ -180,26 +228,60 @@ test('Codex maps streaming previews and follows changed native thread identifier
   })
 })
 
-test('Codex rejects tool and approval paths, classifies failures and never leaks native errors', async t => {
+test('Codex routes tool and approval requests through decisions and never leaks native errors', async t => {
+  const normal = { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '收到 😀' }
   const cases = [
-    ['tool', { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' }],
-    ['approval', { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' }],
-    ['failed', { outcome: 'failed', evidence: 'settled_with_failure', code: 'request_failed' }],
-    ['exit', { outcome: 'failed', evidence: 'owned_process_exited', exit_code: 3, signal: null }],
-    ['bad_protocol', { outcome: 'failed', evidence: 'not_started', code: 'rpc_setup_failed' }],
-    ['empty_thread', { outcome: 'failed', evidence: 'not_started', code: 'rpc_setup_failed' }],
+    ['tool', normal, { decision: 'allow', reason_code: 'allowed_workspace_operation' }],
+    ['approval', normal, { decision: 'allow', reason_code: 'allowed_workspace_operation' }],
+    ['approval_deny', normal, { decision: 'deny', reason_code: 'command_not_allowed' }],
+    ['approval_write', normal, { decision: 'allow', reason_code: 'allowed_workspace_operation' }],
+    ['unsupported_request', { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' }, null],
+    ['failed', { outcome: 'failed', evidence: 'settled_with_failure', code: 'request_failed' }, { decision: 'deny', reason_code: 'default_deny' }],
+    ['exit', { outcome: 'failed', evidence: 'owned_process_exited', exit_code: 3, signal: null }, { decision: 'deny', reason_code: 'default_deny' }],
+    ['bad_protocol', { outcome: 'failed', evidence: 'not_started', code: 'rpc_setup_failed' }, { decision: 'deny', reason_code: 'default_deny' }],
+    ['empty_thread', { outcome: 'failed', evidence: 'not_started', code: 'rpc_setup_failed' }, { decision: 'deny', reason_code: 'default_deny' }],
   ]
-  for (const [scenario, expected] of cases) {
+  for (const [scenario, expected, toolDecision] of cases) {
     await t.test(scenario, async t => {
-      const f = await codexFixture(t, scenario)
+      const f = await codexFixture(t, scenario, toolDecision === null ? { toolDecision: null } : { toolDecision })
       const a = f.start()
       assert.equal((await f.worker.handle(a)).ok, true)
       const final = await f.waitReport(a)
       assert.deepEqual(final.run.evidence, expected)
       const observed = await f.observed()
-      if (scenario === 'approval') {
+      const requests = f.messages.filter(message => message.kind === 'worker.tool_request')
+      const events = f.messages.filter(message => message.kind === 'worker.tool_event')
+      if (scenario === 'approval' || scenario === 'approval_deny' || scenario === 'approval_write') {
+        assert.equal(requests.length, 1)
+        const request = requests[0]
+        assert.deepEqual(request.allowed_roots, ['.'])
+        assert.deepEqual(request.symlinks, [])
+        const response = observed.find(item => item.type === 'response_from_client' && item.id === 'srv-1')
+        assert.equal(response.error, null)
+        assert.deepEqual(response.result, { decision: scenario === 'approval_deny' ? 'decline' : 'accept' })
+        if (scenario === 'approval_deny') {
+          assert.equal(request.tool_name, 'shell.exec')
+          assert.deepEqual(request.arguments, { command: 'curl', args: ['http://example.com'] })
+          assert.deepEqual(events, [])
+        } else if (scenario === 'approval') {
+          assert.equal(request.tool_name, 'shell.exec')
+          assert.deepEqual(request.arguments, { command: 'git', args: ['status'] })
+          assert.deepEqual(events.map(event => event.status), ['started', 'finished'])
+          assert.equal(events[1].detail, 'tool_item_completed')
+        } else {
+          assert.equal(request.tool_name, 'fs.write')
+          assert.deepEqual(request.arguments, { path: 'out/report.md', content: '正文内容' })
+          assert.deepEqual(events.map(event => event.status), ['started', 'finished'])
+          assert.equal(events[1].detail, 'tool_item_completed')
+        }
+      }
+      if (scenario === 'tool' || scenario === 'unsupported_request') {
+        assert.deepEqual(requests, [])
+        assert.deepEqual(events, [])
+      }
+      if (scenario === 'unsupported_request') {
         const response = observed.find(item => item.type === 'response_from_client')
-        assert.equal(response.id, 'srv-1')
+        assert.equal(response.id, 'srv-unsupported')
         assert.equal(response.error.code, -32601)
       }
       if (scenario === 'bad_protocol' || scenario === 'empty_thread') {
@@ -208,10 +290,22 @@ test('Codex rejects tool and approval paths, classifies failures and never leaks
       if (scenario === 'bad_protocol') {
         assert.equal(observed.some(item => item.method === 'thread/start'), false)
       }
-      assert.doesNotMatch(JSON.stringify(f.reports), /opaque error|429|示例正文/)
+      assert.doesNotMatch(JSON.stringify(f.reports), /opaque error|429|示例正文|out\/report\.md|正文内容/)
       await f.clean()
     })
   }
+  await t.test('approval request times out to a decline without lifecycle events', async t => {
+    const f = await codexFixture(t, 'approval', { toolDecision: null, worker: { toolDecisionTimeoutMs: 80 } })
+    const a = f.start()
+    assert.equal((await f.worker.handle(a)).ok, true)
+    const final = await f.waitReport(a)
+    assert.equal(final.run.state, 'finished')
+    const response = (await f.observed()).find(item => item.type === 'response_from_client' && item.id === 'srv-1')
+    assert.equal(response.error, null)
+    assert.deepEqual(response.result, { decision: 'decline' })
+    assert.deepEqual(f.messages.filter(message => message.kind === 'worker.tool_event'), [])
+    await f.clean()
+  })
   await t.test('newer engine version above the floor runs', async t => {
     const f = await codexFixture(t, 'normal', { found: { entry: codexPeer, version: '0.172.0' } })
     const a = f.start()

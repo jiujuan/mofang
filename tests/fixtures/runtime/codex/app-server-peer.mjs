@@ -74,13 +74,32 @@ function afterTurnStart() {
     }, 5)
     return
   }
-  if (scenario === 'approval') {
+  const approvalScenarios = {
+    approval: {
+      method: 'item/commandExecution/requestApproval',
+      params: { threadId, turnId, itemId: 'cmd-1', command: 'git', args: ['status'] },
+    },
+    approval_deny: {
+      method: 'item/commandExecution/requestApproval',
+      params: { threadId, turnId, itemId: 'cmd-1', command: 'curl', args: ['http://example.com'] },
+    },
+    approval_write: {
+      method: 'item/fileChange/requestApproval',
+      params: { threadId, turnId, itemId: 'item-1', path: 'out/report.md', content: '正文内容' },
+    },
+  }
+  if (Object.hasOwn(approvalScenarios, scenario)) {
     setTimeout(() => {
       send({ jsonrpc: '2.0', method: 'turn/started', params: { threadId, turnId, turn: { id: turnId } } })
-      send({
-        jsonrpc: '2.0', id: 'srv-1', method: 'item/commandExecution/requestApproval',
-        params: { threadId, turnId, itemId: 'cmd-1' },
-      })
+      const request = approvalScenarios[scenario]
+      send({ jsonrpc: '2.0', id: 'srv-1', method: request.method, params: request.params })
+    }, 5)
+    return
+  }
+  if (scenario === 'unsupported_request') {
+    setTimeout(() => {
+      send({ jsonrpc: '2.0', method: 'turn/started', params: { threadId, turnId, turn: { id: turnId } } })
+      send({ jsonrpc: '2.0', id: 'srv-unsupported', method: 'item/tool/requestUserInput', params: { threadId, turnId } })
       agentMessage('收到 😀', false)
       complete('completed')
     }, 5)
@@ -178,7 +197,18 @@ lines.on('line', line => {
     return
   }
   if (Object.hasOwn(value, 'id')) {
-    record({ type: 'response_from_client', id: value.id, error: value.error ?? null })
+    record({ type: 'response_from_client', id: value.id, error: value.error ?? null, result: value.result ?? null })
+    if ((scenario === 'approval' || scenario === 'approval_deny' || scenario === 'approval_write') && value.id === 'srv-1') {
+      const accepted = value.result?.decision === 'accept'
+      if (accepted) {
+        const itemType = scenario === 'approval_write' ? 'fileChange' : 'commandExecution'
+        const itemId = scenario === 'approval_write' ? 'item-1' : 'cmd-1'
+        send({ jsonrpc: '2.0', method: 'item/started', params: { threadId, turnId, item: { type: itemType, id: itemId } } })
+        send({ jsonrpc: '2.0', method: 'item/completed', params: { threadId, turnId, item: { type: itemType, id: itemId, status: 'completed' } } })
+      }
+      agentMessage('收到 😀', false)
+      complete('completed')
+    }
   }
 })
 

@@ -2,7 +2,10 @@
 import { Buffer } from 'node:buffer'
 import { clearTimeout, setTimeout } from 'node:timers'
 import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contracts/internal'
-import type { RuntimeAdapter, RuntimeExecution } from '../adapter.js'
+import type {
+  RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
+} from '../adapter.js'
+import { symlinkPrefixes } from '../tool-facts.js'
 import { codexInputForPlan } from '../context.js'
 import {
   abortable, adapterVersion, codexVersionAllowed, connectCodex, findCodex, launchCodex, supportedProtocolVersion,
@@ -20,6 +23,8 @@ export interface CodexExecutionDependencies {
   parent?: string
   onProgress?: (channel: CodexProgressChannel, delta: string) => void
   onNativeSession?: (nativeSessionId: string) => void
+  requestTool?: (input: ToolRequestInput) => Promise<ToolRequestResult>
+  reportToolEvent?: (result: ToolRequestResult, event: ToolLifecycleEvent) => void
   setupMs?: number
   executionMs?: number
   stopMs?: number
@@ -33,6 +38,12 @@ const maxStreamedAnswerBytes = 512 * 1024
 const progressFlushMs = 120
 const toolItemTypes = new Set([
   'commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'webSearch', 'toolCall', 'localShellCall',
+])
+const approvalToolMethods = new Map<string, 'shell.exec' | 'fs.write'>([
+  ['item/commandExecution/requestApproval', 'shell.exec'],
+  ['execCommandApproval', 'shell.exec'],
+  ['item/fileChange/requestApproval', 'fs.write'],
+  ['applyPatchApproval', 'fs.write'],
 ])
 
 function takeUtf8(text: string, maxBytes: number): [string, string] {
@@ -88,19 +99,19 @@ function itemText(item: Record<string, unknown> | undefined): string | undefined
 }
 
 export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Phase) => void, {
-  find = findCodex, launch = launchCodex, parent, onProgress, onNativeSession,
+  find = findCodex, launch = launchCodex, parent, onProgress, onNativeSession, requestTool, reportToolEvent,
   setupMs = 15_000, executionMs = 300_000, stopMs = 5_000, exitGraceMs = 1500,
 }: CodexExecutionDependencies = {}): RuntimeExecution {
   const cancel = new AbortController()
   let rpc: ReturnType<typeof connectCodex> | undefined
   let cleanup: (() => Promise<void>) | undefined
+  let executionRoot: string | undefined
   let turnRequested = false
   let threadId: string | undefined
   let turnId: string | undefined
   let turnStarted = false
   let turnStatus: 'completed' | 'interrupted' | 'failed' | undefined
   let unsupportedRequest = false
-  let toolUsed = false
   let finalText: string | undefined
   let interrupt: { id: string; accepted: Promise<boolean> } | undefined
   let finalizing = false
@@ -160,18 +171,130 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
     }
   }
 
+  interface ToolItemState {
+    result?: ToolRequestResult
+    started: boolean
+    startedAt: number
+    completed?: { failed: boolean }
+    finished: boolean
+  }
+  const toolItems = new Map<string, ToolItemState>()
+
+  function toolItem(itemId: string): ToolItemState {
+    let state = toolItems.get(itemId)
+    if (!state) {
+      state = { started: false, startedAt: Date.now(), finished: false }
+      toolItems.set(itemId, state)
+    }
+    return state
+  }
+
+  function finishToolItem(state: ToolItemState) {
+    if (!state.result || !state.started || state.completed === undefined || state.finished) return
+    state.finished = true
+    const failed = state.completed.failed
+    try {
+      reportToolEvent?.(state.result, {
+        status: failed ? 'failed' : 'finished',
+        detail: failed ? 'tool_item_failed' : 'tool_item_completed',
+        duration_ms: Math.max(0, Date.now() - state.startedAt),
+      })
+    } catch {
+      // Lifecycle reporting must not disturb settlement evidence.
+    }
+  }
+
+  function startToolItem(itemId: string) {
+    const state = toolItem(itemId)
+    state.startedAt = Date.now()
+    if (state.result && !state.started) {
+      state.started = true
+      try {
+        reportToolEvent?.(state.result, { status: 'started' })
+      } catch {
+        // Lifecycle reporting must not disturb settlement evidence.
+      }
+    }
+    finishToolItem(state)
+  }
+
+  function completeToolItem(itemId: string, failed: boolean) {
+    const state = toolItem(itemId)
+    state.completed = { failed }
+    if (state.result && !state.started) {
+      state.started = true
+      try {
+        reportToolEvent?.(state.result, { status: 'started' })
+      } catch {
+        // Lifecycle reporting must not disturb settlement evidence.
+      }
+    }
+    finishToolItem(state)
+  }
+
+  function mappedRequest(method: string, params: Record<string, unknown> | undefined): ToolRequestInput | undefined {
+    const toolName = approvalToolMethods.get(method)
+    if (!toolName) return undefined
+    if (toolName === 'shell.exec') {
+      const command = textOf(params?.command) ?? ''
+      const rawArgs = params?.args
+      return { tool_name: toolName, args: { command, args: Array.isArray(rawArgs) ? rawArgs : [] } }
+    }
+    const path = textOf(params?.path) ?? ''
+    const content = textOf(params?.content) ?? ''
+    return {
+      tool_name: toolName, args: { path, content },
+      symlinks: symlinkPrefixes(executionRoot, path),
+    }
+  }
+
+  async function handleServerRequest(id: string | number, input: ToolRequestInput, itemId: string | undefined) {
+    let result: ToolRequestResult
+    try {
+      result = requestTool
+        ? await requestTool(input)
+        : { request_id: '', decision: 'deny', reason_code: 'default_deny' }
+    } catch {
+      result = { request_id: '', decision: 'deny', reason_code: 'default_deny' }
+    }
+    const allowed = result.decision === 'allow'
+    try {
+      rpc?.respond(id, { decision: allowed ? 'accept' : 'decline' })
+    } catch {
+      // The connection may already be closing.
+    }
+    if (!allowed || !itemId) return
+    const state = toolItem(itemId)
+    state.result = result
+    state.startedAt = Date.now()
+    if (!state.started) {
+      state.started = true
+      try {
+        reportToolEvent?.(result, { status: 'started' })
+      } catch {
+        // Lifecycle reporting must not disturb settlement evidence.
+      }
+    }
+    finishToolItem(state)
+  }
+
   function observe(event: { type: string } & Record<string, unknown>) {
     if (event.type === 'request') {
-      // Approvals and tools are outside the V1 boundary: reject the server request instead of approving.
-      unsupportedRequest = true
       const id = event.id
-      if (typeof id === 'string' || typeof id === 'number') {
+      if (!(typeof id === 'string' || typeof id === 'number')) return
+      const method = textOf(event.method)
+      const params = object(event.params)
+      const mapped = method ? mappedRequest(method, params) : undefined
+      if (!mapped) {
+        unsupportedRequest = true
         try {
           rpc?.respondError(id, -32601, 'unsupported_server_request')
         } catch {
           // The connection may already be closing.
         }
+        return
       }
+      void handleServerRequest(id, mapped, textOf(params?.itemId))
       return
     }
     if (event.type !== 'notification' || typeof event.method !== 'string') return
@@ -203,7 +326,14 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
         const item = object(params?.item)
         const type = textOf(item?.type)
         if (type && toolItemTypes.has(type)) {
-          toolUsed = true
+          const itemId = textOf(item?.id)
+          if (itemId) {
+            if (event.method === 'item/started') startToolItem(itemId)
+            else {
+              const failed = textOf(item?.status) === 'failed' || item?.error !== undefined
+              completeToolItem(itemId, failed)
+            }
+          }
           break
         }
         if (event.method === 'item/completed' && type === 'agentMessage') {
@@ -252,6 +382,7 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
       signal: setup, stderr: 'pipe', ...(parent !== undefined ? { parent } : {}),
     })
     cleanup = launched.cleanup
+    executionRoot = launched.root
     rpc = connectCodex(launched.child, observe)
     const initialize = object(await rpc.request('initialize', {
       clientInfo: { name: 'mofang-worker', title: 'Mofang Worker', version: adapterVersion },
@@ -289,7 +420,8 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
       return unknown('missing_settled')
     }
     if (turnStatus === 'failed') return settledFailure('request_failed')
-    if (unsupportedRequest || toolUsed) return settledFailure('invalid_answer')
+    // Unsupported server requests still fail closed; controlled tool requests settle with the final answer.
+    if (unsupportedRequest) return settledFailure('invalid_answer')
     if (!turnStarted) return unknown('missing_settled')
     if (finalText === undefined || !finalText.trim() || Buffer.byteLength(finalText) > maxAnswerBytes) {
       return settledFailure('invalid_answer')
@@ -366,6 +498,8 @@ export function createCodexAdapter(deps: Omit<CodexExecutionDependencies, 'onPro
         ...deps,
         ...(hooks.onProgress ? { onProgress: hooks.onProgress } : {}),
         ...(hooks.onNativeSession ? { onNativeSession: hooks.onNativeSession } : {}),
+        ...(hooks.requestTool ? { requestTool: hooks.requestTool } : {}),
+        ...(hooks.reportToolEvent ? { reportToolEvent: hooks.reportToolEvent } : {}),
       })
     },
   }

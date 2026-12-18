@@ -160,7 +160,7 @@ export async function launchPi(pi, {
       cwd: root, env: safeEnvironment(root), shell: false, windowsHide: true,
       stdio: ['pipe', 'pipe', stderr],
     })
-    return { child, cleanup }
+    return { child, cleanup, root }
   } catch (error) {
     try { await cleanup() } catch { throw probeError('pi_cleanup_failed') }
     throw error

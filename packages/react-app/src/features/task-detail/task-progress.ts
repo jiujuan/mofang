@@ -168,6 +168,13 @@ export function progressTitle(event: SessionEvent) {
     case 'delivery.updated': return event.payload.item.status === 'verified' ? '成果已通过核验' : '成果交付状态已更新'
     case 'assistant.thinking': return 'AI 思考过程'
     case 'assistant.answer': return 'AI 回答'
+    case 'tool.requested': return `工具请求 · ${event.payload.tool_name}`
+    case 'tool.decided': return {
+      allow: '已允许工具', deny: '已拒绝工具', require_approval: '工具等待确认',
+    }[event.payload.decision] + ` · ${event.payload.tool_name}`
+    case 'tool.started': return `工具执行中 · ${event.payload.tool_name}`
+    case 'tool.finished': return `工具已完成 · ${event.payload.tool_name}`
+    case 'tool.failed': return `工具执行失败 · ${event.payload.tool_name}`
   }
 }
 

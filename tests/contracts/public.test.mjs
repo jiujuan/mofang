@@ -53,6 +53,11 @@ const samples = [
   [contracts.toolsListOperation.output, fixtures.toolsList],
   [contracts.toolSummarySchema, fixtures.toolsList.items[0]],
   [contracts.toolPolicyDecisionSchema, fixtures.toolPolicyDecision],
+  [contracts.sessionFrameSchema, fixtures.toolRequested],
+  [contracts.sessionFrameSchema, fixtures.toolDecided],
+  [contracts.sessionFrameSchema, fixtures.toolStarted],
+  [contracts.sessionFrameSchema, fixtures.toolFinished],
+  [contracts.sessionFrameSchema, fixtures.toolFailed],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -373,6 +378,43 @@ test('assistant stream events carry bounded deltas and remain ordinary session f
     for (const bad of [{ delta: '' }, { delta: 'x'.repeat(4097) }, {}]) {
       assert.equal(contracts.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false)
     }
+  }
+})
+
+test('tool lifecycle events carry only hashes, summaries and decisions', () => {
+  const frame = (event_type, payload) => ({ ...finished, event: { ...finished.event, event_type, payload } })
+  const hash = 'a'.repeat(64)
+  const started = ['tool.started', { tool_name: 'fs.read', request_id: 'request-1' }]
+  const finishedTool = ['tool.finished', { tool_name: 'fs.read', request_id: 'request-1', result_summary: 'completed' }]
+  const failedTool = ['tool.failed', { tool_name: 'fs.read', request_id: 'request-1', error_summary: 'failed' }]
+  for (const [event_type, payload] of [
+    ['tool.requested', { tool_name: 'fs.read', arguments_hash: hash, argument_summary: 'fs.read path=out/note.md' }],
+    ['tool.decided', { tool_name: 'fs.read', arguments_hash: hash, decision: 'require_approval',
+      reason_code: 'approval_required', argument_summary: 'fs.read path=out/note.md' }],
+    ['tool.decided', { tool_name: 'fs.read', arguments_hash: hash, decision: 'deny',
+      reason_code: 'approval_timed_out', argument_summary: 'fs.read' }],
+    ['tool.decided', { tool_name: 'fs.read', arguments_hash: hash, decision: 'deny',
+      reason_code: 'execution_stopped', argument_summary: 'fs.read' }],
+    ['tool.decided', { tool_name: 'fs.read', arguments_hash: hash, decision: 'deny',
+      reason_code: 'worker_disconnected', argument_summary: 'fs.read' }],
+    started, finishedTool, failedTool,
+  ]) {
+    const sample = frame(event_type, payload)
+    assert.deepEqual(contracts.sessionFrameSchema.parse(sample), sample)
+  }
+  for (const [event_type, bad] of [
+    ['tool.requested', { tool_name: 'fs.read', arguments_hash: 'short', argument_summary: 'fs.read' }],
+    ['tool.decided', { tool_name: 'fs.read', arguments_hash: hash, decision: 'allow',
+      reason_code: 'approval_timed_out', argument_summary: 'x'.repeat(1025) }],
+    ['tool.decided', { tool_name: 'fs.read', arguments_hash: hash, decision: 'ask',
+      reason_code: 'default_deny', argument_summary: 'fs.read' }],
+    ['tool.started', { tool_name: 'fs.read' }],
+    ['tool.finished', { tool_name: 'fs.read', request_id: 'request-1' }],
+    ['tool.finished', { tool_name: 'fs.read', request_id: 'request-1', duration_ms: -1, result_summary: 'completed' }],
+    ['tool.failed', { tool_name: 'fs.read', request_id: 'request-1', error_summary: 'x'.repeat(513) }],
+  ]) {
+    assert.equal(contracts.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false,
+      event_type + ' ' + JSON.stringify(bad))
   }
 })
 
