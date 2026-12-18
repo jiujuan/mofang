@@ -1,6 +1,6 @@
 # V22-T05 单次确认、过期复核与审计
 
-> 计划日期 2026-12-18 · 状态 待实施 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-18 · 状态 已完成 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置 V22-T01、V22-T04；基线为 v0.2.1。追踪需求 AP-001、AP-004、AP-006、AP-007、IAM-003 的本地子集。范围决策：单账户下高风险操作禁止自批。
 
@@ -45,10 +45,10 @@
 
 ## 7. 完成标准(DoD)
 
-- [ ] 审批与审计契约、迁移、服务与路由齐备。
-- [ ] 单次确认、过期、取消、复核失效与高风险自批拒绝有测试覆盖。
-- [ ] 公共契约、v1 样本、HTTP 导出与桌面分发同步。
-- [ ] `pnpm check` 通过。
+- [x] 审批与审计契约、迁移、服务与路由齐备。
+- [x] 单次确认、过期、取消、复核失效与高风险自批拒绝有测试覆盖。
+- [x] 公共契约、v1 样本、HTTP 导出与桌面分发同步。
+- [x] `pnpm check` 通过。
 
 ## 8. 验收方式
 
@@ -64,9 +64,9 @@ pnpm check
 
 | 记录项 | 实施结果 |
 |---|---|
-| 实施日期、分支和提交 | 待实施。 |
-| 实际修改与关键决策 | 待实施。 |
-| 数据库与迁移 | 待实施。 |
-| 仓储与投影 | 待实施。 |
-| 验证命令、结果与证据 | 待实施。 |
-| 偏差、未验证项及后续处理 | 待实施。 |
+| 实施日期、分支和提交 | 2026-12-18，`main`，基线 `c4c48f4`（V22-T04 文档提交）；实现与文档提交见 git 记录。 |
+| 实际修改与关键决策 | **契约**：`approvals.list` / `approvals.get` / `approvals.decide` / `audit.list` 公开操作与 HTTP 描述符，`approvalViewSchema` 只含工具名、参数摘要、风险、状态、哈希与修订号；错误码新增 `APPROVAL_EXPIRED` / `APPROVAL_NOT_ALLOWED` / `APPROVAL_ALREADY_DECIDED` / `APPROVAL_INVALIDATED`，原因码新增 `approval_granted` / `approval_rejected` / `approval_invalidated` / `approval_cancelled`。<br>**决定流程**：`application/approvals.ts` 把「复核/失效」与「决策提交」拆成两个本地事务——过期、参数哈希不符、执行或策略快照变化先提交失效与审计，再在事务外返回错误并拒绝 Worker；成功决定在单事务内完成 `acceptCommand` 幂等、修订号 CAS、`fs.write` 低风险单次消费、审计写入，提交后才把决定交给执行控制。高风险自批仍拒绝，但允许本人拒绝以解除等待。<br>**策略**：`decideToolCall` 仍默认拒绝；Agent 声明 `approval_mode=required` 时，`workspace_write` 即使风险为低也进入确认，使单账户下存在可自确认的路径；高风险工具保持独立审批语义。<br>**执行控制**：待确认请求绑定持久审批 ID；到期按 `approval_timed_out`，停止与终态按 `execution_stopped`，断线按 `worker_disconnected` 拒绝并写审计；宿主重启后仍在库中的 Pending 请求由 `tick` 统一过期、不重放工具调用。 |
+| 数据库与迁移 | 新增 `0013_flawless_wither.sql`：`approvals`（执行/命令/ generation/工具请求唯一绑定、参数哈希与摘要、风险、状态、有效期、CAS 修订号）、`approval_consumptions`（审批 ID 唯一索引保证只消费一次）、`audit_entries`（操作者、角色、动作、对象、结果与原因码），三表均为 `STRICT` 并带检查约束；无历史数据回填。 |
+| 仓储与投影 | `governance/approval-repo.ts` 定义审批与审计端口，`storage/sqlite/approvals-repo.ts` 实现 CAS、到期/取消批量失效、唯一消费与只读过滤；`LocalTransaction` 注入 `approvals` / `audit`；`tool.*` 事件与时间线投影沿用 T04，确认决定不新增事件类型。 |
+| 验证命令、结果与证据 | `node --test tests/integration/approvals.test.mjs`：5 项通过（低风险单次确认与幂等重送、高风险自批拒绝/自拒、过期与哈希变化失效、Admin 审计只读、HTTP 路由校验与 fail-closed）；`node --test tests/contracts/public.test.mjs`：57 项通过（含新审批/审计样本与正反例）；`node --test tests/integration/tool-execution.test.mjs tests/integration/bootstrap.test.mjs tests/integration/local-storage.test.mjs` 通过；`pnpm check` 退出 0（单元/契约/集成共 239 项全绿）；`pnpm api:export` 退出 0，`openapi.v1.json` 含四条新路由；首次建库与旧库升级迁移计数更新为 14。 |
+| 偏差、未验证项及后续处理 | **界面未做**：确认卡片、时间线可视化与审批入口归 T06；本文只验证服务、桌面分发与 HTTP 契约。**桌面 e2e 未运行**：本机 Electron 冒烟环境限制延续 T04 记录，归 T12。**跨进程待确认**：重启后旧 Worker 的工具请求不重放，库中 Pending 请求由 TTL 过期；真正的持久待办与分派仍归 V1.1。 |

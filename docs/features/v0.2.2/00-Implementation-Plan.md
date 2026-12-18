@@ -20,7 +20,7 @@
 | V22-T02 | P0 | [管理区导航壳层与角色切换](tasks/02-management-shell-and-role-switch.md) | T01 | 已完成 |
 | V22-T03 | P0 | [工具目录、Agent 绑定与策略决定](tasks/03-tool-catalog-and-policy.md) | 无 | 已完成 |
 | V22-T04 | P0 | [受控工具执行与双引擎适配](tasks/04-controlled-tool-execution.md) | T03 | 已完成 |
-| V22-T05 | P0 | [单次确认、过期复核与审计](tasks/05-single-confirmation-and-audit.md) | T01、T04 | 待实施 |
+| V22-T05 | P0 | [单次确认、过期复核与审计](tasks/05-single-confirmation-and-audit.md) | T01、T04 | 已完成 |
 | V22-T06 | P0 | [工具调用与确认界面](tasks/06-tool-and-approval-ui.md) | T02、T05 | 待实施 |
 | V22-T07 | P0 | [Agent 草稿、发布校验与停用](tasks/07-agent-draft-publish-disable.md) | T01 | 待实施 |
 | V22-T08 | P0 | [Agent 中心管理界面](tasks/08-agent-center-ui.md) | T02、T07 | 待实施 |

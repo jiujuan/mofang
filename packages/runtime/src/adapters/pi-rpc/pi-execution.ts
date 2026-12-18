@@ -125,9 +125,8 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     }
   }
 
-  // Pi 1.10 launches with --no-tools: native tool execution is disabled rather than interceptable.
-  // If the engine still reports a tool lifecycle (or a future capability enables tools), route every
-  // call through the Host decision first and only publish lifecycle events for allowed calls.
+  // Pi 1.10's native tool_execution_* lifecycle is the integration point: every call is
+  // routed through the Host decision first and only allowed calls publish unified events.
   interface PiToolState {
     toolName: string
     startedAt: number
