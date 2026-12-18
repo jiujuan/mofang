@@ -356,6 +356,97 @@
     "effect": "NotSent",
     "revision": 2
   },
+  "approvalView": {
+    "approval_id": "AP-17",
+    "execution_id": "E-17",
+    "tool_name": "fs.write",
+    "risk_level": "high",
+    "status": "Pending",
+    "argument_summary": "path=summary.csv content_bytes=128",
+    "requester_id": "U-17",
+    "requested_at": 1765987200000,
+    "expires_at": 1765987320000,
+    "decided_at": null,
+    "decision_reason": null,
+    "revision": 1
+  },
+  "approvalsList": {
+    "items": [
+      {
+        "approval_id": "AP-17",
+        "execution_id": "E-17",
+        "tool_name": "fs.write",
+        "risk_level": "high",
+        "status": "Pending",
+        "argument_summary": "path=summary.csv content_bytes=128",
+        "requester_id": "U-17",
+        "requested_at": 1765987200000,
+        "expires_at": 1765987320000,
+        "decided_at": null,
+        "decision_reason": null,
+        "revision": 1
+      }
+    ]
+  },
+  "approvalGetInput": {
+    "approval_id": "AP-17"
+  },
+  "approvalDecide": {
+    "approval_id": "AP-17",
+    "decision": "approve",
+    "expected_revision": 1,
+    "arguments_hash": "a626f6541416064c594feea5edb0423ac787c94d6c189203d0627eb411375a77"
+  },
+  "approvalDecideRequest": {
+    "schema_version": 1,
+    "operation": "approvals.decide",
+    "request_id": "req-17-approve",
+    "idempotency_key": "approve-17",
+    "input": {
+      "approval_id": "AP-17",
+      "decision": "approve",
+      "expected_revision": 1,
+      "arguments_hash": "a626f6541416064c594feea5edb0423ac787c94d6c189203d0627eb411375a77"
+    }
+  },
+  "approvalDecisionResult": {
+    "approval_id": "AP-17",
+    "operation_id": "OP-17",
+    "status": "Approved",
+    "consumption": "Claimed",
+    "revision": 2,
+    "decided_at": 1765987250000
+  },
+  "auditEntry": {
+    "id": "AU-17",
+    "actor_id": "U-17",
+    "role": "Member",
+    "operation": "approvals.decide",
+    "object_type": "approval",
+    "object_id": "AP-17",
+    "outcome": "Approved",
+    "reason_code": "approval_granted",
+    "created_at": 1765987250000
+  },
+  "auditList": {
+    "items": [
+      {
+        "id": "AU-17",
+        "actor_id": "U-17",
+        "role": "Member",
+        "operation": "approvals.decide",
+        "object_type": "approval",
+        "object_id": "AP-17",
+        "outcome": "Approved",
+        "reason_code": "approval_granted",
+        "created_at": 1765987250000
+      }
+    ]
+  },
+  "auditListInput": {
+    "operation": "approvals.decide",
+    "since": 1765987200000
+  },
   "transferFailed": {
     "task_id": "T-17",
     "execution_id": "E-17",

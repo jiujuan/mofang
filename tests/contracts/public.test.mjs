@@ -13,6 +13,15 @@ const samples = [
   [contracts.sessionFrameSchema, finished],
   [contracts.approveSchema, approve],
   [contracts.approvalDecisionSchema, decision],
+  [contracts.approvalViewSchema, fixtures.approvalView],
+  [contracts.approvalsListOperation.output, fixtures.approvalsList],
+  [contracts.approvalGetOperation.input, fixtures.approvalGetInput],
+  [contracts.approvalDecideOperation.input, fixtures.approvalDecide],
+  [contracts.approvalDecideRequestSchema, fixtures.approvalDecideRequest],
+  [contracts.approvalDecisionResultSchema, fixtures.approvalDecisionResult],
+  [contracts.auditEntrySchema, fixtures.auditEntry],
+  [contracts.auditListOperation.output, fixtures.auditList],
+  [contracts.auditListOperation.input, fixtures.auditListInput],
   [contracts.deliveryListSchema, transferFailed],
   [contracts.deliveryListSchema, delivered],
   [contracts.deliveryListSchema, fixtures.deliveredWithAttempts],
@@ -73,6 +82,17 @@ test('task view exposes the bound agent id while older hosts may omit it', () =>
   delete old.agent_id
   assert.deepEqual(contracts.taskViewSchema.parse(old), old)
   assert.equal(contracts.taskViewSchema.safeParse({ ...queued, agent_id: '' }).success, false)
+})
+
+test('approval decisions bind the exact revision and hash without accepting raw arguments', () => {
+  const input = fixtures.approvalDecide
+  assert.equal(contracts.approvalDecideOperation.input.safeParse({ ...input, expected_revision: 0 }).success, false)
+  assert.equal(contracts.approvalDecideOperation.input.safeParse({ ...input, decision: 'maybe' }).success, false)
+  assert.equal(contracts.approvalDecideOperation.input.safeParse({ ...input, arguments_hash: 'x'.repeat(64) }).success, false)
+  assert.equal(contracts.approvalDecideOperation.input.safeParse({ ...input, arguments: { path: 'x' } }).success, false)
+  assert.equal(contracts.approvalViewSchema.safeParse({ ...fixtures.approvalView, argument_summary: 'token=secret' }).success, true)
+  assert.equal(contracts.approvalViewSchema.safeParse({ ...fixtures.approvalView, arguments: { path: 'x' } }).success, false)
+  assert.equal(contracts.auditEntrySchema.safeParse({ ...fixtures.auditEntry, content: 'body' }).success, false)
 })
 
 test('action blockers are optional, accept known codes and reject unknown ones', () => {

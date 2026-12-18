@@ -42,7 +42,14 @@ export {
   type TaskTimelineResult, type TurnTimeline,
 } from './events.js'
 export {
-  approveSchema, rejectSchema, approvalDecisionSchema, type Approve, type Reject, type ApprovalDecision,
+  approveSchema, rejectSchema, approvalDecisionSchema, approvalStatusSchema, approvalRiskSchema,
+  approvalConsumptionSchema, approvalViewSchema, approvalsListSchema, approvalGetInputSchema,
+  approvalDecideInputSchema, approvalDecisionResultSchema, auditEntrySchema, auditListInputSchema, auditListSchema,
+  approvalsListOperation, approvalGetOperation, approvalDecideOperation, auditListOperation,
+  approvalDecideRequestSchema, approvalsListHttp, approvalGetHttp, approvalDecideHttp, auditListHttp,
+  approvalParamsSchema, approvalDecideHeadersSchema,
+  type Approve, type Reject, type ApprovalDecision, type ApprovalStatus, type ApprovalRisk,
+  type ApprovalView, type ApprovalDecisionResult, type AuditEntry,
 } from './approvals.js'
 export {
   deliveryListSchema, deliveryTurnSchema, deliveryTurnAttemptSchema, deliverySummarySchema, artifactSchema, retryDeliverySchema,
