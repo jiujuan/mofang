@@ -245,8 +245,8 @@ test('Host decides tool calls from the fixed policy and writes redacted lifecycl
   assert.ok(timeline.turns[0].progress.some(event => event.event_type === 'tool.decided'))
 })
 
-test('Approval-required tools wait in memory and time out to a deny decision', async t => {
-  const { env, host, start, events } = await runningTask(t, { toolApprovalTimeoutMs: 500 })
+test('Approval-required tools wait for a decision and time out to a deny decision', async t => {
+  const { env, host, start, events } = await runningTask(t, { approvalTtlMs: 500 })
   const request = toolRequest(env, start, {
     tool: 'shell.exec', args: { command: 'node', args: ['scripts/build.mjs'] },
   })
@@ -285,7 +285,7 @@ test('Approval-required tools wait in memory and time out to a deny decision', a
 })
 
 test('Stopping an execution denies its waiting approval and never replays it', async t => {
-  const { env, host, task, start, events } = await runningTask(t, { toolApprovalTimeoutMs: 60_000 })
+  const { env, host, task, start, events } = await runningTask(t, { approvalTtlMs: 60_000 })
   const request = toolRequest(env, start, { tool: 'shell.exec', args: { command: 'node', args: ['build.mjs'] } })
   host.execution.receive(request)
   assert.equal(decisions(env)[0].decision, 'pending_approval')
@@ -316,7 +316,7 @@ test('Stopping an execution denies its waiting approval and never replays it', a
 
 test('Settling or disconnecting the worker resolves pending approvals without replay', async t => {
   await t.test('natural settlement', async t => {
-    const { env, host, start, events } = await runningTask(t, { toolApprovalTimeoutMs: 60_000 })
+    const { env, host, start, events } = await runningTask(t, { approvalTtlMs: 60_000 })
     const request = toolRequest(env, start, { tool: 'shell.exec', args: { command: 'node', args: ['build.mjs'] } })
     host.execution.receive(request)
     host.report(start, { state: 'finished', evidence: {
@@ -333,7 +333,7 @@ test('Settling or disconnecting the worker resolves pending approvals without re
     assert.equal(decisions(env).filter(command => command.decision === 'deny').length, 1)
   })
   await t.test('disconnect', async t => {
-    const { env, host, task, start, events } = await runningTask(t, { toolApprovalTimeoutMs: 60_000 })
+    const { env, host, task, start, events } = await runningTask(t, { approvalTtlMs: 60_000 })
     const request = toolRequest(env, start, { tool: 'shell.exec', args: { command: 'node', args: ['build.mjs'] } })
     host.execution.receive(request)
     const before = decisions(env).length

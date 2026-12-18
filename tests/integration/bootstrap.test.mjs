@@ -26,7 +26,7 @@ test('a new SQLite database migrates once and reopens without creating an admin'
     assert.equal(tables.length, 2)
     assert.ok(tables.every(t => t.strict === 1))
     assert.equal(db.prepare('SELECT count(*) AS n FROM users').get().n, 0)
-    assert.equal(db.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 13)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 14)
   } finally { db.close() }
 })
 

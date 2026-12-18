@@ -5,6 +5,7 @@ import {
   apiErrorSchema, identityCurrentHttp, retryTaskHttp, retryTaskReceiptSchema, runtimeDiagnosticsHttp,
   runtimeDiagnosticsResultSchema, submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema,
   switchRoleHttp, taskContextHttp, taskContextResultSchema, toolsListHttp,
+  approvalsListHttp, approvalGetHttp, approvalDecideHttp, auditListHttp,
 } from '../../packages/contracts/dist/public/index.js'
 import { PlatformError } from '../../packages/platform-core/dist/index.js'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
@@ -15,9 +16,12 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   // OpenAPI renders path parameters with braces while the contract keeps the Fastify :param form.
   const retryOpenApiPath = retryTaskHttp.path.replace(':task_id', '{task_id}').replace(':turn_id', '{turn_id}')
   const contextOpenApiPath = taskContextHttp.path.replace(':task_id', '{task_id}')
+  const approvalOpenApiPath = approvalGetHttp.path.replace(':approval_id', '{approval_id}')
+  const decideOpenApiPath = approvalDecideHttp.path.replace(':approval_id', '{approval_id}')
   assert.deepEqual(Object.keys(app.swagger().paths), [
     '/health', retryOpenApiPath, contextOpenApiPath, runtimeDiagnosticsHttp.path,
     identityCurrentHttp.path, switchRoleHttp.path, toolsListHttp.path,
+    approvalsListHttp.path, approvalOpenApiPath, decideOpenApiPath, auditListHttp.path,
   ])
   assert.equal(app.swagger().paths[retryOpenApiPath].post.operationId, retryTaskHttp.operation.name)
   assert.equal(app.swagger().paths[contextOpenApiPath].get.operationId, taskContextHttp.operation.name)
