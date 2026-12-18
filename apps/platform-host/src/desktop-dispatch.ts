@@ -7,6 +7,7 @@ import {
   continueTaskOperation, retryTaskOperation, inspectTaskOperation, listDeliveriesOperation, sessionEventsOperation,
   sessionMessagesOperation, taskTimelineOperation, taskContextOperation, runtimeDiagnosticsOperation, createReviewOperation,
   publishAgentOperation, getAgentOperation, listAgentVersionsOperation, uploadInputsOperation, toolsListOperation,
+  approvalsListOperation, approvalGetOperation, approvalDecideOperation, auditListOperation,
   retryDeliveryOperation, artifactProvenanceOperation,
   operationErrorCodes, operationFailure, renameWorkspaceOperation,
   type CommandMetadata, type Operation,
@@ -15,8 +16,8 @@ import {
   desktopConsumeArtifactTicket, desktopIssueArtifactTicket, desktopReply, desktopRequest, type DesktopReply, type DesktopRequest,
 } from '@mofang/contracts/internal'
 import {
-  PlatformError, type InputOperations, type LocalSession, type PiCatalog, type ResultDelivery, type TaskOperations,
-  type ToolCatalogOperations, type WorkspacePlatform,
+  PlatformError, type ApprovalOperations, type InputOperations, type LocalSession, type PiCatalog,
+  type ResultDelivery, type TaskOperations, type ToolCatalogOperations, type WorkspacePlatform,
 } from '@mofang/platform-core'
 import type { createArtifactTickets } from './artifact-tickets.js'
 
@@ -58,6 +59,7 @@ export function createDesktopDispatch(
   artifacts?: { delivery: ResultDelivery; tickets: ReturnType<typeof createArtifactTickets> },
   inputs?: InputOperations,
   tools?: Pick<ToolCatalogOperations, 'listTools'>,
+  approvals?: Pick<ApprovalOperations, 'listApprovals' | 'getApproval' | 'decideApproval' | 'listAudit'>,
 ) {
   const registrations = [
     register(getStatusOperation, () => platform.getStatus()),
@@ -74,6 +76,12 @@ export function createDesktopDispatch(
         ? tasks.lookupTaskRequest(session, input) : platform.lookupRequest(session, input)),
     ...(inputs ? [register(uploadInputsOperation, inputs.uploadInputs)] : []),
     ...(tools ? [register(toolsListOperation, (session, input) => tools.listTools(session, input))] : []),
+    ...(approvals ? [
+      register(approvalsListOperation, approvals.listApprovals),
+      register(approvalGetOperation, approvals.getApproval),
+      register(approvalDecideOperation, approvals.decideApproval),
+      register(auditListOperation, approvals.listAudit),
+    ] : []),
     ...(catalog ? [register(listAgentsOperation, catalog.listAgents),
       register(agentRunSummaryOperation, catalog.getAgentRunSummary),
       register(publishAgentOperation, catalog.publishAgent),

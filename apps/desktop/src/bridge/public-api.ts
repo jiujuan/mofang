@@ -9,7 +9,8 @@ import {
   runtimeDiagnosticsOperation,
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
   artifactProvenanceOperation, retryDeliveryOperation, inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation,
-  toolsListOperation, type ApiError,
+  toolsListOperation, approvalsListOperation, approvalGetOperation, approvalDecideOperation, auditListOperation,
+  type ApiError,
 } from '@mofang/contracts/public'
 
 export const desktopOperations = {
@@ -20,6 +21,10 @@ export const desktopOperations = {
   listWorkspaces: listWorkspacesOperation,
   listAgents: listAgentsOperation,
   listTools: toolsListOperation,
+  listApprovals: approvalsListOperation,
+  getApproval: approvalGetOperation,
+  decideApproval: approvalDecideOperation,
+  listAudit: auditListOperation,
   getAgentRunSummary: agentRunSummaryOperation,
   submitTask: submitTaskOperation,
   continueTask: continueTaskOperation,

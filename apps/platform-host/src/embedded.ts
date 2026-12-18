@@ -2,10 +2,10 @@ import type {} from 'electron'
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { createExecutionControl, createInputOperations, createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery,
-  createTaskOperations, createTaskQueue, createToolCatalogOperations, initializeCodexPreset, initializePiPreset,
-  initializeToolCatalog, workerUnavailable,
-  type LocalProof, type LocalSession } from '@mofang/platform-core'
+import { createApprovalOperations, createExecutionControl, createInputOperations, createLocalIdentity,
+  createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
+  createToolCatalogOperations, initializeCodexPreset, initializePiPreset, initializeToolCatalog,
+  workerUnavailable, type LocalProof, type LocalSession } from '@mofang/platform-core'
 import { openStorage } from '@mofang/storage/sqlite'
 import { attachPort, hostMessage, hostSessionEvent, localProofPayload, localProofRequest, shutdownHost, workerHello } from '@mofang/contracts/internal'
 import type { HostMessage } from '@mofang/contracts/internal'
@@ -80,8 +80,12 @@ function start() {
     hashBytes: bytes => createHash('sha256').update(bytes).digest('hex'),
   })
   const tools = createToolCatalogOperations(services)
+  const approvals = createApprovalOperations({
+    ...services, resolveApproval: (approvalId, decision) => execution.resolveApproval(approvalId, decision),
+  })
   const tickets = createArtifactTickets(delivery, Date.now, randomUUID)
-  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true, { delivery, tickets }, inputs, tools)
+  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true,
+    { delivery, tickets }, inputs, tools, approvals)
   const installation = identity.prepare()
   const generation = randomUUID()
   let challengeId: string | undefined = generation

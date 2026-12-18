@@ -16,6 +16,7 @@ import { createTaskContextRoutes, type TaskContextRouteDeps } from './task-conte
 import { createRuntimeDiagnosticsRoutes, type RuntimeDiagnosticsRouteDeps } from './runtime-diagnostics.js'
 import { createIdentityRoutes, type IdentityRouteDeps } from './identity.js'
 import { createToolRoutes, type ToolRouteDeps } from './tools.js'
+import { createApprovalRoutes, type ApprovalRouteDeps } from './approvals.js'
 
 // Typed business failures are returned by their route. Only unexpected exceptions land here.
 const clientErrorCodes = new Map([
@@ -27,7 +28,7 @@ const clientErrorCodes = new Map([
 // The retry command is always registered; hosts inject the session resolver and task service.
 export async function createHttpApp(routes?: FastifyPluginAsync, taskRetry?: TaskRetryRouteDeps,
   taskContext?: TaskContextRouteDeps, runtimeDiagnostics?: RuntimeDiagnosticsRouteDeps,
-  identity?: IdentityRouteDeps, tools?: ToolRouteDeps) {
+  identity?: IdentityRouteDeps, tools?: ToolRouteDeps, approvals?: ApprovalRouteDeps) {
   const app = Fastify()
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
@@ -66,6 +67,7 @@ export async function createHttpApp(routes?: FastifyPluginAsync, taskRetry?: Tas
   await app.register(createRuntimeDiagnosticsRoutes(runtimeDiagnostics))
   await app.register(createIdentityRoutes(identity))
   await app.register(createToolRoutes(tools))
+  await app.register(createApprovalRoutes(approvals))
   if (routes) await app.register(routes)
   await app.ready()
   return app
@@ -76,3 +78,4 @@ export { createTaskContextRoutes, type TaskContextRouteDeps } from './task-conte
 export { createRuntimeDiagnosticsRoutes, type RuntimeDiagnosticsRouteDeps } from './runtime-diagnostics.js'
 export { createIdentityRoutes, type IdentityRouteDeps } from './identity.js'
 export { createToolRoutes, type ToolRouteDeps } from './tools.js'
+export { createApprovalRoutes, type ApprovalRouteDeps } from './approvals.js'

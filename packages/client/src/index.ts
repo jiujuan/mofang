@@ -7,6 +7,7 @@ import type {
   renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch, switchRoleOperation,
   artifactProvenanceOperation, retryDeliveryOperation, runtimeDiagnosticsOperation, submitTaskOperation,
   taskContextOperation, taskTimelineOperation, toolsListOperation, uploadInputsOperation,
+  approvalGetOperation, approvalsListOperation, approvalDecideOperation, auditListOperation,
 } from '@mofang/contracts/public'
 
 type Query<T extends Operation> = (input: OperationInput<T>) => Promise<OperationOutput<T>>
@@ -23,6 +24,10 @@ export interface PlatformClient {
   uploadInputs: Command<typeof uploadInputsOperation>
   listAgents: Query<typeof listAgentsOperation>
   listTools: Query<typeof toolsListOperation>
+  listApprovals: Query<typeof approvalsListOperation>
+  getApproval: Query<typeof approvalGetOperation>
+  decideApproval: Command<typeof approvalDecideOperation>
+  listAudit: Query<typeof auditListOperation>
   getAgentRunSummary: Query<typeof agentRunSummaryOperation>
   submitTask: Command<typeof submitTaskOperation>
   continueTask: Command<typeof continueTaskOperation>
