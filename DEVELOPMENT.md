@@ -26,7 +26,7 @@ pnpm start
 |---|---|
 | `pnpm typecheck` | 从根 TypeScript 项目引用检查各个入口 |
 | `pnpm lint` | 运行 ESLint |
-| `pnpm check:boundaries` | 检查工作区导入和运行环境依赖 |
+| `pnpm check:boundaries` | 检查工作区导入、契约分层与包内结构；已有违例登记在只减不增的基线里 |
 | `pnpm check` | 运行上述检查、构建、单元测试、契约测试和集成测试 |
 | `pnpm test:e2e:desktop` | 在临时配置验证本机身份、工作空间 IPC、窗口权限、Host 重连和应用重启，结束后清理临时数据 |
 | `pnpm api:export` | 生成 `apps/platform-host/openapi.v1.json`，当前包含 `GET /health` |

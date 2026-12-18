@@ -628,7 +628,7 @@ export function RefreshButton({ isFetching, onRefresh }: RefreshButtonProps) {
 | 命令 | 已有覆盖 | 仍需另行确认 |
 |---|---|---|
 | `pnpm lint` | [ESLint 配置](../../eslint.config.mjs)启用 JS 和 TypeScript 推荐规则、显式 `any` 限制、类型导入和未使用变量检查 | 未启用 React、Hooks、JSX 可访问性、浮动 Promise、Promise 误用和非空断言专项规则。`docs/` 被忽略 |
-| `pnpm check:boundaries` | [边界脚本](../../tooling/boundaries/check.mjs)检查应用与包 `src/` 下的 TS/TSX 导入、工作区白名单、相对路径越界及部分环境限制 | 不覆盖全部别名、间接依赖、循环依赖或运行时授权 |
+| `pnpm check:boundaries` | [边界脚本](../../tooling/boundaries/check.mjs)检查应用与包 `src/` 下 TS、TSX、JS 与 MJS 的导入、再导出、`import()`、`require()` 与 `createRequire`：工作区白名单、相对路径越界、契约分层、浏览器侧禁用内建模块，以及包内结构（领域层不导入应用层、`kernel/` 不导入领域与应用层、存储对依赖入口只做类型导入、feature 之间只经 `index.ts`、`ui/` 不导入 feature）。已有违例登记在 [baseline.json](../../tooling/boundaries/baseline.json)，只减不增；规则由 [tests/unit/boundaries.test.mjs](../../tests/unit/boundaries.test.mjs) 覆盖 | 不覆盖 `src/` 之外的脚本与测试、路径别名、间接依赖、循环依赖或运行时授权；基线内的违例由 AR-T07、AR-T08、AR-T14 清零 |
 | `pnpm typecheck` | 执行 `tsc -b`，沿[根项目引用](../../tsconfig.json)检查各包和入口 | 新包要加入引用图。根配置为 `files: []`，直接在根运行 `tsc --noEmit` 可能检查零个源码文件 |
 | `pnpm check` | 依次执行 `lint` → `check:boundaries` → `typecheck` → `test`，其中 `test` 含构建 | 不含桌面冒烟、OpenAPI 导出、格式检查和文档示例编译 |
 

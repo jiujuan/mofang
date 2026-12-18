@@ -290,6 +290,8 @@ packages/platform-core/src/
 
 Host 通过 `@mofang/platform-core` 装配核心。存储通过 `import type` 引用 `@mofang/platform-core/dependencies`。Renderer、React 和 Worker 不直接引用核心。契约包内部分层由 `pnpm check:boundaries` 检查，应用到领域的业务依赖方向仍需评审。
 
+同一脚本还检查包内结构：领域目录不导入 `application/`，`kernel/` 不导入领域与应用层，存储对依赖入口只做类型导入，前端 `features/` 之间只经对方的 `index.ts` 导入，`ui/` 不导入 `features/`。引入这些规则时已有的违例登记在[基线清单](../../tooling/boundaries/baseline.json)里，只允许减少；新违例和过期的基线项都会让检查失败。
+
 ### 5.2 存储适配器
 
 ```text
@@ -392,7 +394,7 @@ packages/runtime/src/
 | 命令 | 当前职责 |
 |---|---|
 | `pnpm dev:desktop` | 构建依赖并启动桌面开发实例 |
-| `pnpm check:boundaries` | 检查工作区入口、相对路径越界、契约层次与部分受限导入，未穷举全部别名或依赖环 |
+| `pnpm check:boundaries` | 检查 `src/` 下 TS、TSX、JS 与 MJS 的工作区入口、相对路径越界、契约分层、受限导入与包内结构；已有违例登记在只减不增的基线里，未覆盖 `src/` 之外的脚本、路径别名或依赖环 |
 | `pnpm typecheck` | 通过 `tsc -b` 检查各入口和包的项目引用 |
 | `pnpm test` | 构建后依次执行单元、契约与集成测试。单跑 `test:contracts` 等套件前需更新产物 |
 | `pnpm check` | 执行 lint、依赖边界、类型检查和 `test` |

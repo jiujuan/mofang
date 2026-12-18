@@ -18,7 +18,7 @@
 | 编号 | 阶段 | 任务 | 直接前置 | 状态 |
 |---|---|---|---|---|
 | AR-T01 | 0 | CI 与检查门禁 | 无 | 已实施，流水线运行记录见合并请求 #1 |
-| AR-T02 | 0 | 扩展边界检查 | 无 | 待实施 |
+| AR-T02 | 0 | 扩展边界检查 | 无 | 已实施 |
 | AR-T03 | 0 | ESLint 与编译选项补齐 | 无 | 待实施 |
 | AR-T04 | 0 | 修复四处已确证的不一致 | 无 | 待实施 |
 | AR-T05 | 0 | 冒烟代码移出生产入口 | 无 | 待实施 |
@@ -99,7 +99,7 @@ flowchart LR
 - **改动**：在 `tooling/boundaries/check.mjs` 增加规则，并引入“基线豁免清单”：现有违例写进一个显式清单，只允许减少，不允许新增。
   1. `platform-core`：领域目录不得导入 `application/`；`kernel/` 不得导入领域或应用层。现有 14 处进入基线，由 AR-T07 清零。
   2. `storage`：对 `@mofang/platform-core/dependencies` 只允许类型导入。现有 1 处进入基线，由 AR-T08 清零。
-  3. `react-app`：feature 之间只能经对方的 `index.ts` 导入；`ui/` 不得导入 `feature/`。现有 14 处进入基线，由 AR-T14 清零。
+  3. `react-app`：feature 之间只能经对方的 `index.ts` 导入；`ui/` 不得导入 `features/`。现有 14 处进入基线，由 AR-T14 清零。
   4. 扫描范围扩大到 `mjs` 与 `js`；`require()` 与 `createRequire` 纳入检查。
   5. 新增 `tests/unit/boundaries.test.mjs`，用临时目录里的最小样例覆盖每条规则的违规与合规两种情况。
 - **验收**：`pnpm check:boundaries` 通过；新增违例失败且报错信息指明文件与规则；检查器单测通过。
@@ -268,4 +268,5 @@ flowchart LR
 
 | 日期 | 任务 | 改动范围 | 运行的检查与结果 | 未验证项与风险 |
 |---|---|---|---|---|
-| 2026-12-19 | AR-T01 | 新增 [ci.yml](../../../.github/workflows/ci.yml)（检查与测试、桌面端到端两个作业，均用 Windows 构建机）与 [`.gitattributes`](../../../.gitattributes)；`.gitignore` 追加三项本地残留；[开发指南](../../../DEVELOPMENT.md)增加“持续集成”小节；更新 `apps/desktop/smoke.mjs` 与 `apps/desktop/src/main/workbench-smoke.ts` 里三处过期的冒烟期望（内置预置 Agent 的数量、抽屉内的 Tab 顺序、重启后的离线成果与预览）；布局冒烟改为按显示器可用区域决定是否核对设计尺寸，栏宽拖动与钳制的期望值取自分隔条的 `aria-valuemax`。 | 工作流文件经 PyYAML 与 yaml 两个解析器校验。本机按流水线顺序执行：`pnpm engines:check`、`pnpm lint`、`pnpm check:boundaries`、`pnpm typecheck` 通过；`pnpm test` 构建 9 个任务成功，单元 95、契约 64、集成 243 个用例全部通过。两项反向验证：放入越界导入后 `pnpm check:boundaries` 以 `Invalid dependency` 失败；改动生成文件后 `pnpm engines:check` 报生成文件已过期；两处复原后均恢复通过。`pnpm test:e2e:desktop` 在无 Pi 的环境下（与构建机一致）退出码为 0。首跑暴露屏幕尺寸问题后，本机模拟构建机的受限窗口（强制按 1008×681 创建）再跑一遍，退出码为 0；恢复正常尺寸后同样通过，设计尺寸 1152×760 与栏宽上限 360 仍被核对。 | 首次运行（合并请求 #1，运行 50378697712）：检查与测试作业约 4.5 分钟通过；桌面端到端作业的依赖安装、Electron 二进制下载、SQLite 预编译文件、隐藏窗口冒烟与系统凭据保护都正常，但失败于默认布局的尺寸断言（构建机屏幕只有 1024×768，见上文第 6 项），修复后重跑（运行 50381522199）两个作业均通过：检查与测试约 4.5 分钟，桌面端到端约 2 分钟，均在超时之内。构建机上没有 Pi，集成测试里需要真实 Pi 的 4 个用例按设计跳过（233 个中 229 个通过），任务工作台冒烟同样跳过。仓库为私有时，Windows 构建机按双倍计费。私有仓库在免费计划上没有分支保护，验收里的“合并请求必须通过全部作业”无法在平台上强制，只能靠流程约定。装有 Pi 的机器上 `pnpm test:e2e:desktop` 仍失败于 `task-smoke.ts:187`：它期待纯文本预览弹窗，而 Markdown 预览已改为渲染后的内容；这一段冒烟在 CI 上不会执行。 |
+| 2026-12-19 | AR-T01 | 新增 [ci.yml](../../../.github/workflows/ci.yml)（检查与测试、桌面端到端两个作业，均用 Windows 构建机）与 [`.gitattributes`](../../../.gitattributes)；`.gitignore` 追加三项本地残留；[开发指南](../../../DEVELOPMENT.md)增加“持续集成”小节；更新 `apps/desktop/smoke.mjs` 与 `apps/desktop/src/main/workbench-smoke.ts` 里三处过期的冒烟期望（内置预置 Agent 的数量、抽屉内的 Tab 顺序、重启后的离线成果与预览）；布局冒烟改为按显示器可用区域决定是否核对设计尺寸，栏宽拖动与钳制的期望值取自分隔条的 `aria-valuemax`。 | 工作流文件经 PyYAML 与 yaml 两个解析器校验。本机按流水线顺序执行：`pnpm engines:check`、`pnpm lint`、`pnpm check:boundaries`、`pnpm typecheck` 通过；`pnpm test` 构建 9 个任务成功，单元 95、契约 64、集成 243 个用例全部通过。两项反向验证：放入越界导入后 `pnpm check:boundaries` 以 `Invalid dependency` 失败；改动生成文件后 `pnpm engines:check` 报生成文件已过期；两处复原后均恢复通过。`pnpm test:e2e:desktop` 在无 Pi 的环境下（与构建机一致）退出码为 0。首跑暴露屏幕尺寸问题后，本机模拟构建机的受限窗口（强制按 1008×681 创建）再跑一遍，退出码为 0；恢复正常尺寸后同样通过，设计尺寸 1152×760 与栏宽上限 360 仍被核对。 | 首次运行（合并请求 #1，运行 50378697712）：检查与测试作业约 4.5 分钟通过；桌面端到端作业的依赖安装、Electron 二进制下载、SQLite 预编译文件、隐藏窗口冒烟与系统凭据保护都正常，但失败于默认布局的尺寸断言（构建机屏幕只有 1024×768，见上文第 6 项），修复后重跑（运行 50381522199）两个作业均通过：检查与测试约 4.5 分钟，桌面端到端约 2 分钟，均在超时之内。构建机上没有 Pi，集成测试里需要真实 Pi 的 4 个用例按设计跳过（233 个中 229 个通过），任务工作台冒烟同样跳过。仓库为私有时，Windows 构建机按双倍计费。私有仓库在免费计划上没有分支保护，验收里的“合并请求必须通过全部作业”无法在平台上强制，只能靠流程约定。装有 Pi 的机器上 `pnpm test:e2e:desktop` 仍失败于 `task-smoke.ts:187`：它期待纯文本预览弹窗，而 Markdown 预览已改为渲染后的内容；这一段冒烟在 CI 上不会执行。合并后推送到 `main` 触发的运行（50382980279）因一处此前就存在的偶发误报失败：`tests/integration/codex-worker.test.mjs` 用裸的 `429` 断言没有泄漏原生错误，会误中随机十六进制 ID 或毫秒时间戳里的数字，观察到的十来次运行里出现过一次；已要求状态码两侧不是字母、数字或小数点。 |
+| 2026-12-19 | AR-T02 | 重写 [check.mjs](../../../tooling/boundaries/check.mjs)：既有规则各自命名，报错带文件、行号、目标与规则编号；新增领域不导入应用层、`kernel/` 边界、存储对依赖入口只做类型导入三条包内规则，以及 feature 之间只经 `index.ts`、`ui/` 不导入 `features/` 两条前端规则；扫描范围扩到 JS 与 MJS，`export … from`、`import x = require()`、`require()`、`require.resolve()` 与 `createRequire` 纳入检查。新增 [baseline.json](../../../tooling/boundaries/baseline.json)（29 项：14、14、1）与 [tests/unit/boundaries.test.mjs](../../../tests/unit/boundaries.test.mjs)（42 个用例）。同步风格指南、目录设计与开发指南里的命令说明。 | `pnpm check:boundaries` 通过：扫描 223 个源文件（原 219），豁免 29 项基线。`pnpm check` 顺序的五步全部通过，其中单元测试 137 个（新增 42 个），契约 64、集成 243。单测覆盖每条规则的违规与合规、基线豁免与过期、类型导入单独成键、清单格式校验。反向验证四种情况均以退出码 1 失败并指明文件与规则：新增领域导入应用层、在 `.mjs` 里导入越界依赖、基线多出过期项、基线格式错误。 | 基线里的违例仍在代码中，由 AR-T07、AR-T08、AR-T14 清零。规则 3 采用基线方案：新的跨 feature 导入必须经 `index.ts`，目标 feature 还没有入口时要先建一个。`kernel/` 目前是空目录，对应规则只有单测覆盖。检查仍不覆盖 `src/` 之外的脚本与测试、路径别名和依赖环。 |
