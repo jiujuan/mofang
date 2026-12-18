@@ -29,8 +29,8 @@ interface ExecutionDependencies extends WorkspaceDependencies {
   queue: ReturnType<typeof createScheduler>
   connection(): WorkerConnection | undefined
   stage(executionId: string, text: string, digest: string): void
-  // T05 will persist approvals; T04 keeps pending decisions in memory with a bounded deadline.
-  toolApprovalTimeoutMs?: number
+  /** Durable approval window; the Worker's own decision timeout remains independent. */
+  approvalTtlMs?: number
 }
 
 interface ToolRequestOutcome {
@@ -43,6 +43,7 @@ interface ToolRequestOutcome {
 
 interface PendingToolApproval {
   key: string
+  approvalId: string
   generation: string
   executionId: string
   commandId: string
@@ -56,7 +57,7 @@ interface PendingToolApproval {
 
 const startAcknowledgementMs = 15_000
 const stopGraceMs = 8_000
-const defaultToolApprovalTimeoutMs = 60_000
+const defaultApprovalTtlMs = 120_000
 const envelope = { kind: 'worker.command', version: 1 } as const
 
 function stripControlCharacters(text: string): string {
@@ -105,7 +106,7 @@ type PlannedAction = {
 
 export function createExecutionControl({
   transaction, clock, newId, hash, queue, connection, stage,
-  toolApprovalTimeoutMs = defaultToolApprovalTimeoutMs,
+  approvalTtlMs = defaultApprovalTtlMs,
 }: ExecutionDependencies) {
   let pending: Promise<void> | undefined
   let closing = false
@@ -164,51 +165,94 @@ export function createExecutionControl({
     }
   }
 
+  function settlePendingApproval(entry: PendingToolApproval, outcome: ToolRequestOutcome, options: {
+    quiet?: boolean
+    suffix?: string
+    approvalStatus?: 'Expired' | 'Cancelled' | 'Invalidated'
+  } = {}) {
+    if (!pendingApprovals.delete(entry.key)) return false
+    const now = clock()
+    transaction(tx => {
+      const row = tx.tasks.execution(entry.executionId)
+      if (!row || row.start.id !== entry.commandId || row.start.generation !== entry.generation) return
+      writeToolEvent(tx, row, {
+        type: 'tool.decided', source: 'platform', sourceKey: entry.requestId + (options.suffix ?? '-decided-final'),
+        occurredAt: now,
+        payload: {
+          tool_name: outcome.toolName, arguments_hash: outcome.argumentsHash, decision: outcome.decision,
+          reason_code: outcome.reasonCode, argument_summary: outcome.argumentSummary,
+        },
+      })
+      const approval = tx.approvals.get(entry.approvalId)
+      if (approval && options.approvalStatus && approval.status === 'Pending') {
+        if (options.approvalStatus === 'Expired') tx.approvals.expire(now)
+        else if (options.approvalStatus === 'Cancelled') tx.approvals.cancelForExecution(entry.executionId, now)
+        else tx.approvals.invalidate(entry.approvalId, now, outcome.reasonCode)
+        tx.audit.add({
+          id: newId(), actorId: approval.requesterId, role: 'Member', operation: 'tool.execution',
+          objectType: 'approval', objectId: entry.approvalId, outcome: 'denied', reasonCode: outcome.reasonCode,
+          createdAt: now,
+        })
+      }
+    })
+    toolOutcomes.set(entry.key, outcome)
+    if (!options.quiet) {
+      const peer = connection()
+      if (peer && peer.generation === entry.generation) {
+        sendToolDecision(peer, {
+          executionId: entry.executionId, requestId: entry.requestId, revision: entry.revision, commandId: entry.commandId,
+        }, outcome)
+      }
+    }
+    return true
+  }
+
   function finalizePendingApproval(entry: PendingToolApproval, reasonCode: ToolPolicyReasonCode, options: {
     quiet?: boolean
     suffix?: string
+    approvalStatus?: 'Expired' | 'Cancelled' | 'Invalidated'
   } = {}) {
-    if (!pendingApprovals.delete(entry.key)) return
-    const denied: ToolRequestOutcome = {
+    settlePendingApproval(entry, {
       decision: 'deny', reasonCode, toolName: entry.toolName,
       argumentsHash: entry.argumentsHash, argumentSummary: entry.argumentSummary,
-    }
-    const persisted = transaction(tx => {
-      const row = tx.tasks.execution(entry.executionId)
-      if (!row || row.start.id !== entry.commandId || row.start.generation !== entry.generation) return undefined
-      writeToolEvent(tx, row, {
-        type: 'tool.decided', source: 'platform', sourceKey: entry.requestId + (options.suffix ?? '-decided-final'),
-        occurredAt: clock(),
-        payload: {
-          tool_name: denied.toolName, arguments_hash: denied.argumentsHash, decision: 'deny',
-          reason_code: denied.reasonCode, argument_summary: denied.argumentSummary,
-        },
-      })
-      return denied
-    })
-    const outcome = persisted ?? denied
-    toolOutcomes.set(entry.key, outcome)
-    if (options.quiet) return
-    const peer = connection()
-    if (peer && peer.generation === entry.generation) {
-      sendToolDecision(peer, {
-        executionId: entry.executionId, requestId: entry.requestId, revision: entry.revision, commandId: entry.commandId,
-      }, outcome)
-    }
+    }, options)
   }
 
   function expireToolApprovals() {
-    if (pendingApprovals.size === 0) return
     const now = clock()
+    // Durable requests survive a host restart; expire them even without an in-memory entry.
+    transaction(tx => {
+      for (const approval of tx.approvals.expire(now)) {
+        tx.audit.add({
+          id: newId(), actorId: approval.requesterId, role: 'Member', operation: 'tool.execution',
+          objectType: 'approval', objectId: approval.id, outcome: 'Expired', reasonCode: 'approval_timed_out',
+          createdAt: now,
+        })
+      }
+    })
     for (const entry of [...pendingApprovals.values()]) {
-      if (entry.deadline <= now) finalizePendingApproval(entry, 'approval_timed_out')
+      if (entry.deadline <= now) {
+        finalizePendingApproval(entry, 'approval_timed_out', { approvalStatus: 'Expired' })
+      }
     }
   }
 
   function denyPendingApprovalsFor(executionId: string, reasonCode: ToolPolicyReasonCode) {
     for (const entry of [...pendingApprovals.values()]) {
-      if (entry.executionId === executionId) finalizePendingApproval(entry, reasonCode)
+      if (entry.executionId === executionId) {
+        finalizePendingApproval(entry, reasonCode, { approvalStatus: 'Cancelled' })
+      }
     }
+    transaction(tx => {
+      const now = clock()
+      for (const approval of tx.approvals.cancelForExecution(executionId, now)) {
+        tx.audit.add({
+          id: newId(), actorId: approval.requesterId, role: 'Member', operation: 'tool.execution',
+          objectType: 'approval', objectId: approval.id, outcome: 'Cancelled', reasonCode,
+          createdAt: now,
+        })
+      }
+    })
   }
 
   function handleToolRequest(request: WorkerToolRequest) {
@@ -271,10 +315,31 @@ export function createExecutionControl({
       }
       writeToolDecisionEvents(tx, row, request, result)
       if (result.decision === 'pending_approval') {
+        const requesterId = tx.identity.account()?.actorId
+        if (!requesterId) {
+          const denied: ToolRequestOutcome = { ...result, decision: 'deny', reasonCode: 'approval_unavailable' }
+          writeToolEvent(tx, row, {
+            type: 'tool.decided', source: 'platform', sourceKey: request.request_id + '-decided-revoked',
+            occurredAt: clock(),
+            payload: {
+              tool_name: denied.toolName, arguments_hash: denied.argumentsHash, decision: 'deny',
+              reason_code: denied.reasonCode, argument_summary: denied.argumentSummary,
+            },
+          })
+          return denied
+        }
+        const now = clock()
+        const approval = tx.approvals.create({
+          id: newId(), executionId: request.execution_id, commandId: request.command_id,
+          generation: request.generation, requestId: request.request_id, toolName: result.toolName,
+          riskLevel: binding?.risk_level === 'high' ? 'high' : 'low',
+          argumentsHash: result.argumentsHash, argumentSummary: result.argumentSummary,
+          requesterId, requestedAt: now, expiresAt: now + approvalTtlMs,
+        })
         pendingApprovals.set(key, {
-          key, generation: request.generation, executionId: request.execution_id,
+          key, approvalId: approval.id, generation: request.generation, executionId: request.execution_id,
           commandId: request.command_id, revision: request.revision, requestId: request.request_id,
-          deadline: clock() + toolApprovalTimeoutMs, toolName: result.toolName,
+          deadline: approval.expiresAt, toolName: result.toolName,
           argumentsHash: result.argumentsHash, argumentSummary: result.argumentSummary,
         })
       }
@@ -588,8 +653,21 @@ export function createExecutionControl({
     }
   }
 
+  function resolveApproval(
+    approvalId: string, decision: 'approve' | 'reject', reasonOverride?: ToolPolicyReasonCode,
+  ): boolean {
+    const entry = [...pendingApprovals.values()].find(candidate => candidate.approvalId === approvalId)
+    if (!entry) return false
+    const reasonCode: ToolPolicyReasonCode = reasonOverride ??
+      (decision === 'approve' ? 'approval_granted' : 'approval_rejected')
+    return settlePendingApproval(entry, {
+      decision: decision === 'approve' ? 'allow' : 'deny', reasonCode,
+      toolName: entry.toolName, argumentsHash: entry.argumentsHash, argumentSummary: entry.argumentSummary,
+    })
+  }
+
   return {
-    receive, inspect,
+    receive, inspect, resolveApproval,
     stageCandidate(executionId: string, text: string, digest: string) {
       stage(executionId, text, digest)
     },
@@ -600,7 +678,7 @@ export function createExecutionControl({
     },
     disconnect() {
       for (const entry of [...pendingApprovals.values()]) {
-        finalizePendingApproval(entry, 'worker_disconnected', { quiet: true })
+        finalizePendingApproval(entry, 'worker_disconnected', { quiet: true, approvalStatus: 'Invalidated' })
       }
       toolOutcomes.clear()
       transaction(({ tasks }) => {

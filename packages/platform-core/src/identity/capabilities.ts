@@ -64,4 +64,8 @@ export const operationCapabilities = {
   'identity.current': 'identity.switch',
   'identity.switchRole': 'identity.switch',
   'tools.list': 'agents.read',
+  'approvals.list': 'approval.confirm',
+  'approvals.get': 'approval.confirm',
+  'approvals.decide': 'approval.confirm',
+  'audit.list': 'audit.read',
 } as const satisfies Record<string, Capability>

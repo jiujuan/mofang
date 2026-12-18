@@ -188,7 +188,10 @@ export function decideToolCall(input: ToolPolicyInput): ToolPolicyDecision {
     }
     const path = checkPath(args.path, rules.path_max_length, executionContext)
     if (!path.ok) return result(tool.tool_id, args, 'deny', path.reason)
-    if (tool.risk_level === 'high') return highRiskDecision(tool.tool_id, args, agentPolicy.approval_mode)
+    // Writes may be low risk yet still require the Agent's one-shot confirmation.
+    if (tool.risk_level === 'high' || (rules.kind === 'workspace_write' && agentPolicy.approval_mode === 'required')) {
+      return highRiskDecision(tool.tool_id, args, agentPolicy.approval_mode)
+    }
     return result(tool.tool_id, args, 'allow', 'allowed_workspace_operation')
   }
 

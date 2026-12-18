@@ -8,6 +8,7 @@ export {
 } from './identity/local-identity.js'
 export { capabilitiesForRole, roleHasCapability, operationCapabilities, type Capability } from './identity/capabilities.js'
 export { authorizeApprovalDecision, type ApprovalRisk, type ApprovalDecisionContext } from './identity/approval-policy.js'
+export { createApprovalOperations, type ApprovalOperations, type ApprovalOperationsDeps } from './application/approvals.js'
 export type { LocalRole } from './identity/identity-repo.js'
 export {
   createIdentityOperations, type IdentityOperations, type IdentityOperationsDeps,

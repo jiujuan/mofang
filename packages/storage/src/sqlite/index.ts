@@ -7,6 +7,7 @@ import { createRequestsRepo } from './requests-repo.js'
 import { createWorkspacesRepo } from './workspaces-repo.js'
 import { createAgentsRepo } from './agents-repo.js'
 import { createToolsRepo } from './tools-repo.js'
+import { createApprovalsRepo, createAuditRepo } from './approvals-repo.js'
 import { createModelRestrictionsRepo } from './model-restrictions-repo.js'
 import { createContextRepo, createTasksRepo } from './tasks-repo.js'
 import { createDeliveriesRepo } from './deliveries-repo.js'
@@ -59,6 +60,7 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
             identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
             requests: createRequestsRepo(activeDatabase),
             agents: createAgentsRepo(activeDatabase), tools: createToolsRepo(activeDatabase),
+            approvals: createApprovalsRepo(activeDatabase), audit: createAuditRepo(activeDatabase),
             modelRestrictions: createModelRestrictionsRepo(activeDatabase),
             tasks: createTasksRepo(activeDatabase, sessionId => changedSessions.add(sessionId)),
             deliveries: createDeliveriesRepo(activeDatabase),
