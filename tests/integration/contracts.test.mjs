@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
-import { createDesktopDispatch, createHandlerTable } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
+import { createHttpApp } from '@mofang/platform-host/http'
+import { createDesktopDispatch, createHandlerTable } from '@mofang/platform-host/desktop-dispatch'
 import {
   apiErrorSchema, identityCurrentHttp, retryTaskHttp, retryTaskReceiptSchema, runtimeDiagnosticsHttp,
   runtimeDiagnosticsResultSchema, submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema,
   switchRoleHttp, taskContextHttp, taskContextResultSchema, toolsListHttp,
   approvalsListHttp, approvalGetHttp, approvalDecideHttp, auditListHttp,
-} from '../../packages/contracts/dist/public/index.js'
-import { PlatformError } from '../../packages/platform-core/dist/index.js'
+} from '@mofang/contracts/public'
+import { PlatformError } from '@mofang/platform-core'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
 test('the default OpenAPI document includes only enabled routes', async t => {

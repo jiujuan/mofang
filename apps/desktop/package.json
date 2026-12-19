@@ -35,5 +35,14 @@
     "@vitejs/plugin-react": "6.3.1",
     "@tailwindcss/vite": "4.3.5",
     "vite": "8.4.2"
+  },
+  "exports": {
+    "./main/artifact-access": "./dist/lib/main/artifact-access.js",
+    "./main/host-rpc": "./dist/lib/main/host-rpc.js",
+    "./main/input-upload": "./dist/lib/main/input-upload.js",
+    "./main/local-credential": "./dist/lib/main/local-credential.js",
+    "./main/trusted-frame": "./dist/lib/main/trusted-frame.js",
+    "./renderer/desktop-client": "./dist/lib/renderer/desktop-client.js",
+    "./bridge/public-api": "./dist/lib/bridge/public-api.js"
   }
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   contextSourceSummary, shortDigest,
-} from '../../packages/react-app/dist/features/task-detail/task-progress.js'
+} from '@mofang/react-app/features/task-detail/task-progress'
 
 const digest = 'c'.repeat(64)
 

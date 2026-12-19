@@ -4,18 +4,20 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
-import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
+import { openStorage } from '@mofang/storage/sqlite'
+import { createHttpApp } from '@mofang/platform-host/http'
+import { migrationExpectations, migrationsDir } from '../support/migration-schema.mjs'
 
 const requireStorage = createRequire(resolve('packages/storage/package.json'))
 const Database = requireStorage('better-sqlite3')
+const { migrations: migrationCount } = await migrationExpectations()
 
 test('a new SQLite database migrates once and reopens without creating an admin', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'mofang-db-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
   const filename = join(folder, 'test.sqlite')
   for (let pass = 0; pass < 2; pass++) {
-    const storage = openStorage(filename, resolve('apps/platform-host/dist/migrations'))
+    const storage = openStorage(filename, migrationsDir)
     try { assert.equal(storage.isInitialized(), false) } finally { storage.close() }
   }
   const db = new Database(filename)
@@ -26,7 +28,7 @@ test('a new SQLite database migrates once and reopens without creating an admin'
     assert.equal(tables.length, 2)
     assert.ok(tables.every(t => t.strict === 1))
     assert.equal(db.prepare('SELECT count(*) AS n FROM users').get().n, 0)
-    assert.equal(db.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, migrationCount)
   } finally { db.close() }
 })
 

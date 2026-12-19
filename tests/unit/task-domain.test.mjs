@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   Task, connectionStateForExecution, runtimeOutcomeForExecution, taskOf, taskResultForExecution,
-} from '../../packages/platform-core/dist/tasks/task.js'
+} from '@mofang/platform-core/tasks/task'
 import {
   actionBlockersForState, allowedTaskActions, canCancelBeforeSend, canContinue, canRequestCancel, canRetry, cancelDecision,
   continuationBlocker, isPendingConfirmationState, isTerminalExecutionState, isUnsettledExecutionState,
   pendingConfirmationStates, retryBlocker, retryableExecutionStates, terminalExecutionStates,
   unsettledExecutionStates,
-} from '../../packages/platform-core/dist/tasks/task-policy.js'
+} from '@mofang/platform-core/tasks/task-policy'
 
 const row = ({ execution = {}, start = {}, task = {}, turn = {}, session = {} } = {}) => ({
   task: {

@@ -11,6 +11,30 @@ importers:
       '@eslint/js':
         specifier: ^10.0.0
         version: 10.0.1(eslint@10.17.0(jiti@2.7.0))
+      '@mofang/client':
+        specifier: workspace:*
+        version: link:packages/client
+      '@mofang/contracts':
+        specifier: workspace:*
+        version: link:packages/contracts
+      '@mofang/desktop':
+        specifier: workspace:*
+        version: link:apps/desktop
+      '@mofang/platform-core':
+        specifier: workspace:*
+        version: link:packages/platform-core
+      '@mofang/platform-host':
+        specifier: workspace:*
+        version: link:apps/platform-host
+      '@mofang/react-app':
+        specifier: workspace:*
+        version: link:packages/react-app
+      '@mofang/runtime':
+        specifier: workspace:*
+        version: link:packages/runtime
+      '@mofang/storage':
+        specifier: workspace:*
+        version: link:packages/storage
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5

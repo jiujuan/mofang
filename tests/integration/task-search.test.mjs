@@ -1,68 +1,23 @@
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import { createInputObjects } from '../../packages/storage/dist/files/index.js'
-import {
-  createInputOperations, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations,
-  initializePiPreset,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
 const cn25 = 'agnes-cn/agnes-2.5-flash'
 const catalogReady = {
   runtime: { status: 'ready', version: '1.10.0' },
   gateway: { status: 'ready', routes: [{ route: cn25, routing: 'exact' }] },
 }
-const hash = content => createHash('sha256').update(content).digest('hex')
 const metadata = idempotency_key => ({ idempotency_key, request_id: randomUUID() })
 
 async function fixture(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'mofang-task-search-'))
-  const filename = join(folder, 'test.sqlite')
-  const closes = []
-  const time = Date.UTC(2026, 11, 14)
-  t.after(async () => {
-    for (const close of closes.reverse()) close()
-    await rm(folder, { recursive: true, force: true })
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-task-search-', start: Date.UTC(2026, 11, 14), probe: catalogReady,
   })
-  const storage = openStorage(filename, migrations)
-  closes.push(storage.close)
-  const deps = { transaction: storage.transaction, clock: () => time, newId: randomUUID, hash }
-  const identity = createLocalIdentity({ ...deps, read: storage.identity, verify: () => true })
-  const proof = { instanceId: identity.prepare().instanceId, credentialRef: randomUUID(),
-    publicKey: 'P'.repeat(60), signature: '', pending: true }
-  const session = identity.authenticate(randomUUID(), proof)
-  initializePiPreset(deps, session, undefined)
-  const catalog = createPiCatalog({ ...deps, probe: () => catalogReady })
-  const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-  const task = createTaskOperations({ ...deps, catalog })
-  const objects = createInputObjects(join(folder, 'inputs'))
-  const inputs = createInputOperations({ ...deps, objects, hashBytes: bytes => createHash('sha256').update(bytes).digest('hex') })
-  const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks: task, inputs })
-  const generation = randomUUID()
-  const call = async (operation, input, attempt) => (await dispatch({
-    kind: 'desktop.request', version: 1, id: randomUUID(), generation,
-    request_id: randomUUID(), operation, input, ...attempt,
-  }, session, generation)).response
-  const sql = run => {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    try { return run(db) } finally { db.close() }
-  }
-  const summary = await catalog.getAgentRunSummary(session, { agent_id: 'pi' })
+  const host = env.open()
+  const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
   return {
-    session, call, task, sql, catalog,
-    authenticate: () => identity.authenticate(randomUUID(), proof),
-    workspace: storage.workspaces.findDefault(session.actorId).id,
+    ...host,
     agentVersion: summary.agent_version_id,
     binding: summary.model_candidates[0].model_binding_id,
   }

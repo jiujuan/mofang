@@ -51,7 +51,7 @@ export function createDesktopDispatch(options: DesktopDispatchOptions) {
       })
       response = { ok: true, request_id: request.request_id, trace_id: trace, data: entry.operation.output.parse(result) }
     } catch (error) {
-      // Dual module graphs (source TS vs built JS) can produce distinct PlatformError classes; validate by shape.
+      // Unknown failures stay opaque INTERNAL_ERROR diagnostics; only typed platform errors surface their code.
       const failure = asPlatformError(error)
       const code = failure?.code ?? 'INTERNAL_ERROR'
       response = operationFailure(request.request_id, trace, code, 'platform',

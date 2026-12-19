@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { executionStateSchema } from '../../packages/contracts/dist/public/executions.js'
+import { executionStateSchema } from '@mofang/contracts/public'
 import {
   canTransitionExecution, executionStates, executionTransitionEvent, holdsSlots, inProgressExecutionStates,
   inspectableExecutionStates, isExecutionState, isInProgressExecutionState, isInspectableExecutionState,
@@ -8,7 +8,7 @@ import {
   isStopNotAppliedExecutionState, isTerminalExecutionState, isUnsettledExecutionState,
   pendingConfirmationStates, retryableExecutionStates, slotHoldingStates, stopConfirmedExecutionStates,
   stopNotAppliedExecutionStates, terminalExecutionStates, transitionOrigins, unsettledExecutionStates,
-} from '../../packages/platform-core/dist/execution/state-machine.js'
+} from '@mofang/platform-core/execution/state-machine'
 
 test('execution state sets classify capacity, terminal and inspectable states', () => {
   assert.equal(executionStates.length, 15)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import * as api from '../../packages/contracts/dist/public/index.js'
-import * as internal from '../../packages/contracts/dist/internal/index.js'
+import * as api from '@mofang/contracts/public'
+import * as internal from '@mofang/contracts/internal'
 import mvp from '../fixtures/contracts/mvp-v0.1.json' with { type: 'json' }
 import v1 from '../fixtures/contracts/v1.json' with { type: 'json' }
 

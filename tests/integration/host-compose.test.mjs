@@ -4,10 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { composeHost } from '../../apps/platform-host/dist/compose.mjs'
-
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
+import { composeHost } from '@mofang/platform-host/compose'
+import { migrationsDir as migrations } from '../support/migration-schema.mjs'
 
 function fakePort() {
   const messages = []

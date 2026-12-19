@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import {
   createApprovalOperations, createArtifactTickets, createExecutionControl, createInputOperations, createLocalIdentity,
   createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue, createToolCatalogOperations,
-  type ArtifactTicketEntry, type LocalProof,
+  type ArtifactTicketEntry, type LocalProof, type ResultFileStore, type SlotLimits,
 } from '@mofang/platform-core'
 import { localProofPayload } from '@mofang/contracts/internal'
 import { createArtifactTicketStore, createInputObjects, createResultFiles, stageCandidate } from '@mofang/storage/files'
@@ -23,6 +23,14 @@ export interface HostComposeOptions {
   hash?: (content: string) => string
   verifyProof?: (challengeId: string, proof: LocalProof) => boolean
   onSessionChanged?: (sessionId: string) => void
+  /** Bound slot capacities for the execution scheduler. */
+  limits?: SlotLimits
+  /** Approval lifetime override; execution control falls back to the contract default. */
+  approvalTtlMs?: number
+  /** Replace the result file store (e.g. a fault-injecting test double). */
+  files?: ResultFileStore
+  /** Replace candidate staging so tests can simulate storage failures. */
+  stage?: (id: string, body: string, digest: string) => void
   /** Override the worker link (e.g. deterministic tests); the override must consume the provided hooks. */
   worker?: (hooks: WorkerLinkHooks) => WorkerLink
 }
@@ -53,10 +61,12 @@ export interface ComposedHost {
   worker: WorkerLink
   platform: ReturnType<typeof createPlatform>
   catalog: ReturnType<typeof createPiCatalog>
+  queue: ReturnType<typeof createTaskQueue>
   execution: ReturnType<typeof createExecutionControl>
   tasks: ReturnType<typeof createTaskOperations>
   delivery: ReturnType<typeof createResultDelivery>
   inputs: ReturnType<typeof createInputOperations>
+  objects: ReturnType<typeof createInputObjects>
   tools: ReturnType<typeof createToolCatalogOperations>
   approvals: ReturnType<typeof createApprovalOperations>
   tickets: ReturnType<typeof createArtifactTickets>
@@ -91,20 +101,24 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     isInitialized: storage.isInitialized, workerState: () => worker.status(),
   }, services)
   const catalog = createPiCatalog({ ...services, probe: () => worker.probe() })
+  const queue = createTaskQueue({ ...services, catalog, ...(options.limits ? { limits: options.limits } : {}) })
+  const stage = options.stage ?? ((id: string, body: string, digest: string) => stageCandidate(dataRoot, id, body, digest))
   const execution = createExecutionControl({
     ...services,
-    queue: createTaskQueue({ ...services, catalog }),
+    queue,
     connection: () => worker.connection(),
-    stage: (id, body, digest) => stageCandidate(dataRoot, id, body, digest),
+    stage,
+    ...(options.approvalTtlMs === undefined ? {} : { approvalTtlMs: options.approvalTtlMs }),
   })
   runtime.execution = execution
   const tasks = createTaskOperations({ ...services, catalog, execution })
   const delivery = createResultDelivery({
-    ...services, files: createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')),
+    ...services, files: options.files ?? createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')),
   })
+  const objects = createInputObjects(join(dataRoot, 'inputs'))
   const inputs = createInputOperations({
     ...services,
-    objects: createInputObjects(join(dataRoot, 'inputs')),
+    objects,
     hashBytes: bytes => createHash('sha256').update(bytes).digest('hex'),
   })
   const tools = createToolCatalogOperations(services)
@@ -131,10 +145,12 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     worker,
     platform,
     catalog,
+    queue,
     execution,
     tasks,
     delivery,
     inputs,
+    objects,
     tools,
     approvals,
     tickets,

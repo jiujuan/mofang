@@ -9,14 +9,16 @@ import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
 import { Worker } from 'node:worker_threads'
-import { answerLocalChallenge } from '../../apps/desktop/src/main/local-credential.ts'
-import { localProofPayload } from '../../packages/contracts/dist/internal/index.js'
-import { createLocalIdentity } from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { answerLocalChallenge } from '@mofang/desktop/main/local-credential'
+import { localProofPayload } from '@mofang/contracts/internal'
+import { createLocalIdentity } from '@mofang/platform-core'
+import { openStorage } from '@mofang/storage/sqlite'
+import { migrationExpectations, migrationsDir as migrations } from '../support/migration-schema.mjs'
 
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
 const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../apps/platform-host/dist/migrations/', import.meta.url))
+const { migrations: migrationCount, tables: expectedSchema } = await migrationExpectations()
+const tableCount = expectedSchema.size
 const now = 1797210000000
 
 async function profile(t) {
@@ -124,10 +126,10 @@ test('upgrades a 0000-only database and recovers pending credentials across both
   const db = connect()
   for (const table of ['users', 'platform_state', 'local_identity', 'workspaces']) assert.equal(count(db, table), 1)
   assert.equal(count(db, 'user_roles'), 4)
-  assert.equal(count(db, '__drizzle_migrations'), 15)
+  assert.equal(count(db, '__drizzle_migrations'), migrationCount)
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 37)
+  assert.equal(tables.length, tableCount)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(db.pragma('foreign_key_check'), [])
 })
@@ -158,8 +160,8 @@ test('two SQLite writers racing to initialize can bind only one credential', { t
   ].join('\n')
   const workerData = {
     filename, migrations, gate,
-    storageModule: new URL('../../packages/storage/dist/sqlite/index.js', import.meta.url).href,
-    coreModule: new URL('../../packages/platform-core/dist/index.js', import.meta.url).href,
+    storageModule: import.meta.resolve('@mofang/storage/sqlite'),
+    coreModule: import.meta.resolve('@mofang/platform-core'),
   }
   const writers = [new Worker(source, { eval: true, workerData }), new Worker(source, { eval: true, workerData })]
   cleanup(() => Promise.all(writers.map(writer => writer.terminate())))
@@ -294,7 +296,7 @@ test('a failed migration rolls back its DDL and leaves the database available fo
     '--> statement-breakpoint\nINSERT INTO missing_table (id) VALUES (1);')
   assert.throws(() => openStorage(filename, invalidMigrations), /missing_table/)
   const db = connect()
-  assert.equal(count(db, '__drizzle_migrations'), 15)
+  assert.equal(count(db, '__drizzle_migrations'), migrationCount)
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'injected'").get(), undefined)
   openStorage(filename, migrations).close()
 })
@@ -369,12 +371,12 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
   openStorage(filename, migrations).close()
 
   const upgraded = connect()
-  assert.equal(count(upgraded, '__drizzle_migrations'), 15)
+  assert.equal(count(upgraded, '__drizzle_migrations'), migrationCount)
   assert.equal(count(upgraded, 'user_roles'), 4)
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' && !table.name.startsWith('sqlite_') &&
     table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 37)
+  assert.equal(tables.length, tableCount)
   assert.ok(tables.every(table => table.strict === 1))
   assert.deepEqual(upgraded.prepare("SELECT * FROM tasks WHERE id = 'T-1'").get(), before.task)
   assert.deepEqual(upgraded.prepare("SELECT * FROM sessions WHERE id = 'S-1'").get(), before.session)

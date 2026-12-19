@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
-import { createRuntimeWorker } from '../../packages/runtime/dist/runner/index.js'
-import { createRpcDecoder } from '../../packages/runtime/dist/adapters/pi-rpc/rpc-client.js'
+import { createRuntimeWorker } from '@mofang/runtime/runner'
+import { createRpcDecoder } from '@mofang/runtime/adapters/pi-rpc/rpc-client'
 import { findPi, launchPi, routes } from '../../tooling/probes/pi-rpc.mjs'
-import { parseWorkerReport, parseWorkerResponse, workerProgressSchema } from '../../packages/contracts/dist/internal/index.js'
+import { parseWorkerReport, parseWorkerResponse, workerProgressSchema } from '@mofang/contracts/internal'
 import { mockGateway } from '../fixtures/runtime/pi/gateway.mjs'
 
 const peer = fileURLToPath(new URL('../fixtures/runtime/pi/worker-peer.mjs', import.meta.url))

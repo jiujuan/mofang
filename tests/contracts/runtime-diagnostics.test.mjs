@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import * as api from '../../packages/contracts/dist/public/index.js'
+import * as api from '@mofang/contracts/public'
 import v1 from '../fixtures/contracts/v1.json' with { type: 'json' }
 
 const entry = v1.runtimeDiagnostics.entries[0]

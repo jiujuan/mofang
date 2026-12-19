@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { test } from 'node:test'
-import { buildOutcomeNotice, OUTCOME_NOTICE_MAX_BYTES } from '../../packages/platform-core/dist/execution/outcome-notice.js'
+import { buildOutcomeNotice, OUTCOME_NOTICE_MAX_BYTES } from '@mofang/platform-core/execution/outcome-notice'
 import {
   codexInputForPlan, continuationGuidance, isContinuationIntent, piPromptForPlan, translateTurnContext,
-} from '../../packages/runtime/dist/adapters/context.js'
+} from '@mofang/runtime/adapters/context'
 
 const contextOf = messages => ({
   schema_version: 2, turn_id: 'T-2', turn_no: 2, snapshot_digest: 'a'.repeat(64),

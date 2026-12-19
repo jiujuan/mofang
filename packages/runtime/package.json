@@ -7,6 +7,15 @@
     "./runner": {
       "types": "./dist/runner/index.d.ts",
       "import": "./dist/runner/index.js"
+    },
+    "./engines.generated": "./dist/engines.generated.mjs",
+    "./adapters/context": {
+      "types": "./dist/adapters/context.d.ts",
+      "import": "./dist/adapters/context.js"
+    },
+    "./adapters/pi-rpc/rpc-client": {
+      "types": "./dist/adapters/pi-rpc/rpc-client.d.ts",
+      "import": "./dist/adapters/pi-rpc/rpc-client.js"
     }
   },
   "scripts": {

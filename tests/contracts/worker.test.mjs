@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { hostMessage, hostSessionEvent, localProofRequest, workerHello, workerProgressSchema, workerReportSchema } from '../../packages/contracts/dist/internal/index.js'
-import * as internal from '../../packages/contracts/dist/internal/index.js'
-import { getStatusOperation, operationResponseSchema } from '../../packages/contracts/dist/public/index.js'
-import { createWorkerHello } from '../../packages/runtime/dist/runner/index.js'
+import { hostMessage, hostSessionEvent, localProofRequest, workerHello, workerProgressSchema, workerReportSchema } from '@mofang/contracts/internal'
+import * as internal from '@mofang/contracts/internal'
+import { getStatusOperation, operationResponseSchema } from '@mofang/contracts/public'
+import { createWorkerHello } from '@mofang/runtime/runner'
 import v1 from '../fixtures/contracts/v1.json' with { type: 'json' }
 
 test('a Worker must present a valid startup generation and protocol version', () => {

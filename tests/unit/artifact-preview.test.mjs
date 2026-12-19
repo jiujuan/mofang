@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   PreviewLimitError, PreviewProbeError, formatPreviewJson, previewKindFor, previewLineCount, renderPreviewText,
-} from '../../packages/platform-core/dist/index.js'
-import { artifactPreviewKindFor, artifactPreviewLimits } from '../../packages/contracts/dist/public/index.js'
-import { previewGateFor, previewKindLabel } from '../../packages/react-app/dist/features/deliveries/preview-policy.js'
+} from '@mofang/platform-core'
+import { artifactPreviewKindFor, artifactPreviewLimits } from '@mofang/contracts/public'
+import { previewGateFor, previewKindLabel } from '@mofang/react-app/features/deliveries/preview-policy'
 
 test('preview kind mapping requires extension and media type to agree', () => {
   assert.equal(previewKindFor('result.md', 'text/markdown'), 'markdown')

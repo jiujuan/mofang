@@ -5,11 +5,13 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { openStorage } from '@mofang/storage/sqlite'
+import { migrationExpectations, migrationsDir as migrations } from '../support/migration-schema.mjs'
 
 const requireStorage = createRequire(resolve('packages/storage/package.json'))
 const Database = requireStorage('better-sqlite3')
-const migrations = resolve('apps/platform-host/dist/migrations')
+const { migrations: migrationCount, tables: expectedSchema } = await migrationExpectations()
+const tableCount = expectedSchema.size
 
 async function tempDatabase(t) {
   const folder = await mkdtemp(join(tmpdir(), 'mofang-workspace-migration-'))
@@ -78,12 +80,12 @@ test('a fresh database creates the workspace directory tables with strict checks
   assert.deepEqual(db.pragma('foreign_key_check'), [])
   const tables = db.pragma('table_list').filter(table => table.schema === 'main' &&
     !table.name.startsWith('sqlite_') && table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 37)
+  assert.equal(tables.length, tableCount)
   assert.ok(tables.every(table => table.strict === 1), 'every table remains STRICT')
   for (const name of ['workspace_directories', 'directory_grants', 'task_workspaces', 'workspace_changesets']) {
     assert.equal(tables.some(table => table.name === name), true, name)
   }
-  assert.equal(db.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, migrationCount)
 
   db.exec(`
     INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
@@ -182,10 +184,10 @@ test('a fresh database creates the workspace directory tables with strict checks
 
 test('upgrades a 0013 database in place, preserving leases, executions and historical task data', async t => {
   const { folder, filename, cleanup } = await tempDatabase(t)
-  const legacy = await legacyMigrations(folder, 14)
+  const legacy = await legacyMigrations(folder, migrationCount - 1)
   openStorage(filename, legacy).close()
   const legacyDb = connect(filename, cleanup)
-  assert.equal(legacyDb.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 14)
+  assert.equal(legacyDb.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, migrationCount - 1)
   seedLegacyData(legacyDb)
   const before = {
     execution: legacyDb.prepare("SELECT * FROM executions WHERE id = 'E-1'").get(),
@@ -200,12 +202,12 @@ test('upgrades a 0013 database in place, preserving leases, executions and histo
   openStorage(filename, migrations).close()
 
   const upgraded = connect(filename, cleanup)
-  assert.equal(upgraded.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+  assert.equal(upgraded.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, migrationCount)
   assert.equal(upgraded.pragma('integrity_check', { simple: true }), 'ok')
   assert.deepEqual(upgraded.pragma('foreign_key_check'), [])
   const tables = upgraded.pragma('table_list').filter(table => table.schema === 'main' &&
     !table.name.startsWith('sqlite_') && table.name !== '__drizzle_migrations')
-  assert.equal(tables.length, 37)
+  assert.equal(tables.length, tableCount)
   assert.ok(tables.every(table => table.strict === 1), 'rebuilt and new tables stay STRICT')
 
   assert.deepEqual(upgraded.prepare("SELECT * FROM executions WHERE id = 'E-1'").get(), before.execution)
@@ -254,7 +256,7 @@ test('renaming 0014 keeps databases that applied the old journal tag usable', as
   // A database created before the rename recorded the same journal timestamp and SQL digest.
   openStorage(filename, legacy).close()
   const oldDb = connect(filename, cleanup)
-  assert.equal(oldDb.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+  assert.equal(oldDb.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, migrationCount)
   oldDb.exec(`
     INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
       VALUES ('U-1', 'owner', 'Owner', 'cred-1', 'active', 1);
@@ -265,7 +267,7 @@ test('renaming 0014 keeps databases that applied the old journal tag usable', as
 
   openStorage(filename, migrations).close()
   const upgraded = connect(filename, cleanup)
-  assert.equal(upgraded.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+  assert.equal(upgraded.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, migrationCount)
   assert.equal(upgraded.prepare("SELECT count(*) AS n FROM workspaces WHERE id = 'W-1'").get().n, 1)
   assert.equal(upgraded.prepare('SELECT count(*) AS n FROM workspace_directories').get().n, 0)
   assert.equal(upgraded.pragma('integrity_check', { simple: true }), 'ok')

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compareEngineVersions, engineConfig, engineVersionAllowed } from '../../packages/contracts/dist/internal/index.js'
-import { engineConfig as runtimeEngineConfig } from '../../packages/runtime/src/engines.generated.mjs'
+import { compareEngineVersions, engineConfig, engineVersionAllowed } from '@mofang/contracts/internal'
+import { engineConfig as runtimeEngineConfig } from '@mofang/runtime/engines.generated'
 import { parseEnginesToml, validateEngines } from '../../tooling/config/generate-engines.mjs'
 
 test('engine version policy applies a numeric floor, explicit exclusions and format checks', () => {

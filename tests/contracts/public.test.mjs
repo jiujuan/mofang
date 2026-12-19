@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import * as contracts from '../../packages/contracts/dist/public/index.js'
+import * as contracts from '@mofang/contracts/public'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
 const { submit, receipt, queued, unconfirmed, finished, approve, decision, transferFailed, delivered } = fixtures

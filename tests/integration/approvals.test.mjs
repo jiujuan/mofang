@@ -1,116 +1,45 @@
 // Single-shot tool approvals: scoped redacted reads, one-shot decisions, expiry/invalidation and audited denial.
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
-import { stageCandidate } from '../../packages/storage/dist/files/index.js'
+import { createHttpApp } from '@mofang/platform-host/http'
 import {
   apiErrorSchema, approvalDecideHeadersSchema, approvalDecideHttp, approvalGetHttp,
   approvalsListHttp, auditListHttp,
-} from '../../packages/contracts/dist/public/index.js'
-import {
-  createApprovalOperations, createExecutionControl, createLocalIdentity, createPiCatalog,
-  createPlatform, createTaskOperations, createTaskQueue, initializePiPreset,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+} from '@mofang/contracts/public'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
 const route = 'agnes-cn/agnes-2.5-flash'
 const metadata = (idempotency_key = randomUUID()) => ({ request_id: randomUUID(), idempotency_key })
 const approvalTtlMs = 60_000
+const decisions = env => env.outgoing.filter(command => command.command === 'tool_decision')
 
 async function fixture(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'mofang-approvals-'))
-  const filename = join(dir, 'test.sqlite')
-  let now = Date.UTC(2026, 11, 18, 10, 0, 0)
-  const stores = []
-  const outgoing = []
-  let peer
-  let proof
-  const hash = content => createHash('sha256').update(content).digest('hex')
-  t.after(async () => {
-    for (const close of stores.reverse()) close()
-    await rm(dir, { recursive: true, force: true })
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-approvals-',
+    start: Date.UTC(2026, 11, 18, 10, 0, 0),
+    probe: {
+      runtime: { status: 'ready', version: '1.10.0' },
+      gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
+    },
   })
-  function sql(run) {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    try { return run(db) } finally { db.close() }
-  }
-  function connect() {
-    peer = {
-      generation: randomUUID(), isCurrent: () => peer === peer,
-      send: command => outgoing.push(command), inspect: async () => undefined,
+  function open() {
+    const host = env.open({ approvalTtlMs })
+    return {
+      ...host,
+      async submit() {
+        const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
+        const candidate = summary.model_candidates.find(item => item.selection.route === route)
+        return host.tasks.submitTask(host.session, {
+          workspace_id: host.workspace,
+          agent_id: 'pi', expected_agent_version_id: summary.agent_version_id,
+          model_binding_id: candidate.model_binding_id, input_refs: [], goal: '生成汇总文件',
+        }, metadata())
+      },
+      events: task => host.tasks.listSessionEvents(host.session, { session_id: task.session_id, limit: 100 }),
     }
   }
-  connect()
-  const deps = { transaction: null, clock: () => now, newId: randomUUID, hash }
-  const host = {
-    outgoing, hash,
-    now: () => now,
-    elapse: ms => { now += ms },
-    sql,
-    decisions: () => outgoing.filter(command => command.command === 'tool_decision'),
-    async open() {
-      const storage = openStorage(filename, migrations)
-      stores.push(storage.close)
-      Object.assign(deps, { transaction: storage.transaction })
-      const identity = createLocalIdentity({ ...deps, read: storage.identity, verify: () => true })
-      proof ??= {
-        instanceId: identity.prepare().instanceId, credentialRef: randomUUID(),
-        publicKey: 'P'.repeat(60), signature: '', pending: true,
-      }
-      const session = identity.authenticate(randomUUID(), proof)
-      assert.ok(session)
-      initializePiPreset(deps, session)
-      const catalog = createPiCatalog({ ...deps, probe: async () => ({
-        runtime: { status: 'ready', version: '1.10.0' },
-        gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
-      }) })
-      const execution = createExecutionControl({
-        ...deps, approvalTtlMs, queue: createTaskQueue({ ...deps, catalog }),
-        connection: () => peer,
-        stage: (id, text, digest) => stageCandidate(dir, id, text, digest),
-      })
-      const tasks = createTaskOperations({ ...deps, catalog, execution })
-      const approvals = createApprovalOperations({
-        ...deps, resolveApproval: (id, decision, reason) => execution.resolveApproval(id, decision, reason),
-      })
-      const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-      const generation = randomUUID()
-      const dispatch = createDesktopDispatch({
-        platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks, approvals,
-      })
-      return {
-        session, execution, approvals,
-        async call(operation, input, attempt = {}, actor = session) {
-          return (await dispatch({
-            kind: 'desktop.request', version: 1, id: randomUUID(), generation,
-            request_id: randomUUID(), operation, input, ...attempt,
-          }, actor, generation)).response
-        },
-        async submit() {
-          const summary = await catalog.getAgentRunSummary(session, { agent_id: 'pi' })
-          const candidate = summary.model_candidates.find(item => item.selection.route === route)
-          return tasks.submitTask(session, {
-            workspace_id: storage.workspaces.findDefault(session.actorId).id,
-            agent_id: 'pi', expected_agent_version_id: summary.agent_version_id,
-            model_binding_id: candidate.model_binding_id, input_refs: [], goal: '生成汇总文件',
-          }, metadata())
-        },
-        events: task => tasks.listSessionEvents(session, { session_id: task.session_id, limit: 100 }),
-      }
-    },
-  }
-  return host
+  return { ...env, decisions: () => decisions(env), open }
 }
 
 function policy() {
