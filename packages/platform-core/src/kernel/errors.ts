@@ -1,4 +1,4 @@
-import type { OperationErrorCode } from '@mofang/contracts/public'
+import { operationErrorCodes, type OperationErrorCode } from '@mofang/contracts/public'
 
 export interface PlatformFieldError {
   field: string
@@ -15,4 +15,14 @@ export class PlatformError extends Error {
     this.code = code
     this.fieldErrors = fieldErrors
   }
+}
+
+// Tests may load the same built module through package and relative paths, producing distinct PlatformError classes.
+export function asPlatformError(error: unknown): PlatformError | undefined {
+  if (error instanceof PlatformError) return error
+  if (!error || typeof error !== 'object' || !('code' in error)) return undefined
+  const code = operationErrorCodes.find(candidate => candidate === error.code)
+  if (!code) return undefined
+  const fieldErrors = 'fieldErrors' in error && Array.isArray(error.fieldErrors) ? error.fieldErrors : undefined
+  return new PlatformError(code, fieldErrors as readonly PlatformFieldError[] | undefined)
 }

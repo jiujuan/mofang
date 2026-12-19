@@ -11,6 +11,7 @@ import type { StoredEventRecord } from '../events/event-repo.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from '../kernel/errors.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
+import { operationCapabilities } from '../identity/capabilities.js'
 import { createMemberAccess } from './member-access.js'
 import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
@@ -37,7 +38,7 @@ function classifyCode(value: string | null | undefined): RuntimeDiagnosticError[
 export function createRuntimeDiagnostics(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { ownedTask } = acceptance
   // Diagnostics are an Admin capability even though the queried tasks belong to the same local account.
-  const { forMember: forDiagnostics } = createMemberAccess(deps, 'runtime.manage')
+  const { forMember: forDiagnostics } = createMemberAccess(deps, operationCapabilities['runtime.diagnostics'])
 
   function project(tx: LocalTransaction, row: TaskRecord, event?: StoredEventRecord): RuntimeDiagnosticEntry {
     const executionId = row.execution.id

@@ -8,6 +8,7 @@ import {
 import { PlatformError } from '../kernel/errors.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
+import { operationCapabilities } from '../identity/capabilities.js'
 import { occupiedExecutionStates } from '../execution/state-machine.js'
 import { transitionExecution } from '../execution/transition.js'
 import { taskResultForExecution } from '../tasks/task.js'
@@ -42,7 +43,7 @@ interface ResultFiles {
 }
 
 function member(tx: LocalTransaction, session: LocalSession) {
-  return requireLocalActor(tx.identity.account(), session, 'workbench.use')
+  return requireLocalActor(tx.identity.account(), session, operationCapabilities['deliveries.list'])
 }
 
 function mediaTypeFor(name: string) {

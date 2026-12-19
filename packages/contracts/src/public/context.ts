@@ -80,10 +80,13 @@ export const taskContextQuerySchema = z.strictObject({
   execution_id: idSchema.optional(),
 })
 
+export const taskContextParamsSchema = z.strictObject({ task_id: idSchema })
+
 export const taskContextHttp = {
   operation: taskContextOperation,
   method: 'GET',
   path: '/api/v1/tasks/:task_id/context',
+  params: taskContextParamsSchema,
   query: taskContextQuerySchema,
   successStatus: 200,
 } as const

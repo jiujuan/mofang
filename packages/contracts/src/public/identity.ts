@@ -53,6 +53,7 @@ export const identityCurrentHttp = {
   operation: identityCurrentOperation,
   method: 'GET',
   path: '/api/v1/identity/current',
+  query: identityCurrentOperation.input,
   successStatus: 200,
 } as const
 

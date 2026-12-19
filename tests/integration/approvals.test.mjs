@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
 import { stageCandidate } from '../../apps/platform-host/src/stage-candidate.ts'
 import {
@@ -86,8 +86,9 @@ async function fixture(t) {
       })
       const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
       const generation = randomUUID()
-      const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID,
-        catalog, tasks, true, undefined, undefined, undefined, approvals)
+      const dispatch = createDesktopDispatch({
+        platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks, approvals,
+      })
       return {
         session, execution, approvals,
         async call(operation, input, attempt = {}, actor = session) {
@@ -272,12 +273,14 @@ test('approval HTTP routes validate input, bind the worker decision and fail clo
   const host = await fixture(t)
   const args = { path: 'out/http.csv', content: 'a,b\n' }
   const { env, approval } = await pending(host, 'fs.write', args, 'fs.write path=out/http.csv content_bytes=4')
-  const app = await createHttpApp(undefined, undefined, undefined, undefined, undefined, undefined, {
+  const app = await createHttpApp({
     resolveSession: () => env.session,
-    listApprovals: (session, input) => env.approvals.listApprovals(session, input),
-    getApproval: (session, input) => env.approvals.getApproval(session, input),
-    decideApproval: (session, input, meta) => env.approvals.decideApproval(session, input, meta),
-    listAudit: (session, input) => env.approvals.listAudit(session, input),
+    approvals: {
+      listApprovals: (session, input) => env.approvals.listApprovals(session, input),
+      getApproval: (session, input) => env.approvals.getApproval(session, input),
+      decideApproval: (session, input, meta) => env.approvals.decideApproval(session, input, meta),
+      listAudit: (session, input) => env.approvals.listAudit(session, input),
+    },
   })
   t.after(() => app.close())
 
@@ -307,8 +310,8 @@ test('approval HTTP routes validate input, bind the worker decision and fail clo
   assert.equal(decided.json().status, 'Approved')
   assert.equal(host.decisions().at(-1).decision, 'allow')
 
-  const anonymous = await createHttpApp(undefined, undefined, undefined, undefined, undefined, undefined, {
-    listApprovals: (session, input) => env.approvals.listApprovals(session, input),
+  const anonymous = await createHttpApp({
+    approvals: { listApprovals: (session, input) => env.approvals.listApprovals(session, input) },
   })
   t.after(() => anonymous.close())
   const denied = await anonymous.inject({ method: approvalsListHttp.method, url: approvalsListHttp.path })

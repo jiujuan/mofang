@@ -7,7 +7,7 @@ import {
 import { toolPolicySnapshotSchema } from '@mofang/contracts/internal'
 import type { ApprovalRecord, LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { authorizeApprovalDecision } from '../identity/approval-policy.js'
-import { roleHasCapability } from '../identity/capabilities.js'
+import { operationCapabilities, roleHasCapability } from '../identity/capabilities.js'
 import { requireLocalActor, type LocalActor, type LocalSession } from '../identity/local-identity.js'
 import { acceptCommand } from './accept-command.js'
 import { PlatformError } from '../kernel/errors.js'
@@ -45,7 +45,7 @@ export function createApprovalOperations({
   transaction, clock, newId, hash, resolveApproval,
 }: ApprovalOperationsDeps) {
   function readScope(tx: LocalTransaction, session: LocalSession) {
-    const actor = requireLocalActor(tx.identity.account(), session, 'approval.confirm')
+    const actor = requireLocalActor(tx.identity.account(), session, operationCapabilities['approvals.list'])
     return { actor, review: roleHasCapability(actor.activeRole, 'approval.review') }
   }
 
@@ -210,7 +210,7 @@ export function createApprovalOperations({
     listAudit(session: LocalSession, raw: OperationInput<typeof auditListOperation>) {
       const input = auditListOperation.input.parse(raw)
       return transaction(tx => {
-        requireLocalActor(tx.identity.account(), session, 'audit.read')
+        requireLocalActor(tx.identity.account(), session, operationCapabilities['audit.list'])
         const items = tx.audit.list({
           ...(input.operation === undefined ? {} : { operation: input.operation }),
           ...(input.since === undefined ? {} : { since: input.since }),

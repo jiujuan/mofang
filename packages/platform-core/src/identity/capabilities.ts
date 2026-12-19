@@ -29,10 +29,21 @@ export function roleHasCapability(role: LocalRole, capability: Capability): bool
 }
 
 // Every operation declares the capability it requires; the application layer rechecks it inside each transaction.
+// Public status/capability queries are open to every authenticated session and declare null.
 export const operationCapabilities = {
+  'platform.getStatus': null,
+  'platform.getCapabilities': null,
   'workspaces.list': 'workbench.use',
   'workspaces.create': 'workbench.use',
   'workspaces.rename': 'workbench.use',
+  'workspaces.bindDirectory': 'workbench.use',
+  'workspaces.trustDirectory': 'workbench.use',
+  'workspaces.setIsolationPolicy': 'workbench.use',
+  'workspaces.directoryStatus': 'workbench.use',
+  'executions.workspaceChanges': 'workbench.use',
+  'executions.previewWorkspaceChanges': 'workbench.use',
+  'executions.resolveWorkspaceChanges': 'workbench.use',
+  'executions.closeWorkspaceChangesRecovery': 'workbench.use',
   'inputs.upload': 'workbench.use',
   'inputs.chooseAndUpload': 'workbench.use',
   'tasks.submit': 'workbench.use',
@@ -54,6 +65,8 @@ export const operationCapabilities = {
   'artifacts.preview': 'workbench.use',
   'artifacts.copy': 'workbench.use',
   'artifacts.saveAs': 'workbench.use',
+  'artifacts.issueTicket': 'workbench.use',
+  'artifacts.consumeTicket': 'workbench.use',
   'requests.lookup': 'workbench.use',
   'agents.list': 'agents.read',
   'agents.runSummary': 'agents.read',
@@ -68,4 +81,4 @@ export const operationCapabilities = {
   'approvals.get': 'approval.confirm',
   'approvals.decide': 'approval.confirm',
   'audit.list': 'audit.read',
-} as const satisfies Record<string, Capability>
+} as const satisfies Record<string, Capability | null>

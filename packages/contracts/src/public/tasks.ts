@@ -190,10 +190,12 @@ export const retryTaskHeadersSchema = z.object({
   'x-request-id': idSchema,
   'idempotency-key': idSchema,
 })
+export const retryTaskParamsSchema = z.strictObject({ task_id: idSchema, turn_id: idSchema })
 export const retryTaskHttp = {
   operation: retryTaskOperation,
   method: 'POST',
   path: '/api/v1/tasks/:task_id/turns/:turn_id/retries',
+  params: retryTaskParamsSchema,
   headers: retryTaskHeadersSchema,
   successStatus: 202,
 } as const

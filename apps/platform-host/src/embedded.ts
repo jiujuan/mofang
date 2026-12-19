@@ -83,8 +83,10 @@ function start() {
     ...services, resolveApproval: (approvalId, decision, reason) => execution.resolveApproval(approvalId, decision, reason),
   })
   const tickets = createArtifactTickets(delivery, Date.now, randomUUID)
-  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true,
-    { delivery, tickets }, inputs, tools, approvals)
+  const dispatch = createDesktopDispatch({
+    platform, authorize: identity.authorize, newId: randomUUID,
+    catalog, tasks, artifacts: { delivery, tickets }, inputs, tools, approvals,
+  })
   const installation = identity.prepare()
   const generation = randomUUID()
   let challengeId: string | undefined = generation

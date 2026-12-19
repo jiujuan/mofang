@@ -4,6 +4,7 @@ import {
 } from '@mofang/contracts/public'
 import type { LocalSession } from '../identity/local-identity.js'
 import { authorizeHeldRole, requireLocalActor } from '../identity/local-identity.js'
+import { operationCapabilities } from '../identity/capabilities.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { initialToolCatalog, parseToolCatalogRecord, type ToolCatalogRecord } from '../governance/tool-catalog.js'
 import { PlatformError } from '../kernel/errors.js'
@@ -59,7 +60,7 @@ export function createToolCatalogOperations({ transaction }: ToolCatalogDeps) {
       _metadata?: CommandMetadata,
     ): OperationOutput<typeof toolsListOperation> {
       return transaction((tx: LocalTransaction) => {
-        requireLocalActor(tx.identity.account(), session, 'agents.read')
+        requireLocalActor(tx.identity.account(), session, operationCapabilities['tools.list'])
         return toolsListOperation.output.parse({ items: tx.tools.listTools().map(toSummary) })
       })
     },
