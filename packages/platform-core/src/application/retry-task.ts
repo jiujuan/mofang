@@ -6,6 +6,7 @@ import {
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, retryBlocker } from '../tasks/task-policy.js'
+import { acceptRetry } from '../tasks/turn-transition.js'
 import { acceptStagedCommand } from './accept-command.js'
 import { PlatformError } from '../kernel/errors.js'
 import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
@@ -80,7 +81,7 @@ export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAccept
           throw new PlatformError('INVALID_MODEL_BINDING', [{ field: 'model_binding_id', code: 'binding_changed' }])
         }
 
-        const sources = tx.tasks.retrySources(row.execution.id)
+        const sources = tx.executions.retrySources(row.execution.id)
         const kinds = new Set(sources.snapshots.map(snapshot => snapshot.kind))
         if (!requiredSnapshots.every(kind => kinds.has(kind))) throw new PlatformError('INTERNAL_ERROR')
 
@@ -106,7 +107,7 @@ export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAccept
           id: requestId, actorId, role, operation: retryTaskOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash, resourceId: row.task.id, acceptedAt: now, receiptJson: JSON.stringify(receipt),
         })
-        tx.tasks.acceptRetry({
+        acceptRetry(tx, {
           requestId, taskId: row.task.id, ownerId: actorId, sessionId: row.session.id, turnId: row.turn.id,
           previousExecutionId: row.execution.id,
           expected: { revision: row.task.revision, lastSequence: row.session.lastSequence },

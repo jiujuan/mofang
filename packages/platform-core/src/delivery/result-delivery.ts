@@ -8,8 +8,11 @@ import {
 import { PlatformError } from '../kernel/errors.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
+import { occupiedExecutionStates } from '../execution/state-machine.js'
+import { transitionExecution } from '../execution/transition.js'
 import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewLimitError, previewKindFor, previewLineCount, renderPreviewText } from './artifact-preview.js'
+import { markDeliveryDelivered } from './delivery-transition.js'
 import type {
   DeliveryItemRecord, NewAttempt, RegisteredResult, ResultFailure, ResultSource,
 } from './deliveries-repo.js'
@@ -82,14 +85,15 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
 
   return {
     finishPending() {
-      const planned = transaction(({ tasks, deliveries }) => {
+      const planned = transaction(tx => {
+        const { tasks, deliveries } = tx
         const actions: {
           row: NonNullable<ReturnType<LocalTransaction['tasks']['execution']>>
           item: DeliveryItemRecord
           attempt: NewAttempt
           source: DeliverySource
         }[] = []
-        for (const occupied of tasks.occupied()) {
+        for (const occupied of tasks.occupied(occupiedExecutionStates)) {
           const row = tasks.execution(occupied.execution.id)
           if (!row || row.execution.state !== 'Finalizing') continue
           const manifest = deliveries.manifest(row.execution.id)
@@ -142,7 +146,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
             const reason = !origin ? 'result_missing' : manifest.some(item => item.required)
               ? 'required_delivery_missing' : 'invalid_delivery_source'
             // Missing required or non-deliverable manifest fails this turn's delivery without touching later turns.
-            tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: reason, now: clock(), eventId: newId() })
+            transitionExecution(tx, row, { state: 'Failed', phase: 'delivery', errorCode: reason, now: clock(), eventId: newId() })
           }
         }
         return actions
@@ -156,7 +160,8 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
             : { status: 'transfer_failed', reason: retryableFailure } }
         }
         const artifactId = newId()
-        const committed = transaction(({ tasks, deliveries }) => {
+        const committed = transaction(tx => {
+          const { tasks, deliveries } = tx
           const row = tasks.execution(action.attempt.executionId)
           const active = deliveries.activeAttempt(action.attempt.executionId, action.attempt.itemId)
           if (!row || row.execution.state !== 'Finalizing' || active?.id !== action.attempt.id) return undefined
@@ -169,14 +174,14 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
           const verifiedSize = 'failure' in outcome ? 0 : outcome.sizeBytes
           if (failure) {
             deliveries.fail(action.attempt, failure, now)
-            tasks.change(row, { state: 'Failed', phase: 'delivery', errorCode: failure.reason, now, eventId: newId() })
+            transitionExecution(tx, row, { state: 'Failed', phase: 'delivery', errorCode: failure.reason, now, eventId: newId() })
             return { failure }
           }
           deliveries.verify(action.attempt, {
             id: artifactId, now, sizeBytes: verifiedSize,
             name: action.item.name, mediaType: mediaTypeFor(action.item.name),
           })
-          tasks.change(row, {
+          transitionExecution(tx, row, {
             state: 'Succeeded', now, eventId: newId(), artifactId,
             item: { key: action.item.itemKey, required: action.item.required, status: 'verified' },
           })
@@ -351,7 +356,7 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
           id: artifactId, now, sizeBytes: outcome.sizeBytes,
           name: prepared.item.name, mediaType: mediaTypeFor(prepared.item.name),
         })
-        tx.tasks.markDeliveryDelivered({
+        markDeliveryDelivered(tx, {
           taskId: prepared.target.taskId, executionId: input.execution_id, turnId: prepared.target.turnId,
           sessionId: prepared.target.sessionId, item: {
             key: prepared.item.itemKey, required: prepared.item.required, status: 'verified',

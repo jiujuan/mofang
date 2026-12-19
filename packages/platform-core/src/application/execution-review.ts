@@ -7,7 +7,8 @@ import {
 import type { ExecutionControl } from '../execution/execution-control.js'
 import { isPendingConfirmationState } from '../execution/state-machine.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
+import { transitionExecution, type TaskTransition } from '../execution/transition.js'
+import type { TaskRecord } from '../tasks/task-repo.js'
 import { acceptCommand } from './accept-command.js'
 import { PlatformError } from '../kernel/errors.js'
 import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
@@ -59,7 +60,7 @@ export function createExecutionReview(deps: ExecutionReviewDeps, acceptance: Tas
       }
 
       // Evidence must resolve to this execution's persisted commands, receipts, events, leases, or reviews.
-      const matches = tx.tasks.executionEvidence(target.execution.id, input.evidence_refs)
+      const matches = tx.reviews.evidence(target.execution.id, input.evidence_refs)
       const found = new Set(matches.map(match => match.id))
       const missing = input.evidence_refs.flatMap((ref, index) =>
         found.has(ref) ? [] : [{ field: `evidence_refs[${index}]`, code: 'not_found' }])
@@ -107,9 +108,9 @@ export function createExecutionReview(deps: ExecutionReviewDeps, acceptance: Tas
         throw new PlatformError('REVIEW_NOT_ALLOWED', [{ field: 'conclusion', code: 'unsupported' }])
       }
 
-      if (transition) tx.tasks.change(target, transition)
+      if (transition) transitionExecution(tx, target, transition)
       if (transition?.state === 'Finalizing' && candidateDigest !== null) {
-        tx.tasks.recordReceipt({
+        tx.executions.recordReceipt({
           id: newId(), commandId: target.start.id, executionId: target.execution.id,
           generation: target.start.generation ?? '', sourceKey: eventId,
           evidenceJson: JSON.stringify({
@@ -129,7 +130,7 @@ export function createExecutionReview(deps: ExecutionReviewDeps, acceptance: Tas
           deadline_at: target.execution.deadlineAt, candidate_sha256: candidateDigest,
         },
       })
-      tx.tasks.addReview({
+      tx.reviews.add({
         id: reviewId, executionId: target.execution.id, reviewerId: actorId,
         expectedRevision: input.expected_revision, evidenceJson, conclusion: input.conclusion,
         reason: input.reason, createdAt: now,

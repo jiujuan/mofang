@@ -1,5 +1,5 @@
 // Execution state machine: re-exports the shared state taxonomy, and owns legal transitions and transition events.
-import { isExecutionState, type ExecutionState } from '@mofang/contracts/public'
+import { isExecutionState, unsettledExecutionStates, type ExecutionState } from '@mofang/contracts/public'
 
 export {
   executionStates, unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates,
@@ -13,6 +13,10 @@ export {
   type SlotHoldingState, type InspectableExecutionState, type RetryableExecutionState,
   type InProgressExecutionState,
 } from '@mofang/contracts/public'
+
+// Occupying states are unsettled executions other than Queued: they hold leases and block retry/scheduling.
+export const occupiedExecutionStates: readonly ExecutionState[] =
+  unsettledExecutionStates.filter(state => state !== 'Queued')
 
 const dispatchedOrigins = ['Starting', 'Running', 'Interrupting', 'Recovering', 'NeedsAttention', 'Unknown'] as const
 

@@ -12,9 +12,10 @@ import {
 import type { LocalTransaction } from '../dependencies.js'
 import type { ExecutionControl } from '../execution/execution-control.js'
 import { isStopConfirmedExecutionState, isStopNotAppliedExecutionState } from '../execution/state-machine.js'
+import { transitionExecution } from '../execution/transition.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, cancelDecision } from '../tasks/task-policy.js'
-import { taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
+import { taskDeliveries, taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { acceptCommand, acceptStagedCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
 import { createExecutionReview } from './execution-review.js'
@@ -66,7 +67,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       }),
       replay: (tx, actorId, prior) => {
         const row = ownedTask(tx, actorId, prior.resourceId)
-        return taskReceipt(row, tx.tasks.deliveries(row.task.id))
+        return taskReceipt(row, taskDeliveries(tx, row.task.id))
       },
       commit: ({ tx, actorId, role, check }) => {
         if (!check.ok) throw check.error
@@ -129,14 +130,14 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
     return {
       task_id: row.task.id, execution_id: row.execution.id, execution_state: row.execution.state as TaskView['execution_state'],
       revision: row.task.revision, diagnostic_id: row.task.diagnosticId, accepted: true,
-      command_id: tx.tasks.interrupt(row.execution.id)?.id ?? null,
+      command_id: tx.executions.interrupt(row.execution.id)?.id ?? null,
       confirmed_stopped: confirmedStopped(row.execution.state),
     }
   }
   const getTask = (session: LocalSession, input: OperationInput<typeof getTaskOperation>) =>
     forMember(session, (tx, actorId) => {
       const row = ownedTask(tx, actorId, input.task_id)
-      return taskView(row, tx.tasks.deliveries(row.task.id), clock(), turnSummaries(tx.tasks.turns(row.task.id)))
+      return taskView(row, taskDeliveries(tx, row.task.id), clock(), turnSummaries(tx.turns.list(row.task.id)))
     })
 
   return {
@@ -154,7 +155,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const rows = tx.tasks.listOwned(actorId, input.workspace_id, after, limit + 1, input.query)
         const total = tx.tasks.countOwned(actorId, input.workspace_id, input.query)
         const now = clock()
-        const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.tasks.turns(row.task.id))))
+        const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.turns.list(row.task.id))))
         return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null, total }
       })
     },
@@ -166,7 +167,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const rows = tx.tasks.listRecentOwned(actorId, after, limit + 1, input.query)
         const total = tx.tasks.countRecentOwned(actorId, input.query)
         const now = clock()
-        const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.tasks.turns(row.task.id))))
+        const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.turns.list(row.task.id))))
         return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null, total }
       })
     },
@@ -182,12 +183,12 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const row = tx.tasks.findSession(actorId, input.session_id)
         if (!row) throw new PlatformError('RESOURCE_NOT_FOUND')
         ownedSpace(tx, actorId, row.task.workspaceId)
-        return replaySessionEvents(tx.tasks, {
+        return replaySessionEvents(tx.events, {
           row,
           ...(input.after_event_id !== undefined ? { after_event_id: input.after_event_id } : {}),
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
-          snapshot: () => taskView(row, tx.tasks.deliveries(row.task.id), clock(),
-            turnSummaries(tx.tasks.turns(row.task.id))),
+          snapshot: () => taskView(row, taskDeliveries(tx, row.task.id), clock(),
+            turnSummaries(tx.turns.list(row.task.id))),
         })
       })
     },
@@ -197,7 +198,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const row = tx.tasks.findSession(actorId, input.session_id)
         if (!row) throw new PlatformError('RESOURCE_NOT_FOUND')
         ownedSpace(tx, actorId, row.task.workspaceId)
-        return querySessionMessages(tx.tasks, {
+        return querySessionMessages(tx.turns, {
           row,
           ...(input.turn_id !== undefined ? { turn_id: input.turn_id } : {}),
           ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
@@ -209,7 +210,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       OperationOutput<typeof taskTimelineOperation> {
       return forMember(session, (tx, actorId) => {
         const row = ownedTask(tx, actorId, input.task_id)
-        return queryTaskTimeline(tx.tasks, {
+        return queryTaskTimeline({ events: tx.events, turns: tx.turns }, {
           row, ...(input.turn_id !== undefined ? { turn_id: input.turn_id } : {}),
         })
       })
@@ -234,7 +235,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           const state = old.execution.state as TaskView['execution_state']
           return {
             ...stored, execution_state: state,
-            command_id: tx.tasks.interrupt(old.execution.id)?.id ?? null,
+            command_id: tx.executions.interrupt(old.execution.id)?.id ?? null,
             confirmed_stopped: confirmedStopped(state),
           }
         },
@@ -250,10 +251,10 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           if (row.task.revision !== input.expected_revision) throw new PlatformError('REVISION_CONFLICT')
           const decision = cancelDecision(row)
           if (decision === 'cancel_before_send') {
-            tx.tasks.change(row, { state: 'Cancelled', now, eventId: newId() })
+            transitionExecution(tx, row, { state: 'Cancelled', now, eventId: newId() })
           } else if (decision === 'interrupt') {
             if (!deps.execution) throw new PlatformError('CAPABILITY_REQUIRED')
-            tx.tasks.change(row, { state: 'Interrupting', now, eventId: newId(), commandId: newId(), reason: 'user_request' })
+            transitionExecution(tx, row, { state: 'Interrupting', now, eventId: newId(), commandId: newId(), reason: 'user_request' })
           } else if (decision === 'unsupported') {
             throw new PlatformError('CAPABILITY_REQUIRED')
           }

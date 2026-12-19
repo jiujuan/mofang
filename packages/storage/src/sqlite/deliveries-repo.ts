@@ -7,6 +7,7 @@ import { artifacts, deliveryAttempts, deliveryItems } from './schema/delivery.js
 import { events } from './schema/events.js'
 import { executions, messages, receipts, sessions, snapshots, turnInputs, turns } from './schema/execution.js'
 import { tasks } from './schema/tasks.js'
+import { currentTurnNo, latestAttemptOfTurn } from './task-sql.js'
 
 type DeliveryStatus = DeliveryList['items'][number]['status']
 type AttemptRow = typeof deliveryAttempts.$inferSelect
@@ -41,7 +42,9 @@ export function mediaTypeOf(name: string) {
   return 'text/plain'
 }
 
-export function createDeliveriesRepo(database: () => BetterSQLite3Database): LocalTransaction['deliveries'] {
+export function createDeliveriesRepo(
+  database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void,
+): LocalTransaction['deliveries'] {
   function updateItem(id: string, status: string, reasonCode: string | null) {
     database().update(deliveryItems).set({ status, reasonCode, revision: sql`${deliveryItems.revision} + 1` })
       .where(eq(deliveryItems.id, id)).run()
@@ -113,6 +116,46 @@ export function createDeliveriesRepo(database: () => BetterSQLite3Database): Loc
     },
     itemsForExecution(executionId) {
       return summaryRows(executionId)
+    },
+    latestItems(taskId) {
+      const db = database()
+      const latest = db.select({ executionId: executions.id }).from(executions)
+        .innerJoin(turns, eq(turns.id, executions.turnId))
+        .where(eq(executions.taskId, taskId))
+        .orderBy(desc(turns.turnNo), desc(executions.attemptNo)).limit(1).get()
+      if (!latest) return []
+      return db.select({ itemKey: deliveryItems.itemKey, required: deliveryItems.required, status: deliveryItems.status })
+        .from(deliveryItems).where(and(eq(deliveryItems.taskId, taskId), eq(deliveryItems.executionId, latest.executionId)))
+        .orderBy(asc(deliveryItems.itemKey)).all()
+    },
+    completionSource({ taskId, executionId, turnId, sessionId }) {
+      return database().select({
+        revision: tasks.revision, lastSequence: sessions.lastSequence,
+        turnNo: turns.turnNo, attemptNo: executions.attemptNo,
+        latestTurnNo: currentTurnNo, latestAttemptNo: latestAttemptOfTurn,
+      }).from(executions)
+        .innerJoin(turns, eq(turns.id, executions.turnId))
+        .innerJoin(sessions, eq(sessions.id, executions.sessionId))
+        .innerJoin(tasks, eq(tasks.id, executions.taskId))
+        .where(and(eq(executions.id, executionId), eq(turns.id, turnId), eq(sessions.id, sessionId), eq(tasks.id, taskId)))
+        .get()
+    },
+    completeDelivery(plan) {
+      const db = database()
+      // Historical deliveries advance the event stream and revision so clients refresh their artifacts.
+      const taskWrite = db.update(tasks).set(plan.task)
+        .where(and(eq(tasks.id, plan.taskId), eq(tasks.revision, plan.expected.taskRevision))).run()
+      if (plan.updateTurn) {
+        const turnWrite = db.update(turns).set({ status: 'delivered' }).where(eq(turns.id, plan.turnId)).run()
+        if (turnWrite.changes !== 1) throw new Error('Stale delivery turn')
+      }
+      const sessionWrite = db.update(sessions).set(plan.session)
+        .where(and(eq(sessions.id, plan.sessionId), eq(sessions.lastSequence, plan.expected.sessionSequence))).run()
+      if (taskWrite.changes !== 1 || sessionWrite.changes !== 1) {
+        throw new Error('Stale delivery completion')
+      }
+      db.insert(events).values(plan.event).run()
+      markSessionEvent?.(plan.sessionId)
     },
     // Every attempt of every turn is returned; the delivery service groups them per turn for old and new attempts alike.
     deliveryTurns(taskId) {

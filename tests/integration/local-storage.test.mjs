@@ -441,8 +441,8 @@ test('migrates a v0.1 single-turn database into turn 1 while preserving identifi
       turnId: row.turn.id,
       turnNo: row.turn.turnNo,
       executionId: row.execution.id,
-      turns: tx.tasks.turns('T-1').map(turn => [turn.id, turn.turnNo, turn.executionId]),
-      messages: tx.tasks.messages('S-1').map(message => [message.id, message.role, message.content]),
+      turns: tx.turns.list('T-1').map(turn => [turn.id, turn.turnNo, turn.executionId]),
+      messages: tx.turns.messages('S-1').map(message => [message.id, message.role, message.content]),
     }
   })
   assert.deepEqual(read, {
@@ -649,15 +649,15 @@ test('business tables enforce ownership, scheduling, deduplication, and delivery
   assert.throws(() => addArtifact.run('duplicate', 'initial', digest, 'object-2'), unique)
 
   storage.transaction(tx => {
-    tx.tasks.addTurn({
+    tx.turns.addTurn({
       id: 'turn-3', taskId: 'task-1', sessionId: 'session-1', turnNo: 3, requestId: 'request-4', createdAt: 2,
       messages: [{ id: 'message-4', role: 'user', content: 'Third turn', sequence: 4, createdAt: 2 }],
       inputs: [{ taskId: 'task-1', workspaceId, inputId: 'input-4', position: 0, nameKey: 'third.csv', sha256: digest }],
     })
   })
-  assert.deepEqual(storage.transaction(tx => tx.tasks.turns('task-1').map(turn => [turn.turnNo, turn.executionId])),
+  assert.deepEqual(storage.transaction(tx => tx.turns.list('task-1').map(turn => [turn.turnNo, turn.executionId])),
     [[1, 'execution-1'], [2, 'execution-1b'], [3, null]])
-  assert.deepEqual(storage.transaction(tx => tx.tasks.messages('session-1', 3).map(message => [message.id, message.sequence])),
+  assert.deepEqual(storage.transaction(tx => tx.turns.messages('session-1', 3).map(message => [message.id, message.sequence])),
     [['message-4', 4]])
   assert.equal(count(db, 'turn_inputs'), 3)
   assert.deepEqual(db.pragma('foreign_key_check'), [])

@@ -35,7 +35,8 @@ export {
   createExecutionReview, type ExecutionReview, type ExecutionReviewDeps,
 } from './application/execution-review.js'
 export {
-  listSessionMessages, mapStoredEvent, normalizeReplayFloor, planReplay, replaySessionEvents, taskTimeline,
+  executionAnswerContent, listSessionMessages, mapStoredEvent, normalizeReplayFloor, planReplay, replaySessionEvents,
+  sessionEventFrames, taskTimeline,
   type EventRepo, type ReplayGapPlan, type ReplayPlan, type SessionMessageQuery, type SessionMessageRecord,
   type StoredEventRecord, type TimelineTurnRecord,
 } from './events/index.js'
@@ -72,6 +73,10 @@ export {
 export {
   Task, taskOf, taskResultForExecution, runtimeOutcomeForExecution, connectionStateForExecution,
 } from './tasks/task.js'
+export { taskDeliveries } from './tasks/task-view.js'
+export {
+  acceptRetry, acceptTurn, planRetryAcceptance, planTurnAcceptance, recordAssistantMessage,
+} from './tasks/turn-transition.js'
 export {
   unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates, isUnsettledExecutionState,
   isPendingConfirmationState, isTerminalExecutionState, continuationBlocker, canContinue, canCancelBeforeSend,
@@ -82,7 +87,7 @@ export {
 } from './tasks/task-policy.js'
 export {
   executionStates, inspectableExecutionStates, transitionOrigins, isExecutionState, isInspectableExecutionState,
-  canTransitionExecution, executionTransitionEvent,
+  canTransitionExecution, executionTransitionEvent, occupiedExecutionStates,
   type ExecutionState, type ExecutionTransitionEvent, type InspectableExecutionState,
 } from './execution/state-machine.js'
 export {
@@ -93,6 +98,9 @@ export {
   createScheduler, type Scheduler, type SchedulerDeps, type StartReceiver,
 } from './execution/scheduler.js'
 export type { BindingCheck, BindingProbe, PinnedBinding, PinnedBindingProbe, StartBinding } from './execution/binding-port.js'
+export {
+  planExecutionTransition, transitionExecution, type ExecutionTransitionPlan, type TaskTransition,
+} from './execution/transition.js'
 export { createTaskQueue } from './execution/task-queue.js'
 export {
   acquireSlots, defaultLeaseTtlMs, defaultSlotLimits, holdsSlots, reclaimOrphanedSlots, releaseSlots, renewSlots,
@@ -101,6 +109,10 @@ export {
 } from './execution/lease.js'
 export { createExecutionControl } from './execution/execution-control.js'
 export { createResultDelivery, ResultFileError, type ArtifactContent, type ResultDelivery } from './delivery/result-delivery.js'
+export {
+  markDeliveryDelivered, planDeliveryCompletion,
+  type DeliveryCompletionInput, type DeliveryCompletionPlan,
+} from './delivery/delivery-transition.js'
 export type { ResultSource, RegisteredResult } from './delivery/deliveries-repo.js'
 export {
   PreviewLimitError, PreviewProbeError, formatPreviewJson, previewKindFor, previewLineCount, renderPreviewText,

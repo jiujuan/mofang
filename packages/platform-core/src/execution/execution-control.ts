@@ -10,13 +10,16 @@ import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import { filterSensitiveContent } from '../context/sensitive-filter.js'
 import { bindExecutionSession } from '../context/context-repo.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
+import { executionAnswerContent } from '../events/event-service.js'
 import { decideToolCall } from '../governance/tool-policy.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
+import type { TaskRecord } from '../tasks/task-repo.js'
+import { recordAssistantMessage } from '../tasks/turn-transition.js'
 import { defaultLeaseTtlMs, reclaimOrphanedSlots, renewSlots } from './lease.js'
 import { buildOutcomeNotice, type OutcomeNoticeState } from './outcome-notice.js'
-import { holdsSlots, isInspectableExecutionState } from './state-machine.js'
+import { holdsSlots, isInspectableExecutionState, occupiedExecutionStates } from './state-machine.js'
 import type { createScheduler } from './scheduler.js'
+import { transitionExecution, type TaskTransition } from './transition.js'
 
 interface WorkerConnection {
   generation: string
@@ -126,7 +129,7 @@ export function createExecutionControl({
     occurredAt?: number
   }) {
     const now = clock()
-    tx.tasks.appendContent(row, {
+    tx.events.appendContent(row, {
       id: newId(), type: input.type, payloadJson: JSON.stringify(input.payload),
       sourceKey: input.sourceKey, occurredAt: input.occurredAt ?? now, now, source: input.source,
     })
@@ -295,7 +298,7 @@ export function createExecutionControl({
         return reject('invalid_arguments')
       }
       if (computedHash !== request.arguments_hash) return reject('invalid_arguments')
-      const policy = parseToolPolicy(tx.tasks.policyContent(row.execution.id))
+      const policy = parseToolPolicy(tx.context.policyContent(row.execution.id))
       const binding = policy?.tools.find(tool => tool.tool_id === toolName)
       const target = binding
         ? { tool_id: binding.tool_id, status: 'enabled' as const, risk_level: binding.risk_level, rules: binding.rules }
@@ -426,10 +429,10 @@ export function createExecutionControl({
   }
 
   function uncertain(row: TaskRecord, code: string) {
-    transaction(({ tasks }) => {
-      const current = tasks.execution(row.execution.id)
+    transaction(tx => {
+      const current = tx.tasks.execution(row.execution.id)
       if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
-        tasks.change(current, { state: 'Unknown', now: clock(), eventId: newId(), errorCode: code })
+        transitionExecution(tx, current, { state: 'Unknown', now: clock(), eventId: newId(), errorCode: code })
       }
     })
   }
@@ -459,7 +462,7 @@ export function createExecutionControl({
       notice = { state: 'Failed', errorCode, failurePhase }
     }
     if (evidence?.outcome === 'interrupted') {
-      const interrupt = transaction(({ tasks }) => tasks.interrupt(execution.id))
+      const interrupt = transaction(({ executions }) => executions.interrupt(execution.id))
       if (interrupt?.id !== evidence.interrupt_command_id || interrupt.generation !== generation) return
       const state = execution.stopReason === 'timeout' ? 'TimedOut' : 'Interrupted'
       transition = { ...base, state }
@@ -479,10 +482,10 @@ export function createExecutionControl({
       }
     }
     transaction(tx => {
-      const { tasks } = tx
+      const { tasks, executions } = tx
       const current = tasks.execution(execution.id)
       if (current?.execution.revision !== execution.revision) return
-      const saved = tasks.recordReceipt({
+      const saved = executions.recordReceipt({
         id: newId(), commandId, executionId: execution.id, generation, sourceKey: key,
         evidenceJson: JSON.stringify(recordedEvidence), receivedAt: now,
         ...(evidence?.outcome === 'interrupted' ? { confirmedStopped: true } : {}),
@@ -501,23 +504,23 @@ export function createExecutionControl({
           // discard recorded evidence or block the state transition in the same transaction.
         }
       }
-      if (transition) tasks.change(current, transition)
+      if (transition) transitionExecution(tx, current, transition)
       if (finalMessage !== undefined) {
-        tasks.recordAssistantMessage({
+        recordAssistantMessage(tx, {
           id: newId(), sessionId: current.session.id, turnId: current.turn.id,
           turnNo: current.turn.turnNo, content: finalMessage, createdAt: now,
         })
       } else if (notice) {
-        tasks.recordAssistantMessage({
+        recordAssistantMessage(tx, {
           id: newId(), sessionId: current.session.id, turnId: current.turn.id, turnNo: current.turn.turnNo,
           kind: 'outcome_notice', createdAt: now,
-          content: buildOutcomeNotice({ ...notice, partialAnswer: tasks.executionAnswerContent(execution.id) }),
+          content: buildOutcomeNotice({ ...notice, partialAnswer: executionAnswerContent(tx.events, execution.id) }),
         })
       }
       if (run.state === 'finished') {
-        tasks.markCommand(current.start.id, 'settled', current.start.phase)
-        const interrupt = tasks.interrupt(execution.id)
-        if (interrupt) tasks.markCommand(interrupt.id, 'settled', interrupt.phase)
+        executions.markCommand(current.start.id, 'settled', current.start.phase)
+        const interrupt = executions.interrupt(execution.id)
+        if (interrupt) executions.markCommand(interrupt.id, 'settled', interrupt.phase)
       }
     })
     // Any approval still waiting when the execution settles is denied; it is never replayed later.
@@ -531,12 +534,12 @@ export function createExecutionControl({
     if (!peer || progress.generation !== peer.generation) return
     const now = clock()
     const occurredAt = Date.parse(progress.occurred_at)
-    transaction(({ tasks }) => {
+    transaction(({ tasks, events }) => {
       const row = tasks.execution(progress.execution_id)
       if (!row || row.start.id !== progress.command_id ||
           row.start.generation !== peer.generation || row.start.revision !== progress.revision ||
           !['Starting', 'Running'].includes(row.execution.state)) return
-      tasks.appendContent(row, {
+      events.appendContent(row, {
         id: newId(), type: progress.channel === 'thinking' ? 'assistant.thinking' : 'assistant.answer',
         payloadJson: JSON.stringify({ delta: progress.delta }), sourceKey: progress.source_key,
         occurredAt: Number.isFinite(occurredAt) ? occurredAt : now, now,
@@ -571,10 +574,10 @@ export function createExecutionControl({
     const reply = workerResponseSchema.safeParse(raw)
     const message = report.data ?? reply.data
     if (!message || !('execution_id' in message) || message.generation !== peer.generation) return
-    const source = transaction(({ tasks }) => {
+    const source = transaction(({ tasks, executions }) => {
       const row = tasks.execution(message.execution_id)
       if (!row || !isInspectableExecutionState(row.execution.state)) return
-      const command = row.start.id === message.command_id ? row.start : tasks.interrupt(row.execution.id)
+      const command = row.start.id === message.command_id ? row.start : executions.interrupt(row.execution.id)
       if (command?.id === message.command_id && command.generation === peer.generation && command.revision === message.revision) {
         return { row, command }
       }
@@ -586,13 +589,13 @@ export function createExecutionControl({
     } else if (reply.success && (reply.data.command === 'start' && command.id === row.start.id ||
         reply.data.command === 'interrupt' && command.id !== row.start.id)) {
       const response = reply.data
-      transaction(({ tasks }) => {
-        tasks.recordReceipt({
+      transaction(({ executions }) => {
+        executions.recordReceipt({
           id: newId(), commandId: command.id, executionId: row.execution.id, generation: peer.generation,
           sourceKey: command.id + '-reply', receivedAt: clock(), accepted: response.ok,
           evidenceJson: JSON.stringify(response.ok ? { disposition: 'accepted' } : { code: response.code }),
         })
-        tasks.markCommand(command.id, response.ok ? 'accepted' : 'rejected', 'sending')
+        executions.markCommand(command.id, response.ok ? 'accepted' : 'rejected', 'sending')
       })
       if (!response.ok && command.phase === 'sending') {
         // A refusal to interrupt can race with a normal result. Keep accepting correlated evidence.
@@ -619,7 +622,7 @@ export function createExecutionControl({
   }
 
   function requestStop(tx: LocalTransaction, row: TaskRecord, reason: 'shutdown' | 'timeout') {
-    tx.tasks.change(row, { state: 'Interrupting', now: clock(), eventId: newId(), commandId: newId(), reason })
+    transitionExecution(tx, row, { state: 'Interrupting', now: clock(), eventId: newId(), commandId: newId(), reason })
   }
 
   async function schedule(session: LocalSession) {
@@ -631,10 +634,10 @@ export function createExecutionControl({
       reclaimOrphanedSlots(tx, now)
       const planned: PlannedAction[] = []
       const stopped: string[] = []
-      for (const row of tx.tasks.occupied()) {
+      for (const row of tx.tasks.occupied(occupiedExecutionStates)) {
         if (holdsSlots(row.execution.state)) renewSlots(tx, row.execution.id, now, now + defaultLeaseTtlMs)
         if (row.execution.state === 'Preparing' && row.start.phase === 'claimed') {
-          tx.tasks.change(row, { state: 'Queued', now, eventId: newId() })
+          transitionExecution(tx, row, { state: 'Queued', now, eventId: newId() })
           continue
         }
         if (!isInspectableExecutionState(row.execution.state)) continue
@@ -662,11 +665,11 @@ export function createExecutionControl({
           }
           continue
         }
-        const stop = tx.tasks.interrupt(execution.id)
+        const stop = tx.executions.interrupt(execution.id)
         if (execution.state === 'Interrupting') stopped.push(execution.id)
         if (execution.state === 'Interrupting' && stop?.phase === 'pending') {
           const reason = execution.stopReason === 'timeout' || execution.stopReason === 'shutdown' ? execution.stopReason : 'user_request'
-          tx.tasks.markCommand(stop.id, 'sending', 'pending', { generation: peer.generation, now })
+          tx.executions.markCommand(stop.id, 'sending', 'pending', { generation: peer.generation, now })
           planned.push({ row, command: { ...envelope, command: 'interrupt', reason, generation: peer.generation,
             command_id: stop.id, execution_id: execution.id, revision: stop.revision } as const })
           continue
@@ -726,20 +729,20 @@ export function createExecutionControl({
         finalizePendingApproval(entry, 'worker_disconnected', { quiet: true, approvalStatus: 'Invalidated' })
       }
       toolOutcomes.clear()
-      transaction(({ tasks }) => {
+      transaction(tx => {
         const now = clock()
-        for (const row of tasks.occupied()) {
+        for (const row of tx.tasks.occupied(occupiedExecutionStates)) {
           if (!isInspectableExecutionState(row.execution.state) || row.execution.state === 'Unknown') continue
-          const current = tasks.execution(row.execution.id)
+          const current = tx.tasks.execution(row.execution.id)
           if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
-            tasks.change(current, { state: 'Unknown', now, eventId: newId(), errorCode: 'connection_lost' })
+            transitionExecution(tx, current, { state: 'Unknown', now, eventId: newId(), errorCode: 'connection_lost' })
           }
         }
       })
     },
     beginShutdown() { closing = true },
     get hasActiveRun() {
-      const rows = transaction(({ tasks }) => tasks.occupied())
+      const rows = transaction(({ tasks }) => tasks.occupied(occupiedExecutionStates))
       return rows.some(row => ['Starting', 'Running', 'Interrupting'].includes(row.execution.state))
     },
   }
