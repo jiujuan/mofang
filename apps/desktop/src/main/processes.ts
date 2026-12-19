@@ -1,3 +1,4 @@
+// Desktop Host and Worker process lifecycle: forked connections, authentication, reconnection and controls.
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdirSync } from 'node:fs'
@@ -9,10 +10,24 @@ import { commandMetadataSchema, operationFailure, type Operation } from '@mofang
 import { createHostRpc } from './host-rpc.js'
 import { answerLocalChallenge, LocalCredentialError } from './local-credential.js'
 
+export interface HostControl {
+  /** Terminates the current Host process and resolves once it has exited. */
+  terminateHost(): Promise<void>
+}
+
+export interface ServiceOptions {
+  /** Extra environment variables for the platform Host process. */
+  hostEnv?: Record<string, string>
+  /** Overrides the Worker process entry and extra arguments after the runtime directory. */
+  worker?: { entry: string; args?: string[] }
+  /** Receives control of the active Host connection. */
+  onHostControl?(control: HostControl): void
+}
+
 function entry(name: 'platform-host' | 'worker') {
   return app.isPackaged
     ? join(process.resourcesPath, name, 'embedded.js')
-    : join(app.getAppPath(), '..', name, 'dist', 'embedded.js')
+    : join(__dirname, '../../../', name, 'dist', 'embedded.js')
 }
 
 // Electron 45 exposes the selected Linux keyring for its synchronous backend.
@@ -26,11 +41,10 @@ const credentialProtection = process.platform === 'linux' ? {
   decrypt: (ciphertext: Buffer) => safeStorage.decryptStringAsync(ciphertext),
 }
 
-function startConnection(profile: string, fixtureOrigin?: string, onSessionChanged?: (sessionId: string) => void) {
-  const host = utilityProcess.fork(entry('platform-host'), [join(profile, 'db'),
-    ...(process.argv.includes('--mofang-smoke') && !fixtureOrigin ? ['--smoke-no-dispatch'] : []),
-  ], {
+function startConnection(profile: string, options: ServiceOptions, onSessionChanged?: (sessionId: string) => void) {
+  const host = utilityProcess.fork(entry('platform-host'), [join(profile, 'db')], {
     serviceName: 'Mofang Platform',
+    ...(options.hostEnv ? { env: { ...process.env, ...options.hostEnv } } : {}),
   })
   let worker: Electron.UtilityProcess | undefined
   let workerExited: Promise<boolean> | undefined
@@ -78,8 +92,8 @@ function startConnection(profile: string, fixtureOrigin?: string, onSessionChang
     rpc = createHostRpc(challenge.id, request => host.postMessage(request))
     const runtime = join(profile, 'runtime')
     mkdirSync(runtime, { recursive: true, mode: 0o700 })
-    const workerEntry = fixtureOrigin ? join(app.getAppPath(), '..', 'worker', 'dist', 'smoke-worker.js') : entry('worker')
-    worker = utilityProcess.fork(workerEntry, fixtureOrigin ? [runtime, fixtureOrigin] : [runtime], { serviceName: 'Mofang Worker' })
+    const workerEntry = options.worker?.entry ?? entry('worker')
+    worker = utilityProcess.fork(workerEntry, [runtime, ...(options.worker?.args ?? [])], { serviceName: 'Mofang Worker' })
     workerExited = new Promise(resolve => worker?.once('exit', code => resolve(code === 0)))
     worker.on('error', () => console.error('Mofang Worker unavailable'))
     const { port1, port2 } = new MessageChannelMain()
@@ -132,7 +146,7 @@ function startConnection(profile: string, fixtureOrigin?: string, onSessionChang
   }
 }
 
-export function startServices(profile: string, fixtureOrigin?: string) {
+export function startServices(profile: string, options: ServiceOptions = {}) {
   const listeners = new Set<(sessionId: string) => void>()
   const notify = (sessionId: string) => {
     for (const listener of [...listeners]) {
@@ -143,12 +157,12 @@ export function startServices(profile: string, fixtureOrigin?: string) {
       }
     }
   }
-  let current = startConnection(profile, fixtureOrigin, notify)
+  let current = startConnection(profile, options, notify)
   let reconnecting: Promise<typeof current> | undefined
   let stopped = false
+  options.onHostControl?.({ terminateHost: () => current.terminate() })
   return {
     ready: current.ready,
-    terminateHostForSmoke: () => current.terminate(),
     subscribeSessionChanges(listener: (sessionId: string) => void) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
@@ -164,7 +178,7 @@ export function startServices(profile: string, fixtureOrigin?: string) {
           if (connection.disconnected()) {
             reconnecting ??= connection.close().then(() => {
               if (stopped) throw new Error('Platform stopped')
-              current = startConnection(profile, fixtureOrigin, notify)
+              current = startConnection(profile, options, notify)
               return current
             }).finally(() => { reconnecting = undefined })
             connection = await reconnecting

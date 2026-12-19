@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { commandMetadataSchema, operationFailure, type Operation } from '@mofang/contracts/public'
 import { screen } from 'electron'
 import type { BrowserWindow } from 'electron'
-import type { startServices } from './processes.js'
+import type { startServices } from '../src/main/processes.js'
 
 type HostInvoke = ReturnType<typeof startServices>['invoke']
 
