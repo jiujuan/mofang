@@ -21,7 +21,7 @@ import { createExecutionReview } from './execution-review.js'
 import { createRetryTask } from './retry-task.js'
 import { createTaskContext } from './task-context.js'
 import { createRuntimeDiagnostics } from './runtime-diagnostics.js'
-import { PlatformError } from './platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
 
 export interface TaskOperationsDeps extends TaskAcceptanceDeps {
@@ -39,11 +39,11 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
   const { clock, newId, hash } = deps
   const acceptance = createTaskAcceptance(deps)
   const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
-  const { continueTask } = createContinueTask(deps)
-  const { retryTask } = createRetryTask(deps)
-  const { createReview } = createExecutionReview(deps)
-  const { taskContext } = createTaskContext(deps)
-  const { runtimeDiagnostics } = createRuntimeDiagnostics(deps)
+  const { continueTask } = createContinueTask(deps, acceptance)
+  const { retryTask } = createRetryTask(deps, acceptance)
+  const { createReview } = createExecutionReview(deps, acceptance)
+  const { taskContext } = createTaskContext(deps, acceptance)
+  const { runtimeDiagnostics } = createRuntimeDiagnostics(deps, acceptance)
 
   async function submitTask(session: LocalSession, raw: SubmitTaskInput, metadata: CommandMetadata): Promise<TaskReceipt> {
     const parsed = mvpSubmitTaskSchema.safeParse(raw)
@@ -70,7 +70,9 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       },
       commit: ({ tx, actorId, role, check }) => {
         if (!check.ok) throw check.error
-        const { resolved, selection, profile, deliveries, environment, modelPolicy, toolPolicy } = check.verify(tx)
+        const verified = check.verify(tx)
+        if (!verified.ok) throw verified.error
+        const { resolved, selection, profile, deliveries, environment, modelPolicy, toolPolicy } = verified.value
         const now = clock()
         const taskId = newId()
         const sessionId = newId()

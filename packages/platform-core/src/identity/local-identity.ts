@@ -1,5 +1,5 @@
-import { PlatformError } from '../application/platform-error.js'
-import type { LocalTransaction, RunTransaction } from '../dependencies.js'
+import { PlatformError } from '../kernel/errors.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { roleHasCapability, type Capability } from './capabilities.js'
 import type { LocalAccount, LocalInstallation, LocalRole } from './identity-repo.js'
 
@@ -70,13 +70,12 @@ export function authorizeHeldRole(account: LocalAccount | undefined, session: Lo
   return { actorId: active.actorId, instanceId: active.instanceId, activeRole: active.activeRole }
 }
 
-export function createLocalIdentity(deps: {
+interface LocalIdentityDeps extends ServiceDependencies {
   read: Pick<LocalTransaction['identity'], 'account'>
-  transaction: RunTransaction
-  clock(): number
-  newId(): string
   verify(challengeId: string, proof: LocalProof): boolean
-}) {
+}
+
+export function createLocalIdentity(deps: LocalIdentityDeps) {
   return {
     prepare(): { instanceId: string; bound: boolean } | null {
       return deps.transaction(({ identity }) => {

@@ -7,10 +7,9 @@ import {
   type WorkerToolEvent, type WorkerToolRequest, type WorkerToolResult,
 } from '@mofang/contracts/internal'
 import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
-import type { WorkspaceDependencies } from '../application/workspaces.js'
 import { filterSensitiveContent } from '../context/sensitive-filter.js'
 import { bindExecutionSession } from '../context/context-repo.js'
-import type { LocalTransaction } from '../dependencies.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { decideToolCall } from '../governance/tool-policy.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
@@ -26,7 +25,7 @@ interface WorkerConnection {
   inspect(command: Extract<WorkerCommand, { command: 'inspect' }>): Promise<unknown>
 }
 
-interface ExecutionDependencies extends WorkspaceDependencies {
+interface ExecutionDependencies extends ServiceDependencies {
   queue: ReturnType<typeof createScheduler>
   connection(): WorkerConnection | undefined
   stage(executionId: string, text: string, digest: string): void

@@ -1,7 +1,7 @@
 import type { TaskView, SessionFrame, SessionMessagesResult, TaskTimelineResult, TurnTimeline } from '@mofang/contracts/public'
 import { sessionEventSchema } from '@mofang/contracts/public'
 import type { TaskRecord } from '../tasks/task-repo.js'
-import { PlatformError } from '../application/platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 import { normalizeReplayFloor, planReplay } from './event-cursor.js'
 import type { EventRepo, SessionMessageRecord, StoredEventRecord } from './event-repo.js'
 

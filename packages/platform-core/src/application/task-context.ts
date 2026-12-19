@@ -6,12 +6,12 @@ import type { LocalTransaction } from '../dependencies.js'
 import { loadTurnContextView } from '../context/context-repo.js'
 import { filterSensitiveContent } from '../context/sensitive-filter.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import { PlatformError } from './platform-error.js'
-import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
+import { PlatformError } from '../kernel/errors.js'
+import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
-export function createTaskContext(deps: TaskAcceptanceDeps) {
+export function createTaskContext(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { hash } = deps
-  const { forMember, ownedTask } = createTaskAcceptance(deps)
+  const { forMember, ownedTask } = acceptance
 
   function project(tx: LocalTransaction, selection: {
     executionId: string; turnId: string; attemptNo?: number

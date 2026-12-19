@@ -3,16 +3,17 @@ import {
   type PiCatalogProbe, type ModelSelectionPolicy, type RuntimeKind, type ToolPolicySnapshot,
 } from '@mofang/contracts/internal'
 import type { agentRunSummaryOperation, AgentRunSummary, listAgentsOperation, ModelAccess, ModelCandidate,
-  OperationInput, OperationOutput } from '@mofang/contracts/public'
+  OperationInput, OperationOutput, QueueWait } from '@mofang/contracts/public'
 import { parseStoredRelease } from '../agents/agent-release.js'
 import { parseToolCatalogRecord } from '../governance/tool-catalog.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
 import { runtimeProbeFor, runtimeReadyForExecution } from '../catalog/runtime-compatibility.js'
 import { classifyModelFailure, restrictionForRoute, restrictionFromFailure,
   type ModelFailureEvidence } from '../catalog/model-access.js'
-import type { LocalTransaction, RunTransaction } from '../dependencies.js'
-import { authorizeLocalSession, requireLocalActor, type LocalSession } from '../identity/local-identity.js'
-import { PlatformError } from './platform-error.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
+import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import { PlatformError } from '../kernel/errors.js'
+import { createMemberAccess } from './member-access.js'
 import { createAgentReleaseOperations } from './publish-agent.js'
 
 export const workerUnavailable: PiCatalogProbe = {
@@ -48,16 +49,27 @@ function unavailable(reason: Extract<ModelAccess, { state: 'unavailable' }>['rea
   return { state: 'unavailable', reason, scope, cooldown_until: null }
 }
 
-export function createPiCatalog(deps: {
-  transaction: RunTransaction
-  clock(): number
-  newId(): string
-  hash(content: string): string
+// A rate or quota restriction with a known deadline becomes a queue wait; other access errors fail the check.
+function cooldownOf(error: unknown): QueueWait | undefined {
+  if (!(error instanceof ModelAccessError) || error.access.state === 'available') return
+  const { reason, scope, cooldown_until } = error.access
+  if ((reason === 'rate_limited' || reason === 'quota_exhausted') && cooldown_until) return { reason, scope, cooldown_until }
+}
+
+function failedBindingCheck(error: unknown) {
+  const wait = cooldownOf(error)
+  return wait ? { ok: false as const, error, wait } : { ok: false as const, error }
+}
+
+export interface PiCatalogDeps extends ServiceDependencies {
   probe(): Promise<PiCatalogProbe>
-}) {
+}
+
+export function createPiCatalog(deps: PiCatalogDeps) {
   let pending: Promise<PiCatalogProbe> | undefined
   let cache: { values: PiCatalogProbe; expires: number } | undefined
   const verifiedRoutes = new Map<string, number>()
+  const { forMember } = createMemberAccess(deps, 'agents.read')
 
   function probe(refresh: boolean) {
     if (pending) return pending
@@ -67,15 +79,6 @@ export function createPiCatalog(deps: {
       return values
     }).finally(() => { pending = undefined })
     return pending
-  }
-
-  function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
-    Result & (Result extends PromiseLike<unknown> ? never : unknown),
-  ) {
-    return deps.transaction<Result>(tx => {
-      const actor = requireLocalActor(tx.identity.account(), session, 'agents.read')
-      return run(tx, actor.actorId)
-    })
   }
 
   // Binding checks also run from background scheduling after the user may have switched active roles.
@@ -215,16 +218,42 @@ export function createPiCatalog(deps: {
       if (!actor) throw new PlatformError('SESSION_EXPIRED')
       return pinned ? pinnedBinding(tx, actor.actorId, pinned) : binding(tx, actor.actorId, input, false)
     }
-    withSession(session, resolve)
+    try {
+      withSession(session, resolve)
+    } catch (error) {
+      return failedBindingCheck(error)
+    }
     const snapshot = await probe(true)
     const checkedAt = deps.clock()
-    return (tx: LocalTransaction) => {
-      const configured = resolve(tx)
-      if (deps.clock() >= checkedAt + 60_000) throw new PlatformError('PLATFORM_UNAVAILABLE')
-      const access = assertAvailable(tx, configured.resolved.runtime, configured.resolved.route, snapshot)
-      return { ...configured,
-        environment: { runtime: snapshot.runtime, gateway: snapshot.gateway.status, verification: access.verification } }
+    return {
+      ok: true as const,
+      verify(tx: LocalTransaction) {
+        try {
+          const configured = resolve(tx)
+          if (deps.clock() >= checkedAt + 60_000) throw new PlatformError('PLATFORM_UNAVAILABLE')
+          const access = assertAvailable(tx, configured.resolved.runtime, configured.resolved.route, snapshot)
+          return {
+            ok: true as const,
+            value: { ...configured,
+              environment: { runtime: snapshot.runtime, gateway: snapshot.gateway.status, verification: access.verification } },
+          }
+        } catch (error) {
+          return failedBindingCheck(error)
+        }
+      },
     }
+  }
+
+  function resolvePrepared(
+    session: LocalSession,
+    check: Awaited<ReturnType<typeof prepareBindingCheck>>,
+  ): ResolvedPiBinding {
+    if (!check.ok) throw check.error
+    return withSession(session, tx => {
+      const verified = check.verify(tx)
+      if (!verified.ok) throw verified.error
+      return verified.value.resolved
+    })
   }
 
   const releases = createAgentReleaseOperations(deps)
@@ -285,12 +314,10 @@ export function createPiCatalog(deps: {
       })
     },
     async resolveBinding(session: LocalSession, input: BindingSelection): Promise<ResolvedPiBinding> {
-      const verify = await prepareBindingCheck(session, input)
-      return withSession(session, tx => verify(tx).resolved)
+      return resolvePrepared(session, await prepareBindingCheck(session, input))
     },
     async recheckPinnedBinding(session: LocalSession, pinned: ResolvedPiBinding): Promise<ResolvedPiBinding> {
-      const verify = await prepareBindingCheck(session, pinned, pinned)
-      return withSession(session, tx => verify(tx).resolved)
+      return resolvePrepared(session, await prepareBindingCheck(session, pinned, pinned))
     },
     prepareActiveBinding: (session: LocalSession, input: BindingSelection) => prepareBindingCheck(session, input),
     preparePinnedBinding: (session: LocalSession, pinned: ResolvedPiBinding) => prepareBindingCheck(session, pinned, pinned),

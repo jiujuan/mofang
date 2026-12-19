@@ -1,5 +1,5 @@
 import { taskContextSpecV2Schema, type TaskContextSpec, type TaskContextSpecV2 } from '@mofang/contracts/internal'
-import { PlatformError } from '../application/platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 import {
   CONTEXT_LIMITS, createContextSnapshot, utf8Bytes, type ContextSnapshot,
 } from './context-snapshot.js'

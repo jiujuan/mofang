@@ -8,10 +8,11 @@ import { piTaskSpecSchema } from '@mofang/contracts/internal'
 import type { LocalTransaction } from '../dependencies.js'
 import { mapStoredEvent } from '../events/index.js'
 import type { StoredEventRecord } from '../events/event-repo.js'
-import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
+import type { LocalSession } from '../identity/local-identity.js'
+import { PlatformError } from '../kernel/errors.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
-import { PlatformError } from './platform-error.js'
-import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
+import { createMemberAccess } from './member-access.js'
+import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
 // Only these event types carry classification facts; assistant deltas and delivery bodies are never parsed here.
 const diagnosticEventTypes = new Set([
@@ -33,19 +34,10 @@ function classifyCode(value: string | null | undefined): RuntimeDiagnosticError[
   return parsed.success ? parsed.data : 'INTERNAL_ERROR'
 }
 
-export function createRuntimeDiagnostics(deps: TaskAcceptanceDeps) {
-  const { transaction } = deps
-  const { ownedTask } = createTaskAcceptance(deps)
-
+export function createRuntimeDiagnostics(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
+  const { ownedTask } = acceptance
   // Diagnostics are an Admin capability even though the queried tasks belong to the same local account.
-  function forDiagnostics<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string) =>
-    Result & (Result extends PromiseLike<unknown> ? never : unknown),
-  ) {
-    return transaction<Result>(tx => {
-      const actor = requireLocalActor(tx.identity.account(), session, 'runtime.manage')
-      return run(tx, actor.actorId)
-    })
-  }
+  const { forMember: forDiagnostics } = createMemberAccess(deps, 'runtime.manage')
 
   function project(tx: LocalTransaction, row: TaskRecord, event?: StoredEventRecord): RuntimeDiagnosticEntry {
     const executionId = row.execution.id

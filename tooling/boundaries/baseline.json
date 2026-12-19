@@ -1,21 +1,5 @@
 {
-  "$comment": "已有违例的豁免清单，只减不增：清单里没有的新违例必须修掉，清单里多余的项必须删掉。每项写作“文件 -> 解析后的目标”，类型导入另加 (type)。AR-T07、AR-T08、AR-T14 分别清零。",
-  "platform-core/domain-to-application": [
-    "packages/platform-core/src/agents/agent-release.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/agents/codex-preset.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/agents/pi-preset.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/context/context-builder.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/context/context-repo.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/context/context-snapshot.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/delivery/result-delivery.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/events/event-service.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/execution/execution-control.ts -> packages/platform-core/src/application/workspaces.js (type)",
-    "packages/platform-core/src/execution/scheduler.ts -> packages/platform-core/src/application/pi-catalog.js",
-    "packages/platform-core/src/execution/scheduler.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/execution/scheduler.ts -> packages/platform-core/src/application/workspaces.js (type)",
-    "packages/platform-core/src/identity/approval-policy.ts -> packages/platform-core/src/application/platform-error.js",
-    "packages/platform-core/src/identity/local-identity.ts -> packages/platform-core/src/application/platform-error.js"
-  ],
+  "$comment": "已有违例的豁免清单，只减不增：清单里没有的新违例必须修掉，清单里多余的项必须删掉。每项写作“文件 -> 解析后的目标”，类型导入另加 (type)。AR-T08、AR-T14 分别清零。",
   "react-app/feature-entry": [
     "packages/react-app/src/features/deliveries/delivery-panel.tsx -> packages/react-app/src/features/task-detail/status-label.js",
     "packages/react-app/src/features/deliveries/delivery-panel.tsx -> packages/react-app/src/features/task-detail/task-progress.js",

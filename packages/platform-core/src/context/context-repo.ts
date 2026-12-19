@@ -2,7 +2,7 @@ import type { TaskContextSpecV2 } from '@mofang/contracts/internal'
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { MessageRecord } from '../tasks/task-repo.js'
-import { PlatformError } from '../application/platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 import {
   buildTurnContext, deepFreeze, type BuiltTurnContext, type ContextArtifactRecord, type ContextInputRefRecord,
   type ContextViewMessage, type TurnContextView,

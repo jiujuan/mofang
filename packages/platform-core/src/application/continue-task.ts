@@ -6,12 +6,12 @@ import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, continuationBlocker } from '../tasks/task-policy.js'
 import { acceptStagedCommand } from './accept-command.js'
-import { PlatformError } from './platform-error.js'
-import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
+import { PlatformError } from '../kernel/errors.js'
+import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
-export function createContinueTask(deps: TaskAcceptanceDeps) {
+export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
-  const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = createTaskAcceptance(deps)
+  const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
 
   function target(tx: LocalTransaction, actorId: string, input: ContinueTaskInput) {
     const row = ownedTask(tx, actorId, input.task_id)
@@ -61,7 +61,9 @@ export function createContinueTask(deps: TaskAcceptanceDeps) {
       commit: ({ tx, actorId, role, check }) => {
         const { row, spec } = target(tx, actorId, input)
         if (!check.ok) throw check.error
-        const { resolved, selection, profile, deliveries, environment, modelPolicy, toolPolicy } = check.verify(tx)
+        const verified = check.verify(tx)
+        if (!verified.ok) throw verified.error
+        const { resolved, selection, profile, deliveries, environment, modelPolicy, toolPolicy } = verified.value
         if (resolved.agent_version_id !== row.task.agentVersionId || resolved.agent_id !== spec.binding.agent_id) {
           throw new PlatformError('VERSION_CHANGED')
         }

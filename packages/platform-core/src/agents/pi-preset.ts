@@ -1,7 +1,7 @@
 import { modelSelectionPolicySchema, piDeliverySpecSchema, piProfileSchema } from '@mofang/contracts/internal'
-import type { RunTransaction } from '../dependencies.js'
+import type { ServiceDependencies } from '../dependencies.js'
 import { authorizeHeldRole, type LocalSession } from '../identity/local-identity.js'
-import { PlatformError } from '../application/platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 
 export const piAgentId = 'pi'
 const profileEntryId = 'pi-rpc'
@@ -28,7 +28,7 @@ const profile = piProfileSchema.parse({
 const deliveries = piDeliverySpecSchema.parse([{ key: 'result', name: 'result.md', required: true }])
 
 export function initializePiPreset(
-  deps: { transaction: RunTransaction; clock(): number; newId(): string; hash(content: string): string },
+  deps: ServiceDependencies,
   session: LocalSession,
   input: unknown = defaultPresetPolicy,
 ) {

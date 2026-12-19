@@ -9,8 +9,8 @@ import { isPendingConfirmationState } from '../execution/state-machine.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import type { TaskRecord, TaskTransition } from '../tasks/task-repo.js'
 import { acceptCommand } from './accept-command.js'
-import { PlatformError } from './platform-error.js'
-import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
+import { PlatformError } from '../kernel/errors.js'
+import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
 export interface ExecutionReviewDeps extends TaskAcceptanceDeps {
   execution?: Pick<ExecutionControl, 'stageCandidate'>
@@ -28,9 +28,9 @@ function routeOf(row: TaskRecord): string | null {
   }
 }
 
-export function createExecutionReview(deps: ExecutionReviewDeps) {
+export function createExecutionReview(deps: ExecutionReviewDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
-  const { forMember, ownedSpace, ownedTask } = createTaskAcceptance(deps)
+  const { forMember, ownedSpace, ownedTask } = acceptance
 
   function createReview(
     session: LocalSession, input: ReviewInput, metadata: CommandMetadata,

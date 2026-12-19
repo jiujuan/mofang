@@ -2,19 +2,14 @@
 import {
   switchRoleOperation, type CommandMetadata, type IdentityCurrent, type OperationInput, type identityCurrentOperation,
 } from '@mofang/contracts/public'
-import type { LocalTransaction, RunTransaction } from '../dependencies.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { capabilitiesForRole } from '../identity/capabilities.js'
 import type { LocalAccount } from '../identity/identity-repo.js'
 import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import { acceptCommand } from './accept-command.js'
-import { PlatformError } from './platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 
-export interface IdentityOperationsDeps {
-  transaction: RunTransaction
-  clock(): number
-  newId(): string
-  hash(content: string): string
-}
+export type IdentityOperationsDeps = ServiceDependencies
 
 function view(account: LocalAccount): IdentityCurrent {
   return {
