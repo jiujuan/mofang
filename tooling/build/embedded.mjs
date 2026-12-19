@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 const host = basename(process.cwd()) === 'platform-host'
 const storage = resolve('../../packages/storage')
 await build({
-  entryPoints: host ? ['src/embedded.ts'] : ['src/embedded.ts', 'src/smoke-worker.ts'],
+  entryPoints: ['src/embedded.ts'],
   outdir: 'dist',
   bundle: true, platform: 'node', target: 'node24', format: 'cjs',
   plugins: [{

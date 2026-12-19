@@ -58,7 +58,8 @@ function start() {
     ...services, probe: () => workerPort && workerGeneration && worker === 'ready'
       ? probeWorker(workerPort, workerGeneration) : Promise.resolve(workerUnavailable),
   })
-  const dispatchEnabled = !process.argv.includes('--smoke-no-dispatch')
+  // Injectable host option: callers can disable background dispatch (e.g. deterministic desktop smoke runs).
+  const dispatchEnabled = process.env.MOFANG_PLATFORM_DISPATCH !== 'disabled'
   const execution = createExecutionControl({
     ...services, queue: createTaskQueue({ ...services, catalog }),
     connection() {

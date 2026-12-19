@@ -7,7 +7,12 @@ export default {
     icon: 'src/renderer/public/mofang.ico',
     asar: true,
     prune: false,
-    ignore: path => !!path && !/^\/(dist(\/|$)|package\.json$)/.test(path),
+    ignore: path => {
+      if (!path) return false
+      // Smoke entry and substitute Worker are built outside the packaged app.
+      if (/^\/dist\/smoke(\/|$)/.test(path)) return true
+      return !/^\/(dist(\/|$)|package\.json$)/.test(path)
+    },
     extraResource: ['platform-host', 'worker'].map(name => resolve('.resources', name)),
   },
   makers: [new MakerZIP({})],

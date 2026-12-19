@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserWindow } from 'electron'
 import { agentRunSummaryOperation, commandMetadataSchema, operationFailure } from '@mofang/contracts/public'
 import type { ModelAccess, Operation } from '@mofang/contracts/public'
-import type { startServices } from './processes.js'
+import type { startServices } from '../src/main/processes.js'
 import { smokeMarkdown } from './task-smoke-gateway.js'
 import type { startTaskSmokeGateway } from './task-smoke-gateway.js'
 import { capture, renderer } from './workbench-smoke.js'
@@ -184,11 +184,18 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(`document.querySelector('[data-artifact-sha]')?.textContent === ${JSON.stringify(sha)}`, 'delivery SHA-256')
   if (evidence) await capture(window, 't11-delivery', evidence)
   await ui.clickText('预览')
-  await ui.waitFor("document.querySelector('dialog pre')", 'plain preview')
-  assert.equal(await ui.evaluate("document.querySelector('dialog pre').textContent"), smokeMarkdown)
-  assert.equal(await ui.evaluate("!!document.querySelector('dialog pre img, dialog pre script, dialog pre a') || !!window.smokeExecuted"), false)
+  await ui.waitFor(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    if (!dialog) return false
+    const content = dialog.textContent ?? ''
+    return content.includes('回环交付') && content.includes('Markdown 文档') && content.includes('已核验') &&
+      content.includes('[图片：本地]') && content.includes('链接') &&
+      !!dialog.querySelector('[data-preview-kind="markdown"]')
+  })()`, 'markdown preview')
+  assert.equal(await ui.evaluate("!!document.querySelector('dialog[open] img, dialog[open] script, dialog[open] a, dialog[open] iframe') || !!window.smokeExecuted"), false)
   if (evidence) await capture(window, 't11-preview', evidence)
   await ui.key('Escape', 27)
+  await ui.waitFor("!document.querySelector('dialog[open]')", 'closed first turn preview')
   await ui.clickText('复制')
   await ui.waitFor(ui.text('已复制成果'), 'copied preview bytes')
   assert.equal(fixture.copied(), smokeMarkdown)
@@ -366,14 +373,18 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.type(continueInput, followUps.gated)
   await ui.key('Enter', 13)
   await ui.waitFor(deliveredTurns(3, 3, 'pending'), 'third turn pending')
-  await ui.waitFor(`${continueSection}.textContent.includes('上一轮尚未结束')`, 'unsettled continuation gate')
-  assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(continueInput)}).closest('form').querySelector('button[type=submit]').disabled`), true)
+  await ui.waitFor(`${continueSection}.textContent.includes('AI 正在回答')`, 'running continuation gate')
+  // While the turn is running the composer swaps send for a stop button, so no submit control may remain.
+  assert.equal(await ui.evaluate(`(() => {
+    const form = document.querySelector(${JSON.stringify(continueInput)}).closest('form')
+    return !form.querySelector('button[type=submit]') && !!form.querySelector('button[aria-label="停止生成"]')
+  })()`), true)
   assert.equal(await ui.evaluate("document.querySelector('[aria-label=\"添加续聊附件\"]').disabled"), true)
   for (let attempt = 0; attempt < 100 && gateway.holding() <= heldBefore; attempt++) await delay(40)
   assert.ok(gateway.holding() > heldBefore, 'Third turn never requested the held gateway response')
   gateway.finish()
   await ui.waitFor(deliveredTurns(3, 3, 'delivered'), 'third turn delivered')
-  await ui.waitFor(`!${continueSection}.textContent.includes('上一轮尚未结束')`, 'continuation gate cleared')
+  await ui.waitFor(`!${continueSection}.textContent.includes('AI 正在回答')`, 'continuation gate cleared')
   await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.getAttribute('data-turn-count') === '3'", 'task list turn count')
 
   window.setContentSize(956, 620)
@@ -403,8 +414,15 @@ export async function checkTaskWorkbenchRestart(window: BrowserWindow) {
     const button = [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '预览')
     button.focus(); button.click()
   })()`)
-  await ui.waitFor("document.querySelector('dialog pre')", 'reopened last turn artifact')
-  assert.equal(await ui.evaluate("document.querySelector('dialog pre').textContent"), smokeMarkdown)
+  await ui.waitFor(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    if (!dialog) return false
+    const content = dialog.textContent ?? ''
+    return content.includes('回环交付') && content.includes('Markdown 文档') && content.includes('已核验') &&
+      content.includes('[图片：本地]') && content.includes('链接') &&
+      !!dialog.querySelector('[data-preview-kind="markdown"]')
+  })()`, 'reopened last turn artifact')
+  assert.equal(await ui.evaluate("!!document.querySelector('dialog[open] img, dialog[open] script, dialog[open] a, dialog[open] iframe') || !!window.smokeExecuted"), false)
   await ui.clickText('关闭预览')
   const initial = await ui.defaultId()
   await ui.click(`[data-workspace-id="${initial}"]`)

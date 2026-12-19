@@ -2,32 +2,91 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import process from 'node:process'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, URL } from 'node:url'
+import { build } from 'esbuild'
 import electron from 'electron'
 import { stageCandidate } from '../platform-host/src/stage-candidate.ts'
 import { createExecutionControl, createPiCatalog, createTaskOperations, createTaskQueue } from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 import { findPi, minimumPiVersion, piVersionAllowed } from '../../tooling/probes/pi-rpc.mjs'
 
+const desktopRoot = dirname(fileURLToPath(import.meta.url))
+const smokeDir = join(desktopRoot, 'dist', 'smoke')
+await mkdir(smokeDir, { recursive: true })
+// Smoke entry and substitute Worker are built separately so production artifacts stay smoke-free.
+await build({
+  entryPoints: [join(desktopRoot, 'smoke', 'index.ts')],
+  outfile: join(smokeDir, 'index.cjs'),
+  platform: 'node', format: 'cjs', target: 'node24', bundle: true, external: ['electron'],
+})
+await build({
+  entryPoints: [join(desktopRoot, '..', 'worker', 'src', 'smoke-worker.ts')],
+  outfile: join(smokeDir, 'smoke-worker.cjs'),
+  platform: 'node', format: 'cjs', target: 'node24', bundle: true, external: ['electron'],
+})
+const smokeEntry = join(smokeDir, 'index.cjs')
+
 const profile = await mkdtemp(join(tmpdir(), 'mofang-smoke-'))
 const workbenchProfile = await mkdtemp(join(tmpdir(), 'mofang-workbench-smoke-'))
 const executable = process.argv[2] ? resolve(process.argv[2]) : undefined
-const args = executable ? [] : ['.']
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
 const Database = requireStorage('better-sqlite3')
 
 async function launchProfile(root, env, expectedCode, ...extraArgs) {
-  const child = spawn(executable ?? electron, [...args, '--mofang-smoke', `--mofang-smoke-profile=${root}`, ...extraArgs], {
+  const child = spawn(executable ?? electron, [
+    ...(executable ? [] : [smokeEntry]),
+    '--mofang-smoke', `--mofang-smoke-profile=${root}`, ...extraArgs,
+  ], {
     stdio: 'inherit', timeout: 45000, env, cwd: executable ? dirname(executable) : undefined,
   })
   const [code] = await once(child, 'exit')
   assert.equal(code, expectedCode, 'Desktop smoke exited with an unexpected code')
+}
+
+async function killTree(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+  else child.kill('SIGTERM')
+  await Promise.race([once(child, 'exit'), delay(5000)])
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+}
+
+async function checkPackagedApp(target) {
+  const resources = join(dirname(target), 'resources')
+  const entries = ['app.asar', 'platform-host/embedded.js', 'worker/embedded.js', 'platform-host/migrations/meta/_journal.json']
+  if (process.platform === 'win32' && process.arch === 'x64') {
+    entries.push('platform-host/vendor/better-sqlite3/prebuilds/win32-x64.node')
+  }
+  for (const entry of entries) {
+    assert.ok((await stat(join(resources, entry))).isFile(), 'Missing packaged resource ' + entry)
+  }
+  for (const entry of ['app.asar', 'platform-host/embedded.js', 'worker/embedded.js']) {
+    const content = await readFile(join(resources, entry))
+    assert.equal(content.includes('mofang-smoke'), false, 'Packaged artifact contains smoke strings: ' + entry)
+  }
+  process.stdout.write('Packaged app archive, Host, Worker, migrations and SQLite checked; no smoke strings\n')
+  // A packaged build must treat smoke arguments as a normal startup and keep running.
+  const launchProfileDir = await mkdtemp(join(tmpdir(), 'mofang-packaged-smoke-'))
+  const child = spawn(target, [
+    '--mofang-smoke', `--mofang-smoke-profile=${launchProfileDir}`, `--user-data-dir=${launchProfileDir}`,
+  ], { stdio: 'ignore', cwd: dirname(target) })
+  try {
+    let exited = false
+    child.once('exit', () => { exited = true })
+    await delay(2000)
+    assert.equal(exited, false, 'Packaged app exited on smoke arguments instead of starting normally')
+    process.stdout.write('Packaged app treated smoke arguments as a normal startup\n')
+  } finally {
+    await killTree(child)
+    await rm(launchProfileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
 }
 
 const launch = (...extraArgs) => launchProfile(profile, process.env, ...extraArgs)
@@ -200,34 +259,30 @@ function inspectDatabase() {
 }
 
 try {
-  if (executable && process.platform === 'win32' && process.arch === 'x64') {
-    const resources = join(dirname(executable), 'resources')
-    for (const entry of ['app.asar', 'platform-host/embedded.js', 'worker/embedded.js',
-      'platform-host/migrations/meta/_journal.json', 'platform-host/vendor/better-sqlite3/prebuilds/win32-x64.node']) {
-      assert.ok((await stat(join(resources, entry))).isFile(), 'Missing packaged resource ' + entry)
-    }
-    process.stdout.write('Packaged app archive, Host, Worker, migrations and Windows x64 SQLite checked\n')
+  if (executable) {
+    await checkPackagedApp(executable)
+  } else {
+    await launch(0)
+    const initial = inspectDatabase()
+    const credentialPath = join(profile, 'local-credential.bin')
+    const ciphertext = await readFile(credentialPath)
+    assert.ok(ciphertext.length > 0)
+    assert.ok((await stat(join(profile, 'artifacts'))).isDirectory())
+
+    await launch(0, '--mofang-smoke-reopen')
+    assert.deepEqual(inspectDatabase(), initial, 'Local principal, workspace or task changed after restart')
+
+    await rm(credentialPath)
+    await launch(1)
+    assert.deepEqual(inspectDatabase(), initial, 'Failed authentication changed the database')
+
+    await writeFile(credentialPath, ciphertext)
+    const artifact = await stageSmokeResult()
+    await launch(0, `--mofang-smoke-artifact=${artifact.task_id}`)
+    assert.equal(await readFile(join(profile, 'artifacts', artifact.execution_id, 'result.md'), 'utf8'), artifact.candidate)
+    await checkWorkbench()
+    await checkTaskWorkbench()
   }
-  await launch(0)
-  const initial = inspectDatabase()
-  const credentialPath = join(profile, 'local-credential.bin')
-  const ciphertext = await readFile(credentialPath)
-  assert.ok(ciphertext.length > 0)
-  assert.ok((await stat(join(profile, 'artifacts'))).isDirectory())
-
-  await launch(0, '--mofang-smoke-reopen')
-  assert.deepEqual(inspectDatabase(), initial, 'Local principal, workspace or task changed after restart')
-
-  await rm(credentialPath)
-  await launch(1)
-  assert.deepEqual(inspectDatabase(), initial, 'Failed authentication changed the database')
-
-  await writeFile(credentialPath, ciphertext)
-  const artifact = await stageSmokeResult()
-  await launch(0, `--mofang-smoke-artifact=${artifact.task_id}`)
-  assert.equal(await readFile(join(profile, 'artifacts', artifact.execution_id, 'result.md'), 'utf8'), artifact.candidate)
-  await checkWorkbench()
-  await checkTaskWorkbench()
 } finally {
   await Promise.all([profile, workbenchProfile].map(directory =>
     rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })))

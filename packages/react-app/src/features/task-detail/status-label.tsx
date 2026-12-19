@@ -9,7 +9,7 @@ export function StatusLabel({ label, className, tone }: {
   const effectiveTone = tone ?? (label === '已交付' ? 'success' : undefined)
   if (effectiveTone === 'success') {
     return (
-      <span className={cn('inline-flex items-center gap-1 text-emerald-600', className)}>
+      <span className={cn(className, 'inline-flex items-center gap-1 text-emerald-600')}>
         <CircleCheck size={14} aria-hidden className="shrink-0" />
         {label}
       </span>
@@ -17,7 +17,7 @@ export function StatusLabel({ label, className, tone }: {
   }
   if (effectiveTone === 'danger') {
     return (
-      <span className={cn('inline-flex items-center gap-1 text-red-600', className)}>
+      <span className={cn(className, 'inline-flex items-center gap-1 text-red-600')}>
         <CircleX size={14} aria-hidden className="shrink-0" />
         {label}
       </span>
