@@ -1,6 +1,6 @@
 import process from 'node:process'
 import { build } from 'esbuild'
-import { cp, mkdir, writeFile } from 'node:fs/promises'
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
@@ -25,6 +25,9 @@ if (host) {
   const require = createRequire(resolve(storage, 'package.json'))
   const driver = resolve(require.resolve('better-sqlite3/package.json'), '..')
   const vendor = 'dist/vendor/better-sqlite3'
+  // Clean copied resources first so renamed or removed files do not linger in dist.
+  await rm('dist/vendor', { recursive: true, force: true })
+  await rm('dist/migrations', { recursive: true, force: true })
   await mkdir(vendor, { recursive: true })
   for (const part of ['lib', 'prebuilds', 'LICENSE']) {
     await cp(resolve(driver, part), resolve(vendor, part), { recursive: true })
