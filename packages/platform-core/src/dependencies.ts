@@ -60,3 +60,11 @@ export interface LocalTransaction {
 export type RunTransaction = <Result>(
   work: (context: LocalTransaction) => Result & (Result extends PromiseLike<unknown> ? never : unknown),
 ) => Result
+
+// 唯一的基础依赖类型：事务边界、时钟、标识与摘要生成。各用例与领域服务的依赖类型都从它派生。
+export interface ServiceDependencies {
+  transaction: RunTransaction
+  clock(): number
+  newId(): string
+  hash(content: string): string
+}

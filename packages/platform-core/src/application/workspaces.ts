@@ -4,18 +4,14 @@ import {
   type CommandMetadata, type listWorkspacesOperation, type lookupRequestOperation, type OperationInput,
   type OperationOutput, type Workspace, type WorkspaceDirectory,
 } from '@mofang/contracts/public'
-import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
-import type { LocalRole } from '../identity/identity-repo.js'
-import type { LocalTransaction, RunTransaction } from '../dependencies.js'
+import type { LocalSession } from '../identity/local-identity.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { LOCAL_DEVICE_ID, type WorkspaceDirectoryRecord, type WorkspaceRecord } from '../workspaces/workspaces-repo.js'
 import { acceptCommand } from './accept-command.js'
-import { PlatformError } from './platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
+import { createMemberAccess } from './member-access.js'
 
-export interface WorkspaceDependencies {
-  transaction: RunTransaction
-  clock(): number
-  newId(): string
-  hash(content: string): string
+export interface WorkspaceDependencies extends ServiceDependencies {
   deviceId?: () => string
 }
 
@@ -52,21 +48,7 @@ function view(record: WorkspaceRecord, directory?: WorkspaceDirectory): Workspac
 
 export function createWorkspaceOperations({ transaction, clock, newId, hash, deviceId }: WorkspaceDependencies) {
   const currentDevice = deviceId ?? (() => LOCAL_DEVICE_ID)
-  function forMember<Result>(
-    session: LocalSession, run: (context: LocalTransaction, actorId: string, role: LocalRole) =>
-      Result & (Result extends PromiseLike<unknown> ? never : unknown),
-  ): Result {
-    return transaction<Result>(context => {
-      const actor = requireLocalActor(context.identity.account(), session, 'workbench.use')
-      return run(context, actor.actorId, actor.activeRole)
-    })
-  }
-
-  function getOwned(workspaces: LocalTransaction['workspaces'], actorId: string, id: string) {
-    const workspace = workspaces.findOwned(actorId, id)
-    if (!workspace) throw new PlatformError('RESOURCE_NOT_FOUND')
-    return workspace
-  }
+  const { forMember, ownedWorkspace } = createMemberAccess({ transaction })
 
   function viewOwned(workspaces: LocalTransaction['workspaces'], actorId: string, record: WorkspaceRecord): Workspace {
     const directory = workspaces.findDirectory(actorId, record.id, currentDevice())
@@ -94,22 +76,23 @@ export function createWorkspaceOperations({ transaction, clock, newId, hash, dev
       const parsed = createWorkspaceOperation.input.parse(input)
       // Directory binding and default-directory initialization arrive with the workspace-directory use cases.
       if (parsed.directory) throw new PlatformError('CAPABILITY_REQUIRED')
-      return forMember(session, ({ workspaces, requests }, actorId, role) => acceptCommand(requests, {
+      return forMember(session, (tx, actorId, role) => acceptCommand(tx.requests, {
         actorId, role, operation: createWorkspaceOperation.name, idempotencyKey: metadata.idempotency_key,
         requestHash: hash(JSON.stringify([parsed.name])),
-      }, clock, newId, id => viewOwned(workspaces, actorId, getOwned(workspaces, actorId, id)), now => {
-        const workspace = workspaces.add({ id: newId(), ownerId: actorId, name: parsed.name, createdAt: now })
-        return { resourceId: workspace.id, result: viewOwned(workspaces, actorId, workspace) }
+      }, clock, newId, id => viewOwned(tx.workspaces, actorId, ownedWorkspace(tx, actorId, id)), now => {
+        const workspace = tx.workspaces.add({ id: newId(), ownerId: actorId, name: parsed.name, createdAt: now })
+        return { resourceId: workspace.id, result: viewOwned(tx.workspaces, actorId, workspace) }
       }))
     },
     renameWorkspace(session: LocalSession, input: OperationInput<typeof renameWorkspaceOperation>, metadata: CommandMetadata) {
       const { workspace_id, name, expected_revision } = renameWorkspaceOperation.input.parse(input)
-      return forMember(session, ({ workspaces, requests }, actorId, role) => {
-        getOwned(workspaces, actorId, workspace_id)
+      return forMember(session, (tx, actorId, role) => {
+        const { workspaces, requests } = tx
+        ownedWorkspace(tx, actorId, workspace_id)
         return acceptCommand(requests, {
           actorId, role, operation: renameWorkspaceOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash: hash(JSON.stringify([workspace_id, expected_revision, name])),
-        }, clock, newId, id => viewOwned(workspaces, actorId, getOwned(workspaces, actorId, id)), now => {
+        }, clock, newId, id => viewOwned(workspaces, actorId, ownedWorkspace(tx, actorId, id)), now => {
           const workspace = workspaces.rename(actorId, workspace_id, expected_revision, name, now)
           if (!workspace) throw new PlatformError('REVISION_CONFLICT')
           return { resourceId: workspace.id, result: viewOwned(workspaces, actorId, workspace) }

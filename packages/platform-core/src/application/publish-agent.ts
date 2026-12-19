@@ -5,16 +5,11 @@ import {
 import { parseStoredRelease, toDeliveryItems, validatePublishConfig } from '../agents/agent-release.js'
 import type { AgentReleaseRecord } from '../agents/agents-repo.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
-import type { LocalTransaction, RunTransaction } from '../dependencies.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
-import { PlatformError } from './platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 
-export interface AgentReleaseDeps {
-  transaction: RunTransaction
-  clock(): number
-  newId(): string
-  hash(content: string): string
-}
+export type AgentReleaseDeps = ServiceDependencies
 
 function memberActor(tx: LocalTransaction, session: LocalSession) {
   return requireLocalActor(tx.identity.account(), session, 'agents.read')

@@ -5,8 +5,8 @@ import {
   type CommandMetadata, type DeliveryAttempt, type DeliveryList, type DeliveryTurn, type DeliveryTurnAttempt,
   type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
-import { PlatformError } from '../application/platform-error.js'
-import type { LocalTransaction, RunTransaction } from '../dependencies.js'
+import { PlatformError } from '../kernel/errors.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewLimitError, previewKindFor, previewLineCount, renderPreviewText } from './artifact-preview.js'
@@ -58,13 +58,11 @@ function sourceFor(executionId: string, sha256: string, sourceEventId: string, o
 
 const retryableFailure = 'publish_failed'
 
-export function createResultDelivery({ transaction, newId, clock, hash, files }: {
-  transaction: RunTransaction
-  newId(): string
-  clock(): number
-  hash(content: string): string
+interface ResultDeliveryDeps extends ServiceDependencies {
   files: ResultFiles
-}) {
+}
+
+export function createResultDelivery({ transaction, newId, clock, hash, files }: ResultDeliveryDeps) {
   function available(tx: LocalTransaction, session: LocalSession, artifactId: string) {
     const actorId = member(tx, session).actorId
     const file = tx.deliveries.findOwned(actorId, artifactId)

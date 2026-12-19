@@ -42,17 +42,15 @@ function start() {
     },
   })
   process.once('exit', storage.close)
-  const identity = createLocalIdentity({
-    read: storage.identity, transaction: storage.transaction, clock: Date.now, newId: randomUUID, verify: verifyProof,
-  })
-  let worker: PlatformStatus['worker'] = 'starting'
-  let workerPort: Electron.MessagePortMain | undefined
-  let workerGeneration: string | undefined
-  let session: LocalSession | null = null
   const services = {
     transaction: storage.transaction, clock: Date.now, newId: randomUUID,
     hash: (content: string) => createHash('sha256').update(content).digest('hex'),
   }
+  const identity = createLocalIdentity({ ...services, read: storage.identity, verify: verifyProof })
+  let worker: PlatformStatus['worker'] = 'starting'
+  let workerPort: Electron.MessagePortMain | undefined
+  let workerGeneration: string | undefined
+  let session: LocalSession | null = null
   const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => worker }, services)
   const catalog = createPiCatalog({
     ...services, probe: () => workerPort && workerGeneration && worker === 'ready'

@@ -3,16 +3,15 @@ import {
   type CommandMetadata, type InputRef, type OperationInput, type OperationOutput,
   type UploadInputsResult,
 } from '@mofang/contracts/public'
-import type { LocalTransaction } from '../dependencies.js'
-import type { LocalRole } from '../identity/identity-repo.js'
-import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
+import type { ServiceDependencies } from '../dependencies.js'
+import type { LocalSession } from '../identity/local-identity.js'
 import {
   defaultInputRefTtlMs, inputNameKey, issuesToPlatformError, validateUploadBatch,
   type InputUploadLimits, type ValidatedInputFile,
 } from '../workspaces/input-ref.js'
 import type { InputRefRecord } from '../workspaces/workspaces-repo.js'
-import { PlatformError } from './platform-error.js'
-import type { WorkspaceDependencies } from './workspaces.js'
+import { PlatformError } from '../kernel/errors.js'
+import { createMemberAccess } from './member-access.js'
 
 export interface InputObjectStore {
   /** Writes a new immutable object. Existing references are never overwritten. */
@@ -22,7 +21,7 @@ export interface InputObjectStore {
   read(objectRef: string, sha256: string, sizeBytes: number): Uint8Array
 }
 
-export interface InputOperationsDeps extends WorkspaceDependencies {
+export interface InputOperationsDeps extends ServiceDependencies {
   objects: InputObjectStore
   hashBytes(bytes: Uint8Array): string
   inputLimits?: InputUploadLimits
@@ -39,19 +38,7 @@ export function inputRefView(record: InputRefRecord): InputRef {
 
 export function createInputOperations(deps: InputOperationsDeps) {
   const { transaction, clock, newId, hash, objects } = deps
-
-  function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string, role: LocalRole) =>
-    Result & (Result extends PromiseLike<unknown> ? never : unknown),
-  ): Result {
-    return transaction<Result>(tx => {
-      const actor = requireLocalActor(tx.identity.account(), session, 'workbench.use')
-      return run(tx, actor.actorId, actor.activeRole)
-    })
-  }
-
-  function ownedSpace(tx: LocalTransaction, actorId: string, workspaceId: string) {
-    if (!tx.workspaces.findOwned(actorId, workspaceId)) throw new PlatformError('RESOURCE_NOT_FOUND')
-  }
+  const { forMember, ownedSpace } = createMemberAccess(deps)
 
   function removeWritten(objectRefs: readonly string[]) {
     for (const objectRef of objectRefs) {

@@ -5,7 +5,7 @@ import {
 import type { AgentDeliverySpecItem, PublishAgentInput } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
 import { parseToolCatalogRecord } from '../governance/tool-catalog.js'
-import { PlatformError, type PlatformFieldError } from '../application/platform-error.js'
+import { PlatformError, type PlatformFieldError } from '../kernel/errors.js'
 
 export const maxExecutionTimeoutMs = 86_400_000
 

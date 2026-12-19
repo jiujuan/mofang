@@ -4,16 +4,11 @@ import {
 } from '@mofang/contracts/public'
 import type { LocalSession } from '../identity/local-identity.js'
 import { authorizeHeldRole, requireLocalActor } from '../identity/local-identity.js'
-import type { LocalTransaction, RunTransaction } from '../dependencies.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { initialToolCatalog, parseToolCatalogRecord, type ToolCatalogRecord } from '../governance/tool-catalog.js'
-import { PlatformError } from './platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 
-export interface ToolCatalogDeps {
-  transaction: RunTransaction
-  clock(): number
-  newId(): string
-  hash(content: string): string
-}
+export type ToolCatalogDeps = ServiceDependencies
 
 function toSummary(record: ToolCatalogRecord) {
   let spec

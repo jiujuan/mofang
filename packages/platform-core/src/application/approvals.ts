@@ -5,18 +5,14 @@ import {
   type ApprovalView, type CommandMetadata, type OperationInput, type ToolPolicyReasonCode,
 } from '@mofang/contracts/public'
 import { toolPolicySnapshotSchema } from '@mofang/contracts/internal'
-import type { ApprovalRecord, LocalTransaction, RunTransaction } from '../dependencies.js'
+import type { ApprovalRecord, LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { authorizeApprovalDecision } from '../identity/approval-policy.js'
 import { roleHasCapability } from '../identity/capabilities.js'
 import { requireLocalActor, type LocalActor, type LocalSession } from '../identity/local-identity.js'
 import { acceptCommand } from './accept-command.js'
-import { PlatformError } from './platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 
-export interface ApprovalOperationsDeps {
-  transaction: RunTransaction
-  clock(): number
-  newId(): string
-  hash(content: string): string
+export interface ApprovalOperationsDeps extends ServiceDependencies {
   /** Hands a committed decision to the Worker connection; false means no live request is waiting. */
   resolveApproval?: (approvalId: string, decision: 'approve' | 'reject', reason?: ToolPolicyReasonCode) => boolean
 }

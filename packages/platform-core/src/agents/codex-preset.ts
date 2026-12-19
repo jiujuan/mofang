@@ -1,8 +1,8 @@
 // Built-in Codex Agent preset: publishes the Codex runtime profile and shared model selection policy.
 import { codexProfileSchema, modelSelectionPolicySchema, piDeliverySpecSchema } from '@mofang/contracts/internal'
-import type { RunTransaction } from '../dependencies.js'
+import type { ServiceDependencies } from '../dependencies.js'
 import { authorizeHeldRole, type LocalSession } from '../identity/local-identity.js'
-import { PlatformError } from '../application/platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 import { defaultPresetPolicy } from './pi-preset.js'
 
 export const codexAgentId = 'codex'
@@ -16,7 +16,7 @@ const profile = codexProfileSchema.parse({
 const deliveries = piDeliverySpecSchema.parse([{ key: 'result', name: 'result.md', required: true }])
 
 export function initializeCodexPreset(
-  deps: { transaction: RunTransaction; clock(): number; newId(): string; hash(content: string): string },
+  deps: ServiceDependencies,
   session: LocalSession,
   input: unknown = defaultPresetPolicy,
 ) {

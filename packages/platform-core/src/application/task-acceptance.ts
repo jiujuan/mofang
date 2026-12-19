@@ -2,52 +2,31 @@ import { piTaskSpecSchema, type TaskContextSpecV2 } from '@mofang/contracts/inte
 import { inspectInputRefs } from '../context/context-builder.js'
 import { assembleTurnContext, type TurnContextRequest } from '../context/context-repo.js'
 import { createContextSnapshot } from '../context/context-snapshot.js'
-import type { LocalTransaction } from '../dependencies.js'
-import type { LocalRole } from '../identity/identity-repo.js'
-import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
+import type { LocalSession } from '../identity/local-identity.js'
 import type { AcceptedTask, TaskRecord } from '../tasks/task-repo.js'
 import type { PiCatalog } from './pi-catalog.js'
 import { inputNameKey } from '../workspaces/input-ref.js'
-import { PlatformError } from './platform-error.js'
-import type { WorkspaceDependencies } from './workspaces.js'
+import { PlatformError } from '../kernel/errors.js'
+import { createMemberAccess, type MemberAccess } from './member-access.js'
 
 export type TaskContextInput = TurnContextRequest
 
 // The context module owns assembly; tests or future adapters may still inject a specialized assembler.
 export type TaskContextAssembler = (tx: LocalTransaction, input: TaskContextInput) => TaskContextSpecV2
 
-export interface TaskAcceptanceDeps extends WorkspaceDependencies {
+export interface TaskAcceptanceDeps extends ServiceDependencies {
   catalog: Pick<PiCatalog, 'prepareActiveBinding' | 'preparePinnedBinding'>
   context?: TaskContextAssembler
 }
 
-type VerifyBinding = Awaited<ReturnType<PiCatalog['prepareActiveBinding']>>
-export type ActiveBindingCheck = { ok: true; verify: VerifyBinding } | { ok: false; error: unknown }
+type ActiveBindingCheck = Awaited<ReturnType<PiCatalog['prepareActiveBinding']>>
 
-export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
-  const { transaction, clock, newId, hash, catalog } = deps
+export function createTaskAcceptance(deps: TaskAcceptanceDeps, access: MemberAccess = createMemberAccess(deps)) {
+  const { clock, newId, hash, catalog } = deps
+  const { forMember, ownedSpace, ownedTask } = access
   const contextAssembler: TaskContextAssembler = deps.context ??
     ((tx, input) => assembleTurnContext(tx, input, hash).snapshot)
-
-  function forMember<Result>(session: LocalSession, run: (tx: LocalTransaction, actorId: string, role: LocalRole) =>
-    Result & (Result extends PromiseLike<unknown> ? never : unknown),
-  ) {
-    return transaction<Result>(tx => {
-      const actor = requireLocalActor(tx.identity.account(), session, 'workbench.use')
-      return run(tx, actor.actorId, actor.activeRole)
-    })
-  }
-
-  function ownedSpace(tx: LocalTransaction, actorId: string, id: string) {
-    if (!tx.workspaces.findOwned(actorId, id)) throw new PlatformError('RESOURCE_NOT_FOUND')
-  }
-
-  function ownedTask(tx: LocalTransaction, actorId: string, id: string) {
-    const task = tx.tasks.findOwned(actorId, id)
-    if (!task) throw new PlatformError('RESOURCE_NOT_FOUND')
-    ownedSpace(tx, actorId, task.task.workspaceId)
-    return task
-  }
 
   function taskSpec(row: TaskRecord) {
     const parsed = piTaskSpecSchema.safeParse(JSON.parse(row.specJson))
@@ -82,18 +61,12 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
   }
 
   function probeActiveBinding(session: LocalSession, selection: Parameters<PiCatalog['prepareActiveBinding']>[1]): Promise<ActiveBindingCheck> {
-    return catalog.prepareActiveBinding(session, selection).then(
-      verify => ({ ok: true as const, verify }),
-      (error: unknown) => ({ ok: false as const, error }),
-    )
+    return catalog.prepareActiveBinding(session, selection)
   }
 
   // Same-turn retry keeps the task's fixed binding, so it rechecks that pinned release instead of the active one.
   function probePinnedBinding(session: LocalSession, pinned: Parameters<PiCatalog['preparePinnedBinding']>[1]): Promise<ActiveBindingCheck> {
-    return catalog.preparePinnedBinding(session, pinned).then(
-      verify => ({ ok: true as const, verify }),
-      (error: unknown) => ({ ok: false as const, error }),
-    )
+    return catalog.preparePinnedBinding(session, pinned)
   }
 
   function checkTurnInputRefs(tx: LocalTransaction, actorId: string, workspaceId: string,
@@ -141,3 +114,5 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps) {
     preflightInputRefs, turnInputsFor,
   }
 }
+
+export type TaskAcceptance = ReturnType<typeof createTaskAcceptance>

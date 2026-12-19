@@ -3,13 +3,13 @@ import {
   type ToolPolicySnapshot, type WorkerCommand,
 } from '@mofang/contracts/internal'
 import type { QueueWait } from '@mofang/contracts/public'
-import { ModelAccessError, type PiCatalog } from '../application/pi-catalog.js'
-import { PlatformError } from '../application/platform-error.js'
-import type { WorkspaceDependencies } from '../application/workspaces.js'
 import { authorizeTaskContext } from '../context/context-authorization.js'
 import { loadTurnContextView } from '../context/context-repo.js'
+import type { ServiceDependencies } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
+import { PlatformError } from '../kernel/errors.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
+import type { BindingProbe, PinnedBindingProbe, StartBinding } from './binding-port.js'
 import { acquireSlots, defaultLeaseTtlMs, type SlotLimits } from './lease.js'
 
 type StartCommand = Extract<WorkerCommand, { command: 'start' }>
@@ -20,17 +20,11 @@ export interface StartReceiver {
   send(command: StartCommand): void
 }
 
-export interface SchedulerDeps extends WorkspaceDependencies {
-  catalog: Pick<PiCatalog, 'preparePinnedBinding'>
+export interface SchedulerDeps extends ServiceDependencies {
+  catalog: PinnedBindingProbe<StartBinding>
   limits?: SlotLimits
   leaseTtlMs?: number
   approvalDeadlineMs?: number
-}
-
-function cooldown(error: unknown): QueueWait | undefined {
-  if (!(error instanceof ModelAccessError) || error.access.state === 'available') return
-  const { reason, scope, cooldown_until } = error.access
-  if ((reason === 'rate_limited' || reason === 'quota_exhausted') && cooldown_until) return { reason, scope, cooldown_until }
 }
 
 function engineOf(row: TaskRecord): string {
@@ -86,10 +80,9 @@ export function createScheduler({
         if (!claimed) return last
         after = claimed
         const spec = specOf(claimed)
-        const checked = spec?.success && spec.data.binding.agent_version_id === claimed.task.agentVersionId
+        const checked: BindingProbe<StartBinding> = spec?.success && spec.data.binding.agent_version_id === claimed.task.agentVersionId
           ? await catalog.preparePinnedBinding(session, spec.data.binding)
-            .then(verify => ({ ok: true as const, verify }), (error: unknown) => ({ ok: false as const, error }))
-          : { ok: false as const, error: new PlatformError('INVALID_MODEL_BINDING') }
+          : { ok: false, error: new PlatformError('INVALID_MODEL_BINDING') }
         const command = transaction(tx => {
           const row = tx.tasks.findOwned(claimed.task.ownerId, claimed.task.id)
           if (row?.execution.state !== 'Preparing' || row.start.phase !== 'claimed' ||
@@ -100,12 +93,27 @@ export function createScheduler({
             tx.tasks.change(row, { state: 'Queued', now, eventId })
             return
           }
+          const deferForCooldown = (target: TaskRecord, wait: QueueWait | undefined) => {
+            if (!wait) return false
+            const contentJson = JSON.stringify({ queue_wait: wait })
+            tx.tasks.change(target, { state: 'Queued', now, eventId,
+              snapshot: { id: newId(), digest: hash(contentJson), contentJson } })
+            return true
+          }
           let start: StartCommand
           let timeoutMs: number
           try {
             if (!authorizeTaskContext(tx, row, session)) throw new PlatformError('ACCESS_DENIED')
-            if (!checked.ok) throw checked.error
-            const { resolved, profile } = checked.verify(tx)
+            if (!checked.ok) {
+              if (deferForCooldown(row, checked.wait)) return
+              throw checked.error
+            }
+            const verified = checked.verify(tx)
+            if (!verified.ok) {
+              if (deferForCooldown(row, verified.wait)) return
+              throw verified.error
+            }
+            const { resolved, profile } = verified.value
             timeoutMs = profile.execution_timeout_ms
             const context = loadTurnContextView(tx, row.execution.id, hash)
             // The start plan carries only the fixed policy snapshot captured at acceptance/continuation;
@@ -137,15 +145,8 @@ export function createScheduler({
             if (parsed.command !== 'start') throw new Error('Expected a start command')
             start = parsed
           } catch (error) {
-            const wait = cooldown(error)
-            if (wait) {
-              const contentJson = JSON.stringify({ queue_wait: wait })
-              tx.tasks.change(row, { state: 'Queued', now, eventId,
-                snapshot: { id: newId(), digest: hash(contentJson), contentJson } })
-            } else {
-              const errorCode = error instanceof PlatformError ? error.code : 'INTERNAL_ERROR'
-              tx.tasks.change(row, { state: 'Failed', errorCode, now, eventId })
-            }
+            const errorCode = error instanceof PlatformError ? error.code : 'INTERNAL_ERROR'
+            tx.tasks.change(row, { state: 'Failed', errorCode, now, eventId })
             return
           }
           tx.tasks.change(row, { state: 'Starting', generation: receiver.generation, timeoutMs, now, eventId })

@@ -1,5 +1,5 @@
 // Approval adjudication: low-risk self confirmation and high-risk independent review with no self-approval.
-import { PlatformError } from '../application/platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 import { roleHasCapability } from './capabilities.js'
 import type { LocalActor } from './local-identity.js'
 

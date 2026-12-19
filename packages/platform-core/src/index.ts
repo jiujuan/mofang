@@ -13,7 +13,7 @@ export type { LocalRole } from './identity/identity-repo.js'
 export {
   createIdentityOperations, type IdentityOperations, type IdentityOperationsDeps,
 } from './application/identity.js'
-export { PlatformError } from './application/platform-error.js'
+export { PlatformError } from './kernel/errors.js'
 export { initializePiPreset } from './agents/pi-preset.js'
 export { initializeCodexPreset } from './agents/codex-preset.js'
 export {
@@ -23,7 +23,7 @@ export {
 export {
   createAgentReleaseOperations, type AgentReleaseDeps, type AgentReleaseOperations,
 } from './application/publish-agent.js'
-export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type ResolvedPiBinding } from './application/pi-catalog.js'
+export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type PiCatalogDeps, type ResolvedPiBinding } from './application/pi-catalog.js'
 export type { ModelFailureEvidence } from './catalog/model-access.js'
 export {
   createTaskOperations, type TaskOperations, type TaskOperationsDeps,
@@ -50,7 +50,7 @@ export {
 } from './workspaces/input-ref.js'
 export { inspectInputRefs, type InputRefSelectionInspection } from './context/context-builder.js'
 export {
-  createTaskAcceptance, type TaskAcceptanceDeps, type TaskContextAssembler, type TaskContextInput,
+  createTaskAcceptance, type TaskAcceptance, type TaskAcceptanceDeps, type TaskContextAssembler, type TaskContextInput,
 } from './application/task-acceptance.js'
 export {
   CONTEXT_SCHEMA_VERSION, CONTEXT_LIMITS, createContextSnapshot, parseContextSnapshot, parseContextSpecJson,
@@ -92,6 +92,7 @@ export {
 export {
   createScheduler, type Scheduler, type SchedulerDeps, type StartReceiver,
 } from './execution/scheduler.js'
+export type { BindingCheck, BindingProbe, PinnedBinding, PinnedBindingProbe, StartBinding } from './execution/binding-port.js'
 export { createTaskQueue } from './execution/task-queue.js'
 export {
   acquireSlots, defaultLeaseTtlMs, defaultSlotLimits, holdsSlots, reclaimOrphanedSlots, releaseSlots, renewSlots,

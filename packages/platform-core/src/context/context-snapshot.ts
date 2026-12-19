@@ -2,7 +2,7 @@ import {
   taskContextLimits, taskContextSpecSchema, taskContextSpecV2Schema,
   TASK_CONTEXT_SCHEMA_VERSION, type TaskContextSpec, type TaskContextSpecV2,
 } from '@mofang/contracts/internal'
-import { PlatformError } from '../application/platform-error.js'
+import { PlatformError } from '../kernel/errors.js'
 
 export const CONTEXT_SCHEMA_VERSION = TASK_CONTEXT_SCHEMA_VERSION
 

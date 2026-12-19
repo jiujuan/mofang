@@ -7,14 +7,14 @@ import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, retryBlocker } from '../tasks/task-policy.js'
 import { acceptStagedCommand } from './accept-command.js'
-import { PlatformError } from './platform-error.js'
-import { createTaskAcceptance, type TaskAcceptanceDeps } from './task-acceptance.js'
+import { PlatformError } from '../kernel/errors.js'
+import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
 const requiredSnapshots = ['spec', 'context', 'policy', 'environment'] as const
 
-export function createRetryTask(deps: TaskAcceptanceDeps) {
+export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
-  const { forMember, ownedTask, taskSpec, probePinnedBinding } = createTaskAcceptance(deps)
+  const { forMember, ownedTask, taskSpec, probePinnedBinding } = acceptance
 
   function target(tx: LocalTransaction, actorId: string, input: RetryTaskInput) {
     const row = ownedTask(tx, actorId, input.task_id)
@@ -63,7 +63,9 @@ export function createRetryTask(deps: TaskAcceptanceDeps) {
       commit: ({ tx, actorId, role, check }) => {
         const { row, spec } = target(tx, actorId, input)
         if (!check.ok) throw check.error
-        const { resolved } = check.verify(tx)
+        const verified = check.verify(tx)
+        if (!verified.ok) throw verified.error
+        const { resolved } = verified.value
         if (resolved.agent_version_id !== row.task.agentVersionId || resolved.agent_id !== spec.binding.agent_id) {
           throw new PlatformError('VERSION_CHANGED')
         }
