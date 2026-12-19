@@ -1,103 +1,49 @@
 // Host-side tool execution control: policy decisions, pending approvals, stop/disconnect denial and redacted timeline events.
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { stageCandidate } from '../../packages/storage/dist/files/index.js'
-import {
-  createExecutionControl, createLocalIdentity, createPiCatalog, createTaskOperations, createTaskQueue, initializePiPreset,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
 const route = 'agnes-cn/agnes-2.5-flash'
 const metadata = (idempotency_key = randomUUID()) => ({ request_id: randomUUID(), idempotency_key })
 
 async function setup(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'mofang-tool-execution-'))
-  const filename = join(dir, 'test.sqlite')
-  let now = Date.UTC(2026, 11, 18, 9, 0, 0)
-  const stores = []
-  const outgoing = []
-  let proof
-  let peer
-  const hash = content => createHash('sha256').update(content).digest('hex')
-  t.after(async () => {
-    for (const close of stores) close()
-    await rm(dir, { recursive: true, force: true })
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-tool-execution-',
+    start: Date.UTC(2026, 11, 18, 9, 0, 0),
+    probe: {
+      runtime: { status: 'ready', version: '1.10.0' },
+      gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
+    },
   })
-  function sql(run) {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    try { return run(db) } finally { db.close() }
-  }
-  function connect() {
-    const connection = {
-      generation: randomUUID(), isCurrent: () => peer === connection,
-      send: message => outgoing.push(message),
-      inspect: async () => undefined,
-    }
-    peer = connection
-  }
-  connect()
   return {
-    hash,
-    sql,
-    now: () => now,
-    elapse: ms => { now += ms },
-    outgoing,
-    disconnect() { peer = undefined },
+    ...env,
     open(limits, control = {}) {
-      const storage = openStorage(filename, migrations)
-      stores.push(storage.close)
-      const deps = { transaction: storage.transaction, clock: () => now, newId: randomUUID, hash }
-      const identity = createLocalIdentity({ ...deps, read: storage.identity, verify: () => true })
-      proof ??= {
-        instanceId: identity.prepare().instanceId, credentialRef: randomUUID(),
-        publicKey: 'P'.repeat(60), signature: '', pending: true,
-      }
-      const session = identity.authenticate(randomUUID(), proof)
-      assert.ok(session)
-      initializePiPreset(deps, session)
-      const catalog = createPiCatalog({ ...deps, probe: async () => ({
-        runtime: { status: 'ready', version: '1.10.0' },
-        gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
-      }) })
-      const execution = createExecutionControl({
-        ...deps, queue: createTaskQueue({ ...deps, catalog, ...(limits ? { limits } : {}) }),
-        connection: () => peer, ...control,
-        stage(id, text, digest) { stageCandidate(dir, id, text, digest) },
-      })
-      const api = createTaskOperations({ ...deps, catalog, execution })
+      const host = env.open({ ...control, ...(limits ? { limits } : {}) })
       return {
-        storage, execution, api, session,
+        ...host,
+        api: host.tasks,
         async submit(goal = '工具执行测试') {
-          const summary = await catalog.getAgentRunSummary(session, { agent_id: 'pi' })
-          return api.submitTask(session, {
-            workspace_id: storage.workspaces.findDefault(session.actorId).id,
+          const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
+          return host.tasks.submitTask(host.session, {
+            workspace_id: host.workspace,
             agent_id: 'pi', expected_agent_version_id: summary.agent_version_id,
             model_binding_id: summary.model_candidates.find(candidate => candidate.selection.route === route).model_binding_id,
             input_refs: [], goal,
           }, metadata())
         },
-        advance: () => execution.tick(session),
-        get: task => api.getTask(session, { task_id: task.task_id }),
-        stop: (task, intent) => api.cancelTask(session, {
+        advance: () => host.execution.tick(host.session),
+        get: task => host.tasks.getTask(host.session, { task_id: task.task_id }),
+        stop: (task, intent) => host.tasks.cancelTask(host.session, {
           task_id: task.task_id, execution_id: task.execution_id, expected_revision: task.revision,
         }, intent),
-        events: (task, options = {}) => api.listSessionEvents(session, { session_id: task.session_id, limit: 100, ...options }),
-        timeline: task => api.taskTimeline(session, { task_id: task.task_id }),
+        events: (task, options = {}) => host.tasks.listSessionEvents(host.session, { session_id: task.session_id, limit: 100, ...options }),
+        timeline: task => host.tasks.taskTimeline(host.session, { task_id: task.task_id }),
         report(command, run, sourceKey = 'fixture-' + randomUUID()) {
-          execution.receive({
+          host.execution.receive({
             kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,
             execution_id: command.execution_id, revision: command.revision, source_key: sourceKey,
-            occurred_at: new Date(now).toISOString(), run,
+            occurred_at: new Date(env.now()).toISOString(), run,
           })
         },
       }

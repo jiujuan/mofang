@@ -1,110 +1,68 @@
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { clearTimeout, setTimeout } from 'node:timers'
-import { fileURLToPath, URL } from 'node:url'
-import { createDesktopClient } from '../../apps/desktop/src/renderer/desktop-client.ts'
-import { stageCandidate } from '../../packages/storage/dist/files/index.js'
-import {
-  createExecutionControl, createLocalIdentity, createPiCatalog, createTaskOperations, createTaskQueue, initializePiPreset,
-  transitionExecution,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { createDesktopClient } from '@mofang/desktop/renderer/desktop-client'
+import { stageCandidate } from '@mofang/storage/files'
+import { transitionExecution } from '@mofang/platform-core'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
 const route = 'agnes-cn/agnes-2.5-flash'
 const metadata = (idempotency_key = randomUUID()) => ({ request_id: randomUUID(), idempotency_key })
 
 async function setup(t) {
-  const dir = await mkdtemp(join(tmpdir(), 'mofang-execution-recovery-'))
-  const filename = join(dir, 'test.sqlite')
-  let now = Date.UTC(2026, 11, 15)
-  const stores = []
-  const outgoing = []
-  let proof
-  let peer
-  let inspection
-  let stageAvailable = true
-  let reportNumber = 0
-  const hash = content => createHash('sha256').update(content).digest('hex')
-  t.after(async () => {
-    for (const close of stores) close()
-    await rm(dir, { recursive: true, force: true })
-  })
-  function sql(run) {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    try { return run(db) } finally { db.close() }
-  }
-  function connect() {
-    const connection = {
-      generation: randomUUID(), isCurrent: () => peer === connection,
-      send: message => outgoing.push(message),
-      inspect: async command => {
-        outgoing.push(command)
-        return inspection && { kind: 'worker.response', version: 1, generation: command.generation,
-          command_id: command.command_id, command: 'inspect', execution_id: command.execution_id,
-          revision: command.revision, ok: true, run: inspection }
-      },
-    }
-    peer = connection
-  }
-  connect()
-
-  function open(hooks, limits) {
-    const storage = openStorage(filename, migrations, hooks)
-    stores.push(storage.close)
-    const deps = { transaction: storage.transaction, clock: () => now, newId: randomUUID, hash }
-    const identity = createLocalIdentity({ ...deps, read: storage.identity, verify: () => true })
-    proof ??= { instanceId: identity.prepare().instanceId, credentialRef: randomUUID(),
-      publicKey: 'P'.repeat(60), signature: '', pending: true }
-    const session = identity.authenticate(randomUUID(), proof)
-    assert.ok(session)
-    initializePiPreset(deps, session)
-    const catalog = createPiCatalog({ ...deps, probe: async () => ({
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-execution-recovery-',
+    start: Date.UTC(2026, 11, 15),
+    probe: {
       runtime: { status: 'ready', version: '1.10.0' },
       gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
-    }) })
-    const execution = createExecutionControl({
-      ...deps, queue: createTaskQueue({ ...deps, catalog, ...(limits ? { limits } : {}) }), connection: () => peer,
+    },
+  })
+  let stageAvailable = true
+  let reportNumber = 0
+  const failStaging = () => { stageAvailable = false }
+  function open(hooks, limits) {
+    const host = env.open({
+      ...(hooks ?? {}),
+      ...(limits ? { limits } : {}),
+      recordInspect: true,
       stage(id, text, digest) {
         if (!stageAvailable) throw new Error('Fixture storage unavailable')
-        stageCandidate(dir, id, text, digest)
+        stageCandidate(env.dataRoot, id, text, digest)
       },
     })
-    const api = createTaskOperations({ ...deps, catalog, execution })
     return {
-      storage, execution, api, session,
+      api: host.tasks,
+      session: host.session,
+      storage: host.storage,
+      execution: host.execution,
       async submit(goal = '合成测试问题', workspaceId) {
-        const summary = await catalog.getAgentRunSummary(session, { agent_id: 'pi' })
-        return api.submitTask(session, {
-          workspace_id: workspaceId ?? storage.workspaces.findDefault(session.actorId).id,
+        const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
+        return host.tasks.submitTask(host.session, {
+          workspace_id: workspaceId ?? host.workspace,
           agent_id: 'pi', expected_agent_version_id: summary.agent_version_id,
           model_binding_id: summary.model_candidates.find(candidate => candidate.selection.route === route).model_binding_id,
           input_refs: [], goal,
         }, metadata())
       },
       createWorkspace(name) {
-        return storage.transaction(tx => tx.workspaces.add({
-          id: randomUUID(), ownerId: session.actorId, name, createdAt: now,
+        return host.storage.transaction(tx => tx.workspaces.add({
+          id: randomUUID(), ownerId: host.session.actorId, name, createdAt: env.now(),
         }))
       },
-      advance: () => execution.tick(session),
-      get: task => api.getTask(session, { task_id: task.task_id }),
-      stop: (task, intent) => api.cancelTask(session, {
+      advance: () => host.execution.tick(host.session),
+      get: task => host.tasks.getTask(host.session, { task_id: task.task_id }),
+      stop: (task, intent) => host.tasks.cancelTask(host.session, {
         task_id: task.task_id, execution_id: task.execution_id, expected_revision: task.revision,
       }, intent),
-      review: (input, intent) => api.createReview(session, input, intent),
-      events: (task, options = {}) => api.listSessionEvents(session, { session_id: task.session_id, ...options }),
-      messages: (task, options = {}) => api.listSessionMessages(session, { session_id: task.session_id, ...options }),
-      timeline: (task, options = {}) => api.taskTimeline(session, { task_id: task.task_id, ...options }),
-      continueTask: (task, message) => api.continueTask(session, {
+      review: (input, intent) => host.tasks.createReview(host.session, input, intent),
+      events: (task, options = {}) => host.tasks.listSessionEvents(host.session, { session_id: task.session_id, ...options }),
+      messages: (task, options = {}) => host.tasks.listSessionMessages(host.session, { session_id: task.session_id, ...options }),
+      timeline: (task, options = {}) => host.tasks.taskTimeline(host.session, { task_id: task.task_id, ...options }),
+      continueTask: (task, message) => host.tasks.continueTask(host.session, {
         task_id: task.task_id, session_id: task.session_id, expected_turn_id: task.turn_id,
         message, input_refs: [],
       }, metadata()),
@@ -112,17 +70,18 @@ async function setup(t) {
         const report = {
           kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,
           execution_id: command.execution_id, revision: command.revision, source_key: sourceKey,
-          occurred_at: new Date(now).toISOString(), run, ...extra,
+          occurred_at: new Date(env.now()).toISOString(), run, ...extra,
         }
-        execution.receive(report)
+        host.execution.receive(report)
         return report
       },
     }
   }
-  return { open, connect, outgoing, hash, dir, sql, now: () => now, elapse: ms => { now += ms },
-    disconnect() { peer = undefined },
-    failStaging() { stageAvailable = false },
-    inspection: state => { inspection = state } }
+  return {
+    open, connect: env.connect, outgoing: env.outgoing, hash: env.hash, dir: env.dataRoot, sql: env.sql,
+    now: env.now, elapse: env.elapse, disconnect: env.disconnect,
+    failStaging, inspection: env.inspection,
+  }
 }
 
 test('single-slot limits, durable stop before dispatch, duplicate evidence and cursor replay', async t => {

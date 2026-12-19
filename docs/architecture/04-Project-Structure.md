@@ -384,9 +384,9 @@ packages/runtime/src/
 ### 8.1 测试分布
 
 - 当前 `node:test` 运行 `tests/unit`、`tests/contracts`、`tests/integration` 下的 `*.test.mjs`。引入对应运行器后再增加就近的 TS/TSX 测试。使用可控时钟、ID 生成器和受控替身验证竞争顺序。
-- `tests/fixtures/` 保存合成 CSV、报告样例、兼容消息和脱敏原生片段。真实凭证、生产备份和用户文档不进入仓库。
+- `tests/fixtures/` 保存合成 CSV、报告样例、兼容消息和脱敏原生片段。真实凭证、生产备份和用户文档不进入仓库。其中 `tests/fixtures/runtime/**` 是可执行的引擎替身：独立子进程与回环网关模拟 Pi、Codex 协议，只依赖 Node 内建模块与探针辅助函数，不导入生产模块，与生产实现解耦。
 - `tests/contracts/` 复用同一批样本验证公共 DTO、Worker 协议、客户端方法、引擎能力和存储端口。原生样本按引擎与协议版本分组。Web 接入后复跑同一客户端行为测试。
-- `tests/integration/` 验证事务、事件回放、租约、撤权、文件归属、重启及备份恢复。每个测试实例使用独立临时数据根。
+- `tests/integration/` 验证事务、事件回放、租约、撤权、文件归属、重启及备份恢复。每个测试实例使用独立临时数据根。测试统一经 `@mofang/*` 包入口导入构建产物；需要完整宿主时使用 [共享夹具](../../tests/support/host-fixture.mjs)，复用生产组合根，不重复装配服务。
 - `tests/e2e/desktop/` 覆盖[技术设计的 DT01–DT08](./03-Technical-Architecture.md)及[平台架构的 J01–J08](./02-Platform-Architecture.md)。双引擎真实测试与替身结果分开记录。发布判定仍使用[测试验收方案](../product/05-Test-and-Acceptance.md)。
 
 ### 8.2 根脚本与检查范围

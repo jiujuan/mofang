@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decideToolCall, initialToolCatalog } from '../../packages/platform-core/dist/index.js'
+import { decideToolCall, initialToolCatalog } from '@mofang/platform-core'
 
 const specs = new Map(initialToolCatalog.map(entry => [entry.id, entry.spec]))
 const target = (toolId, status = 'enabled', overrides = {}) => {

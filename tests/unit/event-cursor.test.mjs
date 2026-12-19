@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { normalizeReplayFloor, planReplay } from '../../packages/platform-core/dist/index.js'
+import { normalizeReplayFloor, planReplay } from '@mofang/platform-core'
 
 test('replay floor clamps to the retained session window', () => {
   assert.equal(normalizeReplayFloor(1, 5), 1)

@@ -1,50 +1,28 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
-import { createRequire, registerHooks } from 'node:module'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, readdir, rename, symlink, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import { createResultFiles, createArtifactTicketStore, stageCandidate } from '../../packages/storage/dist/files/index.js'
-import {
-  createArtifactTickets, createExecutionControl, createLocalIdentity, createPiCatalog, createPlatform,
-  createResultDelivery, createTaskOperations, createTaskQueue, initializePiPreset,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
-import { artifactProvenanceOperation, publishAgentOperation, retryDeliveryOperation } from '../../packages/contracts/dist/public/index.js'
+import { createArtifactAccess } from '@mofang/desktop/main/artifact-access'
+import { createResultFiles } from '@mofang/storage/files'
+import { artifactProvenanceOperation, publishAgentOperation, retryDeliveryOperation } from '@mofang/contracts/public'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-// The app source is bundled by Electron builds. Resolve its original TypeScript peers here.
-const source = registerHooks({ resolve(specifier, context, nextResolve) {
-  if (specifier === '../bridge/public-api.js' && context.parentURL?.endsWith('/artifact-access.ts')) {
-    return nextResolve(specifier.replace(/\.js$/, '.ts'), context)
-  }
-  return nextResolve(specifier, context)
-} })
-const { createArtifactAccess } = await import('../../apps/desktop/src/main/artifact-access.ts')
-source.deregister()
-
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
 const route = 'agnes-cn/agnes-2.5-flash'
 const hash = content => createHash('sha256').update(content).digest('hex')
 const metadata = () => ({ request_id: randomUUID(), idempotency_key: randomUUID() })
 
 async function setup(t) {
-  const root = await mkdtemp(join(tmpdir(), 'mofang-delivery-'))
-  const profile = join(root, 'profile')
-  const dbRoot = join(profile, 'db')
-  const objectRoot = join(profile, 'artifacts')
-  await mkdir(dbRoot, { recursive: true })
-  const filename = join(dbRoot, 'mofang.sqlite')
-  let proof
-  let time = Date.UTC(2026, 11, 15)
-  const starts = []
-  const closes = []
-  const files = createResultFiles(dbRoot, objectRoot)
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-delivery-',
+    start: Date.UTC(2026, 11, 15),
+    probe: {
+      runtime: { status: 'ready', version: '1.10.0' },
+      gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
+    },
+  })
+  const files = createResultFiles(env.dataRoot, env.objectRoot)
   let publishFailures = 0
   const flakyFiles = { ...files, publish(source) {
     if (publishFailures > 0) {
@@ -53,101 +31,62 @@ async function setup(t) {
     }
     return files.publish(source)
   } }
-  t.after(async () => {
-    for (const close of closes) close()
-    await rm(root, { force: true, recursive: true })
-  })
   function open(fileStore = flakyFiles) {
-    const storage = openStorage(filename, migrations)
-    closes.push(storage.close)
-    const clock = () => time
-    const deps = { transaction: storage.transaction, clock, newId: randomUUID, hash }
-    const identity = createLocalIdentity({ ...deps, read: storage.identity, verify: () => true })
-    proof ??= { instanceId: identity.prepare().instanceId, credentialRef: randomUUID(),
-      publicKey: 'P'.repeat(60), signature: '', pending: true }
-    const session = identity.authenticate(randomUUID(), proof)
-    assert.ok(session)
-    // Agent publication needs the Builder active role; Builder keeps workbench capabilities for delivery checks.
-    const account = storage.identity.account()
-    if (account?.activeRole !== 'Builder') {
-      storage.transaction(tx => tx.identity.switchActiveRole({
-        actorId: session.actorId, role: 'Builder', expectedRevision: account.revision,
-      }))
-    }
-    initializePiPreset(deps, session)
-    const catalog = createPiCatalog({ ...deps, probe: async () => ({
-      runtime: { status: 'ready', version: '1.10.0' },
-      gateway: { status: 'ready', routes: [{ route, routing: 'exact' }] },
-    }) })
-    const peer = { generation: randomUUID(), isCurrent: () => true, send: command => starts.push(command), inspect: async () => undefined }
-    const execution = createExecutionControl({ ...deps, queue: createTaskQueue({ ...deps, catalog }), connection: () => peer,
-      stage: (id, text, digest) => stageCandidate(dbRoot, id, text, digest) })
-    const tasks = createTaskOperations({ ...deps, catalog, execution })
-    const delivery = createResultDelivery({ ...deps, files: fileStore })
-    const tickets = createArtifactTickets(delivery, { clock, newId: randomUUID, store: createArtifactTicketStore() })
-    const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-    const dispatch = createDesktopDispatch({
-      platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks, artifacts: { delivery, tickets },
-    })
-    const generation = randomUUID()
+    const host = env.open({ role: 'Builder', files: fileStore })
     function reportFor(command, text, key = 'worker-finish') {
       return { kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,
         execution_id: command.execution_id, revision: command.revision, source_key: key,
-        occurred_at: new Date(time).toISOString(), run: { state: 'finished', evidence: text.trim() ? {
+        occurred_at: new Date(env.now()).toISOString(), run: { state: 'finished', evidence: text.trim() ? {
           outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: route, candidate_text: text,
         } : { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' } } }
     }
     async function completeWith(agentId, goal, text, { staged = true } = {}) {
-      const summary = await catalog.getAgentRunSummary(session, { agent_id: agentId })
-      const receipt = await tasks.submitTask(session, {
-        workspace_id: storage.workspaces.findDefault(session.actorId).id, agent_id: agentId,
+      const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: agentId })
+      const receipt = await host.tasks.submitTask(host.session, {
+        workspace_id: host.workspace, agent_id: agentId,
         expected_agent_version_id: summary.agent_version_id, model_binding_id: summary.model_candidates[0].model_binding_id,
         goal, input_refs: [],
       }, metadata())
-      await execution.tick(session)
-      const command = starts.at(-1)
+      await host.execution.tick(host.session)
+      const command = env.outgoing.at(-1)
       assert.equal(command.execution_id, receipt.execution_id)
       const report = reportFor(command, text)
-      execution.receive(report)
-      execution.receive(report)
-      const result = tasks.getTask(session, { task_id: receipt.task_id })
+      host.execution.receive(report)
+      host.execution.receive(report)
+      const result = host.tasks.getTask(host.session, { task_id: receipt.task_id })
       assert.equal(result.execution_state, staged ? 'Finalizing' : 'Failed')
       return result
     }
     return {
-      session, storage, delivery, tickets, tasks, execution, catalog,
+      ...host,
       async dispatch(operation, input, extra = {}) {
-        return (await dispatch({ kind: 'desktop.request', version: 1, id: randomUUID(), generation,
-          request_id: randomUUID(), operation: operation.name, input, ...extra }, session, generation)).response
+        return host.call(operation.name, input, extra, host.session)
       },
-      list(task, execution_id) { return delivery.listDeliveries(session, { task_id: task.task_id, ...(execution_id ? { execution_id } : {}) }) },
+      list(task, execution_id) { return host.delivery.listDeliveries(host.session, { task_id: task.task_id, ...(execution_id ? { execution_id } : {}) }) },
       complete(text, options) { return completeWith('pi', '写一段用于测试的回答', text, options) },
       async continueComplete(previous, text, { staged = true } = {}) {
-        const current = tasks.getTask(session, { task_id: previous.task_id })
-        const receipt = await tasks.continueTask(session, {
+        const current = host.tasks.getTask(host.session, { task_id: previous.task_id })
+        const receipt = await host.tasks.continueTask(host.session, {
           task_id: current.task_id, session_id: current.session_id, expected_turn_id: current.turn_id,
           message: '继续写一段回答', input_refs: [],
         }, metadata())
-        await execution.tick(session)
-        const command = starts.at(-1)
+        await host.execution.tick(host.session)
+        const command = env.outgoing.at(-1)
         assert.equal(command.execution_id, receipt.execution_id)
-        execution.receive(reportFor(command, text))
-        const result = tasks.getTask(session, { task_id: receipt.task_id })
+        host.execution.receive(reportFor(command, text))
+        const result = host.tasks.getTask(host.session, { task_id: receipt.task_id })
         assert.equal(result.execution_state, staged ? 'Finalizing' : 'Failed')
         return result
       },
     }
   }
-  function sql(query) {
-    const db = new Database(filename)
-    try { return query(db) } finally { db.close() }
-  }
+  const sql = query => env.sql(query)
   const paths = task => ({
-    file: join(objectRoot, task.execution_id, 'result.md'),
-    candidate: digest => join(dbRoot, 'candidates', task.execution_id + '-' + digest + '.candidate'),
+    file: join(env.objectRoot, task.execution_id, 'result.md'),
+    candidate: digest => join(env.dataRoot, 'candidates', task.execution_id + '-' + digest + '.candidate'),
   })
-  return { open, sql, paths, root, profile, objectRoot, starts, files, now: () => time,
-    advance: delta => { time += delta }, failNextPublish: count => { publishFailures = count } }
+  return { ...env, open, sql, paths, starts: env.outgoing, files,
+    failNextPublish: count => { publishFailures = count } }
 }
 
 test('two deliveries retain distinct bytes and provenance after reopening and through Main export', async t => {

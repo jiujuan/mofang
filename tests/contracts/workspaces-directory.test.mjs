@@ -1,8 +1,8 @@
 // Contract tests for workspace directory binding, compatibility reads and per-turn workspace changesets.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import * as api from '../../packages/contracts/dist/public/index.js'
-import * as internal from '../../packages/contracts/dist/internal/index.js'
+import * as api from '@mofang/contracts/public'
+import * as internal from '@mofang/contracts/internal'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
 const { workspaceLegacy, workspaceWithDirectory, workspaceDirectory, workspaceChanges } = fixtures

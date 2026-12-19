@@ -3,12 +3,12 @@ import { test } from 'node:test'
 import {
   ADMIN_ACCESS_LOST_NOTICE, canAccessAdmin, canAccessAdminSection, hasCapability, resolveAdminView,
   resolveRoleSwitchNavigation, visibleAdminMenus,
-} from '../../packages/react-app/dist/features/admin/admin-menu.js'
-import { describeRoleSwitchFailure, roleSwitchTransition } from '../../packages/react-app/dist/features/admin/role-switch.js'
+} from '@mofang/react-app/features/admin/admin-menu'
+import { describeRoleSwitchFailure, roleSwitchTransition } from '@mofang/react-app/features/admin/role-switch'
 import {
   roleCapabilityMatrix, roleColumns, SINGLE_ACCOUNT_APPROVAL_NOTE,
-} from '../../packages/react-app/dist/features/admin/capability-matrix.js'
-import { resetRoleCache, roleCacheResetPlan } from '../../packages/react-app/dist/lib/role-cache.js'
+} from '@mofang/react-app/features/admin/capability-matrix'
+import { resetRoleCache, roleCacheResetPlan } from '@mofang/react-app/lib/role-cache'
 
 const memberCaps = ['workbench.use', 'agents.read', 'approval.confirm', 'identity.switch']
 const builderCaps = ['workbench.use', 'agents.read', 'agents.manage', 'approval.confirm', 'identity.switch']

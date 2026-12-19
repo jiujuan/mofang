@@ -1,22 +1,21 @@
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { agentRunSummaryOperation, listAgentsOperation } from '../../packages/contracts/dist/public/index.js'
-import { createLocalIdentity, createPiCatalog, createPlatform, initializePiPreset } from '../../packages/platform-core/dist/index.js'
-import { probePiCatalog } from '../../packages/runtime/dist/runner/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
-import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
+import { URL } from 'node:url'
+import { agentRunSummaryOperation, listAgentsOperation } from '@mofang/contracts/public'
+import { createLocalIdentity } from '@mofang/platform-core'
+import { probePiCatalog } from '@mofang/runtime/runner'
+import { openStorage } from '@mofang/storage/sqlite'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
 const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
+
 const cn25 = 'agnes-cn/agnes-2.5-flash'
 const cn30 = 'agnes-cn/agnes-3.0-flash'
 const agnes30 = 'agnes/agnes-3.0-flash'
@@ -31,51 +30,39 @@ const ready = (routes = [cn25, cn30, agnes30, plugin25, plugin30], routing = 'ex
   gateway: { status: 'ready', routes: routes.map(route => ({ route, routing })) },
 })
 const http = (status, fields) => ({ source: 'gateway_http', status, ...fields })
-const hash = value => createHash('sha256').update(value).digest('hex')
 
-async function fixture(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'mofang-pi-catalog-'))
-  const filename = join(folder, 'catalog.sqlite')
-  let now = Date.UTC(2026, 11, 14)
-  let storage
-  let state = ready()
-  let probes = 0
-  // Apply the two T04 migrations first, then reopen with T05.
-  const journal = JSON.parse(await readFile(join(migrations, 'meta', '_journal.json'), 'utf8'))
-  const old = join(folder, 'old')
+let legacySession = null
+
+// Seed a T04-shaped database (first two migrations only) with a legacy local account, so the
+// fixture's real composition root has to upgrade it and keep the same identity.
+async function seedLegacyDatabase(env) {
+  const journal = JSON.parse(await readFile(join(env.migrations, 'meta', '_journal.json'), 'utf8'))
+  const old = join(env.root, 'old')
   await mkdir(join(old, 'meta'), { recursive: true })
   journal.entries = journal.entries.slice(0, 2)
   await Promise.all([
-    ...journal.entries.map(({ tag }) => cp(join(migrations, tag + '.sql'), join(old, tag + '.sql'))),
+    ...journal.entries.map(({ tag }) => cp(join(env.migrations, tag + '.sql'), join(old, tag + '.sql'))),
     writeFile(join(old, 'meta', '_journal.json'), JSON.stringify(journal)),
   ])
-  const control = {
-    advance: ms => { now += ms },
-    setProbe(value) { state = value },
-    probes: () => probes,
-    now: () => now,
-  }
-  t.after(async () => {
-    storage?.close()
-    await rm(folder, { recursive: true, force: true })
+  const previousStorage = openStorage(env.filename, old)
+  const previousIdentity = createLocalIdentity({
+    read: previousStorage.identity, transaction: previousStorage.transaction,
+    clock: env.now, newId: randomUUID, verify: () => true,
   })
-  const identityFor = current => createLocalIdentity({
-    read: current.identity, transaction: current.transaction, clock: control.now, newId: randomUUID, verify: () => true,
-  })
-  const previousStorage = openStorage(filename, old)
-  const previousIdentity = identityFor(previousStorage)
   const instanceId = previousIdentity.prepare().instanceId
   const actorId = randomUUID()
   const credentialRef = randomUUID()
-  const proof = { instanceId, credentialRef, publicKey: 'P'.repeat(60), signature: '', pending: true }
+  env.proof.instanceId = instanceId
+  env.proof.credentialRef = credentialRef
+  env.proof.publicKey = 'P'.repeat(60)
   previousStorage.close()
   // The T04 schema predates active_role, so bind the legacy account with raw SQL instead of current code.
-  const legacy = new Database(filename)
+  const legacy = new Database(env.filename)
   legacy.pragma('foreign_keys = ON')
-  const legacyNow = control.now()
+  const legacyNow = env.now()
   legacy.transaction(() => {
     legacy.prepare('UPDATE local_identity SET credential_ref = ?, public_key = ? WHERE singleton = 1')
-      .run(credentialRef, proof.publicKey)
+      .run(credentialRef, env.proof.publicKey)
     legacy.prepare(`INSERT INTO users (id, login_name, display_name, credential_ref, status, auth_version, revision, created_at)
       VALUES (?, 'local', '本机用户', ?, 'active', 1, 1, ?)`).run(actorId, credentialRef, legacyNow)
     legacy.prepare(`INSERT INTO user_roles (user_id, role, assigned_by, assigned_at) VALUES (?, 'Admin', ?, ?)`)
@@ -86,37 +73,41 @@ async function fixture(t) {
       VALUES (?, ?, '默认空间', 1, 1, ?, ?)`).run(randomUUID(), actorId, legacyNow, legacyNow)
   })()
   legacy.close()
-  const previousSession = { instanceId, actorId, credentialRef, authVersion: 1, securityEpoch: 1 }
+  legacySession = { instanceId, actorId, credentialRef, authVersion: 1, securityEpoch: 1 }
+}
+
+async function fixture(t) {
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-pi-catalog-',
+    start: Date.UTC(2026, 11, 14),
+    probe: ready(),
+    prepare: seedLegacyDatabase,
+  })
+  let current
   function open(policy) {
-    storage?.close()
-    storage = openStorage(filename, migrations)
-    const deps = { transaction: storage.transaction, clock: control.now, newId: randomUUID, hash }
-    const identity = identityFor(storage)
-    const session = identity.authenticate(randomUUID(), proof)
-    assert.deepEqual(session, previousSession)
-    const version = initializePiPreset(deps, session, policy)
-    const catalog = createPiCatalog({
-      ...deps, probe: async () => { probes++; return typeof state === 'function' ? state() : state },
-    })
-    const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-    const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, catalog })
-    const generation = randomUUID()
-    const send = async (operation, input, actor = session) => (await dispatch({
-      version: 1, generation, id: randomUUID(), request_id: randomUUID(),
-      kind: 'desktop.request', operation, input,
-    }, actor, generation)).response
+    current?.close()
+    const host = env.open({ piPolicy: policy })
+    current = host
+    assert.deepEqual(host.session, legacySession)
     return {
-      version, catalog, session, send,
-      summary: (refresh = false) => catalog.getAgentRunSummary(session, { agent_id: 'pi', refresh }),
+      ...host,
+      version: host.piVersion,
+      send: (operation, input, actor = host.session) => host.call(operation, input, {}, actor),
+      summary: (refresh = false) => host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi', refresh }),
     }
   }
-  function inspect(fn) {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    try { return fn(db) } finally { db.close() }
+  return {
+    open,
+    control: {
+      advance: ms => env.advance(ms),
+      setProbe: value => env.setProbe(value),
+      probes: () => env.probes(),
+      now: () => env.now(),
+    },
+    inspect: env.sql,
   }
-  return { open, control, inspect }
 }
+
 
 const byRoute = (summary, route) => summary.model_candidates.find(item => item.selection.route === route)
 const selection = (summary, route) => ({

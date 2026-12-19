@@ -11,6 +11,38 @@
     "./dependencies": {
       "types": "./dist/dependencies.d.ts",
       "import": "./dist/dependencies.js"
+    },
+    "./context/context-authorization": {
+      "types": "./dist/context/context-authorization.d.ts",
+      "import": "./dist/context/context-authorization.js"
+    },
+    "./context/context-builder": {
+      "types": "./dist/context/context-builder.d.ts",
+      "import": "./dist/context/context-builder.js"
+    },
+    "./context/context-snapshot": {
+      "types": "./dist/context/context-snapshot.d.ts",
+      "import": "./dist/context/context-snapshot.js"
+    },
+    "./context/sensitive-filter": {
+      "types": "./dist/context/sensitive-filter.d.ts",
+      "import": "./dist/context/sensitive-filter.js"
+    },
+    "./execution/outcome-notice": {
+      "types": "./dist/execution/outcome-notice.d.ts",
+      "import": "./dist/execution/outcome-notice.js"
+    },
+    "./execution/state-machine": {
+      "types": "./dist/execution/state-machine.d.ts",
+      "import": "./dist/execution/state-machine.js"
+    },
+    "./tasks/task": {
+      "types": "./dist/tasks/task.d.ts",
+      "import": "./dist/tasks/task.js"
+    },
+    "./tasks/task-policy": {
+      "types": "./dist/tasks/task-policy.d.ts",
+      "import": "./dist/tasks/task-policy.js"
     }
   },
   "scripts": {

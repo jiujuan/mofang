@@ -79,6 +79,15 @@ Get-FileHash -LiteralPath '<另存文件路径>' -Algorithm SHA256
 
 桌面使用 `getStatus()` 查询启动状态，并通过同一 IPC 请求链路列出、新建和改名工作空间。工作空间写入结果丢失时，调用 `requests.lookup` 查询原受理键。任务提交路由在[隔离集成测试](tests/integration/contracts.test.mjs)注册，默认 HTTP 工厂提供 `/health`。新增正式操作时同时更新已启用的操作清单，检查 `pnpm api:export` 结果。
 
+## 测试放置准则
+
+- **单元测试**（`tests/unit/`）：单个纯函数、领域策略、状态机或解析器，不打开数据库、不启动子进程；`tooling/` 下脚本的测试也放这里。
+- **契约测试**（`tests/contracts/`）：公共 Zod 与内部协议、路由表、引擎能力矩阵，只读 `tests/fixtures/contracts/` 的固定样本，不装配平台服务。
+- **集成测试**（`tests/integration/`）：验证 SQLite、宿主组合根、HTTP/桌面 IPC 分发或 Worker 进程之间的真实协作。统一经 `@mofang/*` 包入口导入构建产物（先执行 `pnpm build`），不写 `packages/*/dist` 或 `apps/*/src` 相对路径。
+- 需要完整宿主时使用 [共享夹具](tests/support/host-fixture.mjs) 的 `createHostFixture(t)`：它复用 `@mofang/platform-host/compose`，提供临时数据根、可控时钟、内存 Worker 替身与自动清理；测试只写场景差异，不再各自装配服务。只测存储迁移、HTTP 工厂或 Worker 协议的用例保持直接调用对应包入口。
+- 迁移数量与表数量从迁移日志和 SQL 推导（[迁移预期](tests/support/migration-schema.mjs)），不写死数字。
+- `tests/fixtures/runtime/**` 是**可执行的引擎替身**：以独立子进程或本机回环服务模拟 Pi、Codex 的协议行为，只依赖 Node 内建模块与 `tooling/probes` 辅助函数，不导入生产模块，用来验证 Worker 与适配器的真实进程边界。
+
 ## 工程入口
 
 | 位置 | 责任 |

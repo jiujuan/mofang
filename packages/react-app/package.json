@@ -12,6 +12,58 @@
       "types": "./dist/index.d.ts",
       "development": "./src/index.ts",
       "import": "./dist/index.js"
+    },
+    "./features/admin/admin-menu": {
+      "types": "./dist/features/admin/admin-menu.d.ts",
+      "import": "./dist/features/admin/admin-menu.js"
+    },
+    "./features/admin/capability-matrix": {
+      "types": "./dist/features/admin/capability-matrix.d.ts",
+      "import": "./dist/features/admin/capability-matrix.js"
+    },
+    "./features/admin/role-switch": {
+      "types": "./dist/features/admin/role-switch.d.ts",
+      "import": "./dist/features/admin/role-switch.js"
+    },
+    "./features/deliveries/markdown-artifact": {
+      "types": "./dist/features/deliveries/markdown-artifact.d.ts",
+      "import": "./dist/features/deliveries/markdown-artifact.js"
+    },
+    "./features/deliveries/preview-policy": {
+      "types": "./dist/features/deliveries/preview-policy.d.ts",
+      "import": "./dist/features/deliveries/preview-policy.js"
+    },
+    "./features/task-create/input-attachments": {
+      "types": "./dist/features/task-create/input-attachments.d.ts",
+      "import": "./dist/features/task-create/input-attachments.js"
+    },
+    "./features/task-create/model-catalog": {
+      "types": "./dist/features/task-create/model-catalog.d.ts",
+      "import": "./dist/features/task-create/model-catalog.js"
+    },
+    "./features/task-create/task-intent": {
+      "types": "./dist/features/task-create/task-intent.d.ts",
+      "import": "./dist/features/task-create/task-intent.js"
+    },
+    "./features/task-detail/retry-flow": {
+      "types": "./dist/features/task-detail/retry-flow.d.ts",
+      "import": "./dist/features/task-detail/retry-flow.js"
+    },
+    "./features/task-detail/task-progress": {
+      "types": "./dist/features/task-detail/task-progress.d.ts",
+      "import": "./dist/features/task-detail/task-progress.js"
+    },
+    "./features/task-detail/task-search": {
+      "types": "./dist/features/task-detail/task-search.d.ts",
+      "import": "./dist/features/task-detail/task-search.js"
+    },
+    "./lib/command-error": {
+      "types": "./dist/lib/command-error.d.ts",
+      "import": "./dist/lib/command-error.js"
+    },
+    "./lib/role-cache": {
+      "types": "./dist/lib/role-cache.d.ts",
+      "import": "./dist/lib/role-cache.js"
     }
   },
   "scripts": {

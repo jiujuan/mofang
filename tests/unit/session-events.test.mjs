@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { createSessionWatcher } from '../../packages/client/dist/index.js'
+import { createSessionWatcher } from '@mofang/client'
 
 const event = (sequence, event_id = 'event-' + sequence) => ({ kind: 'event', event: { sequence, event_id } })
 

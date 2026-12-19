@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import {
   authorizeTaskContext, contextAuthorization, verifyContextAuthorization,
-} from '../../packages/platform-core/dist/context/context-authorization.js'
-import { buildTurnContext } from '../../packages/platform-core/dist/context/context-builder.js'
+} from '@mofang/platform-core/context/context-authorization'
+import { buildTurnContext } from '@mofang/platform-core/context/context-builder'
 
 const hash = content => createHash('sha256').update(content).digest('hex')
 const now = Date.UTC(2026, 11, 15, 8, 0, 0)

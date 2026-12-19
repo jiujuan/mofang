@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createPlatform } from '../../packages/platform-core/dist/index.js'
+import { createPlatform } from '@mofang/platform-core'
 
 test('the platform reports setup and worker states independently', () => {
   const platform = createPlatform({ isInitialized: () => false, workerState: () => 'ready' })

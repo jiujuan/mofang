@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { createSessionWatcher } from '../../packages/client/dist/index.js'
-import { clearRejectedModel, clearSentDraft, emptyDraft, prepareSubmission, shouldSendOnEnter } from '../../packages/react-app/dist/features/task-create/task-intent.js'
-import { defaultEffort, groupModelCandidates, resolveEffort } from '../../packages/react-app/dist/features/task-create/model-catalog.js'
-import { mergeEvents, newestSnapshot, taskStatus } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
+import { createSessionWatcher } from '@mofang/client'
+import { clearRejectedModel, clearSentDraft, emptyDraft, prepareSubmission, shouldSendOnEnter } from '@mofang/react-app/features/task-create/task-intent'
+import { defaultEffort, groupModelCandidates, resolveEffort } from '@mofang/react-app/features/task-create/model-catalog'
+import { mergeEvents, newestSnapshot, taskStatus } from '@mofang/react-app/features/task-detail/task-progress'
 
 const summary = {
   agent_id: 'pi', agent_version_id: 'version-1',

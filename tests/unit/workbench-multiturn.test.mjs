@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attachmentLimits } from '../../packages/contracts/dist/public/index.js'
-import { isInProgressExecutionState } from '../../packages/contracts/dist/public/executions.js'
+import { attachmentLimits } from '@mofang/contracts/public'
+import { isInProgressExecutionState } from '@mofang/contracts/public'
 import {
   assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, commandForExecution, continuationGate,
   deliveryAttemptLabel, deliveryAttempts, failureCodeFromTurns, failureHint, failureMessage, mergeTurnProgress,
   progressTitle, retryGate, stopActionGate, summarizeTurns, turnStatusLabel, turnStatusTone,
-} from '../../packages/react-app/dist/features/task-detail/task-progress.js'
-import { createRetryFlow } from '../../packages/react-app/dist/features/task-detail/retry-flow.js'
+} from '@mofang/react-app/features/task-detail/task-progress'
+import { createRetryFlow } from '@mofang/react-app/features/task-detail/retry-flow'
 import {
   clearSentContinueDraft, clearSentDraft, describeAccess, describeAgentLimits, emptyContinueDraft, emptyDraft,
   prepareContinuation, prepareSubmission, runtimeLabel,
-} from '../../packages/react-app/dist/features/task-create/task-intent.js'
+} from '@mofang/react-app/features/task-create/task-intent'
 import {
   describeInputError, describeInputRef, formatInputBytes, isInputExpired, mergeInputRefs, removeInputRef,
-} from '../../packages/react-app/dist/features/task-create/input-attachments.js'
+} from '@mofang/react-app/features/task-create/input-attachments'
 import {
   normalizeTaskSearch, taskEmptyMessage, taskSearchTotal,
-} from '../../packages/react-app/dist/features/task-detail/task-search.js'
+} from '@mofang/react-app/features/task-detail/task-search'
 
 const event = (id, type, sequence, turnId, payload) => ({
   kind: 'event', task_revision: 1,

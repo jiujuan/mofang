@@ -2,74 +2,36 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { readdirSync, rmSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
-import { createHostRpc } from '../../apps/desktop/src/main/host-rpc.ts'
-import { isTrustedFrame } from '../../apps/desktop/src/main/trusted-frame.ts'
-import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import { createInputObjects } from '../../packages/storage/dist/files/index.js'
-import { createInputUploadAccess } from '../../apps/desktop/src/main/input-upload.ts'
-import {
-  createInputOperations, createLocalIdentity, createPlatform, defaultInputRefTtlMs,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { createHostRpc } from '@mofang/desktop/main/host-rpc'
+import { isTrustedFrame } from '@mofang/desktop/main/trusted-frame'
+import { createInputUploadAccess } from '@mofang/desktop/main/input-upload'
+import { defaultInputRefTtlMs } from '@mofang/platform-core'
 import {
   createWorkspaceOperation, getCapabilitiesOperation, listWorkspacesOperation, lookupRequestOperation, renameWorkspaceOperation,
   uploadInputsOperation,
-} from '../../packages/contracts/dist/public/index.js'
+} from '@mofang/contracts/public'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../apps/platform-host/dist/migrations/', import.meta.url))
 const clock = () => 1797210000000
 const signal = () => new globalThis.AbortController().signal
 const command = key => ({ request_id: randomUUID(), idempotency_key: key })
 
 async function fixture(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'mofang-workspaces-'))
-  const filename = join(folder, 'test.sqlite')
-  const databases = []
-  t.after(async () => {
-    for (const close of databases.reverse()) close()
-    await rm(folder, { recursive: true, force: true })
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-workspaces-',
+    start: 1797210000000,
+    probe: { runtime: { status: 'ready', version: '1.10.0' }, gateway: { status: 'ready', routes: [] } },
   })
-  function open() {
-    const storage = openStorage(filename, migrations)
-    databases.push(storage.close)
-    const identity = createLocalIdentity({
-      read: storage.identity, transaction: storage.transaction, clock, newId: randomUUID, verify: () => true,
-    })
-    const deps = {
-      transaction: storage.transaction, clock, newId: randomUUID,
-      hash: content => createHash('sha256').update(content).digest('hex'),
-    }
-    const objects = createInputObjects(join(folder, 'inputs'))
-    const inputs = createInputOperations({
-      ...deps, objects, hashBytes: bytes => createHash('sha256').update(bytes).digest('hex'),
-    })
-    const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-    return {
-      storage, identity, platform, inputs, objects,
-      dispatch: createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, inputs }),
-    }
+  const host = env.open()
+  return {
+    ...env, ...host,
+    folder: env.dataRoot,
+    inspect: () => env.inspect(),
+    open: () => env.open(),
   }
-  function inspect() {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    databases.push(() => db.close())
-    return db
-  }
-  const host = open()
-  const installation = host.identity.prepare()
-  const proof = { instanceId: installation.instanceId, credentialRef: randomUUID(),
-    publicKey: 'P'.repeat(60), signature: '', pending: true }
-  const session = host.identity.authenticate(randomUUID(), proof)
-  assert.ok(session)
-  return { open, inspect, session, proof, folder, ...host }
 }
 
 function connect(dispatch, session, onReply = (rpc, reply) => rpc.receive(reply), timeout) {
@@ -84,7 +46,7 @@ test('workspace IPC persists Chinese names and revisions, deduplicates commands,
   const host = await fixture(t)
   const { call } = connect(host.dispatch, host.session)
   const caps = await call(getCapabilitiesOperation, {})
-  assert.deepEqual(caps.data, { schema_version: 1, model_binding_selection: false, event_versions: [] })
+  assert.deepEqual(caps.data, { schema_version: 1, model_binding_selection: true, event_versions: [1] })
   const first = command('create')
   const second = command('create')
   const [created, replay] = await Promise.all([
@@ -166,7 +128,7 @@ test('the Host rejects forged ownership, unregistered operations and receipts ou
   for (const idempotency_key of ['other-key', 'foreign-reference']) {
     assert.deepEqual((await call(lookupRequestOperation, { operation: 'workspaces.create', idempotency_key })).data, { status: 'not_found' })
   }
-  assert.equal((await call(lookupRequestOperation, { operation: 'tasks.submit', idempotency_key: 'task' })).error.code, 'CAPABILITY_REQUIRED')
+  assert.deepEqual((await call(lookupRequestOperation, { operation: 'tasks.submit', idempotency_key: 'task' })).data, { status: 'not_found' })
   const generation = randomUUID()
   const envelope = { kind: 'desktop.request', version: 1, id: randomUUID(), generation, request_id: 'attempt' }
   const unknown = await host.dispatch({ ...envelope, operation: 'workspaces.delete', input: {} }, host.session, generation)

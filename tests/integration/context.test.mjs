@@ -1,21 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import {
-  assembleTurnContext, CONTEXT_LIMITS, createLocalIdentity, createPiCatalog, createPlatform,
-  createTaskOperations, createTaskQueue, initializePiPreset, loadTurnContextView,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+  assembleTurnContext, CONTEXT_LIMITS, loadTurnContextView,
+} from '@mofang/platform-core'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
 const route = 'agnes-cn/agnes-2.5-flash'
 const hash = content => createHash('sha256').update(content).digest('hex')
 const digest = letter => letter.repeat(64)
@@ -27,50 +17,13 @@ const catalogReady = {
 const graphTables = ['requests', 'tasks', 'sessions', 'turns', 'messages', 'executions', 'snapshots', 'commands', 'events']
 
 async function fixture(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'mofang-context-'))
-  const filename = join(folder, 'test.sqlite')
-  const closes = []
-  let time = Date.UTC(2026, 11, 15, 8, 0, 0)
-  let proof
-  let probe = async () => catalogReady
-  t.after(async () => {
-    for (const close of closes.reverse()) close()
-    await rm(folder, { recursive: true, force: true })
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-context-', start: Date.UTC(2026, 11, 15, 8, 0, 0), probe: catalogReady,
   })
-  function open() {
-    const storage = openStorage(filename, migrations)
-    closes.push(storage.close)
-    const deps = { transaction: storage.transaction, clock: () => time, newId: randomUUID, hash }
-    const identity = createLocalIdentity({ ...deps, read: storage.identity, verify: () => true })
-    proof ??= { instanceId: identity.prepare().instanceId, credentialRef: randomUUID(), publicKey: 'P'.repeat(60), signature: '', pending: true }
-    const session = identity.authenticate(randomUUID(), proof)
-    assert.ok(session)
-    initializePiPreset(deps, session)
-    const catalog = createPiCatalog({ ...deps, probe: () => probe() })
-    const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-    const task = createTaskOperations({ ...deps, catalog })
-    const queue = createTaskQueue({ ...deps, catalog })
-    const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks: task })
-    const generation = randomUUID()
-    return {
-      storage, session, task, queue, catalog,
-      authenticate: () => identity.authenticate(randomUUID(), proof),
-      workspace: storage.workspaces.findDefault(session.actorId).id,
-      async call(operation, input, attempt, actor = session) {
-        return (await dispatch({
-          kind: 'desktop.request', version: 1, id: randomUUID(), generation,
-          request_id: randomUUID(), operation, input, ...attempt,
-        }, actor, generation)).response
-      },
-    }
+  return {
+    ...env,
+    counts: () => env.sql(db => graphTables.map(table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n)),
   }
-  function sql(run) {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    try { return run(db) } finally { db.close() }
-  }
-  const counts = () => sql(db => graphTables.map(table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n))
-  return { open, sql, counts, now: () => time, advance: ms => { time += ms }, useProbe: fn => { probe = fn } }
 }
 
 async function submitInput(host, goal) {

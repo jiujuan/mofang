@@ -26,5 +26,10 @@
     "@types/node": "24.19.5",
     "electron": "45.7.0",
     "@types/ws": "8.18.2"
+  },
+  "exports": {
+    "./compose": "./dist/compose.mjs",
+    "./desktop-dispatch": "./dist/desktop-dispatch.mjs",
+    "./http": "./dist/transports/http/index.mjs"
   }
 }

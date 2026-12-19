@@ -1,24 +1,14 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
-import { createResultFiles, stageCandidate } from '../../packages/storage/dist/files/index.js'
-import { runtimeMatrixByKind } from '../../packages/contracts/dist/internal/index.js'
-import {
-  createExecutionControl, createLocalIdentity, createPiCatalog, createResultDelivery, createTaskOperations,
-  createTaskQueue, initializePiPreset,
-} from '../../packages/platform-core/dist/index.js'
-import { createRuntimeWorker } from '../../packages/runtime/dist/runner/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { fileURLToPath, URL } from 'node:url'
+import { runtimeMatrixByKind } from '@mofang/contracts/internal'
+import { createRuntimeWorker } from '@mofang/runtime/runner'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
 const codexPeer = fileURLToPath(new URL('../fixtures/runtime/codex/app-server-peer.mjs', import.meta.url))
 const route = 'agnes-cn/agnes-2.5-flash'
 const hash = content => createHash('sha256').update(content).digest('hex')
@@ -43,111 +33,74 @@ function readyProbe() {
 }
 
 async function fixture(t, { scenario = 'normal', timeoutMs = 120_000 } = {}) {
-  const folder = await mkdtemp(join(tmpdir(), 'mofang-codex-platform-'))
-  const dbRoot = join(folder, 'db')
-  const objectRoot = join(folder, 'objects')
-  const codexParent = join(folder, 'codex')
-  await mkdir(dbRoot, { recursive: true })
+  const env = await createHostFixture(t, { prefix: 'mofang-codex-platform-' })
+  const codexParent = join(env.root, 'codex')
   await mkdir(codexParent, { recursive: true })
   await writeFile(join(codexParent, 'codex-scenario.txt'), scenario)
-  const filename = join(dbRoot, 'mofang.sqlite')
-  let time = Date.UTC(2026, 11, 15)
   let state = readyProbe()
-  const starts = []
-  const closeables = []
-  t.after(async () => {
-    for (const close of closeables.reverse()) await close()
-    await rm(folder, { recursive: true, force: true })
-  })
-  const clock = () => time
-  const deps = { transaction: (fn) => storage.transaction(fn), clock, newId: randomUUID, hash }
-  let storage
-  function openDatabase() {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    return db
-  }
+  let worker
+  env.beforeCleanup.push(async () => { await worker?.close() })
   function seedCatalog(entryId, versionId, kind, spec, createdBy) {
-    const db = openDatabase()
-    try {
-      const now = clock()
+    env.sql(db => {
+      const now = env.now()
       db.prepare(`INSERT INTO catalog_entries (id, kind, name, status, revision, created_at)
         VALUES (?, ?, ?, 'enabled', 1, ?)`).run(entryId, kind, entryId, now)
       db.prepare(`INSERT INTO catalog_versions (id, entry_id, kind, version_no, spec_json, digest, created_by, created_at)
         VALUES (?, ?, ?, 1, ?, ?, ?, ?)`).run(versionId, entryId, kind, spec, hash(spec), createdBy, now)
-    } finally {
-      db.close()
-    }
+    })
   }
-  storage = openStorage(filename, migrations)
-  const identity = createLocalIdentity({
-    read: storage.identity, transaction: storage.transaction, clock, newId: randomUUID, verify: () => true,
+  const host = env.open({
+    role: 'Builder',
+    worker: hooks => {
+      const generation = randomUUID()
+      const runtime = createRuntimeWorker(generation, report => hooks.onEvidence(report), {
+        execution: { codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.171.0' }) } },
+        onProgress: progress => hooks.onEvidence(progress),
+      })
+      worker = runtime
+      return {
+        status: () => 'ready',
+        attached: () => true,
+        attach() {},
+        probe: async () => state,
+        connection() {
+          return {
+            generation,
+            isCurrent: () => true,
+            send(command) {
+              env.outgoing.push(command)
+              const handled = runtime.handle(command)
+              if (handled) void handled.then(response => { if (response) hooks.onEvidence(response) }).catch(() => {})
+            },
+            inspect(command) { return runtime.handle(command) },
+          }
+        },
+        close() { return runtime.close() },
+      }
+    },
   })
-  const proof = {
-    instanceId: identity.prepare().instanceId, credentialRef: randomUUID(),
-    publicKey: 'P'.repeat(60), signature: '', pending: true,
-  }
-  const session = identity.authenticate(randomUUID(), proof)
-  assert.ok(session)
-  // Publishing an Agent requires the Builder active role; the fixture keeps Builder active for the whole scenario.
-  const account = storage.identity.account()
-  if (account?.activeRole !== 'Builder') {
-    storage.transaction(tx => tx.identity.switchActiveRole({
-      actorId: session.actorId, role: 'Builder', expectedRevision: account.revision,
-    }))
-  }
-  initializePiPreset(deps, session)
   seedCatalog('codex-profile', 'codex-profile-v1', 'profile', JSON.stringify({
     schema_version: 1, runtime: 'codex', gateway: 'magpie', supports_interrupt: true,
     approval_mode: 'none', allowed_tools: [], network: 'gateway_only', execution_timeout_ms: timeoutMs,
-  }), session.actorId)
+  }), host.session.actorId)
   seedCatalog('codex-model', 'codex-model-v1', 'model', JSON.stringify({
     schema_version: 1, default_binding_id: 'candidate-1',
     candidates: [{ id: 'candidate-1', provider: 'agnes-cn', model: 'agnes-2.5-flash', route }],
-  }), session.actorId)
-  const catalog = createPiCatalog({ ...deps, probe: async () => state })
-  const release = catalog.publishAgent(session, {
+  }), host.session.actorId)
+  const release = host.catalog.publishAgent(host.session, {
     agent_id: 'codex-agent', name: 'Codex Agent', profile_version_id: 'codex-profile-v1',
     model_policy_version_id: 'codex-model-v1',
     delivery_spec: [{ key: 'result', name: 'result.md', required: true }],
   }, metadata())
-  const summary = await catalog.getAgentRunSummary(session, { agent_id: 'codex-agent', refresh: true })
+  const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'codex-agent', refresh: true })
   const selection = {
     agent_id: 'codex-agent', agent_version_id: release.agent_version_id,
     model_binding_id: summary.model_candidates[0].model_binding_id,
   }
-  const queue = createTaskQueue({ ...deps, catalog })
-  const generation = randomUUID()
-  let worker
-  let execution
-  const connection = {
-    generation, isCurrent: () => true,
-    send(command) {
-      starts.push(command)
-      const handled = worker?.handle(command)
-      if (handled) {
-        void handled.then(response => { if (response) execution?.receive(response) }).catch(() => {})
-      }
-    },
-    inspect(command) {
-      return worker ? worker.handle(command) : Promise.resolve(undefined)
-    },
-  }
-  execution = createExecutionControl({
-    ...deps, queue, connection: () => connection,
-    stage: (id, text, digest) => stageCandidate(dbRoot, id, text, digest),
-  })
-  worker = createRuntimeWorker(generation, report => execution.receive(report), {
-    execution: { codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.171.0' }) } },
-    onProgress: progress => execution.receive(progress),
-  })
-  closeables.push(async () => { await worker.close() }, () => storage.close())
-  const files = createResultFiles(dbRoot, objectRoot)
-  const delivery = createResultDelivery({ ...deps, files })
-  const tasks = createTaskOperations({ ...deps, catalog, execution })
-  const workspace = storage.workspaces.findDefault(session.actorId).id
   return {
-    folder, dbRoot, objectRoot, session, catalog, release, queue, execution, tasks, delivery, storage, starts,
+    ...host,
+    folder: env.root, dbRoot: env.dataRoot, objectRoot: env.objectRoot,
+    release, starts: env.outgoing,
     get bindingId() { return selection.model_binding_id },
     async setCodex(patch) {
       const probe = readyProbe()
@@ -155,25 +108,21 @@ async function fixture(t, { scenario = 'normal', timeoutMs = 120_000 } = {}) {
       state = probe
     },
     setProbe(next) { state = next },
-    taskCount() {
-      const db = openDatabase()
-      try { return db.prepare('SELECT count(*) AS n FROM tasks').get().n } finally { db.close() }
-    },
-    workspace,
+    taskCount() { return env.sql(db => db.prepare('SELECT count(*) AS n FROM tasks').get().n) },
     submit(goal = '端到端测试正文') {
-      return tasks.submitTask(session, {
-        workspace_id: workspace, agent_id: 'codex-agent', expected_agent_version_id: release.agent_version_id,
+      return host.tasks.submitTask(host.session, {
+        workspace_id: host.workspace, agent_id: 'codex-agent', expected_agent_version_id: release.agent_version_id,
         model_binding_id: selection.model_binding_id, input_refs: [], goal,
       }, metadata())
     },
     async messages(sessionId) {
-      return tasks.listSessionMessages(session, { session_id: sessionId }).items
+      return host.tasks.listSessionMessages(host.session, { session_id: sessionId }).items
     },
     async waitForState(taskId, target, timeoutMs = 8000) {
       const deadline = Date.now() + timeoutMs
       let view
       while (Date.now() < deadline) {
-        view = tasks.getTask(session, { task_id: taskId })
+        view = host.tasks.getTask(host.session, { task_id: taskId })
         if (Array.isArray(target) ? target.includes(view.execution_state) : view.execution_state === target) return view
         await delay(10)
       }

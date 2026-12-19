@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { test } from 'node:test'
-import { attachmentLimits, attachmentLimitsSchema } from '../../packages/contracts/dist/public/index.js'
-import { defaultInputUploadLimits, validateUploadBatch } from '../../packages/platform-core/dist/index.js'
+import { attachmentLimits, attachmentLimitsSchema } from '@mofang/contracts/public'
+import { defaultInputUploadLimits, validateUploadBatch } from '@mofang/platform-core'
 
 test('attachment limits are defined once in the contract and reused by the host defaults', () => {
   assert.deepEqual(attachmentLimits, { maxCount: 4, maxFileBytes: 1024 * 1024, maxTotalBytes: 2 * 1024 * 1024 })

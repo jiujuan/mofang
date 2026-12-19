@@ -1,20 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import {
-  createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, initializePiPreset, initializeToolCatalog,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
 const route = 'agnes-cn/agnes-2.5-flash'
 const hash = content => createHash('sha256').update(content).digest('hex')
 const metadata = idempotency_key => ({ idempotency_key, request_id: randomUUID() })
@@ -31,63 +19,14 @@ const policySpec = ({ id = 'candidate-1', provider = 'agnes-cn', model = 'agnes-
 const deliverySpec = [{ key: 'result', name: 'result.md', required: true }]
 
 async function fixture(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'mofang-agent-release-'))
-  const filename = join(folder, 'agent-release.sqlite')
-  const openStorages = []
-  let time = Date.UTC(2026, 11, 15, 1, 0, 0)
-  let proof
-  let probes = 0
-  t.after(async () => {
-    for (const storage of openStorages.reverse()) storage.close()
-    await rm(folder, { recursive: true, force: true })
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-agent-release-', start: Date.UTC(2026, 11, 15, 1, 0, 0), probe: catalogReady,
+    presets: ['pi', 'tools'], role: 'Builder',
   })
-  function open() {
-    const storage = openStorage(filename, migrations)
-    openStorages.push(storage)
-    const deps = { transaction: storage.transaction, clock: () => time, newId: randomUUID, hash }
-    const identity = createLocalIdentity({ ...deps, read: storage.identity, verify: () => true })
-    proof ??= {
-      instanceId: identity.prepare().instanceId, credentialRef: randomUUID(),
-      publicKey: 'P'.repeat(60), signature: '', pending: true,
-    }
-    const session = identity.authenticate(randomUUID(), proof)
-    assert.ok(session)
-    initializePiPreset(deps, session)
-    initializeToolCatalog(deps, session)
-    const catalog = createPiCatalog({ ...deps, probe: async () => { probes++; return catalogReady } })
-    const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-    const task = createTaskOperations({ ...deps, catalog })
-    const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks: task })
-    const generation = randomUUID()
-    // Publishing requires the Builder or Admin active role; start each host in Builder.
-    const account = storage.identity.account()
-    if (account && account.activeRole !== 'Builder') {
-      storage.transaction(tx => tx.identity.switchActiveRole({
-        actorId: session.actorId, role: 'Builder', expectedRevision: account.revision,
-      }))
-    }
-    return {
-      storage, session, catalog, task,
-      now: () => time, sql,
-      workspace: storage.workspaces.findDefault(session.actorId).id,
-      async call(operation, input, attempt, actor = session) {
-        return (await dispatch({
-          kind: 'desktop.request', version: 1, id: randomUUID(), generation,
-          request_id: randomUUID(), operation, input, ...attempt,
-        }, actor, generation)).response
-      },
-    }
-  }
-  function sql(run) {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    try { return run(db) } finally { db.close() }
-  }
-  const counts = () => sql(db => ['agents', 'catalog_entries', 'catalog_versions', 'agent_versions',
-    'agent_bindings', 'requests', 'tasks'].map(table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n))
   return {
-    open, sql, counts, probes: () => probes,
-    now: () => time, advance: ms => { time += ms },
+    ...env,
+    counts: () => env.sql(db => ['agents', 'catalog_entries', 'catalog_versions', 'agent_versions',
+      'agent_bindings', 'requests', 'tasks'].map(table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n)),
   }
 }
 

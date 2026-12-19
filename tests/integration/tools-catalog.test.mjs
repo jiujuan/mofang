@@ -1,69 +1,17 @@
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
-import {
-  PlatformError, createLocalIdentity, createPlatform, createToolCatalogOperations, initializeToolCatalog,
-  operationCapabilities,
-} from '../../packages/platform-core/dist/index.js'
-import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
-import { apiErrorSchema, toolsListHttp, toolsListOperation } from '../../packages/contracts/dist/public/index.js'
+import { createHttpApp } from '@mofang/platform-host/http'
+import { PlatformError, initializeToolCatalog, operationCapabilities } from '@mofang/platform-core'
+import { apiErrorSchema, toolsListHttp, toolsListOperation } from '@mofang/contracts/public'
+import { createHostFixture } from '../support/host-fixture.mjs'
 
-const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
-const Database = requireStorage('better-sqlite3')
-const migrations = fileURLToPath(new URL('../../packages/storage/src/sqlite/migrations/', import.meta.url))
-const hash = content => createHash('sha256').update(content).digest('hex')
 const metadata = idempotency_key => ({ idempotency_key, request_id: randomUUID() })
 
 async function fixture(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'mofang-tools-catalog-'))
-  const filename = join(folder, 'tools.sqlite')
-  const closes = []
-  let time = Date.UTC(2026, 11, 18, 9, 0, 0)
-  let proof
-  t.after(async () => {
-    for (const close of closes.reverse()) close()
-    await rm(folder, { recursive: true, force: true })
+  return createHostFixture(t, {
+    prefix: 'mofang-tools-catalog-', start: Date.UTC(2026, 11, 18, 9, 0, 0), presets: ['tools'],
   })
-  function open() {
-    const storage = openStorage(filename, migrations)
-    closes.push(storage.close)
-    const services = { transaction: storage.transaction, clock: () => time, newId: randomUUID, hash }
-    const identity = createLocalIdentity({ ...services, read: storage.identity, verify: () => true })
-    proof ??= {
-      instanceId: identity.prepare().instanceId, credentialRef: randomUUID(),
-      publicKey: 'P'.repeat(60), signature: '', pending: true,
-    }
-    const session = identity.authenticate(randomUUID(), proof)
-    assert.ok(session)
-    initializeToolCatalog(services, session)
-    const tools = createToolCatalogOperations(services)
-    const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, services)
-    const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, tools })
-    const generation = randomUUID()
-    return {
-      storage, services, identity, session, tools, platform, dispatch,
-      now: () => time, advance: ms => { time += ms },
-      async call(operation, input, attempt = {}, actor = session) {
-        return (await dispatch({
-          kind: 'desktop.request', version: 1, id: randomUUID(), generation,
-          request_id: randomUUID(), operation, input, ...attempt,
-        }, actor, generation)).response
-      },
-    }
-  }
-  function sql(run) {
-    const db = new Database(filename)
-    db.pragma('foreign_keys = ON')
-    try { return run(db) } finally { db.close() }
-  }
-  return { open, sql, now: () => time }
 }
 
 function toolCounts(sql) {

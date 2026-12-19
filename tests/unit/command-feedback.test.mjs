@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   connectionLostMessage, describeCommandError, diagnosticSuffix, formatApiError, parseApiError, withDiagnostic,
-} from '../../packages/react-app/dist/lib/command-error.js'
+} from '@mofang/react-app/lib/command-error'
 
 const apiError = (code, extra = {}) => ({
   code, phase: 'execution', message: '平台拒绝了请求。', diagnostic_id: 'diag-1', ...extra,

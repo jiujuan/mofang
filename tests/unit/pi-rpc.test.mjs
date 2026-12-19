@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { test } from 'node:test'
-import { createRpcDecoder } from '../../packages/runtime/dist/adapters/pi-rpc/rpc-client.js'
+import { createRpcDecoder } from '@mofang/runtime/adapters/pi-rpc/rpc-client'
 
 test('decodes JSONL across split UTF-8 and multiple records, including future event types', () => {
   const records = []

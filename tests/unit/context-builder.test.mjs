@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { PlatformError } from '../../packages/platform-core/dist/index.js'
-import { buildTurnContext } from '../../packages/platform-core/dist/context/context-builder.js'
+import { PlatformError } from '@mofang/platform-core'
+import { buildTurnContext } from '@mofang/platform-core/context/context-builder'
 import {
   CONTEXT_LIMITS, createContextSnapshot, parseContextSnapshot, parseContextSpecJson, utf8Bytes,
-} from '../../packages/platform-core/dist/context/context-snapshot.js'
-import { containsSensitiveContent, filterSensitiveContent } from '../../packages/platform-core/dist/context/sensitive-filter.js'
+} from '@mofang/platform-core/context/context-snapshot'
+import { containsSensitiveContent, filterSensitiveContent } from '@mofang/platform-core/context/sensitive-filter'
 
 const hash = content => createHash('sha256').update(content).digest('hex')
 const now = Date.UTC(2026, 11, 15, 8, 0, 0)

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import * as contracts from '../../packages/contracts/dist/public/index.js'
+import * as contracts from '@mofang/contracts/public'
 import {
   continueTaskHttp, continueTaskOperation, continueTaskRequestSchema, continueTaskResponseSchema,
   inputRefSchema, retryTaskHttp, retryTaskOperation, retryTaskReceiptSchema, retryTaskRequestSchema,
   retryTaskResponseSchema, submitTaskHttp, submitTaskOperation, submitTaskRequestSchema, uploadInputsOperation,
   taskContextHttp, taskContextOperation, taskContextResultSchema,
-} from '../../packages/contracts/dist/public/index.js'
+} from '@mofang/contracts/public'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
 
 test('tasks.submit keeps the v1 command, receipt and HTTP mapping aligned', () => {

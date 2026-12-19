@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assistantContent, taskStatusTone } from '../../packages/react-app/dist/features/task-detail/task-progress.js'
-import { markdownArtifactOf } from '../../packages/react-app/dist/features/deliveries/markdown-artifact.js'
+import { assistantContent, taskStatusTone } from '@mofang/react-app/features/task-detail/task-progress'
+import { markdownArtifactOf } from '@mofang/react-app/features/deliveries/markdown-artifact'
 
 test('task status tone maps delivery and execution states to dot tones', () => {
   assert.equal(taskStatusTone({ execution_state: 'Succeeded', task_result: 'delivered' }), 'success')
