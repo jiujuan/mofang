@@ -3,7 +3,7 @@ import {
   switchRoleOperation, type CommandMetadata, type IdentityCurrent, type OperationInput, type identityCurrentOperation,
 } from '@mofang/contracts/public'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
-import { capabilitiesForRole } from '../identity/capabilities.js'
+import { capabilitiesForRole, operationCapabilities } from '../identity/capabilities.js'
 import type { LocalAccount } from '../identity/identity-repo.js'
 import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import { acceptCommand } from './accept-command.js'
@@ -23,7 +23,7 @@ function view(account: LocalAccount): IdentityCurrent {
 
 export function createIdentityOperations({ transaction, clock, newId, hash }: IdentityOperationsDeps) {
   function currentAccount(tx: LocalTransaction, session: LocalSession) {
-    requireLocalActor(tx.identity.account(), session, 'identity.switch')
+    requireLocalActor(tx.identity.account(), session, operationCapabilities['identity.current'])
     const account = tx.identity.account()
     if (!account) throw new PlatformError('SESSION_EXPIRED')
     return account
@@ -40,7 +40,7 @@ export function createIdentityOperations({ transaction, clock, newId, hash }: Id
     ): IdentityCurrent {
       const input = switchRoleOperation.input.parse(raw)
       return transaction(tx => {
-        const actor = requireLocalActor(tx.identity.account(), session, 'identity.switch')
+        const actor = requireLocalActor(tx.identity.account(), session, operationCapabilities['identity.switchRole'])
         const requestHash = hash(JSON.stringify([input.role, input.expected_revision]))
         return acceptCommand(tx.requests, {
           actorId: actor.actorId, role: actor.activeRole, operation: switchRoleOperation.name,

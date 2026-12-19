@@ -13,7 +13,7 @@ export type { LocalRole } from './identity/identity-repo.js'
 export {
   createIdentityOperations, type IdentityOperations, type IdentityOperationsDeps,
 } from './application/identity.js'
-export { PlatformError } from './kernel/errors.js'
+export { PlatformError, asPlatformError } from './kernel/errors.js'
 export { initializePiPreset } from './agents/pi-preset.js'
 export { initializeCodexPreset } from './agents/codex-preset.js'
 export {

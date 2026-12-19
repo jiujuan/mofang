@@ -10,7 +10,7 @@ import {
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
   artifactProvenanceOperation, retryDeliveryOperation, inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation,
   toolsListOperation, approvalsListOperation, approvalGetOperation, approvalDecideOperation, auditListOperation,
-  type ApiError,
+  type ApiError, type Operation,
 } from '@mofang/contracts/public'
 
 export const desktopOperations = {
@@ -46,7 +46,13 @@ export const desktopOperations = {
   renameWorkspace: renameWorkspaceOperation,
   uploadInputs: uploadInputsOperation,
   lookupRequest: lookupRequestOperation,
-} as const
+} as const satisfies Record<string, Operation>
+
+type AssertNever<T extends never> = T
+// The explicit bridge whitelist must cover every PlatformClient operation except session watching.
+export type DesktopOperationCoverage = AssertNever<
+  Exclude<keyof PlatformClient, keyof typeof desktopOperations | 'watchSession'>
+>
 
 export const desktopFileOperations = {
   previewArtifact: { name: 'artifacts.preview', kind: 'query', idempotency: 'none',

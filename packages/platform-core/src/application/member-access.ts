@@ -1,6 +1,6 @@
 // Shared transaction-scoped membership helpers: session authorization plus owned workspace and task lookups.
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
-import type { Capability } from '../identity/capabilities.js'
+import { operationCapabilities, type Capability } from '../identity/capabilities.js'
 import type { LocalRole } from '../identity/identity-repo.js'
 import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from '../kernel/errors.js'
@@ -19,7 +19,7 @@ export interface MemberAccess {
 }
 
 export function createMemberAccess(
-  deps: Pick<ServiceDependencies, 'transaction'>, capability: Capability = 'workbench.use',
+  deps: Pick<ServiceDependencies, 'transaction'>, capability: Capability = operationCapabilities['workspaces.list'],
 ): MemberAccess {
   function forMember<Result>(
     session: LocalSession,

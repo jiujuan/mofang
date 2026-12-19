@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import {
   authorizeApprovalDecision, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations,
   initializePiPreset,
@@ -63,7 +63,7 @@ async function fixture(t) {
     const catalog = createPiCatalog({ ...services, probe: async () => catalogReady })
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, services)
     const tasks = createTaskOperations({ ...services, catalog })
-    const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks)
+    const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks })
     const generation = randomUUID()
     return {
       storage, identity, session, catalog, tasks, platform, dispatch,

@@ -7,16 +7,17 @@ import type { AgentReleaseRecord } from '../agents/agents-repo.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { requireLocalActor, type LocalSession } from '../identity/local-identity.js'
+import { operationCapabilities } from '../identity/capabilities.js'
 import { PlatformError } from '../kernel/errors.js'
 
 export type AgentReleaseDeps = ServiceDependencies
 
 function memberActor(tx: LocalTransaction, session: LocalSession) {
-  return requireLocalActor(tx.identity.account(), session, 'agents.read')
+  return requireLocalActor(tx.identity.account(), session, operationCapabilities['agents.get'])
 }
 
 function publishActor(tx: LocalTransaction, session: LocalSession) {
-  return requireLocalActor(tx.identity.account(), session, 'agents.manage')
+  return requireLocalActor(tx.identity.account(), session, operationCapabilities['agents.publish'])
 }
 
 function toRelease(record: AgentReleaseRecord): AgentRelease {

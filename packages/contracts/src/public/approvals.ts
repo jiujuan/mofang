@@ -113,24 +113,28 @@ export const auditListOperation = {
 
 export const approvalDecideRequestSchema = commandRequestSchema(approvalDecideOperation)
 
-export const approvalsListHttp = {
-  operation: approvalsListOperation, method: 'GET', path: '/api/v1/approvals', successStatus: 200,
-} as const
-export const approvalGetHttp = {
-  operation: approvalGetOperation, method: 'GET', path: '/api/v1/approvals/:approval_id', successStatus: 200,
-} as const
-export const approvalDecideHttp = {
-  operation: approvalDecideOperation, method: 'POST', path: '/api/v1/approvals/:approval_id/decide', successStatus: 200,
-} as const
-export const auditListHttp = {
-  operation: auditListOperation, method: 'GET', path: '/api/v1/audit', successStatus: 200,
-} as const
-
 export const approvalParamsSchema = z.strictObject({ approval_id: idSchema })
 export const approvalDecideHeadersSchema = z.object({
   'x-request-id': idSchema,
   'idempotency-key': idSchema,
 })
+
+export const approvalsListHttp = {
+  operation: approvalsListOperation, method: 'GET', path: '/api/v1/approvals',
+  query: approvalsListOperation.input, successStatus: 200,
+} as const
+export const approvalGetHttp = {
+  operation: approvalGetOperation, method: 'GET', path: '/api/v1/approvals/:approval_id',
+  params: approvalParamsSchema, successStatus: 200,
+} as const
+export const approvalDecideHttp = {
+  operation: approvalDecideOperation, method: 'POST', path: '/api/v1/approvals/:approval_id/decide',
+  params: approvalParamsSchema, headers: approvalDecideHeadersSchema, successStatus: 200,
+} as const
+export const auditListHttp = {
+  operation: auditListOperation, method: 'GET', path: '/api/v1/audit',
+  query: auditListOperation.input, successStatus: 200,
+} as const
 
 export type Approve = z.output<typeof approveSchema>
 export type Reject = z.output<typeof rejectSchema>

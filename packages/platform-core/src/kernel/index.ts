@@ -1,1 +1,1 @@
-export { PlatformError, type PlatformFieldError } from './errors.js'
+export { PlatformError, asPlatformError, type PlatformFieldError } from './errors.js'

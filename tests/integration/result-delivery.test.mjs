@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import { createArtifactTickets } from '../../apps/platform-host/src/artifact-tickets.ts'
-import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import { stageCandidate } from '../../apps/platform-host/src/stage-candidate.ts'
 import {
   createExecutionControl, createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery,
@@ -89,7 +89,9 @@ async function setup(t) {
     const delivery = createResultDelivery({ ...deps, files: fileStore })
     const tickets = createArtifactTickets(delivery, clock, randomUUID)
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-    const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true, { delivery, tickets })
+    const dispatch = createDesktopDispatch({
+      platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks, artifacts: { delivery, tickets },
+    })
     const generation = randomUUID()
     function reportFor(command, text, key = 'worker-finish') {
       return { kind: 'worker.report', version: 1, generation: command.generation, command_id: command.command_id,

@@ -13,6 +13,7 @@ import { classifyModelFailure, restrictionForRoute, restrictionFromFailure,
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from '../kernel/errors.js'
+import { operationCapabilities } from '../identity/capabilities.js'
 import { createMemberAccess } from './member-access.js'
 import { createAgentReleaseOperations } from './publish-agent.js'
 
@@ -69,7 +70,7 @@ export function createPiCatalog(deps: PiCatalogDeps) {
   let pending: Promise<PiCatalogProbe> | undefined
   let cache: { values: PiCatalogProbe; expires: number } | undefined
   const verifiedRoutes = new Map<string, number>()
-  const { forMember } = createMemberAccess(deps, 'agents.read')
+  const { forMember } = createMemberAccess(deps, operationCapabilities['agents.list'])
 
   function probe(refresh: boolean) {
     if (pending) return pending

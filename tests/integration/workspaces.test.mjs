@@ -10,7 +10,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
 import { createHostRpc } from '../../apps/desktop/src/main/host-rpc.ts'
 import { isTrustedFrame } from '../../apps/desktop/src/main/trusted-frame.ts'
-import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import { createInputObjects } from '../../apps/platform-host/src/input-objects.ts'
 import { createInputUploadAccess } from '../../apps/desktop/src/main/input-upload.ts'
 import {
@@ -54,7 +54,7 @@ async function fixture(t) {
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
     return {
       storage, identity, platform, inputs, objects,
-      dispatch: createDesktopDispatch(platform, identity.authorize, randomUUID, undefined, undefined, false, undefined, inputs),
+      dispatch: createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, inputs }),
     }
   }
   function inspect() {

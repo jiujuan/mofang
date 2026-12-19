@@ -19,7 +19,10 @@ export {
   type SlotHoldingState, type InspectableExecutionState, type RetryableExecutionState,
   type InProgressExecutionState,
 } from './executions.js'
-export { apiErrorSchema, operationFailure, operationErrorCodes, type ApiError, type OperationErrorCode } from './errors.js'
+export {
+  apiErrorSchema, operationFailure, operationErrorCodes, operationHttpStatus,
+  type ApiError, type OperationErrorCode,
+} from './errors.js'
 export {
   submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, retryTaskSchema, retryTaskReceiptSchema,
   turnSummarySchema, taskReceiptSchema, taskViewSchema, taskActionBlockersSchema, queueWaitSchema,
@@ -27,7 +30,7 @@ export {
   listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
   continueTaskOperation, continueTaskHttp, continueTaskHeadersSchema, continueTaskRequestSchema, continueTaskResponseSchema,
-  retryTaskOperation, retryTaskHttp, retryTaskHeadersSchema, retryTaskRequestSchema, retryTaskResponseSchema,
+  retryTaskOperation, retryTaskHttp, retryTaskParamsSchema, retryTaskHeadersSchema, retryTaskRequestSchema, retryTaskResponseSchema,
   type SubmitTaskInput, type SubmitTask, type ContinueTaskInput, type ContinueTask,
   type RetryTaskInput, type RetryTask, type RetryTaskReceipt, type RetryTaskRequest, type RetryTaskResponse, type TurnSummary,
   type TaskReceipt, type TaskView, type QueueWait,
@@ -90,7 +93,7 @@ export { lookupRequestOperation } from './requests.js'
 export {
   taskContextInputSchema, taskContextMessageRefSchema, taskContextInputRefSchema, taskContextArtifactRefSchema,
   taskContextAuthorizationSchema, taskContextNativeBindingSchema, taskContextTurnSchema, taskContextResultSchema,
-  taskContextOperation, taskContextQuerySchema, taskContextHttp,
+  taskContextOperation, taskContextQuerySchema, taskContextParamsSchema, taskContextHttp,
   type TaskContextInput, type TaskContextResult, type TaskContextTurn, type TaskContextMessageRef,
   type TaskContextInputRef, type TaskContextArtifactRef, type TaskContextAuthorization, type TaskContextNativeBinding,
 } from './context.js'

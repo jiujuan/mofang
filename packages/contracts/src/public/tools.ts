@@ -38,6 +38,7 @@ export const toolsListHttp = {
   operation: toolsListOperation,
   method: 'GET',
   path: '/api/v1/tools',
+  query: toolsListOperation.input,
   successStatus: 200,
 } as const
 

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
 import {
   PlatformError, createLocalIdentity, createPlatform, createToolCatalogOperations, initializeToolCatalog,
@@ -45,9 +45,7 @@ async function fixture(t) {
     initializeToolCatalog(services, session)
     const tools = createToolCatalogOperations(services)
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, services)
-    const dispatch = createDesktopDispatch(
-      platform, identity.authorize, randomUUID, undefined, undefined, false, undefined, undefined, tools,
-    )
+    const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, tools })
     const generation = randomUUID()
     return {
       storage, services, identity, session, tools, platform, dispatch,
@@ -187,9 +185,9 @@ test('tools.list returns ordered read-only summaries and enforces agents.read', 
 test('tools.list HTTP route returns summaries and maps malformed, missing session and role errors', async t => {
   const env = await fixture(t)
   const host = env.open()
-  const app = await createHttpApp(undefined, undefined, undefined, undefined, undefined, {
+  const app = await createHttpApp({
     resolveSession: () => host.session,
-    listTools: (session, input) => host.tools.listTools(session, input),
+    tools: { listTools: (session, input) => host.tools.listTools(session, input) },
   })
   t.after(() => app.close())
   const ok = await app.inject({ method: toolsListHttp.method, url: toolsListHttp.path })
@@ -201,17 +199,17 @@ test('tools.list HTTP route returns summaries and maps malformed, missing sessio
   assert.equal(malformed.statusCode, 400)
   assert.equal(apiErrorSchema.parse(malformed.json()).code, 'MALFORMED_REQUEST')
 
-  const forbidden = await createHttpApp(undefined, undefined, undefined, undefined, undefined, {
+  const forbidden = await createHttpApp({
     resolveSession: () => host.session,
-    listTools: () => { throw new PlatformError('ROLE_FORBIDDEN') },
+    tools: { listTools: () => { throw new PlatformError('ROLE_FORBIDDEN') } },
   })
   t.after(() => forbidden.close())
   const denied = await forbidden.inject({ method: toolsListHttp.method, url: toolsListHttp.path })
   assert.equal(denied.statusCode, 403)
   assert.equal(apiErrorSchema.parse(denied.json()).code, 'ROLE_FORBIDDEN')
 
-  const anonymous = await createHttpApp(undefined, undefined, undefined, undefined, undefined, {
-    listTools: () => ({ items: [] }),
+  const anonymous = await createHttpApp({
+    tools: { listTools: () => ({ items: [] }) },
   })
   t.after(() => anonymous.close())
   const expired = await anonymous.inject({ method: toolsListHttp.method, url: toolsListHttp.path })

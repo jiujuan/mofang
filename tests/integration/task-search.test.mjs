@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import { createInputObjects } from '../../apps/platform-host/src/input-objects.ts'
 import {
   createInputOperations, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations,
@@ -47,7 +47,7 @@ async function fixture(t) {
   const task = createTaskOperations({ ...deps, catalog })
   const objects = createInputObjects(join(folder, 'inputs'))
   const inputs = createInputOperations({ ...deps, objects, hashBytes: bytes => createHash('sha256').update(bytes).digest('hex') })
-  const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, task, false, undefined, inputs)
+  const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks: task, inputs })
   const generation = randomUUID()
   const call = async (operation, input, attempt) => (await dispatch({
     kind: 'desktop.request', version: 1, id: randomUUID(), generation,

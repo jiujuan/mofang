@@ -589,3 +589,16 @@ test('tool summaries stay read-only and policy decisions reject unknown fields o
     assert.equal(contracts.toolPolicyDecisionSchema.safeParse(bad).success, false)
   }
 })
+
+test('every operation error code has exactly one HTTP status mapping', () => {
+  assert.deepEqual(Object.keys(contracts.operationHttpStatus).sort(), [...contracts.operationErrorCodes].sort())
+  for (const code of contracts.operationErrorCodes) {
+    const status = contracts.operationHttpStatus[code]
+    assert.ok(Number.isInteger(status) && status >= 400 && status <= 599, code)
+  }
+  assert.equal(contracts.operationHttpStatus.MALFORMED_REQUEST, 400)
+  assert.equal(contracts.operationHttpStatus.SESSION_EXPIRED, 401)
+  assert.equal(contracts.operationHttpStatus.CAPABILITY_REQUIRED, 403)
+  assert.equal(contracts.operationHttpStatus.EXECUTION_NOT_RETRYABLE, 409)
+  assert.equal(contracts.operationHttpStatus.INTERNAL_ERROR, 500)
+})

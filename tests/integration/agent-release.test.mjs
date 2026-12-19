@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
-import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import {
   createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, initializePiPreset, initializeToolCatalog,
 } from '../../packages/platform-core/dist/index.js'
@@ -57,7 +57,7 @@ async function fixture(t) {
     const catalog = createPiCatalog({ ...deps, probe: async () => { probes++; return catalogReady } })
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
     const task = createTaskOperations({ ...deps, catalog })
-    const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, task)
+    const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks: task })
     const generation = randomUUID()
     // Publishing requires the Builder or Admin active role; start each host in Builder.
     const account = storage.identity.account()

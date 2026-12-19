@@ -34,7 +34,7 @@ if (host) {
   }
   await cp(resolve(storage, 'src/sqlite/migrations'), 'dist/migrations', { recursive: true })
   await build({
-    entryPoints: ['src/export-api.ts', 'src/transports/http/index.ts'],
+    entryPoints: ['src/export-api.ts', 'src/transports/http/index.ts', 'src/desktop-dispatch.ts'],
     outdir: 'dist', outbase: 'src', platform: 'node', format: 'esm', target: 'node24',
     outExtension: { '.js': '.mjs' }, bundle: true, packages: 'external',
   })

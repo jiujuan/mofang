@@ -12,7 +12,7 @@ import { agentRunSummaryOperation, listAgentsOperation } from '../../packages/co
 import { createLocalIdentity, createPiCatalog, createPlatform, initializePiPreset } from '../../packages/platform-core/dist/index.js'
 import { probePiCatalog } from '../../packages/runtime/dist/runner/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
-import { createDesktopDispatch } from '../../apps/platform-host/src/desktop-dispatch.ts'
+import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
 const Database = requireStorage('better-sqlite3')
@@ -99,7 +99,7 @@ async function fixture(t) {
       ...deps, probe: async () => { probes++; return typeof state === 'function' ? state() : state },
     })
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
-    const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog)
+    const dispatch = createDesktopDispatch({ platform, authorize: identity.authorize, newId: randomUUID, catalog })
     const generation = randomUUID()
     const send = async (operation, input, actor = session) => (await dispatch({
       version: 1, generation, id: randomUUID(), request_id: randomUUID(),
