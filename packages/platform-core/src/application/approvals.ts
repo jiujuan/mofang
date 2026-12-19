@@ -97,8 +97,18 @@ export function createApprovalOperations({
       const requestHash = hash(JSON.stringify([
         input.approval_id, input.decision, input.expected_revision, input.arguments_hash, input.reason ?? null,
       ]))
-      const settle = (id: string, decision: 'approve' | 'reject', reason?: ToolPolicyReasonCode) => {
-        if (resolveApproval) resolveApproval(id, decision, reason)
+      // A false result means no live Worker request received the decision. Record that truthfully
+      // so the audit never implies an engine saw a decision that was only committed locally.
+      const settle = (id: string, decision: 'approve' | 'reject', actor: LocalActor,
+        reason?: ToolPolicyReasonCode) => {
+        if (!resolveApproval) return
+        if (resolveApproval(id, decision, reason)) return
+        transaction(tx => {
+          audit(tx, {
+            actorId: actor.actorId, role: actor.activeRole, operation: 'approvals.decide', objectId: id,
+            outcome: 'Undelivered', reasonCode: reason ?? 'worker_unavailable',
+          })
+        })
       }
 
       // A replay wins before any validation, including a request that has since expired.
@@ -114,7 +124,7 @@ export function createApprovalOperations({
       type Ready = { ready: { actor: LocalActor; approval: ApprovalRecord } }
       type Rejected = {
         error: PlatformError
-        settle?: { id: string; decision: 'approve' | 'reject'; reason?: ToolPolicyReasonCode }
+        settle?: { id: string; decision: 'approve' | 'reject'; actor: LocalActor; reason?: ToolPolicyReasonCode }
       }
       // Checks that invalidate an approval must commit before the rejection is returned.
       const check: Ready | Rejected = transaction(tx => {
@@ -133,12 +143,12 @@ export function createApprovalOperations({
           audit(tx, { actorId: actor.actorId, role: actor.activeRole, operation: 'approvals.decide',
             objectId: approval.id, outcome: 'Expired', reasonCode: 'approval_timed_out' })
           return { error: new PlatformError('APPROVAL_EXPIRED'),
-            settle: { id: approval.id, decision: 'reject' as const, reason: 'approval_timed_out' as const } }
+            settle: { id: approval.id, decision: 'reject' as const, actor, reason: 'approval_timed_out' as const } }
         }
         if (approval.argumentsHash !== input.arguments_hash) {
           invalidate(tx, approval.id, 'approval_invalidated', actor.actorId, actor.activeRole)
           return { error: new PlatformError('APPROVAL_INVALIDATED', [{ field: 'arguments_hash', code: 'changed' }]),
-            settle: { id: approval.id, decision: 'reject' as const, reason: 'approval_invalidated' as const } }
+            settle: { id: approval.id, decision: 'reject' as const, actor, reason: 'approval_invalidated' as const } }
         }
         if (approval.revision !== input.expected_revision) {
           throw new PlatformError('REVISION_CONFLICT', [{ field: 'expected_revision', code: 'stale' }])
@@ -153,12 +163,12 @@ export function createApprovalOperations({
             binding.risk_level !== approval.riskLevel) {
           invalidate(tx, approval.id, 'approval_invalidated', actor.actorId, actor.activeRole)
           return { error: new PlatformError('APPROVAL_INVALIDATED'),
-            settle: { id: approval.id, decision: 'reject' as const, reason: 'approval_invalidated' as const } }
+            settle: { id: approval.id, decision: 'reject' as const, actor, reason: 'approval_invalidated' as const } }
         }
         return { ready: { actor, approval } }
       })
       if ('error' in check) {
-        if (check.settle) settle(check.settle.id, check.settle.decision, check.settle.reason)
+        if (check.settle) settle(check.settle.id, check.settle.decision, check.settle.actor, check.settle.reason)
         throw check.error
       }
       const { actor, approval } = check.ready
@@ -198,7 +208,7 @@ export function createApprovalOperations({
         })
         return { resourceId: current.id, result: receipt }
       }))
-      settle(approval.id, input.decision)
+      settle(approval.id, input.decision, actor)
       return result
     },
     listAudit(session: LocalSession, raw: OperationInput<typeof auditListOperation>) {

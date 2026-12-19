@@ -3,10 +3,11 @@ import {
   closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { attachmentLimits } from '@mofang/contracts/public'
 import type { InputObjectStore } from '@mofang/platform-core'
 
 const objectRefPattern = /^input-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
-const maxInputBytes = 1024 * 1024
+const maxInputBytes = attachmentLimits.maxFileBytes
 
 function assertDirectory(path: string) {
   if (!lstatSync(path).isDirectory()) throw new Error('Invalid input object directory')

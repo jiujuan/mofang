@@ -20,7 +20,7 @@
   "start": {
     "kind":"worker.command","version":1,"command":"start","command_id":"1b6538c8-f612-4533-8673-2da11d24256e",
     "generation":"0fa1fdb5-0a7d-4ead-a978-a6a919255405","execution_id":"E-17","revision":2,
-    "plan":{"runtime":"pi","runtime_profile_id":"pi-rpc","model_binding_id":"binding-2","route":"agnes-cn/agnes-3.0-flash","goal":"验证契约"}
+    "plan":{"runtime":"pi","runtime_profile_id":"pi-rpc","model_binding_id":"binding-2","route":"agnes-cn/agnes-3.0-flash","goal":"验证契约","execution_timeout_ms":600000,"approval_deadline_ms":120000}
   },
   "report": {
     "kind":"worker.report","version":1,"command_id":"1b6538c8-f612-4533-8673-2da11d24256e",

@@ -54,7 +54,7 @@ function readyProbe() {
   }
 }
 
-async function fixture(t, { scenario = 'normal' } = {}) {
+async function fixture(t, { scenario = 'normal', timeoutMs = 120_000 } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'mofang-codex-platform-'))
   const dbRoot = join(folder, 'db')
   const objectRoot = join(folder, 'objects')
@@ -111,7 +111,7 @@ async function fixture(t, { scenario = 'normal' } = {}) {
   initializePiPreset(deps, session)
   seedCatalog('codex-profile', 'codex-profile-v1', 'profile', JSON.stringify({
     schema_version: 1, runtime: 'codex', gateway: 'magpie', supports_interrupt: true,
-    approval_mode: 'none', allowed_tools: [], network: 'gateway_only', execution_timeout_ms: 120_000,
+    approval_mode: 'none', allowed_tools: [], network: 'gateway_only', execution_timeout_ms: timeoutMs,
   }), session.actorId)
   seedCatalog('codex-model', 'codex-model-v1', 'model', JSON.stringify({
     schema_version: 1, default_binding_id: 'candidate-1',
@@ -271,6 +271,17 @@ test('Codex profiles publish and gate production execution on capability, health
     assert.equal(failed.execution_state, 'Failed')
     assert.equal(f.starts.length, 0)
   })
+})
+
+test('a released profile timeout above five minutes reaches the Worker start plan', async t => {
+  const f = await fixture(t, { timeoutMs: 360_000 })
+  const receipt = await f.submit('长超时验证')
+  await f.execution.tick(f.session)
+  const start = f.starts.find(command => command.command === 'start')
+  assert.ok(start)
+  assert.equal(start.plan.execution_timeout_ms, 360_000)
+  assert.equal(start.plan.approval_deadline_ms, 120_000)
+  assert.equal(receipt.execution_state, 'Queued')
 })
 
 test('Codex execution persists native thread binding changes, files and session output without changing task IDs', async t => {

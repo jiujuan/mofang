@@ -244,6 +244,20 @@ export const closeWorkspaceChangesRecoveryOperation = {
   error: apiErrorSchema,
 } as const satisfies Operation
 
+// Single source of truth for attachment limits: shared by the platform's validation defaults,
+// the Desktop file reader and the renderer UI so all three enforce the same budget.
+export const attachmentLimits = Object.freeze({
+  maxCount: 4,
+  maxFileBytes: 1024 * 1024,
+  maxTotalBytes: 2 * 1024 * 1024,
+})
+
+export const attachmentLimitsSchema = z.strictObject({
+  max_count: z.int().positive(),
+  max_file_bytes: z.int().positive(),
+  max_total_bytes: z.int().positive(),
+})
+
 export const inputRefSchema = z.strictObject({
   input_id: idSchema,
   workspace_id: idSchema,

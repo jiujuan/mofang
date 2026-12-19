@@ -813,6 +813,11 @@
       }
     ]
   },
+  "attachmentLimits": {
+    "max_count": 4,
+    "max_file_bytes": 1048576,
+    "max_total_bytes": 2097152
+  },
   "inputRef": {
     "input_id": "input-1",
     "workspace_id": "W-3",
@@ -1520,6 +1525,8 @@
       "model_binding_id": "binding-2",
       "route": "agnes-cn/agnes-3.0-flash",
       "goal": "验证契约",
+      "execution_timeout_ms": 600000,
+      "approval_deadline_ms": 120000,
       "tool_policy": {
         "schema_version": 1,
         "policy_rules_version": 1,

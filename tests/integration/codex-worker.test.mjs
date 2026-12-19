@@ -84,6 +84,7 @@ async function codexFixture(t, scenario, {
     command: 'start', execution_id: randomUUID(), revision: 3,
     plan: {
       runtime: 'codex', runtime_profile_id: 'codex-profile', model_binding_id: 'binding', route, goal: '示例正文',
+      execution_timeout_ms: 300_000, approval_deadline_ms: 120_000,
       ...plan,
     },
   })
@@ -373,7 +374,8 @@ test('Codex stops before prompt and isolates stop to one execution across engine
     })
     const start = (runtime, goal) => command({
       command: 'start', execution_id: randomUUID(), revision: 3,
-      plan: { runtime, runtime_profile_id: runtime + '-profile', model_binding_id: 'binding', route, goal },
+      plan: { runtime, runtime_profile_id: runtime + '-profile', model_binding_id: 'binding', route, goal,
+        execution_timeout_ms: 300_000, approval_deadline_ms: 120_000 },
     })
     const interrupt = item => command({
       command: 'interrupt', execution_id: item.execution_id, revision: item.revision + 1, reason: 'user_request',

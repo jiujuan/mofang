@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { open, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import {
-  operationFailure, uploadInputsOperation,
+  attachmentLimits, operationFailure, uploadInputsOperation,
   type InputRef, type Operation, type UploadInputsResult,
 } from '@mofang/contracts/public'
 
-const maxSelectedFiles = 4
-const maxSelectedFileBytes = 1024 * 1024
+const maxSelectedFiles = attachmentLimits.maxCount
+const maxSelectedFileBytes = attachmentLimits.maxFileBytes
 
 const workspaceIdSchema = uploadInputsOperation.input.shape.workspace_id
 

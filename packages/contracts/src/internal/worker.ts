@@ -8,6 +8,11 @@ import { runtimeKindSchema, runtimeProbeInfoFields } from './runtime.js'
 import { turnContextViewSchema } from './task-snapshots.js'
 import { toolPolicySnapshotSchema } from './tools.js'
 
+// Single authoritative approval window: the Host owns the clock, the Worker's timer is only a
+// longer safety net derived from the start plan. Both ends reference this default.
+export const defaultApprovalDeadlineMs = 120_000
+export const approvalFallbackGraceMs = 30_000
+
 const correlation = {
   version: z.literal(1),
   generation: z.uuid(),
@@ -33,6 +38,10 @@ const startPlanSchema = z.strictObject({
   // Fixed policy snapshot captured at task acceptance/continuation; missing on old snapshots means "no tools".
   tool_policy: toolPolicySnapshotSchema.optional(),
   workspace: startWorkspacePlanSchema.optional(),
+  // Authoritative execution budget from the released profile; adapters must not clamp it locally.
+  execution_timeout_ms: z.int().positive().max(86_400_000),
+  // Host-side approval deadline duration; Worker keeps a longer fallback timer only as a safety net.
+  approval_deadline_ms: z.int().positive().max(86_400_000),
 })
 
 export const workerCommandSchema = z.discriminatedUnion('command', [
@@ -199,6 +208,16 @@ export const workerToolRequestSchema = z.strictObject({
   occurred_at: timestampSchema,
 })
 
+// Worker -> Host report of a request the Worker denied on its own (fallback timeout, invalid
+// arguments, stop or default deny). It carries no arguments: the Host already holds the summary.
+export const workerToolResultSchema = z.strictObject({
+  kind: z.literal('worker.tool_result'),
+  ...executionRef,
+  request_id: z.uuid(),
+  reason_code: z.enum(toolPolicyReasonCodes),
+  occurred_at: timestampSchema,
+})
+
 // Worker -> Host tool lifecycle summary for an allowed request (idempotent by request_id + status on the host).
 export const workerToolEventSchema = z.strictObject({
   kind: z.literal('worker.tool_event'),
@@ -215,7 +234,8 @@ export type WorkerResponse = z.output<typeof workerResponseSchema>
 export type WorkerReport = z.output<typeof workerReportSchema>
 export type WorkerToolRequest = z.output<typeof workerToolRequestSchema>
 export type WorkerToolEvent = z.output<typeof workerToolEventSchema>
-export type WorkerMessage = WorkerReport | WorkerToolRequest | WorkerToolEvent
+export type WorkerToolResult = z.output<typeof workerToolResultSchema>
+export type WorkerMessage = WorkerReport | WorkerToolRequest | WorkerToolEvent | WorkerToolResult
 export type RuntimeProbeContract = z.output<typeof runtimeProbeSchema>
 export type WorkerProgress = z.output<typeof workerProgressSchema>
 export type RuntimeEvidence = z.output<typeof runtimeEvidenceSchema>

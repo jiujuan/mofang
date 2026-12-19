@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { attachmentLimits } from '../../packages/contracts/dist/public/index.js'
 import { isInProgressExecutionState } from '../../packages/contracts/dist/public/executions.js'
 import {
   assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, commandForExecution, continuationGate,
@@ -453,10 +454,10 @@ test('attachment errors are classified and same-name or oversized batches stay r
   assert.equal(kept.problem.code, 'INPUT_NAME_CONFLICT')
   assert.deepEqual(removeInputRef([first, third], 'in-1').map(ref => ref.input_id), ['in-3'])
 
-  const full = Array.from({ length: 32 }, (_, index) => inputRef('full-' + index, 'f' + index + '.txt'))
+  const full = Array.from({ length: attachmentLimits.maxCount }, (_, index) => inputRef('full-' + index, 'f' + index + '.txt'))
   const over = mergeInputRefs(full, [inputRef('extra', 'extra.txt')])
   assert.equal(over.problem.code, 'INPUT_TOO_MANY')
-  assert.equal(over.refs.length, 32)
+  assert.equal(over.refs.length, attachmentLimits.maxCount)
 
   assert.equal(formatInputBytes(12), '12 B')
   assert.equal(formatInputBytes(2048), '2.0 KB')

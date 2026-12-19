@@ -1,5 +1,5 @@
 // Task draft preparation: submission/continuation payload checks, agent runtime descriptions and draft mutation helpers.
-import { mvpContinueTaskSchema, mvpSubmitTaskSchema } from '@mofang/contracts/public'
+import { attachmentLimits, mvpContinueTaskSchema, mvpSubmitTaskSchema } from '@mofang/contracts/public'
 import type {
   AgentRunSummary, ContinueTaskInput, InputRef, ModelAccess, SubmitTaskInput, TaskView,
 } from '@mofang/contracts/public'
@@ -68,7 +68,7 @@ export function prepareSubmission(workspaceId: string | undefined, draft: TaskDr
     item.model_binding_id === draft.binding && item.selection.provider === draft.provider)
   if (!model) return { reason: '请选择模型。' } as const
   if (model.access.state !== 'available') return { reason: describeAccess(model.access) } as const
-  if (draft.inputRefs.length > 32) return { reason: '附件数量超过上限，请移除部分附件后重试。' } as const
+  if (draft.inputRefs.length > attachmentLimits.maxCount) return { reason: '附件数量超过上限，请移除部分附件后重试。' } as const
   const parsed = mvpSubmitTaskSchema.safeParse({
     workspace_id: workspaceId, agent_id: summary.agent_id, expected_agent_version_id: summary.agent_version_id,
     model_binding_id: model.model_binding_id, goal: draft.goal,

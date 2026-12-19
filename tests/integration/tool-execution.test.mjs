@@ -284,6 +284,43 @@ test('Approval-required tools wait for a decision and time out to a deny decisio
   assert.equal(toolEvents(events).length, 3)
 })
 
+test('a Worker-side denial reaches the timeline and audit without sending a decision back', async t => {
+  const { env, host, task, start, events } = await runningTask(t, { approvalTtlMs: 60_000 })
+  const request = toolRequest(env, start, {
+    tool: 'shell.exec', args: { command: 'node', args: ['scripts/build.mjs'] },
+  })
+  host.execution.receive(request)
+  assert.equal(decisions(env).length, 1)
+  assert.equal(decisions(env)[0].decision, 'pending_approval')
+  const before = decisions(env).length
+
+  // The Worker's fallback timer expired before the Host decided; it reports the denial.
+  host.execution.receive({
+    kind: 'worker.tool_result', version: 1, generation: start.generation, command_id: start.command_id,
+    execution_id: start.execution_id, revision: start.revision, request_id: request.request_id,
+    reason_code: 'approval_timed_out', occurred_at: new Date(env.now()).toISOString(),
+  })
+  const denied = toolEvents(events).at(-1)
+  assert.equal(denied.event_type, 'tool.decided')
+  assert.equal(denied.source, 'platform')
+  assert.equal(denied.payload.decision, 'deny')
+  assert.equal(denied.payload.reason_code, 'approval_timed_out')
+  assert.equal(decisions(env).length, before, 'no redundant decision is sent back to the Worker')
+
+  const audit = env.sql(db => db.prepare(
+    "SELECT outcome, reason_code FROM audit_entries WHERE operation = 'tool.execution' AND reason_code = 'approval_timed_out'").all())
+  assert.deepEqual(audit, [{ outcome: 'denied', reason_code: 'approval_timed_out' }])
+
+  // A late retransmission does not duplicate the denial.
+  host.execution.receive({
+    kind: 'worker.tool_result', version: 1, generation: start.generation, command_id: start.command_id,
+    execution_id: start.execution_id, revision: start.revision, request_id: request.request_id,
+    reason_code: 'approval_timed_out', occurred_at: new Date(env.now()).toISOString(),
+  })
+  assert.equal(toolEvents(events).filter(event => event.event_type === 'tool.decided').length, 2)
+  assert.equal(host.get(task).execution_state, 'Running')
+})
+
 test('Stopping an execution denies its waiting approval and never replays it', async t => {
   const { env, host, task, start, events } = await runningTask(t, { approvalTtlMs: 60_000 })
   const request = toolRequest(env, start, { tool: 'shell.exec', args: { command: 'node', args: ['build.mjs'] } })

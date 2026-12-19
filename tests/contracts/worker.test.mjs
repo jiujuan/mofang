@@ -110,6 +110,39 @@ test('Worker tool requests, decisions and lifecycle events are strict internal m
   }
 })
 
+test('start plans carry the authoritative execution and approval budgets', () => {
+  const start = v1.workerStartWithToolPolicy
+  assert.equal(start.plan.execution_timeout_ms, 600_000)
+  assert.equal(start.plan.approval_deadline_ms, 120_000)
+  const parsed = internal.workerCommandSchema.parse(start)
+  assert.equal(parsed.plan.execution_timeout_ms, 600_000)
+  assert.equal(parsed.plan.approval_deadline_ms, 120_000)
+  for (const patch of [
+    { execution_timeout_ms: 0 }, { execution_timeout_ms: -1 },
+    { execution_timeout_ms: 86_400_001 }, { execution_timeout_ms: undefined },
+    { approval_deadline_ms: 0 }, { approval_deadline_ms: '120000' },
+    { approval_deadline_ms: undefined },
+  ]) {
+    const candidate = { ...start, plan: { ...start.plan, ...patch } }
+    assert.equal(internal.workerCommandSchema.safeParse(candidate).success, false, JSON.stringify(patch))
+  }
+})
+
+test('Worker denial reports are strict and carry only a known reason code', () => {
+  const report = {
+    kind: 'worker.tool_result', version: 1, generation: randomUUID(), command_id: randomUUID(),
+    execution_id: 'E-17', revision: 2, request_id: randomUUID(),
+    reason_code: 'approval_timed_out', occurred_at: '2026-12-19T00:00:00.000Z',
+  }
+  assert.deepEqual(internal.workerToolResultSchema.parse(report), report)
+  for (const patch of [
+    { reason_code: 'unknown' }, { request_id: 'not-a-uuid' }, { arguments: { path: 'a' } },
+    { reason_code: undefined }, { occurred_at: undefined }, { version: 2 },
+  ]) {
+    assert.equal(internal.workerToolResultSchema.safeParse({ ...report, ...patch }).success, false, JSON.stringify(patch))
+  }
+})
+
 test('start plans may carry a fixed tool policy and reject malformed snapshots', () => {
   const start = v1.workerStartWithToolPolicy
   assert.deepEqual(internal.workerCommandSchema.parse(start), start)

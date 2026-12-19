@@ -81,7 +81,7 @@ function start() {
   })
   const tools = createToolCatalogOperations(services)
   const approvals = createApprovalOperations({
-    ...services, resolveApproval: (approvalId, decision) => execution.resolveApproval(approvalId, decision),
+    ...services, resolveApproval: (approvalId, decision, reason) => execution.resolveApproval(approvalId, decision, reason),
   })
   const tickets = createArtifactTickets(delivery, Date.now, randomUUID)
   const dispatch = createDesktopDispatch(platform, identity.authorize, randomUUID, catalog, tasks, true,

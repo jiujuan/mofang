@@ -1,9 +1,10 @@
 // Execution control: consumes worker evidence, drives state transitions, timeouts and reconciliation.
 import {
-  parseWorkerResponse, piTaskSpecSchema, toolPolicySnapshotSchema, workerCommandSchema, workerProgressSchema,
-  workerReportSchema, workerResponseSchema, workerToolEventSchema, workerToolRequestSchema,
+  defaultApprovalDeadlineMs, parseWorkerResponse, piTaskSpecSchema, toolPolicySnapshotSchema, workerCommandSchema,
+  workerProgressSchema, workerReportSchema, workerResponseSchema, workerToolEventSchema, workerToolRequestSchema,
+  workerToolResultSchema,
   type ToolPolicySnapshot, type WorkerCommand, type WorkerProgress, type WorkerRunState,
-  type WorkerToolEvent, type WorkerToolRequest,
+  type WorkerToolEvent, type WorkerToolRequest, type WorkerToolResult,
 } from '@mofang/contracts/internal'
 import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type { WorkspaceDependencies } from '../application/workspaces.js'
@@ -29,7 +30,7 @@ interface ExecutionDependencies extends WorkspaceDependencies {
   queue: ReturnType<typeof createScheduler>
   connection(): WorkerConnection | undefined
   stage(executionId: string, text: string, digest: string): void
-  /** Durable approval window; the Worker's own decision timeout remains independent. */
+  /** Durable approval window; the start plan carries it and the Worker only adds a longer fallback. */
   approvalTtlMs?: number
 }
 
@@ -57,7 +58,7 @@ interface PendingToolApproval {
 
 const startAcknowledgementMs = 15_000
 const stopGraceMs = 8_000
-const defaultApprovalTtlMs = 120_000
+const defaultApprovalTtlMs = defaultApprovalDeadlineMs
 const envelope = { kind: 'worker.command', version: 1 } as const
 
 function stripControlCharacters(text: string): string {
@@ -385,6 +386,46 @@ export function createExecutionControl({
     })
   }
 
+  // A Worker-side denial (fallback timeout, invalid arguments, stop, default deny) must reach the
+  // timeline and audit. The Host is still the authoritative clock: this only records what the Worker did.
+  function handleWorkerResult(result: WorkerToolResult) {
+    const peer = connection()
+    if (!peer || result.generation !== peer.generation) return
+    const key = toolKey(result.generation, result.execution_id, result.request_id)
+    const outcome = toolOutcomes.get(key)
+    if (!outcome) return
+    // A recorded deny means the Host or an earlier Worker report already settled this request.
+    if (outcome.decision === 'deny') return
+    const entry = [...pendingApprovals.values()].find(candidate => candidate.key === key)
+    if (entry) {
+      // Close the durable approval without sending a redundant decision back to the Worker.
+      const approvalStatus = result.reason_code === 'approval_timed_out' ? 'Expired'
+        : result.reason_code === 'execution_stopped' ? 'Cancelled' : 'Invalidated'
+      finalizePendingApproval(entry, result.reason_code, { quiet: true, suffix: '-worker-denied', approvalStatus })
+      return
+    }
+    const now = clock()
+    const occurredAt = Date.parse(result.occurred_at)
+    transaction(tx => {
+      const row = tx.tasks.execution(result.execution_id)
+      if (!row || row.start.id !== result.command_id || row.start.generation !== peer.generation ||
+          row.start.revision !== result.revision || !isInspectableExecutionState(row.execution.state)) return
+      writeToolEvent(tx, row, {
+        type: 'tool.decided', source: 'adapter', sourceKey: result.request_id + '-worker-denied',
+        occurredAt: Number.isFinite(occurredAt) ? occurredAt : now,
+        payload: {
+          tool_name: outcome.toolName, arguments_hash: outcome.argumentsHash, decision: 'deny',
+          reason_code: result.reason_code, argument_summary: outcome.argumentSummary,
+        },
+      })
+      tx.audit.add({
+        id: newId(), actorId: row.task.ownerId, role: 'Member', operation: 'tool.execution',
+        objectType: 'tool_request', objectId: result.request_id, outcome: 'denied',
+        reasonCode: result.reason_code, createdAt: now,
+      })
+    })
+  }
+
   function uncertain(row: TaskRecord, code: string) {
     transaction(({ tasks }) => {
       const current = tasks.execution(row.execution.id)
@@ -518,6 +559,11 @@ export function createExecutionControl({
     const toolEvent = workerToolEventSchema.safeParse(raw)
     if (toolEvent.success) {
       handleToolEvent(toolEvent.data)
+      return
+    }
+    const toolResult = workerToolResultSchema.safeParse(raw)
+    if (toolResult.success) {
+      handleWorkerResult(toolResult.data)
       return
     }
     const peer = connection()

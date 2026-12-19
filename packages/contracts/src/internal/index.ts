@@ -25,12 +25,13 @@ export {
   type TaskContextMessageRef, type TaskContextSpec, type TaskContextSpecV2, type TurnContextView,
 } from './task-snapshots.js'
 export {
-  parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
+  approvalFallbackGraceMs, defaultApprovalDeadlineMs, parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
   runtimeEnginesProbeSchema, runtimeEvidenceSchema, runtimeProbeSchema, workerCommandSchema, workerProgressSchema,
   workerReportSchema, workerResponseSchema, workerRunStateSchema, workerToolEventSchema, workerToolRequestSchema,
+  workerToolResultSchema,
   type PiCatalogProbe, type RuntimeCatalogProbe, type RuntimeEvidence, type RuntimeProbeContract, type WorkerCommand,
   type WorkerMessage, type WorkerProgress, type WorkerReport, type WorkerResponse, type WorkerRunState,
-  type WorkerToolEvent, type WorkerToolRequest,
+  type WorkerToolEvent, type WorkerToolRequest, type WorkerToolResult,
 } from './worker.js'
 export {
   TOOL_POLICY_RULES_VERSION, toolIdSchema, toolRulesSchema, toolCatalogSpecSchema,

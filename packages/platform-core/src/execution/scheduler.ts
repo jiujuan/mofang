@@ -1,5 +1,5 @@
 import {
-  piTaskSpecSchema, toolPolicySnapshotSchema, workerCommandSchema,
+  defaultApprovalDeadlineMs, piTaskSpecSchema, toolPolicySnapshotSchema, workerCommandSchema,
   type ToolPolicySnapshot, type WorkerCommand,
 } from '@mofang/contracts/internal'
 import type { QueueWait } from '@mofang/contracts/public'
@@ -24,6 +24,7 @@ export interface SchedulerDeps extends WorkspaceDependencies {
   catalog: Pick<PiCatalog, 'preparePinnedBinding'>
   limits?: SlotLimits
   leaseTtlMs?: number
+  approvalDeadlineMs?: number
 }
 
 function cooldown(error: unknown): QueueWait | undefined {
@@ -52,6 +53,7 @@ function specOf(row: TaskRecord) {
 
 export function createScheduler({
   transaction, clock, newId, hash, catalog, limits, leaseTtlMs = defaultLeaseTtlMs,
+  approvalDeadlineMs = defaultApprovalDeadlineMs,
 }: SchedulerDeps) {
   return {
     // Claims queued executions in FIFO order and fills every available system / workspace /
@@ -128,6 +130,8 @@ export function createScheduler({
                 ...(row.task.instructions === null ? {} : { instructions: row.task.instructions }),
                 ...(context ? { context } : {}),
                 ...(toolPolicy ? { tool_policy: toolPolicy } : {}),
+                execution_timeout_ms: timeoutMs,
+                approval_deadline_ms: approvalDeadlineMs,
               },
             })
             if (parsed.command !== 'start') throw new Error('Expected a start command')
