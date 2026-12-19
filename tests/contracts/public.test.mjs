@@ -39,6 +39,7 @@ const samples = [
   [contracts.agentReleaseSchema, fixtures.agentRelease],
   [contracts.agentVersionSummarySchema, fixtures.agentVersionSummary],
   [contracts.publishAgentInputSchema, fixtures.publishAgentInput],
+  [contracts.attachmentLimitsSchema, fixtures.attachmentLimits],
   [contracts.inputRefSchema, fixtures.inputRef],
   [contracts.uploadInputsOperation.input, fixtures.uploadInput],
   [contracts.uploadInputsOperation.output, fixtures.uploadResult],

@@ -72,6 +72,7 @@ export {
   closeWorkspaceChangesRecoveryOperation, bindDirectoryRequestSchema, trustDirectoryRequestSchema,
   setIsolationPolicyRequestSchema, resolveWorkspaceChangesRequestSchema, closeWorkspaceChangesRecoveryRequestSchema,
   inputRefSchema, inputRefListSchema, inputUploadFileSchema, uploadInputsOperation,
+  attachmentLimits, attachmentLimitsSchema,
   type Workspace, type WorkspaceDirectory, type WorkspaceDirectoryStatus, type WorkspaceChanges,
   type WorkspaceChangePreview, type InputRef, type UploadInputsInput, type UploadInputsResult,
 } from './workspaces.js'

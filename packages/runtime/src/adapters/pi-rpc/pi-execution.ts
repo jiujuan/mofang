@@ -65,7 +65,7 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
 
 export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: Phase) => void, {
   find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent, onProgress, onNativeSession,
-  requestTool, reportToolEvent, setupMs = 15_000, executionMs = 300_000, stopMs = 5_000, exitGraceMs = 1500,
+  requestTool, reportToolEvent, setupMs = 15_000, executionMs, stopMs = 5_000, exitGraceMs = 1500,
 }: PiExecutionDependencies = {}) {
   const cancel = new AbortController()
   let rpc: ReturnType<typeof connectPiRpc> | undefined
@@ -283,7 +283,8 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     if (!nativeSessionId || nativeSessionId.length > 512) return notStarted('rpc_setup_failed')
     setup.throwIfAborted()
     onNativeSession?.(nativeSessionId)
-    const budget = AbortSignal.timeout(executionMs)
+    // The released profile's budget travels in the start plan; a local override is only for tests.
+    const budget = AbortSignal.timeout(executionMs ?? plan.execution_timeout_ms)
     const signal = AbortSignal.any([cancel.signal, budget])
     onPhase('starting')
     setup.throwIfAborted()

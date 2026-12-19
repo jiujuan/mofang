@@ -1,5 +1,5 @@
 // Controlled attachment helpers: upload error classification, safe merging and expiry/format presentation.
-import type { InputRef } from '@mofang/contracts/public'
+import { attachmentLimits, type InputRef } from '@mofang/contracts/public'
 import { parseApiError, withDiagnostic } from '../../lib/command-error.js'
 
 export interface AttachmentProblem {
@@ -46,7 +46,7 @@ export function mergeInputRefs(current: readonly InputRef[], incoming: readonly 
     names.add(ref.name)
     added.push(ref)
   }
-  if (current.length + added.length > 32) {
+  if (current.length + added.length > attachmentLimits.maxCount) {
     return { refs: [...current], problem: { code: 'INPUT_TOO_MANY', message: '附件数量超过上限，请移除部分附件后重试。' } }
   }
   return { refs: [...current, ...added] }

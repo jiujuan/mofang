@@ -100,7 +100,7 @@ function itemText(item: Record<string, unknown> | undefined): string | undefined
 
 export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Phase) => void, {
   find = findCodex, launch = launchCodex, parent, onProgress, onNativeSession, requestTool, reportToolEvent,
-  setupMs = 15_000, executionMs = 300_000, stopMs = 5_000, exitGraceMs = 1500,
+  setupMs = 15_000, executionMs, stopMs = 5_000, exitGraceMs = 1500,
 }: CodexExecutionDependencies = {}): RuntimeExecution {
   const cancel = new AbortController()
   let rpc: ReturnType<typeof connectCodex> | undefined
@@ -396,7 +396,8 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
     if (!threadId) bindThread(threadIdFrom(thread))
     if (!threadId) return notStarted('rpc_setup_failed')
     setup.throwIfAborted()
-    const budget = AbortSignal.timeout(executionMs)
+    // The released profile's budget travels in the start plan; a local override is only for tests.
+    const budget = AbortSignal.timeout(executionMs ?? plan.execution_timeout_ms)
     const signal = AbortSignal.any([cancel.signal, budget])
     onPhase('starting')
     setup.throwIfAborted()

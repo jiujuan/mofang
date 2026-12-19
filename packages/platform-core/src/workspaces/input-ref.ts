@@ -1,4 +1,4 @@
-import type { OperationErrorCode } from '@mofang/contracts/public'
+import { attachmentLimits, type OperationErrorCode } from '@mofang/contracts/public'
 import { containsSensitiveContent } from '../context/sensitive-filter.js'
 
 export interface InputUploadLimits {
@@ -8,9 +8,9 @@ export interface InputUploadLimits {
 }
 
 export const defaultInputUploadLimits: InputUploadLimits = Object.freeze({
-  maxCount: 4,
-  maxFileBytes: 1024 * 1024,
-  maxTotalBytes: 2 * 1024 * 1024,
+  maxCount: attachmentLimits.maxCount,
+  maxFileBytes: attachmentLimits.maxFileBytes,
+  maxTotalBytes: attachmentLimits.maxTotalBytes,
 })
 
 export const defaultInputRefTtlMs = 24 * 60 * 60 * 1000

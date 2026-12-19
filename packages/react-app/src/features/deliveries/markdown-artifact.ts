@@ -1,4 +1,4 @@
-import type { DeliveryList } from '@mofang/contracts/public'
+import { artifactPreviewKindFor, type DeliveryList } from '@mofang/contracts/public'
 
 export type MarkdownArtifact = {
   artifact: DeliveryList['items'][number]['artifacts'][number]
@@ -10,7 +10,7 @@ export function markdownArtifactOf(deliveries: DeliveryList | undefined): Markdo
   for (const item of deliveries?.items ?? []) {
     if (item.status !== 'verified') continue
     const artifact = item.artifacts.find(entry => entry.availability === 'available' &&
-      (entry.media_type === 'text/markdown' || entry.name.toLowerCase().endsWith('.md')))
+      artifactPreviewKindFor(entry.name, entry.media_type) === 'markdown')
     if (artifact) return { artifact, item }
   }
 }

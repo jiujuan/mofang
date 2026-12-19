@@ -38,3 +38,17 @@ test('markdown documents are selected only from verified, available Markdown art
   assert.equal(markdownArtifactOf({ items: [pending, verified] })?.artifact, md)
   assert.equal(markdownArtifactOf(undefined), undefined)
 })
+
+test('markdown documents require both the .md extension and the Markdown media type', () => {
+  const verified = artifacts => ({ items: [{ status: 'verified', artifacts }] })
+  const available = (artifact_id, name, media_type) => ({ artifact_id, name, media_type, availability: 'available' })
+  const md = available('a1', 'result.md', 'text/markdown')
+  const wrongExtension = available('a2', 'result.txt', 'text/markdown')
+  const wrongMediaType = available('a3', 'result.md', 'text/plain')
+
+  assert.equal(markdownArtifactOf(verified([wrongExtension]))?.artifact, undefined)
+  assert.equal(markdownArtifactOf(verified([wrongMediaType]))?.artifact, undefined)
+  assert.equal(markdownArtifactOf(verified([wrongExtension, wrongMediaType]))?.artifact, undefined)
+  assert.equal(markdownArtifactOf(verified([wrongMediaType, md]))?.artifact, md)
+  assert.equal(markdownArtifactOf(verified([available('a4', 'RESULT.MD', 'text/markdown')]))?.artifact.artifact_id, 'a4')
+})

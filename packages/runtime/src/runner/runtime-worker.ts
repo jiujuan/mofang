@@ -3,11 +3,12 @@ import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { clearTimeout, setTimeout } from 'node:timers'
 import {
-  parseWorkerCommand, workerProgressSchema, workerReportSchema, workerResponseSchema,
-  workerToolEventSchema, workerToolRequestSchema,
+  approvalFallbackGraceMs, parseWorkerCommand, workerProgressSchema, workerReportSchema, workerResponseSchema,
+  workerToolEventSchema, workerToolRequestSchema, workerToolResultSchema,
   type RuntimeEvidence, type RuntimeKind, type WorkerCommand, type WorkerMessage, type WorkerProgress,
   type WorkerReport, type WorkerResponse, type WorkerRunState,
 } from '@mofang/contracts/internal'
+import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type {
   ExecutionHooks, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
 } from '../adapters/adapter.js'
@@ -54,7 +55,8 @@ interface PendingToolRequest {
   executionId: string
   requestId: string
   timer: ReturnType<typeof setTimeout> | undefined
-  settle(decision: 'allow' | 'deny', reasonCode: string): void
+  settle(decision: 'allow' | 'deny', reasonCode: ToolPolicyReasonCode): void
+  deny(reasonCode: ToolPolicyReasonCode): void
 }
 
 function toolRequestKey(executionId: string, requestId: string): string {
@@ -71,12 +73,13 @@ function summarizeToolRequest(toolName: string, args: Record<string, unknown>): 
 }
 
 export function createRuntimeWorker(generation: string, send: (message: WorkerMessage) => void, {
-  probe = probePiCatalog, execution, clock = Date.now, onProgress, toolDecisionTimeoutMs = 120_000,
+  probe = probePiCatalog, execution, clock = Date.now, onProgress, toolDecisionTimeoutMs,
 }: {
   probe?: typeof probePiCatalog
   execution?: WorkerExecutionOptions
   clock?: () => number
   onProgress?: (progress: WorkerProgress) => void
+  /** Explicit override for tests; production uses the Host deadline from the start plan plus grace. */
   toolDecisionTimeoutMs?: number
 } = {}) {
   const { codex: codexOptions, ...piOptions } = execution ?? {}
@@ -110,14 +113,28 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
     }))
   }
 
-  function denyToolRequestsFor(executionId: string, reasonCode: string) {
+  function denyToolRequestsFor(executionId: string, reasonCode: ToolPolicyReasonCode) {
     for (const entry of [...pendingTools.values()]) {
-      if (entry.executionId === executionId) entry.settle('deny', reasonCode)
+      if (entry.executionId === executionId) entry.deny(reasonCode)
     }
   }
 
-  function denyAllToolRequests(reasonCode: string) {
-    for (const entry of [...pendingTools.values()]) entry.settle('deny', reasonCode)
+  function denyAllToolRequests(reasonCode: ToolPolicyReasonCode) {
+    for (const entry of [...pendingTools.values()]) entry.deny(reasonCode)
+  }
+
+  // Worker-originated denials are reported back so the Host can persist them in the timeline and audit.
+  function reportWorkerDenial(startRef: { command_id: string; execution_id: string; revision: number },
+    requestId: string, reasonCode: ToolPolicyReasonCode) {
+    try {
+      send(workerToolResultSchema.parse({
+        kind: 'worker.tool_result', version: 1, generation, command_id: startRef.command_id,
+        execution_id: startRef.execution_id, revision: startRef.revision,
+        request_id: requestId, reason_code: reasonCode, occurred_at: new Date(clock()).toISOString(),
+      }))
+    } catch {
+      // A closed transport must not disturb the run; the decision is still returned to the adapter.
+    }
   }
 
   function requestToolForRun(
@@ -137,17 +154,22 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
     return new Promise<ToolRequestResult>(resolve => {
       let settled = false
       const timer: { id?: ReturnType<typeof setTimeout> } = {}
-      const finish = (decision: 'allow' | 'deny', reasonCode: string) => {
+      const finish = (decision: 'allow' | 'deny', reasonCode: ToolPolicyReasonCode) => {
         if (settled) return
         settled = true
         if (timer.id !== undefined) clearTimeout(timer.id)
         pendingTools.delete(key)
         resolve({ request_id: requestId, decision, reason_code: reasonCode })
       }
-      timer.id = setTimeout(() => finish('deny', 'approval_timed_out'), toolDecisionTimeoutMsSafe)
+      const deny = (reasonCode: ToolPolicyReasonCode) => {
+        if (settled) return
+        finish('deny', reasonCode)
+        reportWorkerDenial(startRef, requestId, reasonCode)
+      }
+      timer.id = setTimeout(() => deny('approval_timed_out'), toolDecisionTimeoutMsSafe)
       timer.id.unref?.()
       pendingTools.set(key, {
-        generation, executionId: startRef.execution_id, requestId, timer: timer.id, settle: finish,
+        generation, executionId: startRef.execution_id, requestId, timer: timer.id, settle: finish, deny,
       })
       try {
         send(workerToolRequestSchema.parse({
@@ -160,7 +182,7 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
         }))
       } catch {
         // Invalid or oversized requests fail closed without leaving a pending entry behind.
-        finish('deny', 'invalid_arguments')
+        deny('invalid_arguments')
       }
     })
   }
@@ -189,6 +211,7 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
     const entry = pendingTools.get(toolRequestKey(command.execution_id, command.request_id))
     if (!entry || entry.generation !== command.generation) return
     if (command.decision === 'pending_approval') return
+    // A delivered Host decision is authoritative; do not report it back as a Worker denial.
     entry.settle(command.decision, command.reason_code)
   }
 
@@ -231,6 +254,9 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
       }
       let progressSequence = 0
       const startRef = { command_id: command.command_id, execution_id: command.execution_id, revision: command.revision }
+      // The Host's approval deadline is authoritative; the Worker keeps a single, clearly longer
+      // fallback so it never races ahead of the Host's own decision.
+      const decisionTimeoutMs = toolDecisionTimeoutMs ?? command.plan.approval_deadline_ms + approvalFallbackGraceMs
       const hooks: ExecutionHooks = {
         onPhase(state) { publish(run, command, { state }) },
         onNativeSession(nativeSessionId) {
@@ -242,7 +268,7 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
           if (run.done || stopping) {
             return Promise.resolve({ request_id: randomUUID(), decision: 'deny', reason_code: 'execution_stopped' })
           }
-          return requestToolForRun(startRef, toolDecisionTimeoutMs, input)
+          return requestToolForRun(startRef, decisionTimeoutMs, input)
         },
         reportToolEvent(result, event) {
           reportToolEventForRun(startRef, result, event)

@@ -63,7 +63,8 @@ async function fixture(t, scenario, options = {}, onProgress) {
   const start = (plan = {}) => command({
     command: 'start', execution_id: randomUUID(), revision: 3,
     plan: { runtime: 'pi', runtime_profile_id: 'profile', model_binding_id: 'binding', route,
-      goal: '示例正文 --not-an-argument', ...plan },
+      goal: '示例正文 --not-an-argument', execution_timeout_ms: 300_000, approval_deadline_ms: 120_000,
+      ...plan },
   })
   const followup = (item, kind, details = {}) => command({
     command: kind, execution_id: item.execution_id, revision: kind === 'interrupt' ? 4 : item.revision,
@@ -226,6 +227,16 @@ test('settlement distinguishes completion, incomplete output, unexpected tools, 
       await f.clean()
     })
   }
+})
+
+test('the start plan timeout drives the adapter budget without a local override', async t => {
+  const f = await fixture(t, 'end_only')
+  const cmd = f.start({ execution_timeout_ms: 220 })
+  await f.worker.handle(cmd)
+  assert.deepEqual((await f.waitReport(cmd)).run.evidence, {
+    outcome: 'unknown', evidence: 'unconfirmed', reason: 'timeout',
+  })
+  await f.clean()
 })
 
 test('Pi tool calls route through Host decisions and only allowed calls publish lifecycle events', async t => {
