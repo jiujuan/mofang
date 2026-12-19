@@ -7,25 +7,22 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
-import { createArtifactTickets } from '../../apps/platform-host/src/artifact-tickets.ts'
 import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import { stageCandidate } from '../../apps/platform-host/src/stage-candidate.ts'
+import { createResultFiles, createArtifactTicketStore, stageCandidate } from '../../packages/storage/dist/files/index.js'
 import {
-  createExecutionControl, createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery,
-  createTaskOperations, createTaskQueue, initializePiPreset,
+  createArtifactTickets, createExecutionControl, createLocalIdentity, createPiCatalog, createPlatform,
+  createResultDelivery, createTaskOperations, createTaskQueue, initializePiPreset,
 } from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 import { artifactProvenanceOperation, publishAgentOperation, retryDeliveryOperation } from '../../packages/contracts/dist/public/index.js'
 
 // The app source is bundled by Electron builds. Resolve its original TypeScript peers here.
 const source = registerHooks({ resolve(specifier, context, nextResolve) {
-  if (specifier === './stage-candidate.js' && context.parentURL?.endsWith('/result-files.ts') ||
-      specifier === '../bridge/public-api.js' && context.parentURL?.endsWith('/artifact-access.ts')) {
+  if (specifier === '../bridge/public-api.js' && context.parentURL?.endsWith('/artifact-access.ts')) {
     return nextResolve(specifier.replace(/\.js$/, '.ts'), context)
   }
   return nextResolve(specifier, context)
 } })
-const { createResultFiles } = await import('../../apps/platform-host/src/result-files.ts')
 const { createArtifactAccess } = await import('../../apps/desktop/src/main/artifact-access.ts')
 source.deregister()
 
@@ -87,7 +84,7 @@ async function setup(t) {
       stage: (id, text, digest) => stageCandidate(dbRoot, id, text, digest) })
     const tasks = createTaskOperations({ ...deps, catalog, execution })
     const delivery = createResultDelivery({ ...deps, files: fileStore })
-    const tickets = createArtifactTickets(delivery, clock, randomUUID)
+    const tickets = createArtifactTickets(delivery, { clock, newId: randomUUID, store: createArtifactTicketStore() })
     const platform = createPlatform({ isInitialized: storage.isInitialized, workerState: () => 'ready' }, deps)
     const dispatch = createDesktopDispatch({
       platform, authorize: identity.authorize, newId: randomUUID, catalog, tasks, artifacts: { delivery, tickets },

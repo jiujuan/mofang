@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createRequire, registerHooks } from 'node:module'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
-import { stageCandidate } from '../../apps/platform-host/src/stage-candidate.ts'
+import { createResultFiles, stageCandidate } from '../../packages/storage/dist/files/index.js'
 import { runtimeMatrixByKind } from '../../packages/contracts/dist/internal/index.js'
 import {
   createExecutionControl, createLocalIdentity, createPiCatalog, createResultDelivery, createTaskOperations,
@@ -15,18 +15,6 @@ import {
 } from '../../packages/platform-core/dist/index.js'
 import { createRuntimeWorker } from '../../packages/runtime/dist/runner/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
-
-const registerSource = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === './stage-candidate.js' && context.parentURL?.endsWith('/result-files.ts') ||
-        specifier === '../bridge/public-api.js' && context.parentURL?.endsWith('/artifact-access.ts')) {
-      return nextResolve(specifier.replace(/\.js$/, '.ts'), context)
-    }
-    return nextResolve(specifier, context)
-  },
-})
-const { createResultFiles } = await import('../../apps/platform-host/src/result-files.ts')
-registerSource.deregister()
 
 const requireStorage = createRequire(new URL('../../packages/storage/package.json', import.meta.url))
 const Database = requireStorage('better-sqlite3')

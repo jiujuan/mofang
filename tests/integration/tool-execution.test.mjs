@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
-import { stageCandidate } from '../../apps/platform-host/src/stage-candidate.ts'
+import { stageCandidate } from '../../packages/storage/dist/files/index.js'
 import {
   createExecutionControl, createLocalIdentity, createPiCatalog, createTaskOperations, createTaskQueue, initializePiPreset,
 } from '../../packages/platform-core/dist/index.js'

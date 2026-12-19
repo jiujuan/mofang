@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { startServices, type HostControl } from '../src/main/processes.js'
 import { createDesktopWindow } from '../src/main/window.js'
-import { checkCatalogBridge, checkHostReconnect, checkTaskBridge, checkWorkspaceBridge } from './checks.js'
+import { checkCatalogBridge, checkHostReconnect, checkTaskBridge, checkWorkerReconnect, checkWorkspaceBridge } from './checks.js'
 import { checkTaskWorkbench, checkTaskWorkbenchRestart, taskSmokeFixture } from './task-smoke.js'
 import { startTaskSmokeGateway } from './task-smoke-gateway.js'
 import { checkWorkbench, checkWorkbenchRestart, workbenchSmokeFixture } from './workbench-smoke.js'
@@ -128,9 +128,13 @@ async function openWindow(
       await checkWorkspaceBridge(window, page)
       await checkCatalogBridge(window)
       const task = await checkTaskBridge(window, !reopen)
-      await control?.terminateHost()
+      if (!control) throw new Error('Desktop smoke Host control missing')
+      await control.terminateHost()
       await checkHostReconnect(window)
       if (await checkTaskBridge(window, false) !== task) throw new Error('Desktop task changed after Host reconnect')
+      await control.terminateWorker()
+      await checkWorkerReconnect(window)
+      if (await checkTaskBridge(window, false) !== task) throw new Error('Desktop task changed after Worker reconnect')
       console.log(task ? 'Mofang task IPC accepted and cancelled' : 'Mofang task IPC checked without an available model')
       console.log('Mofang desktop ready')
       app.quit()

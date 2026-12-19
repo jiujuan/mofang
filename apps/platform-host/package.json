@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -b && node ../../tooling/build/embedded.mjs",
+    "build": "tsc -b && node ../../tooling/build/embedded.mjs --target host",
     "api:export": "node dist/export-api.mjs"
   },
   "dependencies": {

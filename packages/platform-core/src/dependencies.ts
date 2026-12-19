@@ -63,6 +63,11 @@ export type {
   DeliveryCompletionInput, DeliveryCompletionPlan,
 } from './delivery/delivery-transition.js'
 export type {
+  ResultFileSource, ResultFileStore, ResultPublishOutcome,
+} from './delivery/result-file-store.js'
+export type { ArtifactTicketRecord, ArtifactTicketStore } from './delivery/artifact-ticket-store.js'
+export type { InputObjectStore } from './application/upload-input.js'
+export type {
   ExecutionEvidenceMatch, ExecutionEvidenceType, ReviewRecord, ReviewsRepo,
 } from './operations/review-repo.js'
 

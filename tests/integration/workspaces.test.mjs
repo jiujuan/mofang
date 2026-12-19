@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { createHostRpc } from '../../apps/desktop/src/main/host-rpc.ts'
 import { isTrustedFrame } from '../../apps/desktop/src/main/trusted-frame.ts'
 import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import { createInputObjects } from '../../apps/platform-host/src/input-objects.ts'
+import { createInputObjects } from '../../packages/storage/dist/files/index.js'
 import { createInputUploadAccess } from '../../apps/desktop/src/main/input-upload.ts'
 import {
   createInputOperations, createLocalIdentity, createPlatform, defaultInputRefTtlMs,

@@ -1,0 +1,5 @@
+// File-object storage: input objects, result candidates/artifacts and the bounded ticket store.
+export { createInputObjects } from './inputs.js'
+export { stageCandidate } from './staging.js'
+export { createResultFiles } from './artifacts.js'
+export { createArtifactTicketStore } from './tickets.js'

@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { fileURLToPath, URL } from 'node:url'
 import { createDesktopClient } from '../../apps/desktop/src/renderer/desktop-client.ts'
-import { stageCandidate } from '../../apps/platform-host/src/stage-candidate.ts'
+import { stageCandidate } from '../../packages/storage/dist/files/index.js'
 import {
   createExecutionControl, createLocalIdentity, createPiCatalog, createTaskOperations, createTaskQueue, initializePiPreset,
   transitionExecution,

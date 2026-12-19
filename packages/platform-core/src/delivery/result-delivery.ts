@@ -14,18 +14,8 @@ import { transitionExecution } from '../execution/transition.js'
 import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewLimitError, previewKindFor, previewLineCount, renderPreviewText } from './artifact-preview.js'
 import { markDeliveryDelivered } from './delivery-transition.js'
-import type {
-  DeliveryItemRecord, NewAttempt, RegisteredResult, ResultFailure, ResultSource,
-} from './deliveries-repo.js'
-
-export class ResultFileError extends Error {
-  readonly failure: ResultFailure
-
-  constructor(failure: ResultFailure) {
-    super(failure.reason)
-    this.failure = failure
-  }
-}
+import type { DeliveryItemRecord, NewAttempt, ResultFailure } from './deliveries-repo.js'
+import type { ResultFileSource, ResultFileStore } from './result-file-store.js'
 
 export interface ArtifactContent {
   name: string
@@ -33,14 +23,7 @@ export interface ArtifactContent {
   text: string
 }
 
-type DeliverySource = ResultSource & { objectRef: string }
-
-interface ResultFiles {
-  verify(source: DeliverySource): void
-  publish(source: DeliverySource): number
-  read(result: RegisteredResult): string
-  discard(source: ResultSource): void
-}
+type DeliverySource = ResultFileSource
 
 function member(tx: LocalTransaction, session: LocalSession) {
   return requireLocalActor(tx.identity.account(), session, operationCapabilities['deliveries.list'])
@@ -63,7 +46,7 @@ function sourceFor(executionId: string, sha256: string, sourceEventId: string, o
 const retryableFailure = 'publish_failed'
 
 interface ResultDeliveryDeps extends ServiceDependencies {
-  files: ResultFiles
+  files: ResultFileStore
 }
 
 export function createResultDelivery({ transaction, newId, clock, hash, files }: ResultDeliveryDeps) {
@@ -155,10 +138,10 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
       for (const action of planned) {
         let outcome: { sizeBytes: number } | { failure: ResultFailure }
         try {
-          outcome = { sizeBytes: files.publish(action.source) }
-        } catch (error) {
-          outcome = { failure: error instanceof ResultFileError ? error.failure
-            : { status: 'transfer_failed', reason: retryableFailure } }
+          const published = files.publish(action.source)
+          outcome = published.ok ? { sizeBytes: published.sizeBytes } : { failure: published.failure }
+        } catch {
+          outcome = { failure: { status: 'transfer_failed', reason: retryableFailure } }
         }
         const artifactId = newId()
         const committed = transaction(tx => {
@@ -331,9 +314,10 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
 
       let outcome: { sizeBytes: number } | { failure: ResultFailure }
       try {
-        outcome = { sizeBytes: files.publish(source) }
-      } catch (error) {
-        outcome = { failure: error instanceof ResultFileError ? error.failure : { status: 'transfer_failed', reason: retryableFailure } }
+        const published = files.publish(source)
+        outcome = published.ok ? { sizeBytes: published.sizeBytes } : { failure: published.failure }
+      } catch {
+        outcome = { failure: { status: 'transfer_failed', reason: retryableFailure } }
       }
       const artifactId = newId()
       const finished = transaction(tx => {

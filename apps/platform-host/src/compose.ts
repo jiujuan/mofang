@@ -1,0 +1,143 @@
+// Composition root for the platform host: wires storage, domain services, dispatch and the worker link.
+// It reads no process globals (argv, env, parentPort); subprocess wiring lives in embedded.ts.
+import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  createApprovalOperations, createArtifactTickets, createExecutionControl, createInputOperations, createLocalIdentity,
+  createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue, createToolCatalogOperations,
+  type ArtifactTicketEntry, type LocalProof,
+} from '@mofang/platform-core'
+import { localProofPayload } from '@mofang/contracts/internal'
+import { createArtifactTicketStore, createInputObjects, createResultFiles, stageCandidate } from '@mofang/storage/files'
+import { openStorage } from '@mofang/storage/sqlite'
+import { createDesktopDispatch } from './desktop-dispatch.js'
+import { createWorkerLink, type WorkerLink, type WorkerLinkHooks } from './transports/worker/index.js'
+
+export interface HostComposeOptions {
+  dataRoot: string
+  migrationsDir: string
+  dispatchEnabled: boolean
+  clock?: () => number
+  newId?: () => string
+  hash?: (content: string) => string
+  verifyProof?: (challengeId: string, proof: LocalProof) => boolean
+  onSessionChanged?: (sessionId: string) => void
+  /** Override the worker link (e.g. deterministic tests); the override must consume the provided hooks. */
+  worker?: (hooks: WorkerLinkHooks) => WorkerLink
+}
+
+function defaultVerifyProof(challengeId: string, proof: LocalProof) {
+  try {
+    const key = createPublicKey({ key: Buffer.from(proof.publicKey, 'base64'), format: 'der', type: 'spki' })
+    return key.asymmetricKeyType === 'ed25519' &&
+      key.export({ format: 'der', type: 'spki' }).toString('base64') === proof.publicKey &&
+      verify(null, Buffer.from(localProofPayload(challengeId, proof)), key, Buffer.from(proof.signature, 'base64'))
+  } catch {
+    return false
+  }
+}
+
+export interface ComposedHost {
+  dataRoot: string
+  dispatchEnabled: boolean
+  storage: ReturnType<typeof openStorage>
+  services: {
+    transaction: ReturnType<typeof openStorage>['transaction']
+    clock: () => number
+    newId: () => string
+    hash: (content: string) => string
+  }
+  identity: ReturnType<typeof createLocalIdentity>
+  installation: ReturnType<ReturnType<typeof createLocalIdentity>['prepare']>
+  worker: WorkerLink
+  platform: ReturnType<typeof createPlatform>
+  catalog: ReturnType<typeof createPiCatalog>
+  execution: ReturnType<typeof createExecutionControl>
+  tasks: ReturnType<typeof createTaskOperations>
+  delivery: ReturnType<typeof createResultDelivery>
+  inputs: ReturnType<typeof createInputOperations>
+  tools: ReturnType<typeof createToolCatalogOperations>
+  approvals: ReturnType<typeof createApprovalOperations>
+  tickets: ReturnType<typeof createArtifactTickets>
+  dispatch: ReturnType<typeof createDesktopDispatch>
+}
+
+export function composeHost(options: HostComposeOptions): ComposedHost {
+  const { dataRoot, migrationsDir } = options
+  mkdirSync(dataRoot, { recursive: true, mode: 0o700 })
+  const clock = options.clock ?? Date.now
+  const newId = options.newId ?? randomUUID
+  const hash = options.hash ?? ((content: string) => createHash('sha256').update(content).digest('hex'))
+  const storage = openStorage(join(dataRoot, 'mofang.sqlite'), migrationsDir, {
+    ...(options.onSessionChanged ? { onSessionChanged: options.onSessionChanged } : {}),
+  })
+  const services = { transaction: storage.transaction, clock, newId, hash }
+  const identity = createLocalIdentity({
+    ...services, read: storage.identity, verify: options.verifyProof ?? defaultVerifyProof,
+  })
+  const runtime: { execution?: ReturnType<typeof createExecutionControl> } = {}
+  const worker = (options.worker ?? createWorkerLink)({
+    onEvidence: data => {
+      try {
+        runtime.execution?.receive(data)
+      } catch {
+        console.error('Platform execution evidence could not be committed')
+      }
+    },
+    onDisconnect: () => { runtime.execution?.disconnect() },
+  })
+  const platform = createPlatform({
+    isInitialized: storage.isInitialized, workerState: () => worker.status(),
+  }, services)
+  const catalog = createPiCatalog({ ...services, probe: () => worker.probe() })
+  const execution = createExecutionControl({
+    ...services,
+    queue: createTaskQueue({ ...services, catalog }),
+    connection: () => worker.connection(),
+    stage: (id, body, digest) => stageCandidate(dataRoot, id, body, digest),
+  })
+  runtime.execution = execution
+  const tasks = createTaskOperations({ ...services, catalog, execution })
+  const delivery = createResultDelivery({
+    ...services, files: createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')),
+  })
+  const inputs = createInputOperations({
+    ...services,
+    objects: createInputObjects(join(dataRoot, 'inputs')),
+    hashBytes: bytes => createHash('sha256').update(bytes).digest('hex'),
+  })
+  const tools = createToolCatalogOperations(services)
+  const approvals = createApprovalOperations({
+    ...services,
+    resolveApproval: (approvalId, decision, reason) => execution.resolveApproval(approvalId, decision, reason),
+  })
+  const tickets = createArtifactTickets(delivery, {
+    clock, newId, store: createArtifactTicketStore<ArtifactTicketEntry>(),
+  })
+  const dispatch = createDesktopDispatch({
+    platform, authorize: identity.authorize, newId,
+    catalog, tasks, artifacts: { delivery, tickets }, inputs, tools, approvals,
+  })
+  const installation = identity.prepare()
+
+  return {
+    dataRoot,
+    dispatchEnabled: options.dispatchEnabled,
+    storage,
+    services,
+    identity,
+    installation,
+    worker,
+    platform,
+    catalog,
+    execution,
+    tasks,
+    delivery,
+    inputs,
+    tools,
+    approvals,
+    tickets,
+    dispatch,
+  }
+}
