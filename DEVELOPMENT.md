@@ -30,7 +30,7 @@ pnpm start
 | `pnpm check` | 运行上述检查、构建、单元测试、契约测试和集成测试 |
 | `pnpm test:e2e:desktop` | 在临时配置验证本机身份、工作空间 IPC、窗口权限、Host 重连和应用重启，结束后清理临时数据 |
 | `pnpm api:export` | 生成 `apps/platform-host/openapi.v1.json`，当前包含 `GET /health` |
-| `pnpm db:generate` | 根据表定义生成待审阅的 Drizzle 迁移，不直接写入用户库 |
+| `pnpm db:generate --name <模块>_<变更>` | 根据表定义生成待审阅的 Drizzle 迁移，必须用 `--name` 指定含责任模块的文件名，不直接写入用户库 |
 | `pnpm package:desktop` | 生成当前平台的 Electron 应用目录 |
 | `pnpm make:desktop` | 将应用打包为 ZIP，输出到 `apps/desktop/out/make/zip/` |
 
@@ -94,7 +94,7 @@ Get-FileHash -LiteralPath '<另存文件路径>' -Algorithm SHA256
 
 ## 数据与资源
 
-正式启动继续使用 Electron 默认 `userData`。开发模式使用应用数据目录下的 `Mofang-dev`，冒烟测试使用临时配置。各自保存 `db/mofang.sqlite`、`artifacts/` 和系统加密的 `local-credential.bin`。手动调用 `openStorage()` 只会迁移和打开数据库。修改表定义后应审阅生成的 SQL 并保留 `STRICT`、外键和索引。已经交付的迁移通过新迁移修正。
+正式启动继续使用 Electron 默认 `userData`。开发模式使用应用数据目录下的 `Mofang-dev`，冒烟测试使用临时配置。各自保存 `db/mofang.sqlite`、`artifacts/` 和系统加密的 `local-credential.bin`。手动调用 `openStorage()` 只会迁移和打开数据库。修改表定义后先执行 `pnpm db:generate --name <模块>_<变更>`（例如 `pnpm db:generate --name workspace_directory`），审阅生成的 SQL 并保留 `STRICT`、外键和索引。生成时必须指定名字，文件名包含责任模块，不使用 Drizzle 的随机名。已经交付的迁移保持原内容，通过新迁移修正。
 
 本机身份依赖当前系统账号及原数据目录中的数据库与凭据。Windows 的系统保护限制了其他账号访问。同一 Windows 账号运行的程序仍处于该账号的信任边界内。凭据丢失、损坏或与数据库不匹配时，Desktop 会拒绝启动并保留数据库内容。
 

@@ -238,3 +238,35 @@ test('upgrades a 0013 database in place, preserving leases, executions and histo
   assert.deepEqual(read, { workspaceId: 'W-1', name: '默认空间', revision: 1, directory: undefined })
   storage.close()
 })
+
+test('renaming 0014 keeps databases that applied the old journal tag usable', async t => {
+  const { folder, filename, cleanup } = await tempDatabase(t)
+  const legacy = join(folder, 'migrations-old-tag')
+  await mkdir(join(legacy, 'meta'), { recursive: true })
+  const journal = JSON.parse(await readFile(join(migrations, 'meta', '_journal.json'), 'utf8'))
+  const oldEntries = journal.entries.map(entry => entry.tag === '0014_workspace_directory'
+    ? { ...entry, tag: '0014_faulty_mandroid' } : entry)
+  await writeFile(join(legacy, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries: oldEntries }))
+  for (const { tag } of oldEntries) {
+    const sourceTag = tag === '0014_faulty_mandroid' ? '0014_workspace_directory' : tag
+    await copyFile(join(migrations, sourceTag + '.sql'), join(legacy, tag + '.sql'))
+  }
+  // A database created before the rename recorded the same journal timestamp and SQL digest.
+  openStorage(filename, legacy).close()
+  const oldDb = connect(filename, cleanup)
+  assert.equal(oldDb.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+  oldDb.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U-1', 'owner', 'Owner', 'cred-1', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W-1', 'U-1', '默认空间', 1, 1, 1);
+  `)
+  oldDb.close()
+
+  openStorage(filename, migrations).close()
+  const upgraded = connect(filename, cleanup)
+  assert.equal(upgraded.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n, 15)
+  assert.equal(upgraded.prepare("SELECT count(*) AS n FROM workspaces WHERE id = 'W-1'").get().n, 1)
+  assert.equal(upgraded.prepare('SELECT count(*) AS n FROM workspace_directories').get().n, 0)
+  assert.equal(upgraded.pragma('integrity_check', { simple: true }), 'ok')
+})
