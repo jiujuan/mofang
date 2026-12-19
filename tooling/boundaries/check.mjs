@@ -11,7 +11,7 @@ import ts from 'typescript'
 // 各区域可以经由包入口导入的依赖，省略 '@mofang/' 前缀。
 const allowed = {
   desktop: ['contracts/public', 'client', 'react-app'],
-  'platform-host': ['contracts/public', 'contracts/internal', 'platform-core', 'storage/sqlite'],
+  'platform-host': ['contracts/public', 'contracts/internal', 'platform-core', 'storage/sqlite', 'storage/files'],
   worker: ['contracts/internal', 'runtime/runner'],
   contracts: [],
   client: ['contracts/public'],

@@ -13,11 +13,15 @@ import { answerLocalChallenge, LocalCredentialError } from './local-credential.j
 export interface HostControl {
   /** Terminates the current Host process and resolves once it has exited. */
   terminateHost(): Promise<void>
+  /** Terminates the current Worker process without stopping the Host and resolves once it has exited. */
+  terminateWorker(): Promise<void>
 }
 
 export interface ServiceOptions {
   /** Extra environment variables for the platform Host process. */
   hostEnv?: Record<string, string>
+  /** Overrides the Host process entry and extra arguments after the data directory. */
+  host?: { entry: string; args?: string[] }
   /** Overrides the Worker process entry and extra arguments after the runtime directory. */
   worker?: { entry: string; args?: string[] }
   /** Receives control of the active Host connection. */
@@ -41,14 +45,25 @@ const credentialProtection = process.platform === 'linux' ? {
   decrypt: (ciphertext: Buffer) => safeStorage.decryptStringAsync(ciphertext),
 }
 
-function startConnection(profile: string, options: ServiceOptions, onSessionChanged?: (sessionId: string) => void) {
-  const host = utilityProcess.fork(entry('platform-host'), [join(profile, 'db')], {
-    serviceName: 'Mofang Platform',
-    ...(options.hostEnv ? { env: { ...process.env, ...options.hostEnv } } : {}),
-  })
+function startConnection(
+  profile: string,
+  options: ServiceOptions,
+  onSessionChanged?: (sessionId: string) => void,
+  onLost?: () => void,
+) {
+  const host = utilityProcess.fork(
+    options.host?.entry ?? entry('platform-host'),
+    [join(profile, 'db'), ...(options.host?.args ?? [])],
+    {
+      serviceName: 'Mofang Platform',
+      ...(options.hostEnv ? { env: { ...process.env, ...options.hostEnv } } : {}),
+    },
+  )
   let worker: Electron.UtilityProcess | undefined
   let workerExited: Promise<boolean> | undefined
   let running = true
+  let stopping = false
+  let lost = false
   let rpc: ReturnType<typeof createHostRpc> | undefined
   let closing: Promise<void> | undefined
   const connection = new AbortController()
@@ -64,10 +79,19 @@ function startConnection(profile: string, options: ServiceOptions, onSessionChan
     connection.abort()
     rpc?.disconnect()
   }
-  host.once('error', disconnect)
+  function markLost() {
+    if (lost || stopping) return
+    lost = true
+    onLost?.()
+  }
+  host.once('error', () => {
+    disconnect()
+    markLost()
+  })
   host.once('exit', () => {
     running = false
     disconnect()
+    markLost()
   })
 
   async function authenticate() {
@@ -94,7 +118,12 @@ function startConnection(profile: string, options: ServiceOptions, onSessionChan
     mkdirSync(runtime, { recursive: true, mode: 0o700 })
     const workerEntry = options.worker?.entry ?? entry('worker')
     worker = utilityProcess.fork(workerEntry, [runtime, ...(options.worker?.args ?? [])], { serviceName: 'Mofang Worker' })
-    workerExited = new Promise(resolve => worker?.once('exit', code => resolve(code === 0)))
+    const child = worker
+    workerExited = new Promise(resolve => child.once('exit', code => {
+      resolve(code === 0)
+      // A Worker that exits while this Host is still current is a lost connection; shutdown is excluded by stopping.
+      if (running && !stopping && !connection.signal.aborted) markLost()
+    }))
     worker.on('error', () => console.error('Mofang Worker unavailable'))
     const { port1, port2 } = new MessageChannelMain()
     const init = attachPort.parse({ kind: 'attach', generation: randomUUID(), version: 1 })
@@ -118,6 +147,7 @@ function startConnection(profile: string, options: ServiceOptions, onSessionChan
   }
 
   async function stopConnection() {
+    stopping = true
     disconnect()
     let workerStopped: boolean
     try {
@@ -130,6 +160,14 @@ function startConnection(profile: string, options: ServiceOptions, onSessionChan
     if (!workerStopped) throw new Error('Worker did not confirm shutdown')
   }
 
+  function terminateWorker() {
+    const target = worker
+    if (!target) throw new Error('Worker is not running')
+    const stopped = workerExited
+    target.kill()
+    return stopped ? stopped.then(() => undefined) : Promise.resolve()
+  }
+
   const ready = authenticate().catch((error: unknown) => {
     if (!connection.signal.aborted) {
       console.error(error instanceof LocalCredentialError ? error.message : 'Local authentication could not complete')
@@ -139,10 +177,11 @@ function startConnection(profile: string, options: ServiceOptions, onSessionChan
   })
   return {
     ready, close: () => closing ??= stopConnection(), disconnected: () => connection.signal.aborted,
-    terminate: () => {
+    terminateHost: () => {
       host.kill()
       return exited
     },
+    terminateWorker,
   }
 }
 
@@ -157,10 +196,36 @@ export function startServices(profile: string, options: ServiceOptions = {}) {
       }
     }
   }
-  let current = startConnection(profile, options, notify)
-  let reconnecting: Promise<typeof current> | undefined
   let stopped = false
-  options.onHostControl?.({ terminateHost: () => current.terminate() })
+  function open() {
+    const connection = startConnection(profile, options, notify, () => {
+      if (!stopped && current === connection) void reconnect(connection).catch(() => {})
+    })
+    return connection
+  }
+  let current = open()
+  let reconnecting: Promise<typeof current> | undefined
+  // Single-flight replacement: a lost Host/Worker connection is torn down before a new pair starts.
+  function reconnect(lost: typeof current) {
+    reconnecting ??= (async () => {
+      if (current === lost) {
+        try {
+          await lost.close()
+        } catch {
+          // The lost connection is already unusable; its children are torn down by close/kill paths.
+        }
+        if (stopped) throw new Error('Platform stopped')
+        current = open()
+      }
+      await current.ready
+      return current
+    })().finally(() => { reconnecting = undefined })
+    return reconnecting
+  }
+  options.onHostControl?.({
+    terminateHost: () => current.terminateHost(),
+    terminateWorker: () => current.terminateWorker(),
+  })
   return {
     ready: current.ready,
     subscribeSessionChanges(listener: (sessionId: string) => void) {
@@ -175,14 +240,7 @@ export function startServices(profile: string, options: ServiceOptions = {}) {
       try {
         if (!stopped && !signal.aborted) {
           let connection = current
-          if (connection.disconnected()) {
-            reconnecting ??= connection.close().then(() => {
-              if (stopped) throw new Error('Platform stopped')
-              current = startConnection(profile, options, notify)
-              return current
-            }).finally(() => { reconnecting = undefined })
-            connection = await reconnecting
-          }
+          if (connection.disconnected()) connection = await reconnect(connection)
           return await (await connection.ready).invoke(operation, input, metadata, signal)
         }
       } catch {

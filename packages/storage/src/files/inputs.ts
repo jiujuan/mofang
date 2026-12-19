@@ -4,7 +4,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { attachmentLimits } from '@mofang/contracts/public'
-import type { InputObjectStore } from '@mofang/platform-core'
+import type { InputObjectStore } from '@mofang/platform-core/dependencies'
 
 const objectRefPattern = /^input-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const maxInputBytes = attachmentLimits.maxFileBytes

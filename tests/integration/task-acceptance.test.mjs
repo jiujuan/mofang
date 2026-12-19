@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
-import { createInputObjects } from '../../apps/platform-host/src/input-objects.ts'
+import { createInputObjects } from '../../packages/storage/dist/files/index.js'
 import {
   acquireSlots, createInputOperations, createLocalIdentity, createPiCatalog, createPlatform, createTaskOperations, createTaskQueue,
   defaultInputRefTtlMs, initializePiPreset, reclaimOrphanedSlots, releaseSlots,

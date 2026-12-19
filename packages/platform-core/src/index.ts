@@ -108,7 +108,14 @@ export {
   type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits, type SlotScopeKind,
 } from './execution/lease.js'
 export { createExecutionControl } from './execution/execution-control.js'
-export { createResultDelivery, ResultFileError, type ArtifactContent, type ResultDelivery } from './delivery/result-delivery.js'
+export { createResultDelivery, type ArtifactContent, type ResultDelivery } from './delivery/result-delivery.js'
+export {
+  createArtifactTickets, type ArtifactTicketDeps, type ArtifactTicketEntry, type ArtifactTickets,
+} from './delivery/artifact-tickets.js'
+export type {
+  ResultFileSource, ResultFileStore, ResultPublishOutcome,
+} from './delivery/result-file-store.js'
+export type { ArtifactTicketRecord, ArtifactTicketStore } from './delivery/artifact-ticket-store.js'
 export {
   markDeliveryDelivered, planDeliveryCompletion,
   type DeliveryCompletionInput, type DeliveryCompletionPlan,

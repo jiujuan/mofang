@@ -16,9 +16,8 @@ import { desktopConsumeArtifactTicket, desktopIssueArtifactTicket } from '@mofan
 import {
   operationCapabilities, PlatformError,
   type ApprovalOperations, type Capability, type InputOperations, type LocalSession, type PiCatalog,
-  type ResultDelivery, type TaskOperations, type ToolCatalogOperations, type WorkspacePlatform,
+  type ResultDelivery, type TaskOperations, type ToolCatalogOperations, type WorkspacePlatform, type ArtifactTickets,
 } from '@mofang/platform-core'
-import type { createArtifactTickets } from './artifact-tickets.js'
 
 export interface HttpRouteMapping {
   readonly operation: Operation
@@ -57,7 +56,7 @@ export interface HandlerServices {
   tasks?: Partial<TaskOperations>
   artifacts?: {
     delivery?: Partial<ResultDelivery>
-    tickets?: Partial<ReturnType<typeof createArtifactTickets>>
+    tickets?: Partial<ArtifactTickets>
   }
   inputs?: Partial<InputOperations>
   tools?: Partial<Pick<ToolCatalogOperations, 'listTools'>>

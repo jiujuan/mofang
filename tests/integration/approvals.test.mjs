@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import { createDesktopDispatch } from '../../apps/platform-host/dist/desktop-dispatch.mjs'
 import { createHttpApp } from '../../apps/platform-host/dist/transports/http/index.mjs'
-import { stageCandidate } from '../../apps/platform-host/src/stage-candidate.ts'
+import { stageCandidate } from '../../packages/storage/dist/files/index.js'
 import {
   apiErrorSchema, approvalDecideHeadersSchema, approvalDecideHttp, approvalGetHttp,
   approvalsListHttp, auditListHttp,

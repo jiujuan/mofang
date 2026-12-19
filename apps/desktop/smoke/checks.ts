@@ -42,6 +42,25 @@ async function checkHostReconnect(window: BrowserWindow) {
   if (!restored) throw new Error('Desktop smoke Host reconnect failed')
 }
 
+async function checkWorkerReconnect(window: BrowserWindow) {
+  const restored = await window.webContents.executeJavaScript(`(async () => {
+    const deadline = Date.now() + 20000
+    while (Date.now() < deadline) {
+      const status = await window.desktop.getStatus()
+      if (status.ok && status.data.initialized && status.data.worker === 'ready') {
+        const lookup = await window.desktop.lookupRequest({ operation: 'workspaces.create', idempotency_key: 'smoke-workspace' })
+        const list = await window.desktop.listWorkspaces({})
+        if (lookup.ok && list.ok && list.data.items.length === 2 &&
+            lookup.data.resource?.workspace_id === list.data.items[1].workspace_id &&
+            list.data.items[1].revision === 2) return true
+      }
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    return false
+  })()`)
+  if (!restored) throw new Error('Desktop smoke Worker reconnect failed')
+}
+
 async function checkTaskBridge(window: BrowserWindow, acceptNew: boolean): Promise<string> {
   const result: unknown = await window.webContents.executeJavaScript(`(async () => {
     const api = window.desktop
@@ -208,4 +227,4 @@ async function checkWorkspaceBridge(window: BrowserWindow, page: string) {
   }
 }
 
-export { checkCatalogBridge, checkHostReconnect, checkTaskBridge, checkWorkspaceBridge }
+export { checkCatalogBridge, checkHostReconnect, checkTaskBridge, checkWorkerReconnect, checkWorkspaceBridge }

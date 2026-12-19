@@ -1,10 +1,17 @@
+import console from 'node:console'
 import process from 'node:process'
 import { build } from 'esbuild'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { basename, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
-const host = basename(process.cwd()) === 'platform-host'
+const targetIndex = process.argv.indexOf('--target')
+const target = targetIndex === -1 ? undefined : process.argv[targetIndex + 1]
+if (target !== 'host' && target !== 'worker') {
+  console.error('Usage: node tooling/build/embedded.mjs --target <host|worker>')
+  process.exit(1)
+}
+const host = target === 'host'
 const storage = resolve('../../packages/storage')
 await build({
   entryPoints: ['src/embedded.ts'],
@@ -34,7 +41,7 @@ if (host) {
   }
   await cp(resolve(storage, 'src/sqlite/migrations'), 'dist/migrations', { recursive: true })
   await build({
-    entryPoints: ['src/export-api.ts', 'src/transports/http/index.ts', 'src/desktop-dispatch.ts'],
+    entryPoints: ['src/export-api.ts', 'src/transports/http/index.ts', 'src/desktop-dispatch.ts', 'src/compose.ts'],
     outdir: 'dist', outbase: 'src', platform: 'node', format: 'esm', target: 'node24',
     outExtension: { '.js': '.mjs' }, bundle: true, packages: 'external',
   })
