@@ -8,7 +8,11 @@ import type { ToolCatalogRepo } from './governance/tool-catalog.js'
 import type { ApprovalRepo, AuditRepo } from './governance/approval-repo.js'
 import type { ModelRestrictionsRepo } from './catalog/model-access.js'
 import type { TasksRepo } from './tasks/task-repo.js'
+import type { TurnsRepo } from './tasks/turn-repo.js'
+import type { ExecutionsRepo } from './execution/execution-repo.js'
+import type { EventRepo } from './events/event-repo.js'
 import type { DeliveriesRepo } from './delivery/deliveries-repo.js'
+import type { ReviewsRepo } from './operations/review-repo.js'
 import type { ContextRepo } from './context/context-repo.js'
 import type { LeasesRepo } from './execution/lease-repo.js'
 
@@ -22,10 +26,6 @@ export type { ToolCatalogRecord, ToolCatalogRepo, ToolStatus } from './governanc
 export type {
   ApprovalRecord, ApprovalRepo, NewApproval, AuditRecord, AuditRepo,
 } from './governance/approval-repo.js'
-export { runtimeOutcomeForExecution, taskResultForExecution } from './tasks/task.js'
-export {
-  canTransitionExecution, executionTransitionEvent, holdsSlots, unsettledExecutionStates,
-} from './execution/state-machine.js'
 export type {
   LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits, SlotScopeKind,
 } from './execution/lease-repo.js'
@@ -36,6 +36,35 @@ export type {
 export type {
   ContextArtifactRecord, ContextInputRefRecord,
 } from './context/context-builder.js'
+export type {
+  AcceptedTask, TaskListItem, TaskRecord, TasksRepo,
+} from './tasks/task-repo.js'
+export type {
+  AcceptedRetryGraph, AcceptedTurn, AcceptedTurnGraph, AcceptedTurnInput, AssistantMessageInput,
+  AssistantMessageRecord, MessageKind, MessageRecord, RetryAcceptancePlan, SessionMessageQuery,
+  SessionMessageRow, TimelineTurnRow, TurnAcceptancePlan, TurnInputRecord, TurnRecord, TurnsRepo,
+} from './tasks/turn-repo.js'
+export type {
+  DiagnosticEvidenceRecord, ExecutionCommandRecord, ExecutionReceipt, ExecutionsRepo,
+  RetryDeliverySource, RetrySnapshotSource,
+} from './execution/execution-repo.js'
+export type {
+  ExecutionTransitionPlan, TaskTransition,
+} from './execution/transition.js'
+export type {
+  ContentEvent, ContentEventType, DiagnosticEventMatch, EventRepo, NewEventRecord, StoredEventRecord,
+} from './events/event-repo.js'
+export type {
+  DeliveryAttemptRecord, DeliveryCompletionSource, DeliveryItemRecord, DeliveryStatus, DeliveryTurnRecord,
+  DeliveriesRepo, NewAttempt, RegisteredArtifact, RegisteredResult, ResultFailure, ResultSource,
+  RetryTargetRecord, TaskDeliveryItemRow,
+} from './delivery/deliveries-repo.js'
+export type {
+  DeliveryCompletionInput, DeliveryCompletionPlan,
+} from './delivery/delivery-transition.js'
+export type {
+  ExecutionEvidenceMatch, ExecutionEvidenceType, ReviewRecord, ReviewsRepo,
+} from './operations/review-repo.js'
 
 export interface PlatformDependencies {
   isInitialized(): boolean
@@ -52,7 +81,11 @@ export interface LocalTransaction {
   readonly audit: AuditRepo
   readonly modelRestrictions: ModelRestrictionsRepo
   readonly tasks: TasksRepo
+  readonly executions: ExecutionsRepo
+  readonly turns: TurnsRepo
+  readonly events: EventRepo
   readonly deliveries: DeliveriesRepo
+  readonly reviews: ReviewsRepo
   readonly context: ContextRepo
   readonly leases: LeasesRepo
 }

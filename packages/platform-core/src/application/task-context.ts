@@ -84,7 +84,7 @@ export function createTaskContext(deps: TaskAcceptanceDeps, acceptance: TaskAcce
             executionId: execution.execution.id, turnId: execution.turn.id, attemptNo: execution.execution.attemptNo,
           })
         } else {
-          const turns = tx.tasks.turns(input.task_id)
+          const turns = tx.turns.list(input.task_id)
           const matched = input.turn_id === undefined ? turns : turns.filter(turn => turn.id === input.turn_id)
           if (input.turn_id !== undefined && matched.length === 0) throw new PlatformError('RESOURCE_NOT_FOUND')
           for (const turn of matched) {

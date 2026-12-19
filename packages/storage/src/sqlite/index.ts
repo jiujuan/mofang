@@ -9,7 +9,12 @@ import { createAgentsRepo } from './agents-repo.js'
 import { createToolsRepo } from './tools-repo.js'
 import { createApprovalsRepo, createAuditRepo } from './approvals-repo.js'
 import { createModelRestrictionsRepo } from './model-restrictions-repo.js'
-import { createContextRepo, createTasksRepo } from './tasks-repo.js'
+import { createTasksRepo } from './tasks-repo.js'
+import { createExecutionsRepo } from './executions-repo.js'
+import { createTurnsRepo } from './turns-repo.js'
+import { createEventsRepo } from './events-repo.js'
+import { createReviewsRepo } from './reviews-repo.js'
+import { createContextRepo } from './context-repo.js'
 import { createDeliveriesRepo } from './deliveries-repo.js'
 import { createLeasesRepo } from './leases-repo.js'
 import { platformState } from './schema/identity.js'
@@ -55,6 +60,7 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
           if (!active) throw new Error('Transaction context expired')
           return db
         }
+        const markSessionEvent = (sessionId: string) => changedSessions.add(sessionId)
         try {
           const value = work({
             identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
@@ -62,8 +68,12 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
             agents: createAgentsRepo(activeDatabase), tools: createToolsRepo(activeDatabase),
             approvals: createApprovalsRepo(activeDatabase), audit: createAuditRepo(activeDatabase),
             modelRestrictions: createModelRestrictionsRepo(activeDatabase),
-            tasks: createTasksRepo(activeDatabase, sessionId => changedSessions.add(sessionId)),
-            deliveries: createDeliveriesRepo(activeDatabase),
+            tasks: createTasksRepo(activeDatabase, markSessionEvent),
+            executions: createExecutionsRepo(activeDatabase, markSessionEvent),
+            turns: createTurnsRepo(activeDatabase, markSessionEvent),
+            events: createEventsRepo(activeDatabase, markSessionEvent),
+            deliveries: createDeliveriesRepo(activeDatabase, markSessionEvent),
+            reviews: createReviewsRepo(activeDatabase),
             context: createContextRepo(activeDatabase),
             leases: createLeasesRepo(activeDatabase),
           })

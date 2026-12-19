@@ -41,14 +41,14 @@ export function createRuntimeDiagnostics(deps: TaskAcceptanceDeps, acceptance: T
 
   function project(tx: LocalTransaction, row: TaskRecord, event?: StoredEventRecord): RuntimeDiagnosticEntry {
     const executionId = row.execution.id
-    const frames = tx.tasks.allEventRecords(row.session.id)
+    const frames = tx.events.allEventRecords(row.session.id)
       .filter(record => record.executionId === executionId && diagnosticEventTypes.has(record.eventType))
       .map(record => mapStoredEvent(record, row.task.id))
       .filter((frame): frame is NonNullable<typeof frame> => frame !== undefined)
     const failureFrame = (event
       ? frames.find(frame => frame.event.event_id === event.id)
       : undefined) ?? frames.find(frame => frame.event.event_type === 'runtime.failed')
-    const evidence = tx.tasks.diagnosticEvidence(executionId)
+    const evidence = tx.executions.diagnosticEvidence(executionId)
 
     let runtime: 'pi' | 'codex' | undefined
     try {
@@ -116,7 +116,7 @@ export function createRuntimeDiagnostics(deps: TaskAcceptanceDeps, acceptance: T
       return forDiagnostics(session, (tx, actorId) => {
         const candidates: { row: TaskRecord; event?: StoredEventRecord }[] = []
         if (input.diagnostic_id !== undefined) {
-          for (const match of tx.tasks.diagnosticEvents(actorId, input.diagnostic_id)) {
+          for (const match of tx.events.diagnosticEvents(actorId, input.diagnostic_id)) {
             ownedTask(tx, actorId, match.taskId)
             const row = tx.tasks.execution(match.executionId)
             if (!row) throw new PlatformError('INTERNAL_ERROR')

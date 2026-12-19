@@ -1,5 +1,5 @@
 {
-  "$comment": "已有违例的豁免清单，只减不增：清单里没有的新违例必须修掉，清单里多余的项必须删掉。每项写作“文件 -> 解析后的目标”，类型导入另加 (type)。AR-T08、AR-T14 分别清零。",
+  "$comment": "已有违例的豁免清单，只减不增：清单里没有的新违例必须修掉，清单里多余的项必须删掉。每项写作“文件 -> 解析后的目标”，类型导入另加 (type)。AR-T08 已清零，AR-T14 待清零。",
   "react-app/feature-entry": [
     "packages/react-app/src/features/deliveries/delivery-panel.tsx -> packages/react-app/src/features/task-detail/status-label.js",
     "packages/react-app/src/features/deliveries/delivery-panel.tsx -> packages/react-app/src/features/task-detail/task-progress.js",
@@ -16,7 +16,5 @@
     "packages/react-app/src/features/task-detail/use-continue-submission.ts -> packages/react-app/src/features/task-create/task-intent.js (type)",
     "packages/react-app/src/features/workbench/task-canvas.tsx -> packages/react-app/src/features/workspaces/use-workspaces.js (type)"
   ],
-  "storage/dependencies-type-only": [
-    "packages/storage/src/sqlite/tasks-repo.ts -> @mofang/platform-core/dependencies"
-  ]
+  "storage/dependencies-type-only": []
 }

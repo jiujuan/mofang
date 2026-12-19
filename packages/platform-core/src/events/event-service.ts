@@ -1,13 +1,54 @@
 import type { TaskView, SessionFrame, SessionMessagesResult, TaskTimelineResult, TurnTimeline } from '@mofang/contracts/public'
 import { sessionEventSchema } from '@mofang/contracts/public'
 import type { TaskRecord } from '../tasks/task-repo.js'
+import type { SessionMessageRow, TimelineTurnRow, TurnsRepo } from '../tasks/turn-repo.js'
 import { PlatformError } from '../kernel/errors.js'
 import { normalizeReplayFloor, planReplay } from './event-cursor.js'
-import type { EventRepo, SessionMessageRecord, StoredEventRecord } from './event-repo.js'
+import type { EventRepo, StoredEventRecord } from './event-repo.js'
 
 type EventFrame = Extract<SessionFrame, { kind: 'event' }>
 type GapFrame = Extract<SessionFrame, { kind: 'gap' }>
 type ReplayFrame = EventFrame | GapFrame
+
+// View records assembled in platform-core from raw storage rows.
+export interface SessionMessageRecord {
+  messageId: string
+  sessionId: string
+  taskId: string
+  turnId: string
+  turnNo: number
+  role: 'user' | 'assistant'
+  kind: 'answer' | 'outcome_notice'
+  sequence: number
+  content: string
+  createdAt: number
+}
+
+export interface TimelineTurnRecord {
+  id: string
+  turnNo: number
+  status: string
+  createdAt: number
+  executionId: string | null
+  attemptNo: number | null
+  executionState: string | null
+}
+
+function sessionMessageRecord(row: SessionMessageRow): SessionMessageRecord {
+  return {
+    messageId: row.id, sessionId: row.sessionId, taskId: row.taskId, turnId: row.turnId,
+    turnNo: row.turnNo, role: row.role as 'user' | 'assistant',
+    kind: row.kind as 'answer' | 'outcome_notice', sequence: row.sequence,
+    content: row.content, createdAt: row.createdAt,
+  }
+}
+
+function timelineTurnRecord(row: TimelineTurnRow): TimelineTurnRecord {
+  return {
+    id: row.id, turnNo: row.turnNo, status: row.status, createdAt: row.createdAt,
+    executionId: row.executionId, attemptNo: row.attemptNo, executionState: row.executionState,
+  }
+}
 
 export function mapStoredEvent(record: StoredEventRecord, taskId: string): EventFrame | undefined {
   let payload: unknown
@@ -33,6 +74,28 @@ export function mapStoredEvent(record: StoredEventRecord, taskId: string): Event
   })
   if (!parsed.success) return undefined
   return { kind: 'event', task_revision: record.taskRevision, event: parsed.data }
+}
+
+// Read-side projection of stored events into session frames; the repository returns raw rows only.
+export function sessionEventFrames(row: TaskRecord, records: readonly StoredEventRecord[]): EventFrame[] {
+  return records.flatMap(record => {
+    const frame = mapStoredEvent(record, row.task.id)
+    return frame ? [frame] : []
+  })
+}
+
+// Concatenated streamed answer deltas for one execution, used when a failed turn must leave a resumable summary.
+export function executionAnswerContent(repo: Pick<EventRepo, 'answerPayloads'>, executionId: string): string {
+  let content = ''
+  for (const payloadJson of repo.answerPayloads(executionId)) {
+    try {
+      const payload = JSON.parse(payloadJson)
+      if (typeof payload?.delta === 'string') content += payload.delta
+    } catch {
+      // Malformed progress payloads never contribute to the resumable summary.
+    }
+  }
+  return content
 }
 
 function gapFrame(from: number, to: number, reason: string, snapshot: TaskView): GapFrame {
@@ -113,7 +176,7 @@ export function replaySessionEvents(repo: EventRepo, input: {
   }
 }
 
-export function listSessionMessages(repo: EventRepo, input: {
+export function listSessionMessages(repo: TurnsRepo, input: {
   row: TaskRecord
   turn_id?: string
   cursor?: string
@@ -135,23 +198,23 @@ export function listSessionMessages(repo: EventRepo, input: {
     ...(input.turn_id !== undefined ? { turnId: input.turn_id } : {}),
     limit: limit + 1,
   })
-  const page = records.slice(0, limit)
+  const page = records.slice(0, limit).map(sessionMessageRecord)
   return {
     items: page.map(messageDto),
     next_cursor: records.length > limit ? page.at(-1)!.messageId : null,
   }
 }
 
-export function taskTimeline(repo: EventRepo, input: {
+export function taskTimeline(repo: { events: EventRepo; turns: TurnsRepo }, input: {
   row: TaskRecord
   turn_id?: string
 }): TaskTimelineResult {
   const { row } = input
-  const turns = repo.timelineTurns(row.task.id)
+  const turns = repo.turns.timelineTurns(row.task.id).map(timelineTurnRecord)
   const selected = input.turn_id === undefined ? turns : turns.filter(turn => turn.id === input.turn_id)
   if (input.turn_id !== undefined && selected.length === 0) throw new PlatformError('RESOURCE_NOT_FOUND')
-  const messages = repo.sessionMessages(row.session.id, {})
-  const events = repo.allEventRecords(row.session.id)
+  const messages = repo.turns.sessionMessages(row.session.id, {}).map(sessionMessageRecord)
+  const events = repo.events.allEventRecords(row.session.id)
   const framesByTurn = new Map<string, EventFrame[]>()
   for (const record of events) {
     const frame = mapStoredEvent(record, row.task.id)

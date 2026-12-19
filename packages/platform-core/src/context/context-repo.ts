@@ -1,7 +1,7 @@
 import type { TaskContextSpecV2 } from '@mofang/contracts/internal'
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import type { MessageRecord } from '../tasks/task-repo.js'
+import type { MessageRecord } from '../tasks/turn-repo.js'
 import { PlatformError } from '../kernel/errors.js'
 import {
   buildTurnContext, deepFreeze, type BuiltTurnContext, type ContextArtifactRecord, type ContextInputRefRecord,
@@ -64,6 +64,8 @@ export interface TurnContextRequest {
 
 export interface ContextRepo {
   snapshot(executionId: string): ContextSnapshotRecord | undefined
+  // Raw fixed policy snapshot content for an execution; old snapshots may omit tool_policy.
+  policyContent(executionId: string): string | undefined
   execution(executionId: string): ContextExecutionRecord | undefined
   messages(sessionId: string, ids: string[]): MessageRecord[]
   turnMessages(turnId: string): MessageRecord[]
@@ -78,7 +80,7 @@ export interface ContextRepo {
 export function assembleTurnContext(
   tx: LocalTransaction, input: TurnContextRequest, hash: (content: string) => string,
 ): BuiltTurnContext {
-  const history = tx.tasks.messages(input.sessionId, 0, CONTEXT_LIMITS.historyMessages + 1)
+  const history = tx.turns.messages(input.sessionId, 0, CONTEXT_LIMITS.historyMessages + 1)
     .filter(message => message.sequence < input.message.sequence)
     .map(message => ({
       id: message.id, turnId: message.turnId, role: message.role, kind: message.kind,

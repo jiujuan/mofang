@@ -32,7 +32,7 @@ function view(record: {
 
 function policyFor(tx: LocalTransaction, executionId: string) {
   try {
-    const content = tx.tasks.policyContent(executionId)
+    const content = tx.context.policyContent(executionId)
     if (!content) return undefined
     const parsed = JSON.parse(content) as { tool_policy?: unknown }
     return toolPolicySnapshotSchema.safeParse(parsed.tool_policy)

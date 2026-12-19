@@ -5,6 +5,8 @@ import {
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, continuationBlocker } from '../tasks/task-policy.js'
+import { taskDeliveries } from '../tasks/task-view.js'
+import { acceptTurn } from '../tasks/turn-transition.js'
 import { acceptStagedCommand } from './accept-command.js'
 import { PlatformError } from '../kernel/errors.js'
 import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
@@ -104,7 +106,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
           task_id: row.task.id, session_id: row.session.id, turn_id: turnId, turn_no: turnNo,
           execution_id: executionId, attempt_no: 1, agent_version_id: resolved.agent_version_id, revision,
           execution_state: 'Queued', task_result: 'pending', connection_state: 'not_started',
-          approval_summary: [], delivery_items: tx.tasks.deliveries(row.task.id),
+          approval_summary: [], delivery_items: taskDeliveries(tx, row.task.id),
           allowed_actions: ['cancel'], action_blockers: actionBlockersForState('Queued'),
           diagnostic_id: row.task.diagnosticId,
           event_cursor: { sequence, event_id: eventId },
@@ -113,7 +115,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
           id: requestId, actorId, role, operation: continueTaskOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash, resourceId: row.task.id, acceptedAt: now, receiptJson: JSON.stringify(receipt),
         })
-        tx.tasks.acceptTurn({
+        acceptTurn(tx, {
           requestId, taskId: row.task.id, ownerId: actorId, sessionId: row.session.id,
           expected: { revision: row.task.revision, lastSequence: row.session.lastSequence },
           turn: { id: turnId, turnNo, createdAt: now },

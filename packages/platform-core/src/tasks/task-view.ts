@@ -1,7 +1,12 @@
 // Task read projection: receipts, list items and detail views derived from the latest turn.
 import { piTaskSpecSchema } from '@mofang/contracts/internal'
-import { queueWaitSchema, type TaskReceipt, type TaskView, type TurnSummary } from '@mofang/contracts/public'
-import type { TaskListItem, TaskRecord, TurnRecord } from './task-repo.js'
+import {
+  deliverySummarySchema, queueWaitSchema,
+  type QueueWait, type TaskReceipt, type TaskView, type TurnSummary,
+} from '@mofang/contracts/public'
+import type { LocalTransaction } from '../dependencies.js'
+import type { TaskListItem, TaskRecord } from './task-repo.js'
+import type { TurnRecord } from './turn-repo.js'
 import { taskOf } from './task.js'
 
 export { canCancelBeforeSend } from './task-policy.js'
@@ -10,10 +15,28 @@ export function taskReceipt(row: TaskRecord, delivery_items: TaskReceipt['delive
   return taskOf(row).receipt(delivery_items)
 }
 
+// Assembles the public delivery summary from raw manifest rows returned by storage.
+export function taskDeliveries(tx: LocalTransaction, taskId: string): TaskReceipt['delivery_items'] {
+  return tx.deliveries.latestItems(taskId).map(row => deliverySummarySchema.parse({
+    key: row.itemKey, required: row.required, status: row.status,
+  }))
+}
+
+// Active cooldown wait for a queued task, derived from the latest environment snapshot.
+export function activeQueueWait(row: TaskRecord, now: number): QueueWait | undefined {
+  if (row.execution.state !== 'Queued') return undefined
+  try {
+    const wait = queueWaitSchema.safeParse(JSON.parse(row.environmentJson).queue_wait)
+    return wait.success && Date.parse(wait.data.cooldown_until) > now ? wait.data : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function taskListItem(row: TaskRecord, now: number, turns: TurnSummary[] = []): TaskListItem {
   const task = taskOf(row)
   const { binding, selection } = piTaskSpecSchema.parse(JSON.parse(row.specJson))
-  const wait = row.execution.state === 'Queued' && queueWaitSchema.safeParse(JSON.parse(row.environmentJson).queue_wait)
+  const wait = activeQueueWait(row, now)
   return {
     task_id: task.id, workspace_id: task.workspaceId, session_id: task.sessionId, execution_id: task.executionId,
     agent_version_id: task.agentVersionId, revision: task.revision, goal: task.goal,
@@ -21,7 +44,7 @@ export function taskListItem(row: TaskRecord, now: number, turns: TurnSummary[] 
     updated_at: new Date(task.updatedAt).toISOString(),
     selected_model: { model_binding_id: binding.model_binding_id, requested_route: selection, actual_route: null },
     turn_summaries: turns,
-    ...(wait && wait.success && Date.parse(wait.data.cooldown_until) > now ? { queue_wait: wait.data } : {}),
+    ...(wait ? { queue_wait: wait } : {}),
   }
 }
 

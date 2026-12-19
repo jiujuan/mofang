@@ -11,6 +11,7 @@ import { createDesktopClient } from '../../apps/desktop/src/renderer/desktop-cli
 import { stageCandidate } from '../../apps/platform-host/src/stage-candidate.ts'
 import {
   createExecutionControl, createLocalIdentity, createPiCatalog, createTaskOperations, createTaskQueue, initializePiPreset,
+  transitionExecution,
 } from '../../packages/platform-core/dist/index.js'
 import { openStorage } from '../../packages/storage/dist/sqlite/index.js'
 
@@ -326,9 +327,9 @@ test('restart recovers an unsent claim and only inspects a possibly sent command
   const env = await setup(t)
   let host = env.open()
   const task = await host.submit()
-  host.storage.transaction(({ tasks }) => {
-    const row = tasks.findOwned(host.session.actorId, task.task_id)
-    tasks.change(row, { state: 'Preparing', now: Date.UTC(2026, 11, 15), eventId: randomUUID() })
+  host.storage.transaction(tx => {
+    const row = tx.tasks.findOwned(host.session.actorId, task.task_id)
+    transitionExecution(tx, row, { state: 'Preparing', now: Date.UTC(2026, 11, 15), eventId: randomUUID() })
   })
   host.storage.close()
   host = env.open()
@@ -470,7 +471,7 @@ test('session change hints fire once per committed transaction and never for rol
   assert.equal(host.get(task).execution_state, 'Starting')
   assert.throws(() => host.storage.transaction(tx => {
     const row = tx.tasks.findOwned(host.session.actorId, task.task_id)
-    tx.tasks.change(row, { state: 'Running', now: Date.UTC(2026, 11, 15), eventId: randomUUID() })
+    transitionExecution(tx, row, { state: 'Running', now: Date.UTC(2026, 11, 15), eventId: randomUUID() })
     throw new Error('rollback')
   }), /rollback/)
   assert.equal(hints.length, afterStart)

@@ -9,8 +9,10 @@ import type { ServiceDependencies } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from '../kernel/errors.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
+import { activeQueueWait } from '../tasks/task-view.js'
 import type { BindingProbe, PinnedBindingProbe, StartBinding } from './binding-port.js'
 import { acquireSlots, defaultLeaseTtlMs, type SlotLimits } from './lease.js'
+import { transitionExecution } from './transition.js'
 
 type StartCommand = Extract<WorkerCommand, { command: 'start' }>
 
@@ -60,9 +62,13 @@ export function createScheduler({
           if (!authorizeLocalSession(tx.identity.account(), session)) return
           let cursor = after
           for (;;) {
-            const row = tx.tasks.nextQueued(cursor, clock())
-            if (!row) return
             const now = clock()
+            let row = tx.tasks.nextQueued(cursor)
+            while (row && activeQueueWait(row, now)) {
+              cursor = row
+              row = tx.tasks.nextQueued(cursor)
+            }
+            if (!row) return
             const lease = acquireSlots(tx, {
               id: newId(), executionId: row.execution.id, workerId: receiver.generation,
               workspaceId: row.task.workspaceId, engine: engineOf(row), now, expiresAt: now + leaseTtlMs,
@@ -73,7 +79,7 @@ export function createScheduler({
               cursor = row
               continue
             }
-            tx.tasks.change(row, { state: 'Preparing', now, eventId: newId() })
+            transitionExecution(tx, row, { state: 'Preparing', now, eventId: newId() })
             return row
           }
         })
@@ -90,13 +96,13 @@ export function createScheduler({
           const now = clock()
           const eventId = newId()
           if (!receiver.isCurrent()) {
-            tx.tasks.change(row, { state: 'Queued', now, eventId })
+            transitionExecution(tx, row, { state: 'Queued', now, eventId })
             return
           }
           const deferForCooldown = (target: TaskRecord, wait: QueueWait | undefined) => {
             if (!wait) return false
             const contentJson = JSON.stringify({ queue_wait: wait })
-            tx.tasks.change(target, { state: 'Queued', now, eventId,
+            transitionExecution(tx, target, { state: 'Queued', now, eventId,
               snapshot: { id: newId(), digest: hash(contentJson), contentJson } })
             return true
           }
@@ -119,7 +125,7 @@ export function createScheduler({
             // The start plan carries only the fixed policy snapshot captured at acceptance/continuation;
             // missing tool_policy on old snapshots fails closed to "no tools" in the Worker.
             let toolPolicy: ToolPolicySnapshot | undefined
-            const policyJson = tx.tasks.policyContent(row.execution.id)
+            const policyJson = tx.context.policyContent(row.execution.id)
             if (policyJson) {
               try {
                 const snapshot = JSON.parse(policyJson) as { tool_policy?: unknown }
@@ -146,10 +152,10 @@ export function createScheduler({
             start = parsed
           } catch (error) {
             const errorCode = error instanceof PlatformError ? error.code : 'INTERNAL_ERROR'
-            tx.tasks.change(row, { state: 'Failed', errorCode, now, eventId })
+            transitionExecution(tx, row, { state: 'Failed', errorCode, now, eventId })
             return
           }
-          tx.tasks.change(row, { state: 'Starting', generation: receiver.generation, timeoutMs, now, eventId })
+          transitionExecution(tx, row, { state: 'Starting', generation: receiver.generation, timeoutMs, now, eventId })
           return start
         })
         if (command) {

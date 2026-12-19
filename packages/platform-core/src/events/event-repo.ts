@@ -1,3 +1,6 @@
+// Event repository contract: append-only session events, source deduplication and event reads.
+import type { TaskRecord } from '../tasks/task-repo.js'
+
 export interface StoredEventRecord {
   id: string
   sessionId: string
@@ -15,40 +18,51 @@ export interface StoredEventRecord {
   receivedAt: number
 }
 
-export interface SessionMessageRecord {
-  messageId: string
-  sessionId: string
-  taskId: string
-  turnId: string
-  turnNo: number
-  role: 'user' | 'assistant'
-  kind: 'answer' | 'outcome_notice'
-  sequence: number
-  content: string
-  createdAt: number
-}
-
-export interface TimelineTurnRecord {
+export interface NewEventRecord {
   id: string
-  turnNo: number
-  status: string
-  createdAt: number
-  executionId: string | null
-  attemptNo: number | null
-  executionState: string | null
+  sessionId: string
+  executionId: string
+  turnId: string
+  attemptNo: number
+  sequence: number
+  taskRevision: number
+  eventVersion: number
+  eventType: string
+  source: string
+  sourceKey: string
+  payloadJson: string
+  occurredAt: number
+  receivedAt: number
 }
 
-export interface SessionMessageQuery {
-  afterSequence?: number
-  turnId?: string
-  limit?: number
+export type ContentEventType = 'assistant.thinking' | 'assistant.answer' |
+  'tool.requested' | 'tool.decided' | 'tool.started' | 'tool.finished' | 'tool.failed'
+
+export interface ContentEvent {
+  id: string
+  type: ContentEventType
+  payloadJson: string
+  sourceKey: string
+  occurredAt: number
+  now: number
+  // Host-decided tool events are platform-sourced; adapter/worker progress defaults to 'adapter'.
+  source?: 'adapter' | 'platform'
+}
+
+export interface DiagnosticEventMatch {
+  event: StoredEventRecord
+  taskId: string
+  executionId: string
+  turnId: string
+  attemptNo: number
 }
 
 export interface EventRepo {
   eventSequence(sessionId: string, eventId: string): number | undefined
   eventRecords(sessionId: string, afterSequence: number, limit: number): StoredEventRecord[]
   allEventRecords(sessionId: string): StoredEventRecord[]
-  messageSequence(sessionId: string, messageId: string): number | undefined
-  sessionMessages(sessionId: string, query: SessionMessageQuery): SessionMessageRecord[]
-  timelineTurns(taskId: string): TimelineTurnRecord[]
+  appendContent(row: TaskRecord, event: ContentEvent): boolean
+  diagnosticEvents(ownerId: string, diagnosticId: string): DiagnosticEventMatch[]
+  // Raw payload JSON for assistant.answer deltas of one execution, ordered by session sequence.
+  answerPayloads(executionId: string): string[]
 }
