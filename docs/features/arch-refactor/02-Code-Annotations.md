@@ -111,7 +111,7 @@ requestTool, reportToolEvent, setupMs = 15_000, executionMs = 300_000, stopMs = 
 
 ### A07 错误码到 HTTP 状态的映射有 6 份且互不一致
 
-- **位置**：[transports/http/task-retry.ts](../../../apps/platform-host/src/transports/http/task-retry.ts) 21 至 42 行；`task-context.ts`、`runtime-diagnostics.ts`、`tools.ts`、`approvals.ts`、`identity.ts` 各有一份。
+- **位置**：`platform-host/transports/http/task-retry.ts` 21 至 42 行；`task-context.ts`、`runtime-diagnostics.ts`、`tools.ts`、`approvals.ts`、`identity.ts` 各有一份（这些路由文件已由 AR-T09 删除，错误码映射收敛到契约的 `operationHttpStatus`，此为历史批注）。
 
 ```ts
 const httpStatusByCode: Partial<Record<OperationErrorCode, number>> = {

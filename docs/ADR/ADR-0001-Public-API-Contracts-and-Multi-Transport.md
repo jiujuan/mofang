@@ -1,8 +1,12 @@
 # ADR-0001 公共 API 契约与多端传输架构
 
-> 2026-12-14 · Mofang · Desktop MVP · W00 已采用，真实业务与 Web 分阶段接入
->
+- 状态　已采用（Accepted）：现行架构决策，约束公共契约、桥接白名单与传输入口；偏离记录见 [ADR-0005](./ADR-0005-Landed-Design-Deviations.md)
+- 日期　2026-12-14
+- 范围　Desktop MVP W00 采用，真实业务与 Web 分阶段接入
+
 > [技术架构](../architecture/03-Technical-Architecture.md) · [程序目录](../architecture/04-Project-Structure.md) · [API 语义与操作清单](../architecture/06-API-Architecture.md) · [Schema 设计](../architecture/08-Schema-and-Contracts-Architecture.md) · [验收方案](../product/05-Test-and-Acceptance.md)
+
+> **记录时效**　本文记录 W00 的决策与当时状态，「当前」多指 2026-12-14 的 W00 范围。2026-12-20 现状：目标操作以 [06 §3](../architecture/06-API-Architecture.md) 表格实列的 61 项为准；桌面分发与 HTTP 路由同由静态处理器表生成；`tasks.retry` 已落地；本地 Web 的回环 HTTP 是 R2 另立设计、实现按 v0.2.1.1 P5 推进。详见 [ADR-0005](./ADR-0005-Landed-Design-Deviations.md)。
 
 **决策**　沿用 TypeScript、Zod、Electron 受限 IPC 和 Fastify。公共业务操作用一个静态对象关联操作名、输入、成功结果、错误和幂等要求。Desktop 与 Web 分别适配传输，调用相同的应用操作。暂不引入 oRPC，也不自建通用 RPC 框架。
 
@@ -10,7 +14,7 @@
 
 ## 1. 为什么现在做这项决策
 
-[API 设计 §3](../architecture/06-API-Architecture.md)列出 57 个目标操作。当前只有桌面启动查询已经贯通。先用一个真实查询和一个提交样本验证边界，避免在大量业务接口接入后反复修改签名和路由。
+[API 设计 §3](../architecture/06-API-Architecture.md)列出 61 个目标操作（早期正文的「57」已作废）。W00 时只有桌面启动查询贯通；到 2026-12-20 已有 44 个操作契约、38 个桌面分发操作。先用一个真实查询和一个提交样本验证边界，避免在大量业务接口接入后反复修改签名和路由。
 
 | 问题 | 仓库中的证据 | 处理方式 |
 |---|---|---|
@@ -18,12 +22,12 @@
 | 客户端和桌面桥接重复声明 | `PlatformClient` 和 `DesktopBridge` 原先分别声明 `getStatus()` | `PlatformClient` 定义方法，桥接按名称选取，Preload 显式实现允许的方法 |
 | 两个入口容易出现不同行为 | 现有测试能比较输入、回执和错误结构。真实授权、事务和业务 IPC 尚未接入 | 两端适配器复用同一应用入口。接入业务时用同一组案例检查业务结果与数据库副作用 |
 
-### W00 的实际范围
+### 历史快照：W00 的实际范围（2026-12-14）
 
 - **已运行**　[Renderer](../../apps/desktop/src/renderer/main.tsx) 将 `window.desktop` 注入 React。[Preload](../../apps/desktop/src/preload/index.ts) 通过固定 IPC 查询，Main 校验来源并用[父子进程消息](../../apps/desktop/src/main/processes.ts)访问 [Platform Host](../../apps/platform-host/src/embedded.ts)。Host 与 Worker 的专用端口用于内部握手。`getStatus()` 保留独立启动协议。
 - **样本验证**　[任务契约](../../packages/contracts/src/public/tasks.ts)和[隔离集成测试](../../tests/integration/contracts.test.mjs)覆盖任务提交的 IPC 信封和 HTTP 映射。测试使用固定回执与错误，未调用真实任务受理事务。
-- **默认启用**　[HTTP 工厂](../../apps/platform-host/src/transports/http/index.ts)仅注册 `GET /health`。本机启动不开 HTTP 监听。`/health` 是 HTTP 探活，不能替代桌面数据库与 Worker 状态查询。
-- **后续交付**　[核心入口](../../packages/platform-core/src/index.ts)当前只提供 `getStatus()`。`submitTask()`、Web 入口、真实任务表、共享业务处理器和业务事件流按第 6 节逐步接入。
+- **默认启用**　W00 时 [HTTP 工厂](../../apps/platform-host/src/transports/http/index.ts)仅注册 `GET /health`，本机启动不开 HTTP 监听；`/health` 是 HTTP 探活，不能替代桌面数据库与 Worker 状态查询。现在桌面分发与 HTTP 路由同由处理器表生成。本地 Web 的回环 HTTP 是 R2 另立设计，实现按 v0.2.1.1 P5 推进（见 [ADR-0005](./ADR-0005-Landed-Design-Deviations.md)），与团队服务入口「默认不开监听」并不矛盾。
+- **后续交付**　W00 时[核心入口](../../packages/platform-core/src/index.ts)只提供 `getStatus()`；到 2026-12-20 业务操作、处理器表、任务受理与事件流已按第 6 节接入。
 
 ## 2. 共享数据和操作，显式注册传输入口
 
@@ -168,9 +172,9 @@ HTTP 的状态码与 IPC 的 `ok` 只表达调用结果。审批决定与实际�
 
 当多个已交付领域反复维护请求分发、类型代理或流生命周期，并且一致性测试仍暴露相同问题时，再用真实的提交、取消和订阅操作评估框架。届时对照迁移前后的适配代码量、故障恢复、桥接权限、已发布 v1 兼容性及桌面打包结果。保留应用核心和 Worker 独立边界。
 
-## 6. 实施顺序与验证
+## 6. 实施顺序与验证（历史快照）
 
-优先级对应本次架构改动，工作包沿用[研发实施计划](../product/04-Implementation-Plan.md)和 [Schema 设计 §18](../architecture/08-Schema-and-Contracts-Architecture.md)。
+优先级对应本次架构改动，工作包沿用[研发实施计划](../product/04-Implementation-Plan.md)和 [Schema 设计 §18](../architecture/08-Schema-and-Contracts-Architecture.md)。下表是 W00 当时的分期计划；P0 已完成，P1–P2 的阶段划分已被后续重构取代，不作为当前排期依据。当前验收命令见本节末段与[验收方案](../product/05-Test-and-Acceptance.md)。
 
 | 阶段 | 交付范围 | 可核验证据 |
 |---|---|---|

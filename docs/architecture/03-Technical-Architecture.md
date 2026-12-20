@@ -4,6 +4,8 @@
 >
 > [平台架构与业务契约](./02-Platform-Architecture.md) · [程序目录架构](./04-Project-Structure.md) · [产品需求](../product/01-Product-Requirements.md) · [业务流程](../product/06-Business-Flows-and-Concepts.md) · [模块和页面](../product/07-Product-Modules-and-Features.md)
 
+> **目标态与现状**　本文描述 Desktop 首发与后续 Web 的目标态。「当前/首期」字样若与实现不符，按 2026-12-20 现状理解：业务操作、契约与桌面流程已成批落地，不再只有启动查询；已落地的偏离见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md) 与[架构审核 §7](../features/arch-refactor/01-Architecture-Audit.md)。
+
 **首期交付一个可安装的桌面应用。** 成员在同一个窗口选择已发布的 Agent，导入两份 CSV，提交任务，查看进度，最后将核验过的 `summary.csv` 保存到自己选择的位置。关闭窗口后后台仍能运行。再次打开时，任务详情来自平台持久化记录。
 
 本文确定代码如何运行、进程之间交换什么以及如何扩展到 Web。[产品侧技术架构](../product/02-Technical-Architecture.md)定义总体约束，架构文档 02 统一维护业务对象、状态机、API、A01–A06 风险处理和 J01–J08 联合场景。本文中的 § 均指本篇，引用其他文档时注明文档名。
@@ -92,7 +94,7 @@ Main 在启动时为 Platform 与 Worker 建立独立消息通道，只传给这
 
 ### 3.1 客户端边界
 
-`packages/client` 定义业务访问接口，`packages/react-app` 按产品模块组织组件与页面。Desktop 和 Web 的入口负责注入客户端、文件能力、路由环境及可选宿主功能。组件只接触业务 DTO 与用户动作。当前 [PlatformClient](../../packages/client/src/index.ts) 仅有 `getStatus()`。下列代码展示接入业务时要增加的方法及文件能力，类型来自 `@mofang/contracts/public`。操作语义见 [06 §3–6](./06-API-Architecture.md)。
+`packages/client` 定义业务访问接口，`packages/react-app` 按产品模块组织组件与页面。Desktop 和 Web 的入口负责注入客户端、文件能力、路由环境及可选宿主功能。组件只接触业务 DTO 与用户动作。[PlatformClient](../../packages/client/src/index.ts) 现已覆盖任务提交/续聊/重跑、事件、审批、交付、身份与诊断等 30 余个方法（下列代码为其中的代表性节选），文件能力经 `HostFiles` 注入。类型来自 `@mofang/contracts/public`，操作语义见 [06 §3–6](./06-API-Architecture.md)。
 
 ```ts
 export interface PlatformClient {
@@ -136,7 +138,7 @@ export interface HostFiles {
 
 Zod 定义跨进程和跨端数据。`packages/contracts` 的 `/public` 入口面向客户端、React 和平台，`/internal` 面向可信进程。内部协议可组合公共 DTO，反方向依赖禁止。TypeScript 类型从同一 Schema 推导，HTTP 描述从已注册路由导出。包组织见 [04 §4](./04-Project-Structure.md)，完整设计见 [08](./08-Schema-and-Contracts-Architecture.md)。
 
-按 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，普通公共操作用静态契约关联输入、回执、错误和幂等要求。Desktop 与 HTTP 分别建立可信上下文，共用应用操作。当前 `tasks.submit` 仅验证契约和隔离路由。`DesktopBridge` 从 `PlatformClient` 显式选取 `getStatus`，运行时仍由 Preload 逐项暴露。
+按 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，普通公共操作用静态契约关联输入、回执、错误和幂等要求。Desktop 与 HTTP 分别建立可信上下文，共用应用操作。最初只有 `tasks.submit` 验证契约和隔离路由；现在桌面分发与 HTTP 路由同由 platform-host 的静态处理器表生成，`DesktopBridge` 经编译期覆盖断言与 `PlatformClient` 保持一致，运行时仍由 Preload 逐项暴露白名单。传输统一见 [AR-T09](../features/arch-refactor/03-Refactor-Plan.md)。
 
 ### 3.4 分层与职责
 
@@ -150,7 +152,7 @@ Zod 定义跨进程和跨端数据。`packages/contracts` 的 `/public` 入口�
 
 ### 3.5 各边界如何校验
 
-当前 `getStatus()` 经固定 IPC 访问。Main 检查来源，Host 校验请求与发送消息，Main 按请求 ID 匹配，Preload 校验公共状态后交给 React。后续业务写入在前端校验用于反馈，在 Host 重新校验并从可信会话取得主体。返回前先裁剪字段再校验。传输解析失败不得直接暴露原始异常。
+启动查询 `getStatus()` 经固定 IPC 访问；业务操作经同一套受限桥接按操作名分发。Main 检查来源，Host 校验请求与发送消息，Main 按请求 ID 匹配，Preload 校验公共状态后交给 React。业务写入在前端校验用于反馈，在 Host 重新校验并从可信会话取得主体。返回前先裁剪字段再校验。传输解析失败不得直接暴露原始异常。
 
 ### 3.6 映射与授权
 

@@ -4,6 +4,8 @@
 >
 > [平台架构](./02-Platform-Architecture.md) · [技术架构](./03-Technical-Architecture.md) · [工作区目录](./04-Project-Structure.md) · [产品需求](../product/01-Product-Requirements.md) · [业务流程与概念](../product/06-Business-Flows-and-Concepts.md) · [产品模块与页面](../product/07-Product-Modules-and-Features.md)
 
+> **目标态与现状**　§2 的「推荐目录树」是模块归属指南，不是文件清单；实际文件名以代码为准。`kernel/` 已落地（[errors.ts](../../packages/platform-core/src/kernel/errors.ts)），领域层不再导入 `application/`；`application/` 下的 `claim-execution.ts`、`ingest-runtime-fact.ts`、`consume-approval.ts`、`finalize-delivery.ts` 等规划名已按职责重排（领取/租约见 `execution/lease.ts`，证据接入见 `execution/evidence-ingestion.ts`，审批见 `application/approvals.ts`，交付见 `delivery/result-delivery.ts`），见 [AR-T07、AR-T08、AR-T12](../features/arch-refactor/03-Refactor-Plan.md)。
+
 `platform-core` 采用轻量级领域驱动设计（DDD）。十个业务领域直接放在 `src/` 下，领域维护各自的规则与数据访问接口，`application/` 协调完整业务流程，`kernel/` 提供共享基础类型。仓储文件统一使用 **`-repo.ts`** 后缀，例如 `catalog/catalog-repo.ts`。
 
 本文细化 [03 §4.1](./03-Technical-Architecture.md) 和 [04 §5.1](./04-Project-Structure.md) 的原方案。规划核心包时，内部路径与导出入口按本文执行，工作区划分、进程边界和业务状态仍沿用 02–04。[现有入口](../../packages/platform-core/src/index.ts)已装配启动状态查询。以下业务目录与示例按工作包逐步接入。

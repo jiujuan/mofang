@@ -4,6 +4,8 @@
 >
 > [PRD](../product/01-Product-Requirements.md) · [产品模块与 16 个页面](../product/07-Product-Modules-and-Features.md) · [业务流程](../product/06-Business-Flows-and-Concepts.md) · [平台架构 §11](./02-Platform-Architecture.md) · [技术架构](./03-Technical-Architecture.md) · [核心包目录](./05-Platform-Core-Structure.md) · [数据库表与字段](../data/01-Database-Schema.md)
 
+> **目标态与现状**　§3 的操作目录是 61 项设计目标（表格实列 61，早期正文的「57」已作废），当前契约定义 44 个操作、桌面分发注册 38 个。桌面分发与 HTTP 路由同由 platform-host 的静态处理器表生成；`tasks.retry` 已落地，不再属于「首期不提供」范围。已落地的偏离见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md)，核对清单见[架构审核 §7](../features/arch-refactor/01-Architecture-Audit.md)。
+
 桌面成员提交任务时，`tasks.submit` 只等待任务受理事务提交。随后凭 `task_id` 查询结果，凭 `session_id` 订阅事件，凭 `execution_id` 核对一次运行和交付。**引擎结束、文件校验通过、成员另存成功分别记录。** §3 可按页面查接口，§4–7 说明执行与异常语义，§8 提供内部协议，§9 把业务操作映射到表和验收用例。
 
 ## 1. 调用边界与工程归属
@@ -37,7 +39,7 @@ flowchart TB
 
 ### 1.1 已实现范围和联调基线
 
-当前 `PlatformClient.getStatus()` 通过固定启动 IPC 返回 `PlatformStatus`。`GET /health` 是 HTTP 工厂的探活路由，默认本机进程不开监听。§3 的 57 个业务操作是目标目录，§2 的信封用于后续业务操作。启动协议中的 `id`、`version` 和直接返回的状态保留独立语义。
+启动查询 `getStatus()` 通过固定 IPC 返回 `PlatformStatus`，其余业务操作经桌面分发与 HTTP 处理器表按操作名注册。`GET /health` 是 HTTP 工厂的探活路由，团队服务入口默认本机不开监听；本地 Web 的回环 HTTP 是 R2 另立的设计，实现按 v0.2.1.1 P5 推进（见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md)）。§3 的 61 个业务操作是目标目录，§2 的信封用于业务操作。启动协议中的 `id`、`version` 和直接返回的状态保留独立语义。
 
 W00 以 [公共 Zod 入口](../../packages/contracts/src/public/index.ts)和[可执行样本](../../tests/fixtures/contracts/v1.json)验证受理、状态快照、事件、审批、交付清单和错误。按 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，[任务操作契约](../../packages/contracts/src/public/tasks.ts)以 `submitTaskOperation` 关联操作名、输入、成功回执、公开错误和幂等要求。IPC 信封引用该契约，隔离 HTTP 测试路由通过 `submitTaskHttp` 取得完整路径、方法、请求头和成功状态。测试路由不进入默认工厂或交付清单。各操作的实现与验收进度见 [08 §18](./08-Schema-and-Contracts-Architecture.md)。
 
@@ -427,4 +429,4 @@ P06 先读取授权历史。首次打开可回放至快照的高水位，再从�
 | 清单、传输和下载 | `delivery_items`、`delivery_attempts`、`artifacts`、`download_tickets` | T02、T09、J05 必交缺件不成功，重传不重跑 |
 | 核查与审计 | `reviews`、`diagnostics`、`audit_log` | C06、C10、T13 结论可追溯，诊断不泄密 |
 
-实施时按操作名维护公共输入、成功、失败、重复和越权样本。W00 固定传输契约，W05 负责真实引擎回执，W06 验证回放，W07–W10 验证停止、授权、交付和恢复。发布前按[测试方案](../product/05-Test-and-Acceptance.md)、[架构评审](./01-Architecture-Review.md)和[桌面专项场景](./03-Technical-Architecture.md)分别验证本机与实际启用的服务路径。首期不提供同任务重跑、强制成功、自动恢复审批执行、Mission 编排或通用原生协议透传接口。
+实施时按操作名维护公共输入、成功、失败、重复和越权样本。W00 固定传输契约，W05 负责真实引擎回执，W06 验证回放，W07–W10 验证停止、授权、交付和恢复。发布前按[测试方案](../product/05-Test-and-Acceptance.md)、[架构评审](./01-Architecture-Review.md)和[桌面专项场景](./03-Technical-Architecture.md)分别验证本机与实际启用的服务路径。同任务重跑 `tasks.retry` 已落地（见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md)）；仍不提供强制成功、自动恢复审批执行、Mission 编排或通用原生协议透传接口。

@@ -4,6 +4,8 @@
 >
 > [技术架构](./03-Technical-Architecture.md) · [程序目录](./04-Project-Structure.md) · [平台业务核心](./05-Platform-Core-Structure.md) · [API 契约](./06-API-Architecture.md) · [数据库表与字段](../data/01-Database-Schema.md) · [产品模块](../product/07-Product-Modules-and-Features.md) · [界面设计](../../DESIGN.md)
 
+> **目标态与现状**　选型阶段列为「待验证」的 WAL、NORMAL 同步、忙等待与检查点已按 2026-12-20 实测结论回写（见 §5.2 与[技术架构 §5.1](./03-Technical-Architecture.md)）。早期「57 个业务操作」以 §3 表格实列的 61 项为准。已落地的偏离见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md)，核对清单见[架构审核 §7](../features/arch-refactor/01-Architecture-Audit.md)。
+
 **一个 pnpm workspace 管理应用与共享包，Turborepo 编排任务。** Desktop 首发使用 Electron、React、受限 IPC 和 SQLite。团队服务由 Fastify 5 提供 REST、WebSocket 和 SSE，桌面远程模式与后续 Web 复用同一组业务操作。Zod 是跨边界数据契约的唯一来源。
 
 [基础工程](../../DEVELOPMENT.md)已包含工作区、锁文件、桌面启动链路、SQLite 迁移和 HTTP 工厂。§7.1 的独立试验记录与仓库内可执行测试分开。契约覆盖范围和下一阶段见 [08 §18](./08-Schema-and-Contracts-Architecture.md)。
@@ -27,7 +29,7 @@
 | 样式与组件 | Tailwind CSS 4、`@tailwindcss/vite`、shadcn/ui 的 Base UI 版本、`@base-ui/react` | `react-app/src/ui/`、`styles/` | 首期。样式变量统一，组件源码在仓库中维护，底层交互由 Base UI 提供 |
 | 服务端状态与图标 | TanStack Query 5、`lucide-react` | `react-app/src/state/`、`features/`、`ui/` | 首期。按身份隔离异步查询，统一使用 Lucide 线性图标 |
 
-沿用 [03 §1](./03-Technical-Architecture.md) 的部署边界。若试点需要跨设备操作或不同人员同时在线，团队服务随该轮试点启用。Web 入口可随后交付。本文为 [06](./06-API-Architecture.md) 补充 WebSocket 通知通道，保留既有 57 个业务操作及其 HTTP 映射。核心包的路径和导出采用 [05 §4](./05-Platform-Core-Structure.md)。
+沿用 [03 §1](./03-Technical-Architecture.md) 的部署边界。若试点需要跨设备操作或不同人员同时在线，团队服务随该轮试点启用。Web 入口可随后交付。本文为 [06](./06-API-Architecture.md) 补充 WebSocket 通知通道，保留 [06 §3](./06-API-Architecture.md) 的 61 个目标业务操作及其 HTTP 映射（早期正文的「57」已作废）。核心包的路径和导出采用 [05 §4](./05-Platform-Core-Structure.md)。
 
 ```mermaid
 flowchart TB
@@ -100,7 +102,7 @@ flowchart TB
 
 业务写入使用 `z.strictObject` 拒绝未声明字段。HTTP 头允许标准附加字段进入解析器，只提取批准的键传给应用。对外返回值由服务端先做字段裁剪，再校验已声明的响应结构。旧客户端读取可扩展响应时允许忽略新增字段。时间在线路上使用 UTC 字符串，域内转换与数据库毫秒值转换放在映射层。避免在公开 Schema 内嵌入无法导出为 JSON Schema 的单向转换。
 
-**仓库中的验证路径。** [契约包](../../packages/contracts/package.json)保留 `/public` 和 `/internal` 两个入口。`pnpm test` 构建并验证 v1 固定样本、进程握手和隔离 HTTP 注册。`pnpm api:export` 只导出默认工厂已启用的路径，目前只有 `GET /health`。下节的工作空间更名是独立样例。前端草稿映射和写入、读取的兼容策略见 [08](./08-Schema-and-Contracts-Architecture.md)。
+**仓库中的验证路径。** [契约包](../../packages/contracts/package.json)保留 `/public` 和 `/internal` 两个入口。`pnpm test` 构建并验证 v1 固定样本、进程握手和隔离 HTTP 注册。`pnpm api:export` 只导出默认工厂已启用的路径：最初只有 `GET /health`，现在桌面分发与 HTTP 路由同由静态处理器表生成，导出的是启用的业务路径（见 [AR-T09](../features/arch-refactor/03-Refactor-Plan.md)）。下节的工作空间更名是独立样例。前端草稿映射和写入、读取的兼容策略见 [08](./08-Schema-and-Contracts-Architecture.md)。
 
 ### 3.2 最小路由与 OpenAPI 生成
 
@@ -210,24 +212,23 @@ packages/storage/
 ├── drizzle.config.ts                  Drizzle Kit 方言、表定义入口与迁移输出
 └── src/
     ├── sqlite/
-    │   ├── connection.ts              驱动初始化与连接配置检查
+    │   ├── index.ts                   驱动初始化、连接配置检查、组合工厂与短事务
+    │   ├── task-sql.ts                仓储共用的 SQL 与条件写入
     │   ├── schema/                    按业务归属组织 sqliteTable、索引与约束
     │   ├── migrations/                全局有序 SQL、快照及校验清单
-    │   ├── repositories/              task-repo.ts、catalog-repo.ts 等实现
-    │   ├── unit-of-work.ts            短事务、条件写入、回滚
-    │   └── index.ts                   暴露给 Platform Host 的组合工厂
-    ├── files/                         输入、临时封存、正式对象管理
-    └── backup/                        一致性备份、校验与恢复
+    │   └── *-repo.ts                  按表归属拆分的仓储：tasks、executions、turns、
+    │                                  events、deliveries、reviews、context、leases 等
+    └── files/                         输入、暂存候选、正式对象与票据（inputs、staging、artifacts、tickets）
 ```
 
 [数据库文档 §2–8](../data/01-Database-Schema.md)给出 38 张表的设计基线。`drizzle-orm` 和驱动属于存储包运行依赖，`drizzle-kit` 属于开发工具。Drizzle 的 `$inferSelect`、`$inferInsert` 只在存储实现使用。以 `tasks` 为例，Repo 把数据库毫秒值和内部标识映射成应用需要的数据，应用根据当前权限组装 `TaskView`，传输层按公共 Zod 契约验证。核心包无需导入数据库客户端。
 
 ### 5.2 事务与迁移
 
-1. **连接归属。** 只有 Platform Host 装配业务库写连接。首期使用 `drizzle-orm/better-sqlite3`，每个连接启用并核实外键、WAL、NORMAL 同步与忙等待，实测与取舍见[技术架构 §5.1](./03-Technical-Architecture.md)。同步驱动下保持查询和写事务短小，在满载时测量是否影响续租、取消和事件推送。
+1. **连接归属。** 只有 Platform Host 装配业务库写连接。首期使用 `drizzle-orm/better-sqlite3`，打开连接后核实外键、`journal_mode=WAL`、`synchronous=NORMAL` 与 `busy_timeout=5000`，并用一次空 `BEGIN IMMEDIATE` 预热 WAL 伴生文件；并发创建伴生文件遇 `SQLITE_READONLY` 时换新连接重试。同步驱动下查询和写事务保持短小，流式进度按 100 ms 窗口（上限 64 条）合并写入。2026-12-20 本机微基准与取舍见[技术架构 §5.1](./03-Technical-Architecture.md)：600 条进度逐条写，回滚日志加 FULL 为 4441 ms，WAL 加 NORMAL 为 73 ms，合并为 60 事务后为 9.6 ms；集成测试以会话变更回调计数验证同一窗口只提交一次。未再单独测量满载下对续租、取消和事件推送的影响。
 2. **事务边界。** 应用服务可异步等待 I/O。采用同步 SQLite 驱动时，事务回调及事务内 Repo 操作同步完成。禁止在同步事务回调中返回 Promise。受理时一次写入业务键、任务、会话、执行、快照、清单、首事件和启动命令。任一步失败整体回滚。文件流、人工等待和引擎请求留在事务外。
 3. **数据库负责最终约束。** 调度领取以条件写入、局部唯一索引和同一写事务保护三类名额。审批消费校验 `operation_id` 和修订号。文件重传保留原来源、摘要和历史失败。ORM 查询难以清晰表达时，可在 Repo 内使用参数化 SQL，并通过同一组行为测试。
-4. **迁移以审阅过的 SQL 交付。** 开发时更新 Drizzle 表定义，使用 `drizzle-kit generate` 生成迁移并检查差异。对 `STRICT`、复合外键、局部索引、不可变触发器及数据回填逐项核对，必要时用自定义迁移。SQLite 重建表后要重新核实约束、索引和触发器，禁止用 `push` 直接修改发布库。
+4. **迁移以审阅过的 SQL 交付。** 开发时更新 Drizzle 表定义，用 `pnpm db:generate --name <模块>_<变更>` 生成迁移并检查差异，文件名必须含责任模块，禁止采用 drizzle 随机名（`0012`、`0013` 为已发布历史迁移，按约定保留）。对 `STRICT`、复合外键、局部索引、不可变触发器及数据回填逐项核对，必要时用自定义迁移。SQLite 重建表后要重新核实约束、索引和触发器，禁止用 `push` 直接修改发布库。构建脚本复制迁移与资源前先清空目标目录，避免改名或删除的迁移残留为孤儿文件（见 [AR-T06](../features/arch-refactor/03-Refactor-Plan.md)）。
 5. **首装与升级共用迁移链。** 发布前分别从空库和上一受支持版本升级，检查迁移摘要、`foreign_key_check`、`integrity_check` 及样例查询。启动前备份数据库与对象清单，迁移失败保持调度关闭。已发布迁移只追加修正。Electron 原生模块按目标 ABI、操作系统和 CPU 架构准备并在真实安装包中验证。
 
 团队服务可根据并发和部署要求引入 PostgreSQL 与对象存储。届时单独维护 PostgreSQL 方言、迁移和事务实现，复用业务层接口与行为测试。特别验证锁竞争、审批只消费一次、重传来源一致性及备份恢复。精确的驱动和 ORM 版本在安装包验证后锁定。

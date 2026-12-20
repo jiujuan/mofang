@@ -4,6 +4,8 @@
 >
 > [技术架构与进程设计](./03-Technical-Architecture.md) · [平台领域与业务契约](./02-Platform-Architecture.md) · [产品模块与页面](../product/07-Product-Modules-and-Features.md) · [研发工作包](../product/04-Implementation-Plan.md)
 
+> **目标态与现状**　目录树中的 `[后续]`、`[团队服务]`、`[按需]` 条目与「下列为目标结构」段落是目标态；其余按 2026-12-20 实际文件改写。桌面端到端测试不在 `tests/e2e/desktop/`，实际位于 `apps/desktop/smoke/` 与 `apps/desktop/smoke.mjs`（见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md)）。核对清单见[架构审核 §7](../features/arch-refactor/01-Architecture-Audit.md)。
+
 **当前工程使用一个 pnpm 工作区、三个应用入口和六个共享包。** Desktop 打包时携带宿主、Platform 和 Worker。本文同时描述后续业务目录，实际启动和构建入口见[开发指南](../../DEVELOPMENT.md)。契约目录的当前范围与扩展顺序见 [08 §4、§18](./08-Schema-and-Contracts-Architecture.md)。
 
 ## 1. 根目录与交付单元
@@ -100,26 +102,34 @@ flowchart TD
 apps/desktop/
 ├── src/
 │   ├── main/
-│   │   ├── index.ts                 初始化、实例锁与启动顺序
-│   │   ├── lifecycle/               窗口、托盘、退出、休眠恢复
-│   │   ├── processes/               启动与监督 Platform、Worker
-│   │   ├── ipc/                     按动作注册、校验来源与会话
-│   │   ├── files/                   文件选择、分块输入、临时下载与另存
-│   │   ├── credentials/             系统凭证服务适配
-│   │   └── updates/                 安装包校验、升级与回退协调
+│   │   ├── index.ts                 正式入口：本地档案、服务生命周期与错误对话框；窗口创建见 window.ts
+│   │   ├── window.ts                窗口创建与 IPC 注册，正式入口与冒烟入口共用
+│   │   ├── processes.ts             启动与监督 Platform、Worker，含断连重建
+│   │   ├── host-rpc.ts              父子进程消息、请求关联与超时
+│   │   ├── artifact-access.ts       成果文件取流与授权映射
+│   │   ├── input-upload.ts          输入文件读取与上传
+│   │   ├── local-credential.ts      系统凭证服务适配
+│   │   └── trusted-frame.ts         受信来源与导航校验
 │   ├── preload/
-│   │   ├── index.ts                 向受信页面暴露有限方法
-│   │   └── subscriptions.ts         订阅标识、回调包装和销毁
+│   │   └── index.ts                 向受信页面暴露有限方法
 │   ├── renderer/
 │   │   ├── index.html
 │   │   ├── main.tsx                 创建客户端并挂载共享 App
 │   │   ├── desktop-client.ts        将桥接方法适配为 PlatformClient
-│   │   └── desktop-files.ts         实现 HostFiles
+│   │   └── public/                  图标等静态资源
 │   └── bridge/
-│       ├── public-api.ts            仅声明 DesktopBridge 的安全方法
-│       └── channels.ts              主进程和 Preload 使用的通道常量
+│       └── public-api.ts            仅声明 DesktopBridge 的安全方法
+├── smoke/                           桌面端到端（冒烟）检查，独立构建、不进正式产物
+│   ├── index.ts                     冒烟入口
+│   ├── checks.ts                    越权窗口调用清单等检查
+│   ├── task-smoke.ts                任务工作台主流程
+│   ├── workbench-smoke.ts           布局与重启恢复
+│   └── task-smoke-gateway.ts        替身网关
+├── smoke.mjs                        冒烟构建与启动脚本，打包版核对
 ├── resources/                       图标、可信静态资源及打包模板
-├── forge.config.ts
+├── forge.config.mjs
+├── build.mjs
+├── dev.mjs
 ├── tsconfig.main.json
 ├── tsconfig.preload.json
 └── tsconfig.renderer.json
@@ -127,7 +137,7 @@ apps/desktop/
 
 Main、Preload、Renderer 分别构建。Renderer 的类型环境只允许 DOM 和 `DesktopBridge` 声明，不授予 Node 全局变量。Preload 使用沙箱支持的接口并打包必要依赖。`bridge/public-api.ts` 只通过 `desktopOperations` 列出已开放的操作并复用 `PlatformClient` 签名，输入输出限于公共 DTO。能力清单见 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，禁止通过 `invoke(channel, args)` 向页面开放任意通道。
 
-主进程启动 Platform 并等待迁移结果，再启动 Worker，移交内部通道。业务请求经 `main/ipc/` 转发，上传和另存经 `main/files/` 处理。远端模式由 Main 连接受控服务，关闭本机调度入口。关窗、主动退出、异常恢复的语义见[技术架构 §2](./03-Technical-Architecture.md)。窗口安全设置（`contextIsolation`、渲染器沙箱、`webSecurity`、关闭 `nodeIntegration`、内容安全策略与导航/弹窗/权限限制）见[技术架构 §6.1](./03-Technical-Architecture.md#61-最小权限)。
+主进程启动 Platform 并等待迁移结果，再启动 Worker，移交内部通道。业务请求经 `main/index.ts` 注册的受限 IPC 转发，输入读取经 `main/input-upload.ts`、成果取流经 `main/artifact-access.ts` 处理。远端模式由 Main 连接受控服务，关闭本机调度入口。关窗、主动退出、异常恢复的语义见[技术架构 §2](./03-Technical-Architecture.md)。窗口安全设置（`contextIsolation`、渲染器沙箱、`webSecurity`、关闭 `nodeIntegration`、内容安全策略与导航/弹窗/权限限制）见[技术架构 §6.1](./03-Technical-Architecture.md#61-最小权限)。
 
 宿主能力按以下规则向页面开放：
 
@@ -142,22 +152,20 @@ Main、Preload、Renderer 分别构建。Renderer 的类型环境只允许 DOM �
 ```text
 apps/platform-host/src/
 ├── embedded.ts                      本机子进程入口，连接父进程
-├── server.ts                        [团队服务] 独立服务入口
-├── compose.ts                       创建模块、存储、时钟和授权上下文
-├── config/                          校验配置，解析数据根与引用
-├── api/                             [按需] 桌面与 HTTP 共享的调用上下文、结果和错误映射
+├── compose.ts                       创建模块、存储、时钟和授权上下文，显式依赖
+├── handlers.ts                      静态处理器表：操作、能力、处理函数与 HTTP 映射
+├── desktop-dispatch.ts              桌面分发，由处理器表生成
+├── export-api.ts                    OpenAPI 导出入口
 ├── lifecycle/                       迁移、恢复对账、就绪、优雅停止
 └── transports/
-    ├── desktop/                     桌面请求、订阅与文件流
     ├── worker/                      领取、续租、回执、授权与交付证据
-    └── http/                        [团队服务] REST、身份会话、SSE 与 WebSocket
+    └── http/                        通用 HTTP 工厂：REST、身份会话、SSE 与 WebSocket
 
 apps/worker/src/
 ├── embedded.ts                      本机子进程入口
-├── service.ts                       [团队服务] 服务侧入口
+├── start-worker.ts                  进程入口，接父端口并调用组合根
 ├── compose.ts                       经显式选项注入引擎适配器与运行时探测
-├── platform-channel/                命令、事实与授权客户端
-└── lifecycle/                       就绪、心跳、停止和旧执行核对
+└── smoke-worker.ts                  冒烟替身 Worker，不进正式产物
 ```
 
 `embedded.ts` 只使用宿主连接相关代码，`compose.ts` 接受显式依赖，便于集成测试注入替身。Worker 的 `compose.ts` 不读取 `process.argv` 或 `parentPort`，由 `start-worker.ts` 传入父端口并把运行选项（时钟、审批超时、保留上限）交给 runner；测试经 `@mofang/worker/compose` 注入假引擎。不同传输复用相同用例。内部通道单独校验 Worker 身份、租约和代际，不能注册成普通业务 API。
@@ -176,7 +184,7 @@ apps/web/src/                         [后续]
 
 ## 4. 共享客户端与产品页面
 
-[契约包](../../packages/contracts/package.json)仅导出 `/public` 和 `/internal`。下列为 W00 实现范围，业务 Schema 用于固定样本。HTTP 工厂默认仅注册健康检查。
+[契约包](../../packages/contracts/package.json)仅导出 `/public` 和 `/internal`。下列为 W00 起始范围，业务 Schema 用于固定样本；当前各领域业务 Schema 已按 [06 §3](./06-API-Architecture.md) 的 61 个操作齐备。HTTP 工厂最初只注册 `GET /health`，现在桌面分发与 HTTP 路由同由 platform-host 的静态处理器表生成，默认导出已启用路径（见 [AR-T09](../features/arch-refactor/03-Refactor-Plan.md)）。
 
 ```text
 packages/contracts/src/
@@ -201,7 +209,7 @@ tests/contracts/                     正反例与版本兼容检查
 
 `shared/` 只向下依赖 Zod。`public/` 可依赖同层和 `shared/`。`internal/` 可复用公共数据。禁止反向导入或转导出。新增领域先用单文件，随业务接入 `auth.ts`、`members.ts`、`workspaces.ts`、`agents.ts`、`catalog.ts`、`profiles.ts`、`sessions.ts`、`files.ts`、`notifications.ts`、`operations.ts`。内部命令、回执、租约、执行事实和流控随 Worker 协议拆分。避免在页面或路由目录复制 DTO。
 
-下列为客户端与界面目标结构。当前 `packages/client/src/index.ts` 直接声明 `PlatformClient.getStatus()`。功能表单的编辑模型归属 `features/<feature>/`，可复用公共输入约束。
+下列为客户端与界面结构。`packages/client/src/index.ts` 的 `PlatformClient` 已声明任务、事件、审批、交付、身份与诊断等 30 余个方法（见 §3.1 的实际接口），`HostFiles` 独立导出，订阅经 `subscriptions/` 提供。功能表单的编辑模型归属 `features/<feature>/`，可复用公共输入约束；`state/` 已落地查询键工厂、角色缓存与命令流程（见 [AR-T14](../features/arch-refactor/03-Refactor-Plan.md)）。
 
 ```text
 packages/client/src/
@@ -297,11 +305,11 @@ packages/platform-core/src/
 1. `identity` 检查当前访问权，`tasks` 按主体、操作和幂等键查重。同键同内容返回有权读取的原记录，避免重新解析已变化的活动版本。
 2. 首次提交由 `workspaces` 校验输入归属及有效期，`agents` 和 `catalog` 解析预期发布版与绑定，`governance` 核对当前策略。
 3. 在同一 `UnitOfWork` 内复核易变条件。`tasks` 保存请求和 Task，`agents` 建立独立 Session，`execution` 创建 Execution、快照及启动意图，`delivery` 固定清单项，`events` 记录首事件。任一步失败整体回滚。
-4. 提交后返回任务、会话和执行编号。Worker 通过 `application/claim-execution.ts` 领取命令，调用引擎的代码留在 `packages/runtime`。
+4. 提交后返回任务、会话和执行编号。Worker 经 `execution/lease.ts`、`execution/scheduler.ts` 领取命令与租约，调用引擎的代码留在 `packages/runtime`。
 
-**取消任务**　`application/cancel-task.ts` 复核权限和当前执行版本，由 `execution/cancellation-policy.ts` 判断发送边界。未投递时作废启动意图，可能已投递时请求中断并等待证据，结果冲突时进入核查。用例在同一事务协调 `governance` 使未消费授权失效、`events` 记录事实和 `tasks` 更新视图。后续回执通过 `application/ingest-runtime-fact.ts` 处理。
+**取消任务**　`application/submit-task.ts` 的取消用例复核权限和当前执行版本，发送边界由 `execution/execution-control.ts` 与 `execution/reconciliation.ts` 判断。未投递时作废启动意图，可能已投递时请求中断并等待证据，结果冲突时进入核查。用例在同一事务协调 `governance` 使未消费授权失效、`events` 记录事实和 `tasks` 更新视图。后续回执经 `execution/evidence-ingestion.ts` 处理。
 
-**文件重传**　`application/retry-delivery.ts` 核对权限、原交付尝试、源文件身份与摘要。`delivery` 创建独立交付尝试，存储实现读取原封存对象。重传成功后 `tasks` 更新交付结果，原执行历史保留。测试需确认不创建新 Execution 或启动命令。
+**文件重传**　`delivery/result-delivery.ts` 核对权限、原交付尝试、源文件身份与摘要，并在 `delivery/delivery-transition.ts` 推导状态迁移。`delivery` 创建独立交付尝试，存储实现读取原封存对象。重传成功后 `tasks` 更新交付结果，原执行历史保留。测试需确认不创建新 Execution 或启动命令。
 
 #### 5.1.4 包边界与检查
 
@@ -391,13 +399,13 @@ packages/runtime/src/
 
 | 操作 | 从哪里进入 | 核心实现 | 核对结果 |
 |---|---|---|---|
-| 选择 Agent 和输入 | `react-app/features/task-create/` | `desktop/main/files/`、`platform-core/workspaces/`、`storage/files/inputs.ts` | 页面拿到有期限的输入引用，无宿主路径 |
-| 提交 | `desktop/renderer/desktop-client.ts`、`desktop/main/ipc/` | `platform-core/application/submit-task.ts`、`storage/sqlite/unit-of-work.ts` | 一次提交生成任务、会话、执行、清单、首事件与启动意图 |
-| 领取与投递 | `apps/worker/platform-channel/` | `platform-core/application/claim-execution.ts`、`runtime/runner/`、具体适配器 | 原子取得名额，发送前复核授权和版本 |
-| 审批 | `react-app/features/approvals/` | `platform-core/governance/`、`platform-core/application/consume-approval.ts` | 拒绝自批，已消费授权不会重复调用 |
-| 观察与停止 | `react-app/features/task-detail/`、`client/subscriptions/` | `platform-core/application/ingest-runtime-fact.ts`、`platform-core/application/cancel-task.ts` | 断线不结束任务，已受理的停止请求等待真实终止证据 |
-| 交付与重传 | `runtime/collection/`、`react-app/features/deliveries/` | `platform-core/application/finalize-delivery.ts`、`platform-core/application/retry-delivery.ts`、`storage/files/` | 缺文件不成功，重传成功保留原失败事实且不增模型调用 |
-| 保存到设备 | `desktop/renderer/desktop-files.ts` | `desktop/main/files/` 按授权请求平台取流 | 校验完成后保存。取消另存不改变任务结果 |
+| 选择 Agent 和输入 | `react-app/features/task-create/` | `desktop/main/input-upload.ts`、`platform-core/workspaces/`、`storage/files/inputs.ts` | 页面拿到有期限的输入引用，无宿主路径 |
+| 提交 | `desktop/renderer/desktop-client.ts`、`desktop/main/index.ts` | `platform-core/application/submit-task.ts`、`storage/sqlite/index.ts` 的短事务 | 一次提交生成任务、会话、执行、清单、首事件与启动意图 |
+| 领取与投递 | `apps/worker/src/start-worker.ts`、`platform-host/lifecycle/` | `platform-core/execution/lease.ts`、`platform-core/execution/scheduler.ts`、`runtime/adapters/` | 原子取得名额，发送前复核授权和版本 |
+| 审批 | `react-app/features/approvals/` | `platform-core/governance/`、`platform-core/application/approvals.ts` | 拒绝自批，已消费授权不会重复调用 |
+| 观察与停止 | `react-app/features/task-detail/`、`client/subscriptions/` | `platform-core/execution/evidence-ingestion.ts`、`platform-core/application/submit-task.ts` | 断线不结束任务，已受理的停止请求等待真实终止证据 |
+| 交付与重传 | `runtime/adapters/`、`react-app/features/deliveries/` | `platform-core/delivery/result-delivery.ts`、`platform-core/delivery/delivery-transition.ts`、`storage/files/` | 缺文件不成功，重传成功保留原失败事实且不增模型调用 |
+| 保存到设备 | `react-app` 的 `HostFiles`、宿主文件能力 | `desktop/main/artifact-access.ts` 按授权请求平台取流 | 校验完成后保存。取消另存不改变任务结果 |
 
 ## 8. 测试、构建与依赖检查
 
@@ -407,7 +415,7 @@ packages/runtime/src/
 - `tests/fixtures/` 保存合成 CSV、报告样例、兼容消息和脱敏原生片段。真实凭证、生产备份和用户文档不进入仓库。其中 `tests/fixtures/runtime/**` 是可执行的引擎替身：独立子进程与回环网关模拟 Pi、Codex 协议，只依赖 Node 内建模块与探针辅助函数，不导入生产模块，与生产实现解耦。
 - `tests/contracts/` 复用同一批样本验证公共 DTO、Worker 协议、客户端方法、引擎能力和存储端口。原生样本按引擎与协议版本分组。Web 接入后复跑同一客户端行为测试。
 - `tests/integration/` 验证事务、事件回放、租约、撤权、文件归属、重启及备份恢复。每个测试实例使用独立临时数据根。测试统一经 `@mofang/*` 包入口导入构建产物；需要完整宿主时使用 [共享夹具](../../tests/support/host-fixture.mjs)，复用生产组合根，不重复装配服务。
-- `tests/e2e/desktop/` 覆盖[技术设计的 DT01–DT08](./03-Technical-Architecture.md)及[平台架构的 J01–J08](./02-Platform-Architecture.md)。双引擎真实测试与替身结果分开记录。发布判定仍使用[测试验收方案](../product/05-Test-and-Acceptance.md)。
+- 桌面端到端测试位于 `apps/desktop/smoke/`（入口 `index.ts`，检查项 `checks.ts`、`task-smoke.ts`、`workbench-smoke.ts`、`task-smoke-gateway.ts`）与构建启动脚本 `apps/desktop/smoke.mjs`，由 `pnpm test:e2e:desktop` 运行；冒烟入口与替身 Worker 单独构建到 `dist/smoke/`，不进正式产物（见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md)）。它覆盖[技术设计的 DT01–DT08](./03-Technical-Architecture.md)及[平台架构的 J01–J08](./02-Platform-Architecture.md)。双引擎真实测试与替身结果分开记录。发布判定仍使用[测试验收方案](../product/05-Test-and-Acceptance.md)。
 
 ### 8.2 根脚本与检查范围
 

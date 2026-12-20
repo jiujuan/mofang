@@ -4,6 +4,8 @@
 >
 > [架构评审与历史原稿](./01-Architecture-Review.md) · [PRD](../product/01-Product-Requirements.md) · [产品技术架构](../product/02-Technical-Architecture.md) · [业务流程与核心概念](../product/06-Business-Flows-and-Concepts.md) · [产品模块与功能](../product/07-Product-Modules-and-Features.md)
 
+> **目标态与现状**　§1–13 的表名、消息和接口是设计目标态，§14 为后续演进，§15 追踪评审。已落地偏离以 2026-12-20 现状为准：同任务重跑 `tasks.retry` 已实现（见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md)），不再列为 V1.0 增强候选；其余核对见[架构审核 §7](../features/arch-refactor/01-Architecture-Audit.md)。
+
 **平台对用户交付的是可核验的任务结果。** 成员在默认或自建空间选择已发布的 Agent，提交文件任务或发起会话。后续消息追加到原任务，平台持久化各轮并按名额调度执行。交付轮正常结束后，平台逐项核对约定文件，全部必交项合格且授权用户可下载时才显示“已交付”。
 
 本文合并路线图与核心实现方案、Agent Platform、Harness Governance 和 Runtime Adapter 四份原稿。四稿的共同接口、状态和表结构在这里各定义一次。业务规则以 PRD 为准，版本归属见[产品路线图](../product/03-Product-Roadmap.md)，工作分解见[研发实施计划](../product/04-Implementation-Plan.md)，实测证据按[测试验收方案](../product/05-Test-and-Acceptance.md)管理。下文的表名、消息和接口是建议契约，尚未代表已上线实现或已验证的引擎能力。
@@ -581,7 +583,7 @@ P16 以诊断编号关联 API 请求、Task、Execution、Session、命令、租
 | 阶段 | 接入位置与范围 | 必须保留的约束 |
 |---|---|---|
 | V1.0 拟议必交 | 单 Agent 文件任务和多轮会话、双引擎、同空间实际并发、诊断、审批与可核验交付 | 续聊沿用任务和会话，每条受理消息对应一轮。上一轮未结案时保留草稿，未知执行保持隔离 |
-| V1.0 增强候选 | 同任务重跑 WB-007 与 EX-011，关闭会话 EX-009，MCP 基础连接 TS-007，来源浏览 CT-002，实例诊断 RT-008，文件版本链 AR-005 等 | 按路线图逐项立项。重跑须创建新执行和目录，文件重传始终独立 |
+| V1.0 增强候选 | 关闭会话 EX-009，MCP 基础连接 TS-007，来源浏览 CT-002，实例诊断 RT-008，文件版本链 AR-005 等 | 按路线图逐项立项。同任务重跑 WB-007 与 EX-011 已落地（`tasks.retry`，见 [ADR-0005](../ADR/ADR-0005-Landed-Design-Deviations.md)），移出候选表；重跑创建新执行和目录，文件重传始终独立 |
 | V1.1 · M12 | Mission、计划版本、DAG、授权交接、结果汇总、业务验收 AR-007、审批分派与恢复 AP-005 | 新增编排层，继续通过受理、治理与交付服务执行。只读共享显式授权 |
 | V1.2 · M13 | 项目授权、策略回放、知识来源、版本评估、费用归属、审计与额度 | CT-006 并入 GOV-004。Pi SDK 接入 RT-004 为条件性储备。跨会话记忆的晋升、检索和删除需另行立项 |
 
