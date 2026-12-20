@@ -2,10 +2,10 @@
 import {
   approvalDecisionResultSchema, auditEntrySchema, auditListOperation, approvalDecideOperation,
   approvalGetOperation, approvalsListOperation,
-  type ApprovalView, type CommandMetadata, type OperationInput, type ToolPolicyReasonCode,
+  isLiveExecutionState, type ApprovalView, type CommandMetadata, type OperationInput, type ToolPolicyReasonCode,
 } from '@mofang/contracts/public'
-import { toolPolicySnapshotSchema } from '@mofang/contracts/internal'
 import type { ApprovalRecord, LocalTransaction, ServiceDependencies } from '../dependencies.js'
+import { loadToolPolicySnapshot } from '../governance/tool-policy-snapshot.js'
 import { authorizeApprovalDecision } from '../identity/approval-policy.js'
 import { operationCapabilities, roleHasCapability } from '../identity/capabilities.js'
 import { requireLocalActor, type LocalActor, type LocalSession } from '../identity/local-identity.js'
@@ -27,17 +27,6 @@ function view(record: {
     risk_level: record.riskLevel, status: record.status, argument_summary: record.argumentSummary,
     requester_id: record.requesterId, requested_at: record.requestedAt, expires_at: record.expiresAt,
     decided_at: record.decidedAt, decision_reason: record.decisionReason, revision: record.revision,
-  }
-}
-
-function policyFor(tx: LocalTransaction, executionId: string) {
-  try {
-    const content = tx.context.policyContent(executionId)
-    if (!content) return undefined
-    const parsed = JSON.parse(content) as { tool_policy?: unknown }
-    return toolPolicySnapshotSchema.safeParse(parsed.tool_policy)
-  } catch {
-    return undefined
   }
 }
 
@@ -152,10 +141,10 @@ export function createApprovalOperations({
 
         // Re-check the live execution and its fixed policy snapshot before a decision can release work.
         const row = tx.tasks.execution(approval.executionId)
-        const policy = policyFor(tx, approval.executionId)
-        const binding = policy?.data?.tools.find(tool => tool.tool_id === approval.toolName)
+        const policy = loadToolPolicySnapshot(tx, approval.executionId)
+        const binding = policy?.tools.find(tool => tool.tool_id === approval.toolName)
         if (!row || row.start.id !== approval.commandId || row.start.generation !== approval.generation ||
-            !['Starting', 'Running'].includes(row.execution.state) || !binding ||
+            !isLiveExecutionState(row.execution.state) || !binding ||
             binding.risk_level !== approval.riskLevel) {
           invalidate(tx, approval.id, 'approval_invalidated', actor.actorId, actor.activeRole)
           return { error: new PlatformError('APPROVAL_INVALIDATED'),
@@ -180,7 +169,7 @@ export function createApprovalOperations({
             current.argumentsHash !== input.arguments_hash) throw new PlatformError('APPROVAL_INVALIDATED')
         const row = tx.tasks.execution(current.executionId)
         if (!row || row.start.id !== current.commandId || row.start.generation !== current.generation ||
-            !['Starting', 'Running'].includes(row.execution.state)) throw new PlatformError('APPROVAL_INVALIDATED')
+            !isLiveExecutionState(row.execution.state)) throw new PlatformError('APPROVAL_INVALIDATED')
 
         const decisionCode = input.decision === 'approve' ? 'approval_granted' : 'approval_rejected'
         const now = clock()

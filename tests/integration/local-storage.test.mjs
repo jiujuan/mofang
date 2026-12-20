@@ -792,3 +792,28 @@ test('workspace repository persists bindings, one-time grants, task workspaces a
   assert.equal(storage.transaction(tx => tx.workspaces.updateChangeset('CS', 1, { status: 'failed', updatedAt: 3000 })), undefined)
   assert.deepEqual(db.pragma('foreign_key_check'), [])
 })
+
+test('openStorage uses WAL, a busy timeout and synchronous NORMAL before migrating', async t => {
+  const { filename, cleanup } = await profile(t)
+  const storage = openStorage(filename, migrations)
+  cleanup(storage.close)
+  const reader = new Database(filename, { readonly: true })
+  cleanup(() => reader.close())
+  assert.equal(reader.pragma('journal_mode', { simple: true }), 'wal')
+  assert.equal(reader.pragma('table_list').some(table => table.name === 'tool_decisions'), true)
+
+  // Another connection holds a write lock; a short writer waits for the busy timeout instead of failing.
+  const blocker = new Worker(`
+    const { workerData, parentPort } = require('node:worker_threads')
+    const Database = require(workerData.driver)
+    const db = new Database(workerData.filename)
+    db.exec('BEGIN IMMEDIATE')
+    parentPort.postMessage('locked')
+    setTimeout(() => { db.exec('COMMIT'); db.close() }, 120)
+  `, { eval: true, workerData: { driver: requireStorage.resolve('better-sqlite3'), filename } })
+  cleanup(() => blocker.terminate())
+  await once(blocker, 'message')
+  const started = Date.now()
+  storage.transaction(() => {})
+  assert.ok(Date.now() - started >= 80)
+})

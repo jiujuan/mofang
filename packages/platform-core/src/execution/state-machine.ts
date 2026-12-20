@@ -2,13 +2,13 @@
 import { isExecutionState, unsettledExecutionStates, type ExecutionState } from '@mofang/contracts/public'
 
 export {
-  executionStates, unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates,
+  executionStates, unsettledExecutionStates, liveExecutionStates, pendingConfirmationStates, terminalExecutionStates,
   stopConfirmedExecutionStates, stopNotAppliedExecutionStates, slotHoldingStates,
   inspectableExecutionStates, retryableExecutionStates, inProgressExecutionStates,
-  isExecutionState, isUnsettledExecutionState, isPendingConfirmationState, isTerminalExecutionState,
+  isExecutionState, isUnsettledExecutionState, isLiveExecutionState, isPendingConfirmationState, isTerminalExecutionState,
   isStopConfirmedExecutionState, isStopNotAppliedExecutionState, holdsSlots,
   isInspectableExecutionState, isRetryableExecutionState, isInProgressExecutionState,
-  type ExecutionState, type UnsettledExecutionState, type PendingConfirmationState,
+  type ExecutionState, type UnsettledExecutionState, type LiveExecutionState, type PendingConfirmationState,
   type TerminalExecutionState, type StopConfirmedExecutionState, type StopNotAppliedExecutionState,
   type SlotHoldingState, type InspectableExecutionState, type RetryableExecutionState,
   type InProgressExecutionState,

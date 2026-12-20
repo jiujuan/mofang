@@ -8,13 +8,13 @@ export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export {
   executionStates, executionStateSchema, taskResultSchema, runtimeOutcomeSchema, failurePhaseSchema,
-  unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates,
+  unsettledExecutionStates, liveExecutionStates, pendingConfirmationStates, terminalExecutionStates,
   stopConfirmedExecutionStates, stopNotAppliedExecutionStates, slotHoldingStates,
   inspectableExecutionStates, retryableExecutionStates, inProgressExecutionStates,
-  isExecutionState, isUnsettledExecutionState, isPendingConfirmationState, isTerminalExecutionState,
+  isExecutionState, isUnsettledExecutionState, isLiveExecutionState, isPendingConfirmationState, isTerminalExecutionState,
   isStopConfirmedExecutionState, isStopNotAppliedExecutionState, holdsSlots,
   isInspectableExecutionState, isRetryableExecutionState, isInProgressExecutionState,
-  type ExecutionState, type UnsettledExecutionState, type PendingConfirmationState,
+  type ExecutionState, type UnsettledExecutionState, type LiveExecutionState, type PendingConfirmationState,
   type TerminalExecutionState, type StopConfirmedExecutionState, type StopNotAppliedExecutionState,
   type SlotHoldingState, type InspectableExecutionState, type RetryableExecutionState,
   type InProgressExecutionState,

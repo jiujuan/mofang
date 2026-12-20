@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core'
+import { check, index, integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core'
 import { executions } from './execution.js'
 import { users } from './identity.js'
 
@@ -50,7 +50,7 @@ export const approvalConsumptions = sqliteTable('approval_consumptions', {
 export const auditEntries = sqliteTable('audit_entries', {
   id: text('id').primaryKey(),
   actorId: text('actor_id').notNull().references(() => users.id),
-  role: text('role', { enum: ['Admin', 'Builder', 'Member', 'Approver'] }).notNull(),
+  role: text('role', { enum: ['Admin', 'Builder', 'Member', 'Approver', 'System'] }).notNull(),
   operation: text('operation').notNull(),
   objectType: text('object_type').notNull(),
   objectId: text('object_id').notNull(),
@@ -60,5 +60,29 @@ export const auditEntries = sqliteTable('audit_entries', {
 }, t => [
   index('audit_recent').on(t.createdAt, t.id),
   index('audit_operation').on(t.operation, t.createdAt),
-  check('audit_role', sql`${t.role} in ('Admin','Builder','Member','Approver')`),
+  check('audit_role', sql`${t.role} in ('Admin','Builder','Member','Approver','System')`),
+])
+
+// Durable tool request decisions: the authority for replaying a decision after a host restart and
+// for accepting lifecycle events only for allowed requests. Pending rows are updated on settlement.
+export const toolDecisions = sqliteTable('tool_decisions', {
+  executionId: text('execution_id').notNull().references(() => executions.id),
+  requestId: text('request_id').notNull(),
+  generation: text('generation').notNull(),
+  commandId: text('command_id').notNull(),
+  revision: integer('revision').notNull(),
+  decision: text('decision', { enum: ['allow', 'deny', 'pending_approval'] }).notNull(),
+  reasonCode: text('reason_code').notNull(),
+  toolName: text('tool_name').notNull(),
+  argumentsHash: text('arguments_hash').notNull(),
+  argumentSummary: text('argument_summary').notNull(),
+  approvalId: text('approval_id').references(() => approvals.id),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  primaryKey({ columns: [t.executionId, t.requestId] }),
+  index('tool_decisions_approval').on(t.approvalId),
+  check('tool_decision_value', sql`${t.decision} in ('allow','deny','pending_approval')`),
+  check('tool_decision_revision', sql`${t.revision} > 0`),
+  check('tool_decision_summary', sql`length(${t.argumentSummary}) between 1 and 1024`),
 ])

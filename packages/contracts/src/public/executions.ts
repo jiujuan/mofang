@@ -21,6 +21,7 @@ export const failurePhaseSchema = z.enum(['preparation', 'execution', 'delivery'
 // Terminality is the complement of unsettled, and in-progress display is unsettled && !pendingConfirmation.
 interface ExecutionStateProfile {
   unsettled: boolean
+  live: boolean
   pendingConfirmation: boolean
   stop: 'none' | 'confirmed' | 'not_applied'
   holdsSlot: boolean
@@ -30,68 +31,68 @@ interface ExecutionStateProfile {
 
 const executionStateProfiles = {
   Queued: {
-    unsettled: true, pendingConfirmation: false, stop: 'none',
+    unsettled: true, live: false, pendingConfirmation: false, stop: 'none',
     holdsSlot: false, inspectable: false, retryable: false,
   },
   Preparing: {
-    unsettled: true, pendingConfirmation: false, stop: 'none',
+    unsettled: true, live: false, pendingConfirmation: false, stop: 'none',
     holdsSlot: true, inspectable: false, retryable: false,
   },
   Starting: {
-    unsettled: true, pendingConfirmation: false, stop: 'none',
+    unsettled: true, live: true, pendingConfirmation: false, stop: 'none',
     holdsSlot: true, inspectable: true, retryable: false,
   },
   Running: {
-    unsettled: true, pendingConfirmation: false, stop: 'none',
+    unsettled: true, live: true, pendingConfirmation: false, stop: 'none',
     holdsSlot: true, inspectable: true, retryable: false,
   },
   WaitingApproval: {
-    unsettled: true, pendingConfirmation: false, stop: 'none',
+    unsettled: true, live: false, pendingConfirmation: false, stop: 'none',
     holdsSlot: true, inspectable: false, retryable: false,
   },
   Interrupting: {
-    unsettled: true, pendingConfirmation: false, stop: 'none',
+    unsettled: true, live: false, pendingConfirmation: false, stop: 'none',
     holdsSlot: true, inspectable: true, retryable: false,
   },
   Recovering: {
-    unsettled: true, pendingConfirmation: false, stop: 'none',
+    unsettled: true, live: false, pendingConfirmation: false, stop: 'none',
     holdsSlot: true, inspectable: true, retryable: false,
   },
   Unknown: {
-    unsettled: true, pendingConfirmation: true, stop: 'none',
+    unsettled: true, live: false, pendingConfirmation: true, stop: 'none',
     holdsSlot: true, inspectable: true, retryable: false,
   },
   NeedsAttention: {
-    unsettled: true, pendingConfirmation: true, stop: 'none',
+    unsettled: true, live: false, pendingConfirmation: true, stop: 'none',
     holdsSlot: true, inspectable: true, retryable: false,
   },
   Finalizing: {
-    unsettled: true, pendingConfirmation: false, stop: 'not_applied',
+    unsettled: true, live: false, pendingConfirmation: false, stop: 'not_applied',
     holdsSlot: false, inspectable: false, retryable: false,
   },
   Cancelled: {
-    unsettled: false, pendingConfirmation: false, stop: 'confirmed',
+    unsettled: false, live: false, pendingConfirmation: false, stop: 'confirmed',
     holdsSlot: false, inspectable: false, retryable: true,
   },
   Interrupted: {
-    unsettled: false, pendingConfirmation: false, stop: 'confirmed',
+    unsettled: false, live: false, pendingConfirmation: false, stop: 'confirmed',
     holdsSlot: false, inspectable: false, retryable: true,
   },
   TimedOut: {
-    unsettled: false, pendingConfirmation: false, stop: 'confirmed',
+    unsettled: false, live: false, pendingConfirmation: false, stop: 'confirmed',
     holdsSlot: false, inspectable: false, retryable: true,
   },
   Failed: {
-    unsettled: false, pendingConfirmation: false, stop: 'not_applied',
+    unsettled: false, live: false, pendingConfirmation: false, stop: 'not_applied',
     holdsSlot: false, inspectable: false, retryable: true,
   },
   Succeeded: {
-    unsettled: false, pendingConfirmation: false, stop: 'not_applied',
+    unsettled: false, live: false, pendingConfirmation: false, stop: 'not_applied',
     holdsSlot: false, inspectable: false, retryable: false,
   },
 } as const satisfies Record<ExecutionState, ExecutionStateProfile>
 
-type BooleanProfileKey = 'unsettled' | 'pendingConfirmation' | 'holdsSlot' | 'inspectable' | 'retryable'
+type BooleanProfileKey = 'unsettled' | 'live' | 'pendingConfirmation' | 'holdsSlot' | 'inspectable' | 'retryable'
 type StateWithBooleanProfile<Key extends BooleanProfileKey> = {
   [State in ExecutionState]: (typeof executionStateProfiles)[State][Key] extends true ? State : never
 }[ExecutionState]
@@ -100,6 +101,7 @@ type StateWithStopProfile<Value extends ExecutionStateProfile['stop']> = {
 }[ExecutionState]
 
 export type UnsettledExecutionState = StateWithBooleanProfile<'unsettled'>
+export type LiveExecutionState = StateWithBooleanProfile<'live'>
 export type PendingConfirmationState = StateWithBooleanProfile<'pendingConfirmation'>
 export type TerminalExecutionState = Exclude<ExecutionState, UnsettledExecutionState>
 export type StopConfirmedExecutionState = StateWithStopProfile<'confirmed'>
@@ -115,6 +117,10 @@ export function isExecutionState(state: string): state is ExecutionState {
 
 export function isUnsettledExecutionState(state: string): state is UnsettledExecutionState {
   return isExecutionState(state) && executionStateProfiles[state].unsettled
+}
+
+export function isLiveExecutionState(state: string): state is LiveExecutionState {
+  return isExecutionState(state) && executionStateProfiles[state].live
 }
 
 export function isPendingConfirmationState(state: string): state is PendingConfirmationState {
@@ -152,6 +158,7 @@ export function isInProgressExecutionState(state: string): state is InProgressEx
 }
 
 export const unsettledExecutionStates: readonly UnsettledExecutionState[] = executionStates.filter(isUnsettledExecutionState)
+export const liveExecutionStates: readonly LiveExecutionState[] = executionStates.filter(isLiveExecutionState)
 export const pendingConfirmationStates: readonly PendingConfirmationState[] = executionStates.filter(isPendingConfirmationState)
 export const terminalExecutionStates: readonly TerminalExecutionState[] = executionStates.filter(isTerminalExecutionState)
 export const stopConfirmedExecutionStates: readonly StopConfirmedExecutionState[] = executionStates.filter(isStopConfirmedExecutionState)

@@ -6,6 +6,7 @@ import type { RequestsRepo } from './requests/requests-repo.js'
 import type { AgentsRepo } from './agents/agents-repo.js'
 import type { ToolCatalogRepo } from './governance/tool-catalog.js'
 import type { ApprovalRepo, AuditRepo } from './governance/approval-repo.js'
+import type { ToolDecisionsRepo } from './execution/execution-repo.js'
 import type { ModelRestrictionsRepo } from './catalog/model-access.js'
 import type { TasksRepo } from './tasks/task-repo.js'
 import type { TurnsRepo } from './tasks/turn-repo.js'
@@ -24,7 +25,7 @@ export type { LocalAccount } from './identity/identity-repo.js'
 export type { LocalRole } from './identity/identity-repo.js'
 export type { ToolCatalogRecord, ToolCatalogRepo, ToolStatus } from './governance/tool-catalog.js'
 export type {
-  ApprovalRecord, ApprovalRepo, NewApproval, AuditRecord, AuditRepo,
+  ApprovalRecord, ApprovalRepo, AuditRecord, AuditRepo, AuditRole, NewApproval,
 } from './governance/approval-repo.js'
 export type {
   LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits, SlotScopeKind,
@@ -46,7 +47,7 @@ export type {
 } from './tasks/turn-repo.js'
 export type {
   DiagnosticEvidenceRecord, ExecutionCommandRecord, ExecutionReceipt, ExecutionsRepo,
-  RetryDeliverySource, RetrySnapshotSource,
+  RetryDeliverySource, RetrySnapshotSource, ToolDecisionRecord, ToolDecisionsRepo,
 } from './execution/execution-repo.js'
 export type {
   ExecutionTransitionPlan, TaskTransition,
@@ -83,6 +84,7 @@ export interface LocalTransaction {
   readonly agents: AgentsRepo
   readonly tools: ToolCatalogRepo
   readonly approvals: ApprovalRepo
+  readonly toolDecisions: ToolDecisionsRepo
   readonly audit: AuditRepo
   readonly modelRestrictions: ModelRestrictionsRepo
   readonly tasks: TasksRepo

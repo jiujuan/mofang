@@ -428,6 +428,17 @@
     "reason_code": "approval_granted",
     "created_at": 1765987250000
   },
+  "auditEntrySystem": {
+    "id": "AU-18",
+    "actor_id": "U-17",
+    "role": "System",
+    "operation": "tool.execution",
+    "object_type": "approval",
+    "object_id": "AP-18",
+    "outcome": "Expired",
+    "reason_code": "approval_timed_out",
+    "created_at": 1765987250000
+  },
   "auditList": {
     "items": [
       {

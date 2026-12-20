@@ -66,7 +66,7 @@ export const approvalDecisionResultSchema = z.strictObject({
 export const auditEntrySchema = z.strictObject({
   id: idSchema,
   actor_id: idSchema,
-  role: z.enum(['Admin', 'Builder', 'Member', 'Approver']),
+  role: z.enum(['Admin', 'Builder', 'Member', 'Approver', 'System']),
   operation: textSchema,
   object_type: textSchema,
   object_id: idSchema,
