@@ -1,1 +1,1 @@
-export * from '../../packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.mjs'
+export * from '@mofang/runtime/adapters/pi-rpc/pi-probe-rpc'

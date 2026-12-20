@@ -147,6 +147,7 @@ sequenceDiagram
 - `workerHello` 通过结构和代际检查后，Host 将 Worker 标记为 `ready`。握手失败关闭端口，端口关闭时标为 `offline`。Worker 就绪只证明通信可用。
 - `desktopRequest` 和 `desktopReply` 约束已验证的 Main 与 Host 之间的普通操作。Main 核对连接代际、操作和请求 ID。Host 校验操作输入和结果，返回公共错误对象。
 - 后续 `commands`、`leases`、`receipts`、`runtime-events` 和 `streams` 按 [06 §8](./06-API-Architecture.md) 接入。命令身份、执行租约、过期代际和来源去重由平台检查，禁止将启动 `generation` 充当执行授权。
+- `worker.command` 的 `start` 计划只携带 `runtime`、`route`、`goal`、`instructions`、`context`、`execution_timeout_ms` 与 `approval_deadline_ms`；`context` 经严格结构裁剪为 `{ messages, current_message_id }`（消息最多 512 条）。执行身份、绑定、工具策略与工作区只留在宿主记录中，不再随计划下发；旧客户端发送已删除字段会被严格解析拒绝。
 
 ## 8. 前端表单 Schema
 
@@ -287,7 +288,7 @@ V1.0 续聊契约设计见 [API 操作目录](./06-API-Architecture.md)。首发
 
 | 标识 | 管理对象 | 演进规则 |
 |---|---|---|
-| 启动协议 `version` | 同步发行的可信进程握手 | 固定版本，部署前验证 Main、Host 和 Worker 的组合 |
+| 启动协议 `version` | 同步发行的可信进程握手与 Worker 内部通道 | 固定版本 1，不做协商：Main、Host 与 Worker 必须同版本发布，部署前验证三者的组合 |
 | `schema_version` 与 `/api/v1` | 业务信封与公共接口主版本 | 新必填字段、删除字段、改变含义或类型需要新主版本及明确迁移期 |
 | `event_version` | 某类持久化事件的载荷 | 新旧解析器并存，历史回放按事件自身版本解析 |
 | `revision`、`task_revision` | 业务资源及其投影 | 控制并发和防止旧视图覆盖新结果 |

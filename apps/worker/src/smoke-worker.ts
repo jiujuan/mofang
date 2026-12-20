@@ -9,7 +9,7 @@ startWorker({
     runtime: { status: 'ready', version: '1.10.0' },
     gateway: { status: 'ready', routes: routes.map(route => ({ route, routing: 'exact' })) },
   }),
-  execution: {
+  pi: {
     locateGateway: async route => routes.includes(route)
       ? { origin, accountPin: route.split('/')[0] + '/desktop-smoke' }
       : undefined,

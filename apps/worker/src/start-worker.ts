@@ -1,11 +1,17 @@
+// Worker subprocess entry: owns the Electron parent port and hands explicit options to the composition root.
 import type {} from 'electron'
 import { isAbsolute } from 'node:path'
 import { attachPort } from '@mofang/contracts/internal'
-import { createRuntimeWorker, createWorkerHello } from '@mofang/runtime/runner'
+import { createRuntimeWorker, createWorkerHello, type RuntimeWorkerOptions } from '@mofang/runtime/runner'
+import { composeWorker, type WorkerComposeOptions } from './compose.js'
 
-type WorkerOptions = NonNullable<Parameters<typeof createRuntimeWorker>[2]>
+export interface StartWorkerOptions extends WorkerComposeOptions {
+  clock?: RuntimeWorkerOptions['clock']
+  toolDecisionTimeoutMs?: RuntimeWorkerOptions['toolDecisionTimeoutMs']
+  retention?: RuntimeWorkerOptions['retention']
+}
 
-export function startWorker(options: WorkerOptions = {}) {
+export function startWorker(options: StartWorkerOptions = {}) {
   process.parentPort.once('message', ({ data, ports }) => {
     const init = attachPort.safeParse(data)
     const port = ports[0]
@@ -16,13 +22,15 @@ export function startWorker(options: WorkerOptions = {}) {
       process.exit(1)
     }
     const { generation } = init.data
+    const { clock, toolDecisionTimeoutMs, retention, ...composeOptions } = options
+    const composed = composeWorker({ ...composeOptions, parent })
     let connected = true
     const worker = createRuntimeWorker(generation, message => { if (connected) port.postMessage(message) }, {
-      ...options,
-      execution: {
-        ...options.execution, parent,
-        ...(options.execution?.codex ? { codex: { ...options.execution.codex, parent } } : {}),
-      },
+      probe: composed.probe,
+      adapters: composed.adapters,
+      ...(clock !== undefined ? { clock } : {}),
+      ...(toolDecisionTimeoutMs !== undefined ? { toolDecisionTimeoutMs } : {}),
+      ...(retention !== undefined ? { retention } : {}),
       onProgress: progress => { if (connected) port.postMessage(progress) },
     })
     port.on('message', ({ data }: Electron.MessageEvent) => {

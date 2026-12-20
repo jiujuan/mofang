@@ -111,7 +111,7 @@ test('Worker tool requests, decisions and lifecycle events are strict internal m
 })
 
 test('start plans carry the authoritative execution and approval budgets', () => {
-  const start = v1.workerStartWithToolPolicy
+  const start = v1.workerStart
   assert.equal(start.plan.execution_timeout_ms, 600_000)
   assert.equal(start.plan.approval_deadline_ms, 120_000)
   const parsed = internal.workerCommandSchema.parse(start)
@@ -143,16 +143,25 @@ test('Worker denial reports are strict and carry only a known reason code', () =
   }
 })
 
-test('start plans may carry a fixed tool policy and reject malformed snapshots', () => {
-  const start = v1.workerStartWithToolPolicy
+test('start plans carry only the transcript context and reject host-only metadata', () => {
+  const start = v1.workerStart
   assert.deepEqual(internal.workerCommandSchema.parse(start), start)
-  assert.deepEqual(start.plan.tool_policy, v1.toolPolicySnapshot)
-  for (const patch of [
-    { schema_version: 2 }, { approval_mode: 'optional' }, { allowed_tools: ['fs.read', 'fs.read'] },
-    { allowed_tools: ['fs.write'] }, { tools: [{ ...start.plan.tool_policy.tools[0], status: 'disabled' }] },
-    { extra: true },
+  assert.deepEqual(Object.keys(start.plan.context).sort(), ['current_message_id', 'messages'])
+  for (const removed of [
+    { runtime_profile_id: 'pi-rpc' }, { model_binding_id: 'binding-2' },
+    { tool_policy: { schema_version: 1 } }, { workspace: { mode: 'direct', work_root: 'test-work-root' } },
   ]) {
-    const candidate = { ...start, plan: { ...start.plan, tool_policy: { ...start.plan.tool_policy, ...patch } } }
+    assert.equal(internal.workerCommandSchema.safeParse({ ...start, plan: { ...start.plan, ...removed } }).success, false,
+      JSON.stringify(removed))
+  }
+  for (const patch of [
+    { schema_version: 1 }, { turn_id: 'T-1' }, { turn_no: 1 }, { snapshot_digest: 'a'.repeat(64) },
+    { input_refs: [] }, { artifact_refs: [] }, { authorization: null }, { extra: true },
+  ]) {
+    const candidate = { ...start, plan: { ...start.plan, context: { ...start.plan.context, ...patch } } }
     assert.equal(internal.workerCommandSchema.safeParse(candidate).success, false, JSON.stringify(patch))
   }
+  assert.equal(internal.workerCommandSchema.safeParse({
+    ...start, plan: { ...start.plan, context: { messages: start.plan.context.messages } },
+  }).success, false)
 })

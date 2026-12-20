@@ -1,6 +1,6 @@
 # 引擎公共配置唯一人工编辑源：Codex / Pi / 未来引擎的版本、协议与能力声明都在这里维护。
 # 修改后无需手工生成：pnpm build / build:desktop / typecheck / check 会自动重新生成
-# packages/contracts/src/internal/engines.generated.ts 与 packages/runtime/src/engines.generated.mjs。
+# packages/contracts/src/internal/engines.generated.ts 与 packages/runtime/src/engines.generated.ts。
 # 运行时与 Electron 产物不解析本文件；生成物为构建期产物，请勿手改。
 #
 # 字段含义：

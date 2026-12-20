@@ -106,7 +106,7 @@ async function runningTask(t, control = {}) {
   await host.advance()
   const [start] = env.outgoing
   assert.equal(start.command, 'start')
-  assert.ok(start.plan.tool_policy)
+  assert.equal(Object.hasOwn(start.plan, 'tool_policy'), false)
   host.report(start, { state: 'running' })
   const events = () => host.events(task).frames.filter(frame => frame.kind === 'event').map(frame => frame.event)
   return { env, host, task, start, events }
@@ -117,8 +117,6 @@ const decisions = env => env.outgoing.filter(command => command.command === 'too
 
 test('Host decides tool calls from the fixed policy and writes redacted lifecycle events', async t => {
   const { env, host, task, start, events } = await runningTask(t)
-  assert.deepEqual(start.plan.tool_policy.allowed_tools, ['fs.read', 'shell.exec'])
-  assert.equal(start.plan.tool_policy.approval_mode, 'required')
 
   const request = toolRequest(env, start)
   host.execution.receive(request)
@@ -343,7 +341,7 @@ test('Legacy snapshots without tool_policy deny every tool request', async t => 
   setToolPolicy(env, task.execution_id, undefined)
   await host.advance()
   const [start] = env.outgoing
-  assert.equal(start.plan.tool_policy, undefined)
+  assert.equal(Object.hasOwn(start.plan, 'tool_policy'), false)
   host.report(start, { state: 'running' })
   host.execution.receive(toolRequest(env, start))
   const decision = decisions(env).at(-1)

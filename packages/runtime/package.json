@@ -8,14 +8,33 @@
       "types": "./dist/runner/index.d.ts",
       "import": "./dist/runner/index.js"
     },
-    "./engines.generated": "./dist/engines.generated.mjs",
+    "./engines.generated": {
+      "types": "./dist/engines.generated.d.ts",
+      "import": "./dist/engines.generated.js"
+    },
     "./adapters/context": {
       "types": "./dist/adapters/context.d.ts",
       "import": "./dist/adapters/context.js"
     },
+    "./adapters/contract": {
+      "types": "./dist/adapters/contract.d.ts",
+      "import": "./dist/adapters/contract.js"
+    },
     "./adapters/pi-rpc/rpc-client": {
       "types": "./dist/adapters/pi-rpc/rpc-client.d.ts",
       "import": "./dist/adapters/pi-rpc/rpc-client.js"
+    },
+    "./adapters/pi-rpc/pi-probe-rpc": {
+      "types": "./dist/adapters/pi-rpc/pi-probe-rpc.d.ts",
+      "import": "./dist/adapters/pi-rpc/pi-probe-rpc.js"
+    },
+    "./adapters/pi-rpc/magpie-discovery": {
+      "types": "./dist/adapters/pi-rpc/magpie-discovery.d.ts",
+      "import": "./dist/adapters/pi-rpc/magpie-discovery.js"
+    },
+    "./adapters/codex/codex-app-server": {
+      "types": "./dist/adapters/codex/codex-app-server.d.ts",
+      "import": "./dist/adapters/codex/codex-app-server.js"
     }
   },
   "scripts": {

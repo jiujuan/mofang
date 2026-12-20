@@ -147,12 +147,12 @@ apps/platform-host/src/
 apps/worker/src/
 ├── embedded.ts                      本机子进程入口
 ├── service.ts                       [团队服务] 服务侧入口
-├── compose.ts                       注册引擎工厂、沙箱与文件采集器
+├── compose.ts                       经显式选项注入引擎适配器与运行时探测
 ├── platform-channel/                命令、事实与授权客户端
 └── lifecycle/                       就绪、心跳、停止和旧执行核对
 ```
 
-`embedded.ts` 只使用宿主连接相关代码，`compose.ts` 接受显式依赖，便于集成测试注入替身。不同传输复用相同用例。内部通道单独校验 Worker 身份、租约和代际，不能注册成普通业务 API。
+`embedded.ts` 只使用宿主连接相关代码，`compose.ts` 接受显式依赖，便于集成测试注入替身。Worker 的 `compose.ts` 不读取 `process.argv` 或 `parentPort`，由 `start-worker.ts` 传入父端口并把运行选项（时钟、审批超时、保留上限）交给 runner；测试经 `@mofang/worker/compose` 注入假引擎。不同传输复用相同用例。内部通道单独校验 Worker 身份、租约和代际，不能注册成普通业务 API。
 
 ### 3.3 Web 的增量目录
 
@@ -319,12 +319,15 @@ packages/storage/src/
 
 ```text
 packages/runtime/src/
-├── runner/                         租约核对、输入投递、停止与真实证据
+├── runner/                         租约核对、输入投递、停止与真实证据（`index.ts` 导出受控工厂）
 ├── adapters/
-│   ├── contract.ts                 RuntimeAdapter 与适配器工厂接口
-│   ├── codex-app-server/           原生请求、Thread 和事件转换
-│   ├── pi-rpc/                     RPC 消息、子进程与会话转换
-│   └── index.ts                    导出受控工厂和接口
+│   ├── contract.ts                 适配器公共基类：生命周期、退出分类、进度与错误上限
+│   ├── engine-process.ts           共享 JSONL 解码、RPC 客户端、环境清洗与可信路径
+│   ├── adapter.ts                  RuntimeAdapter 接口
+│   ├── context.ts                  启动上下文转换
+│   ├── codex/                      Codex App Server 协议客户端、探测与执行
+│   └── pi-rpc/                     Pi RPC 协议客户端、网关发现、探测与执行
+├── engines.generated.ts            由引擎配置生成的版本与能力常量
 ├── sandbox/                        进程归属、受限挂载、网络和资源边界
 ├── tools/                          工具拦截与平台授权请求
 ├── collection/                     本执行输出发现、摘要和受控上传

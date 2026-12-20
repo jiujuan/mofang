@@ -35,6 +35,9 @@ importers:
       '@mofang/storage':
         specifier: workspace:*
         version: link:packages/storage
+      '@mofang/worker':
+        specifier: workspace:*
+        version: link:apps/worker
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5

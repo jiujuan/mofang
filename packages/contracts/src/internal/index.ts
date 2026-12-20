@@ -20,9 +20,9 @@ export {
 export { gatewayRouteSchema } from '../shared/fields.js'
 export {
   piTaskSpecSchema, taskContextSpecSchema, taskContextSpecV1Schema, taskContextSpecV2Schema,
-  turnContextViewSchema, TASK_CONTEXT_SCHEMA_VERSION, taskContextLimits,
+  turnContextViewSchema, turnStartContextSchema, TASK_CONTEXT_SCHEMA_VERSION, taskContextLimits,
   type ContextViewMessage, type TaskContextArtifactRef, type TaskContextAuthorization, type TaskContextInputRef,
-  type TaskContextMessageRef, type TaskContextSpec, type TaskContextSpecV2, type TurnContextView,
+  type TaskContextMessageRef, type TaskContextSpec, type TaskContextSpecV2, type TurnContextView, type TurnStartContext,
 } from './task-snapshots.js'
 export {
   approvalFallbackGraceMs, defaultApprovalDeadlineMs, parseWorkerCommand, parseWorkerReport, parseWorkerResponse,

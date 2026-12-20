@@ -1,20 +1,21 @@
+// Pi RPC execution adapter: prompt/abort protocol, event mapping, answer extraction and tool interception.
 import { Buffer } from 'node:buffer'
-import { clearTimeout, setTimeout } from 'node:timers'
-import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contracts/internal'
+import type { RuntimeEvidence, WorkerCommand } from '@mofang/contracts/internal'
 import type {
-  RuntimeAdapter, ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
+  ExecutionPhase, ProgressChannel, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput,
+  ToolRequestResult,
 } from '../adapter.js'
+import {
+  abortable, asRecord, createExecutionLifecycle, createProgressBuffer, defaultExitGraceMs, defaultSetupMs,
+  defaultStopMs, maxAnswerBytes, notStarted, openRuntimeAdapter, settledFailure, unknownEvidence,
+} from '../contract.js'
 import { symlinkPrefixes } from '../tool-facts.js'
 import { piPromptForPlan } from '../context.js'
 import { locatePiGateway } from './magpie-probe.js'
-import { findPi, launchPi, piProvider, piVersionAllowed, routes } from './pi-probe-rpc.mjs'
-import { abortable, connectPiRpc } from './rpc-client.js'
+import { findPi, launchPi, piProvider, piVersionAllowed, routes } from './pi-probe-rpc.js'
+import { connectPiRpc } from './rpc-client.js'
 
 type StartCommand = Extract<WorkerCommand, { command: 'start' }>
-type UnknownEvidence = Extract<RuntimeEvidence, { outcome: 'unknown' }>
-type Diagnostics = NonNullable<WorkerReport['diagnostics']>
-type Phase = 'starting' | 'running'
-export type ProgressChannel = 'thinking' | 'answer'
 
 export interface PiExecutionDependencies {
   find?: typeof findPi
@@ -36,38 +37,11 @@ export interface PiExecutionDependencies {
   stopMs?: number
   exitGraceMs?: number
 }
-const maxAnswerBytes = 1024 * 1024
-const maxProgressDeltaBytes = 2048
-const maxThinkingBytes = 64 * 1024
-const maxStreamedAnswerBytes = 512 * 1024
-const progressFlushMs = 120
 
-function takeUtf8(text: string, maxBytes: number): [string, string] {
-  if (Buffer.byteLength(text) <= maxBytes) return [text, '']
-  let bytes = 0
-  let index = 0
-  for (const character of text) {
-    const size = Buffer.byteLength(character)
-    if (bytes + size > maxBytes) break
-    bytes += size
-    index += character.length
-  }
-  return [text.slice(0, index), text.slice(index)]
-}
-
-const unknown = (reason: UnknownEvidence['reason']): UnknownEvidence => ({ outcome: 'unknown', evidence: 'unconfirmed', reason })
-const notStarted = (code: Extract<RuntimeEvidence, { evidence: 'not_started' }>['code']): RuntimeEvidence =>
-  ({ outcome: 'failed', evidence: 'not_started', code })
-const settledFailure = (code: Extract<RuntimeEvidence, { evidence: 'settled_with_failure' }>['code']): RuntimeEvidence =>
-  ({ outcome: 'failed', evidence: 'settled_with_failure', code })
-const object = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
-
-export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: Phase) => void, {
+export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: ExecutionPhase) => void, {
   find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent, onProgress, onNativeSession,
-  requestTool, reportToolEvent, setupMs = 15_000, executionMs, stopMs = 5_000, exitGraceMs = 1500,
-}: PiExecutionDependencies = {}) {
-  const cancel = new AbortController()
+  requestTool, reportToolEvent, setupMs = defaultSetupMs, executionMs, stopMs = defaultStopMs, exitGraceMs = defaultExitGraceMs,
+}: PiExecutionDependencies = {}): RuntimeExecution {
   let rpc: ReturnType<typeof connectPiRpc> | undefined
   let cleanup: (() => Promise<void>) | undefined
   let executionRoot: string | undefined
@@ -77,49 +51,23 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
   let disposition: 'started' | 'queued' | undefined
   let settled: boolean | undefined
   let assistant: { reason: unknown; text: string } | undefined
-  let interrupt: { id: string; accepted: Promise<boolean> } | undefined
-  let finalizing = false
   let reportedRunning = false
-  let settle!: () => void
-  const settlement = new Promise<void>(resolve => { settle = resolve })
-  const pendingProgress: Record<ProgressChannel, string> = { thinking: '', answer: '' }
-  const streamedProgress: Record<ProgressChannel, string> = { thinking: '', answer: '' }
-  const streamedBytes: Record<ProgressChannel, number> = { thinking: 0, answer: 0 }
-  let progressTimer: ReturnType<typeof setTimeout> | undefined
+  const progress = createProgressBuffer(onProgress)
 
-  function flushProgress() {
-    if (progressTimer !== undefined) {
-      clearTimeout(progressTimer)
-      progressTimer = undefined
-    }
-    for (const channel of ['thinking', 'answer'] as const) {
-      while (pendingProgress[channel]) {
-        const [chunk, rest] = takeUtf8(pendingProgress[channel], maxProgressDeltaBytes)
-        if (!chunk) break
-        pendingProgress[channel] = rest
-        try {
-          onProgress?.(channel, chunk)
-        } catch {
-          // Progress is a best-effort preview; delivery evidence never depends on it.
-        }
-      }
-    }
-  }
-
-  function pushProgress(channel: ProgressChannel, delta: string) {
-    if (!onProgress || !delta || settled !== undefined) return
-    const limit = channel === 'thinking' ? maxThinkingBytes : maxStreamedAnswerBytes
-    const [piece] = takeUtf8(delta, limit - streamedBytes[channel])
-    if (!piece) return
-    streamedBytes[channel] += Buffer.byteLength(piece)
-    streamedProgress[channel] += piece
-    pendingProgress[channel] += piece
-    if (Buffer.byteLength(pendingProgress[channel]) >= maxProgressDeltaBytes) flushProgress()
-    else progressTimer ??= setTimeout(flushProgress, progressFlushMs)
-  }
+  const lifecycle = createExecutionLifecycle({
+    run,
+    progress,
+    started: () => promptSent,
+    rpc: () => rpc,
+    cleanup: () => cleanup,
+    cleanupFailureCode: 'pi_cleanup_failed',
+    stopMs,
+    exitGraceMs,
+  })
+  const { cancel, settlement } = lifecycle
 
   function reportRunning() {
-    if (!reportedRunning && !interrupt && (disposition === 'started' || (disposition === 'queued' && nativeStarted))) {
+    if (!reportedRunning && !lifecycle.interrupted && (disposition === 'started' || (disposition === 'queued' && nativeStarted))) {
       reportedRunning = true
       onPhase('running')
     }
@@ -203,22 +151,24 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         reportRunning()
         break
       case 'message_update': {
-        const update = object(event.assistantMessageEvent)
+        const update = asRecord(event.assistantMessageEvent)
         const delta = update?.delta
         if (typeof delta !== 'string') break
-        if (update?.type === 'thinking_delta') pushProgress('thinking', delta)
-        else if (update?.type === 'text_delta') pushProgress('answer', delta)
+        if (update?.type === 'thinking_delta') progress.push('thinking', delta)
+        else if (update?.type === 'text_delta') progress.push('answer', delta)
         break
       }
       case 'message_end': {
-        const message = object(event.message)
+        const message = asRecord(event.message)
         if (message?.role === 'assistant') {
-          const parts = Array.isArray(message.content) ? message.content.map(object) : []
+          const parts = Array.isArray(message.content) ? message.content.map(asRecord) : []
           const thinking = parts.map(part => part?.type === 'thinking' && typeof part.thinking === 'string' ? part.thinking : '').join('')
           const text = parts.map(part => part?.type === 'text' && typeof part.text === 'string' ? part.text : '').join('')
           // Fill any gap when the provider sent final blocks without incremental deltas.
-          if (thinking.startsWith(streamedProgress.thinking)) pushProgress('thinking', thinking.slice(streamedProgress.thinking.length))
-          if (text.startsWith(streamedProgress.answer)) pushProgress('answer', text.slice(streamedProgress.answer.length))
+          const streamedThinking = progress.streamed('thinking')
+          if (thinking.startsWith(streamedThinking)) progress.push('thinking', thinking.slice(streamedThinking.length))
+          const streamedAnswer = progress.streamed('answer')
+          if (text.startsWith(streamedAnswer)) progress.push('answer', text.slice(streamedAnswer.length))
           assistant = { reason: message.stopReason, text }
         }
         break
@@ -228,7 +178,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
           ? event.toolCallId.slice(0, 128) : 'tool-' + ++piToolSequence
         const toolName = typeof event.toolName === 'string' && event.toolName.trim()
           ? event.toolName.trim().slice(0, 128) : 'unknown'
-        beginPiTool(key, toolName, object(event.args) ?? {})
+        beginPiTool(key, toolName, asRecord(event.args) ?? {})
         break
       }
       case 'tool_execution_update':
@@ -243,9 +193,10 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         nativeEnded = true
         break
       case 'agent_settled':
-        flushProgress()
+        progress.flush()
+        progress.close()
         settled = event.aborted as boolean
-        settle()
+        lifecycle.settle()
         break
       case 'auto_retry_start':
       case 'auto_retry_end':
@@ -269,8 +220,8 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     executionRoot = launched.root
     rpc = connectPiRpc(launched.child, observe)
     await rpc.request('set_auto_retry', { enabled: false }, setup)
-    const state = object(await rpc.request('get_state', {}, setup))
-    const model = object(state?.model)
+    const state = asRecord(await rpc.request('get_state', {}, setup))
+    const model = asRecord(state?.model)
     if (model?.provider !== piProvider || model.id !== plan.route) return notStarted('model_mismatch')
     if (state?.autoCompactionEnabled !== false || state.isStreaming === true) return notStarted('rpc_setup_failed')
     // Pi creates a native session (UUIDv7) even with --no-session. We report it only after the
@@ -290,23 +241,24 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     setup.throwIfAborted()
     const message = piPromptForPlan(plan)
     promptSent = true
-    const ack = object(await rpc.request('prompt', { message }, signal))
+    const ack = asRecord(await rpc.request('prompt', { message }, signal))
     if (ack?.disposition === 'handled' && !nativeStarted && settled === undefined) return notStarted('prompt_handled')
-    if (ack?.disposition !== 'started' && ack?.disposition !== 'queued') return unknown('protocol_error')
+    if (ack?.disposition !== 'started' && ack?.disposition !== 'queued') return unknownEvidence('protocol_error')
     disposition = ack.disposition
     reportRunning()
     await abortable(Promise.race([settlement, rpc.failed]), signal)
     const issue = rpc.issue()
-    if (issue === 'protocol_error') return unknown(issue)
-    if (settled === undefined) return unknown(issue ?? 'missing_settled')
-    if (disposition === 'queued' && !nativeStarted) return unknown('missing_settled')
+    if (issue === 'protocol_error') return unknownEvidence(issue)
+    if (settled === undefined) return unknownEvidence(issue ?? 'missing_settled')
+    if (disposition === 'queued' && !nativeStarted) return unknownEvidence('missing_settled')
     if (settled) {
-      if (nativeEnded && assistant?.reason === 'aborted' && interrupt && await interrupt.accepted) {
-        return { outcome: 'interrupted', evidence: 'settled_aborted', interrupt_command_id: interrupt.id }
+      const pendingInterrupt = lifecycle.currentInterrupt()
+      if (nativeEnded && assistant?.reason === 'aborted' && pendingInterrupt && await pendingInterrupt.accepted) {
+        return { outcome: 'interrupted', evidence: 'settled_aborted', interrupt_command_id: pendingInterrupt.id }
       }
-      return unknown('missing_settled')
+      return unknownEvidence('missing_settled')
     }
-    if (!nativeEnded) return unknown('missing_settled')
+    if (!nativeEnded) return unknownEvidence('missing_settled')
     if (assistant?.reason === 'error') return settledFailure('request_failed')
     if (assistant?.reason === 'length') return settledFailure('stream_incomplete')
     if (assistant?.reason !== 'stop' || !assistant.text.trim() || Buffer.byteLength(assistant.text) > maxAnswerBytes) {
@@ -315,74 +267,20 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     return { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: assistant.text }
   }
 
-  const done = Promise.resolve().then(async () => {
-    let evidence: RuntimeEvidence
-    const diagnostics: Diagnostics = []
-    try {
-      evidence = await run()
-    } catch (error) {
-      if (object(error)?.code === 'pi_cleanup_failed') diagnostics.push('cleanup_failed')
-      const reason = cancel.signal.aborted || (error instanceof Error && error.name === 'TimeoutError')
-        ? 'timeout' : rpc?.issue() ?? 'protocol_error'
-      evidence = promptSent ? unknown(reason) : notStarted('rpc_setup_failed')
-    }
-    flushProgress()
-    finalizing = true
-    if (!promptSent && interrupt) {
-      evidence = { outcome: 'interrupted', evidence: 'stopped_before_prompt', interrupt_command_id: interrupt.id }
-    }
-    // Only an observed exit before our teardown can explain an unsolicited process failure.
-    const exit = rpc?.exit()
-    if (evidence.outcome === 'unknown' && evidence.reason === 'connection_lost' && exit && (exit.code !== null || exit.signal)) {
-      evidence = { outcome: 'failed', evidence: 'owned_process_exited', exit_code: exit.code, signal: exit.signal }
-    }
-    let ownedExit = !rpc
-    try {
-      if (rpc) ownedExit = await rpc.close(exitGraceMs)
-      if (!ownedExit) throw new Error('pi_exit_unconfirmed')
-      await cleanup?.()
-    } catch {
-      diagnostics.push('cleanup_failed')
-    }
-    const stderr = rpc?.stderrDiagnostic()
-    if (stderr) diagnostics.push(stderr)
-    return { evidence, diagnostics, ownedExit }
-  })
-
   return {
-    done,
+    done: lifecycle.done,
     interrupt(commandId: string) {
-      if (interrupt || finalizing) return
-      if (!promptSent || !rpc) {
-        interrupt = { id: commandId, accepted: Promise.resolve(true) }
-        cancel.abort()
-      } else {
-        const stopBudget = AbortSignal.timeout(stopMs)
-        const request = rpc.request('abort', {}, stopBudget)
-        interrupt = { id: commandId, accepted: request.then(() => true, () => false) }
-        void abortable(settlement, stopBudget).catch(() => cancel.abort())
-      }
-      return interrupt.accepted
+      return lifecycle.interrupt(
+        commandId,
+        (connection, stopBudget) => connection.request('abort', {}, stopBudget),
+      )
     },
     close() {
-      if (!finalizing) cancel.abort()
-      return done
+      return lifecycle.close()
     },
   }
 }
 
 export function createPiAdapter(deps: Omit<PiExecutionDependencies, 'onProgress'> = {}): RuntimeAdapter {
-  return {
-    runtime: 'pi',
-    open(command, hooks) {
-      return createPiExecution(command, hooks.onPhase, {
-        ...deps,
-        ...(hooks.onProgress ? { onProgress: hooks.onProgress } : {}),
-        // Forward the Pi session id so Worker reports and bindings behave like Codex threads.
-        ...(hooks.onNativeSession ? { onNativeSession: hooks.onNativeSession } : {}),
-        ...(hooks.requestTool ? { requestTool: hooks.requestTool } : {}),
-        ...(hooks.reportToolEvent ? { reportToolEvent: hooks.reportToolEvent } : {}),
-      })
-    },
-  }
+  return openRuntimeAdapter('pi', createPiExecution, deps)
 }

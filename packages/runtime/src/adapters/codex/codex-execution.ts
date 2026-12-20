@@ -1,27 +1,29 @@
-// Codex App Server execution: initialize, thread/turn input translation, event mapping, stop and cleanup.
+// Codex App Server execution adapter: initialize handshake, thread/turn input, event mapping,
+// answer extraction and tool interception.
 import { Buffer } from 'node:buffer'
-import { clearTimeout, setTimeout } from 'node:timers'
-import type { RuntimeEvidence, WorkerCommand, WorkerReport } from '@mofang/contracts/internal'
+import type { RuntimeEvidence, WorkerCommand } from '@mofang/contracts/internal'
 import type {
-  RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
+  ExecutionPhase, ProgressChannel, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput,
+  ToolRequestResult,
 } from '../adapter.js'
+import {
+  abortable, asRecord, createExecutionLifecycle, createProgressBuffer, defaultExitGraceMs, defaultSetupMs,
+  defaultStopMs, maxAnswerBytes, notStarted, openRuntimeAdapter, settledFailure, unknownEvidence,
+} from '../contract.js'
 import { symlinkPrefixes } from '../tool-facts.js'
 import { codexInputForPlan } from '../context.js'
 import {
-  abortable, adapterVersion, codexVersionAllowed, connectCodex, findCodex, launchCodex, supportedProtocolVersion,
-} from './codex-app-server.mjs'
+  adapterVersion, codexVersionAllowed, connectCodex, findCodex, launchCodex, supportedProtocolVersion,
+  type CodexRpcRecord,
+} from './codex-app-server.js'
 
 type StartCommand = Extract<WorkerCommand, { command: 'start' }>
-type UnknownEvidence = Extract<RuntimeEvidence, { outcome: 'unknown' }>
-type Diagnostics = NonNullable<WorkerReport['diagnostics']>
-type Phase = 'starting' | 'running'
-export type CodexProgressChannel = 'thinking' | 'answer'
 
 export interface CodexExecutionDependencies {
   find?: typeof findCodex
   launch?: typeof launchCodex
   parent?: string
-  onProgress?: (channel: CodexProgressChannel, delta: string) => void
+  onProgress?: (channel: ProgressChannel, delta: string) => void
   onNativeSession?: (nativeSessionId: string) => void
   requestTool?: (input: ToolRequestInput) => Promise<ToolRequestResult>
   reportToolEvent?: (result: ToolRequestResult, event: ToolLifecycleEvent) => void
@@ -31,11 +33,6 @@ export interface CodexExecutionDependencies {
   exitGraceMs?: number
 }
 
-const maxAnswerBytes = 1024 * 1024
-const maxProgressDeltaBytes = 2048
-const maxThinkingBytes = 64 * 1024
-const maxStreamedAnswerBytes = 512 * 1024
-const progressFlushMs = 120
 const toolItemTypes = new Set([
   'commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'webSearch', 'toolCall', 'localShellCall',
 ])
@@ -46,40 +43,18 @@ const approvalToolMethods = new Map<string, 'shell.exec' | 'fs.write'>([
   ['applyPatchApproval', 'fs.write'],
 ])
 
-function takeUtf8(text: string, maxBytes: number): [string, string] {
-  if (Buffer.byteLength(text) <= maxBytes) return [text, '']
-  let bytes = 0
-  let index = 0
-  for (const character of text) {
-    const size = Buffer.byteLength(character)
-    if (bytes + size > maxBytes) break
-    bytes += size
-    index += character.length
-  }
-  return [text.slice(0, index), text.slice(index)]
-}
-
-const unknown = (reason: UnknownEvidence['reason']): UnknownEvidence => ({
-  outcome: 'unknown', evidence: 'unconfirmed', reason,
-})
-const notStarted = (code: Extract<RuntimeEvidence, { evidence: 'not_started' }>['code']): RuntimeEvidence =>
-  ({ outcome: 'failed', evidence: 'not_started', code })
-const settledFailure = (code: Extract<RuntimeEvidence, { evidence: 'settled_with_failure' }>['code']): RuntimeEvidence =>
-  ({ outcome: 'failed', evidence: 'settled_with_failure', code })
-const object = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 const textOf = (field: unknown): string | undefined => typeof field === 'string' ? field : undefined
 
 function threadIdFrom(value: unknown): string | undefined {
-  const record = object(value)
-  const thread = object(record?.thread)
+  const record = asRecord(value)
+  const thread = asRecord(record?.thread)
   const id = textOf(thread?.id) ?? textOf(record?.threadId) ?? textOf(record?.id)
   return id && id.trim() && id.length <= 512 ? id : undefined
 }
 
 function turnIdFrom(value: unknown): string | undefined {
-  const record = object(value)
-  const turn = object(record?.turn)
+  const record = asRecord(value)
+  const turn = asRecord(record?.turn)
   const id = textOf(turn?.id) ?? textOf(record?.turnId) ?? textOf(record?.id)
   return id && id.trim() && id.length <= 512 ? id : undefined
 }
@@ -90,7 +65,7 @@ function itemText(item: Record<string, unknown> | undefined): string | undefined
   if (Array.isArray(item.content)) {
     const text = item.content
       .map(part => {
-        const entry = object(part)
+        const entry = asRecord(part)
         return entry?.type === 'text' && typeof entry.text === 'string' ? entry.text : ''
       }).join('')
     return text || undefined
@@ -98,11 +73,10 @@ function itemText(item: Record<string, unknown> | undefined): string | undefined
   return undefined
 }
 
-export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Phase) => void, {
+export function createCodexExecution({ plan }: StartCommand, onPhase: (state: ExecutionPhase) => void, {
   find = findCodex, launch = launchCodex, parent, onProgress, onNativeSession, requestTool, reportToolEvent,
-  setupMs = 15_000, executionMs, stopMs = 5_000, exitGraceMs = 1500,
+  setupMs = defaultSetupMs, executionMs, stopMs = defaultStopMs, exitGraceMs = defaultExitGraceMs,
 }: CodexExecutionDependencies = {}): RuntimeExecution {
-  const cancel = new AbortController()
   let rpc: ReturnType<typeof connectCodex> | undefined
   let cleanup: (() => Promise<void>) | undefined
   let executionRoot: string | undefined
@@ -113,49 +87,23 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
   let turnStatus: 'completed' | 'interrupted' | 'failed' | undefined
   let unsupportedRequest = false
   let finalText: string | undefined
-  let interrupt: { id: string; accepted: Promise<boolean> } | undefined
-  let finalizing = false
   let reportedRunning = false
-  let settle!: () => void
-  const settlement = new Promise<void>(resolve => { settle = resolve })
-  const pendingProgress: Record<CodexProgressChannel, string> = { thinking: '', answer: '' }
-  const streamedProgress: Record<CodexProgressChannel, string> = { thinking: '', answer: '' }
-  const streamedBytes: Record<CodexProgressChannel, number> = { thinking: 0, answer: 0 }
-  let progressTimer: ReturnType<typeof setTimeout> | undefined
+  const progress = createProgressBuffer(onProgress)
 
-  function flushProgress() {
-    if (progressTimer !== undefined) {
-      clearTimeout(progressTimer)
-      progressTimer = undefined
-    }
-    for (const channel of ['thinking', 'answer'] as const) {
-      while (pendingProgress[channel]) {
-        const [chunk, rest] = takeUtf8(pendingProgress[channel], maxProgressDeltaBytes)
-        if (!chunk) break
-        pendingProgress[channel] = rest
-        try {
-          onProgress?.(channel, chunk)
-        } catch {
-          // Progress is a best-effort preview; delivery evidence never depends on it.
-        }
-      }
-    }
-  }
-
-  function pushProgress(channel: CodexProgressChannel, delta: string) {
-    if (!onProgress || !delta || turnStatus !== undefined) return
-    const limit = channel === 'thinking' ? maxThinkingBytes : maxStreamedAnswerBytes
-    const [piece] = takeUtf8(delta, limit - streamedBytes[channel])
-    if (!piece) return
-    streamedBytes[channel] += Buffer.byteLength(piece)
-    streamedProgress[channel] += piece
-    pendingProgress[channel] += piece
-    if (Buffer.byteLength(pendingProgress[channel]) >= maxProgressDeltaBytes) flushProgress()
-    else progressTimer ??= setTimeout(flushProgress, progressFlushMs)
-  }
+  const lifecycle = createExecutionLifecycle({
+    run,
+    progress,
+    started: () => turnRequested,
+    rpc: () => rpc,
+    cleanup: () => cleanup,
+    cleanupFailureCode: 'codex_cleanup_failed',
+    stopMs,
+    exitGraceMs,
+  })
+  const { cancel, settlement } = lifecycle
 
   function reportRunning() {
-    if (!reportedRunning && !interrupt && turnStarted) {
+    if (!reportedRunning && !lifecycle.interrupted && turnStarted) {
       reportedRunning = true
       onPhase('running')
     }
@@ -278,13 +226,15 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
     finishToolItem(state)
   }
 
-  function observe(event: { type: string } & Record<string, unknown>) {
+  function observe(event: CodexRpcRecord) {
+    if (event.type === 'response') return
     if (event.type === 'request') {
       const id = event.id
       if (!(typeof id === 'string' || typeof id === 'number')) return
       const method = textOf(event.method)
-      const params = object(event.params)
-      const mapped = method ? mappedRequest(method, params) : undefined
+      const params = asRecord(event.params)
+      if (!method || !params && event.params !== undefined) return
+      const mapped = mappedRequest(method, params)
       if (!mapped) {
         unsupportedRequest = true
         try {
@@ -298,7 +248,7 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
       return
     }
     if (event.type !== 'notification' || typeof event.method !== 'string') return
-    const params = object(event.params)
+    const params = asRecord(event.params)
     if (event.method === 'thread/started') {
       bindThread(threadIdFrom(params))
       return
@@ -312,18 +262,18 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
         break
       case 'item/agentMessage/delta': {
         const delta = textOf(params?.delta)
-        if (delta) pushProgress('answer', delta)
+        if (delta) progress.push('answer', delta)
         break
       }
       case 'item/reasoning/summaryTextDelta':
       case 'item/reasoning/textDelta': {
         const delta = textOf(params?.delta)
-        if (delta) pushProgress('thinking', delta)
+        if (delta) progress.push('thinking', delta)
         break
       }
       case 'item/started':
       case 'item/completed': {
-        const item = object(params?.item)
+        const item = asRecord(params?.item)
         const type = textOf(item?.type)
         if (type && toolItemTypes.has(type)) {
           const itemId = textOf(item?.id)
@@ -341,15 +291,16 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
           if (text !== undefined) {
             finalText = text
             // Fill any gap when the provider sent the final message without incremental deltas.
-            if (text.startsWith(streamedProgress.answer)) {
-              pushProgress('answer', text.slice(streamedProgress.answer.length))
+            const streamedAnswer = progress.streamed('answer')
+            if (text.startsWith(streamedAnswer)) {
+              progress.push('answer', text.slice(streamedAnswer.length))
             }
           }
         }
         break
       }
       case 'turn/completed': {
-        const turn = object(params?.turn)
+        const turn = asRecord(params?.turn)
         const raw = textOf(turn?.status) ?? textOf(params?.status)
         if (raw === 'completed' || raw === 'interrupted' || raw === 'failed') {
           turnStatus = raw
@@ -357,8 +308,9 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
           turnStatus = 'failed'
         }
         turnId ??= turnIdFrom(params)
-        flushProgress()
-        settle()
+        progress.flush()
+        progress.close()
+        lifecycle.settle()
         break
       }
       case 'turn/diff/updated':
@@ -384,7 +336,7 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
     cleanup = launched.cleanup
     executionRoot = launched.root
     rpc = connectCodex(launched.child, observe)
-    const initialize = object(await rpc.request('initialize', {
+    const initialize = asRecord(await rpc.request('initialize', {
       clientInfo: { name: 'mofang-worker', title: 'Mofang Worker', version: adapterVersion },
     }, setup))
     if (initialize?.protocolVersion !== undefined &&
@@ -406,102 +358,48 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ph
       threadId, input: codexInputForPlan(plan),
     }, signal)
     turnId ??= turnIdFrom(turn)
-    if (!turnId) return unknown('protocol_error')
+    if (!turnId) return unknownEvidence('protocol_error')
     reportRunning()
     await abortable(Promise.race([settlement, rpc.failed]), signal)
     if (turnStatus === undefined) {
       const issue = rpc.issue()
-      if (issue === 'protocol_error') return unknown(issue)
-      return unknown(issue ?? 'missing_settled')
+      if (issue === 'protocol_error') return unknownEvidence(issue)
+      return unknownEvidence(issue ?? 'missing_settled')
     }
     if (turnStatus === 'interrupted') {
-      if (interrupt && await interrupt.accepted) {
-        return { outcome: 'interrupted', evidence: 'settled_aborted', interrupt_command_id: interrupt.id }
+      const pendingInterrupt = lifecycle.currentInterrupt()
+      if (pendingInterrupt && await pendingInterrupt.accepted) {
+        return { outcome: 'interrupted', evidence: 'settled_aborted', interrupt_command_id: pendingInterrupt.id }
       }
-      return unknown('missing_settled')
+      return unknownEvidence('missing_settled')
     }
     if (turnStatus === 'failed') return settledFailure('request_failed')
     // Unsupported server requests still fail closed; controlled tool requests settle with the final answer.
     if (unsupportedRequest) return settledFailure('invalid_answer')
-    if (!turnStarted) return unknown('missing_settled')
+    if (!turnStarted) return unknownEvidence('missing_settled')
     if (finalText === undefined || !finalText.trim() || Buffer.byteLength(finalText) > maxAnswerBytes) {
       return settledFailure('invalid_answer')
     }
     return { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: finalText }
   }
 
-  const done = Promise.resolve().then(async () => {
-    let evidence: RuntimeEvidence
-    const diagnostics: Diagnostics = []
-    try {
-      evidence = await run()
-    } catch (error) {
-      if (object(error)?.code === 'codex_cleanup_failed') diagnostics.push('cleanup_failed')
-      const reason = cancel.signal.aborted || (error instanceof Error && error.name === 'TimeoutError')
-        ? 'timeout' : rpc?.issue() ?? 'protocol_error'
-      evidence = turnRequested ? unknown(reason) : notStarted('rpc_setup_failed')
-    }
-    flushProgress()
-    finalizing = true
-    if (!turnRequested && interrupt) {
-      evidence = { outcome: 'interrupted', evidence: 'stopped_before_prompt', interrupt_command_id: interrupt.id }
-    }
-    // Only an observed exit before our teardown can explain an unsolicited process failure.
-    const exit = rpc?.exit()
-    if (evidence.outcome === 'unknown' && evidence.reason === 'connection_lost' && exit &&
-        (exit.code !== null || exit.signal)) {
-      evidence = { outcome: 'failed', evidence: 'owned_process_exited', exit_code: exit.code, signal: exit.signal }
-    }
-    let ownedExit = !rpc
-    try {
-      if (rpc) ownedExit = await rpc.close(exitGraceMs)
-      if (!ownedExit) throw new Error('codex_exit_unconfirmed')
-      await cleanup?.()
-    } catch {
-      diagnostics.push('cleanup_failed')
-    }
-    const stderr = rpc?.stderrDiagnostic()
-    if (stderr) diagnostics.push(stderr)
-    return { evidence, diagnostics, ownedExit }
-  })
-
   return {
-    done,
+    done: lifecycle.done,
     interrupt(commandId: string) {
-      if (interrupt || finalizing) return
-      if (!turnRequested || !rpc) {
-        interrupt = { id: commandId, accepted: Promise.resolve(true) }
-        cancel.abort()
-      } else if (!threadId || !turnId) {
-        // The turn request was sent but its correlation is not known yet; teardown cannot confirm a stop.
-        interrupt = { id: commandId, accepted: Promise.resolve(false) }
-        cancel.abort()
-      } else {
-        const stopBudget = AbortSignal.timeout(stopMs)
-        const request = rpc.request('turn/interrupt', { threadId, turnId }, stopBudget)
-        interrupt = { id: commandId, accepted: request.then(() => true, () => false) }
-        void abortable(settlement, stopBudget).catch(() => cancel.abort())
-      }
-      return interrupt.accepted
+      return lifecycle.interrupt(
+        commandId,
+        (connection, stopBudget) => connection.request('turn/interrupt', {
+          threadId: threadId as string, turnId: turnId as string,
+        }, stopBudget),
+        () => threadId !== undefined && turnId !== undefined,
+      )
     },
     close() {
-      if (!finalizing) cancel.abort()
-      return done
+      return lifecycle.close()
     },
   }
 }
 
 export function createCodexAdapter(deps: Omit<CodexExecutionDependencies, 'onProgress' | 'onNativeSession'> = {}): RuntimeAdapter {
-  return {
-    runtime: 'codex',
-    open(command, hooks) {
-      return createCodexExecution(command, hooks.onPhase, {
-        ...deps,
-        ...(hooks.onProgress ? { onProgress: hooks.onProgress } : {}),
-        ...(hooks.onNativeSession ? { onNativeSession: hooks.onNativeSession } : {}),
-        ...(hooks.requestTool ? { requestTool: hooks.requestTool } : {}),
-        ...(hooks.reportToolEvent ? { reportToolEvent: hooks.reportToolEvent } : {}),
-      })
-    },
-  }
+  return openRuntimeAdapter('codex', createCodexExecution, deps)
 }

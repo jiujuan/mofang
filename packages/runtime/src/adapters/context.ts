@@ -1,5 +1,5 @@
 // Engine-independent context translation: adapters translate TurnContextView instead of rebuilding prompts.
-import type { ContextViewMessage, TurnContextView, WorkerCommand } from '@mofang/contracts/internal'
+import type { ContextViewMessage, TurnStartContext, WorkerCommand } from '@mofang/contracts/internal'
 
 export type StartPlan = Extract<WorkerCommand, { command: 'start' }>['plan']
 
@@ -9,7 +9,7 @@ export interface TranslatedTurnContext {
 }
 
 // The current message is identified by id; malformed or legacy views fall back to the last message.
-export function translateTurnContext(context: TurnContextView): TranslatedTurnContext {
+export function translateTurnContext(context: TurnStartContext): TranslatedTurnContext {
   const current = context.messages.find(message => message.message_id === context.current_message_id)
   if (current) {
     return {

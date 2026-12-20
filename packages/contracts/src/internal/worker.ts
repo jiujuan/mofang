@@ -5,8 +5,7 @@ import {
 } from '../shared/fields.js'
 import { toolPolicyReasonCodes } from '../public/tools.js'
 import { runtimeKindSchema, runtimeProbeInfoFields } from './runtime.js'
-import { turnContextViewSchema } from './task-snapshots.js'
-import { toolPolicySnapshotSchema } from './tools.js'
+import { turnStartContextSchema } from './task-snapshots.js'
 
 // Single authoritative approval window: the Host owns the clock, the Worker's timer is only a
 // longer safety net derived from the start plan. Both ends reference this default.
@@ -20,24 +19,13 @@ const correlation = {
 }
 const execution = { execution_id: stableIdSchema, revision: revisionSchema }
 const executionRef = { ...correlation, ...execution }
-// Trusted Host-to-Worker workspace plan; paths never appear in public DTOs, events or logs.
-const startWorkspacePlanSchema = z.strictObject({
-  mode: z.enum(['direct', 'worktree', 'staging']),
-  work_root: z.string().trim().min(1).max(4096),
-  inputs_root: z.string().trim().min(1).max(4096).optional(),
-  output_root: z.string().trim().min(1).max(4096).optional(),
-})
 const startPlanSchema = z.strictObject({
   runtime: runtimeKindSchema,
-  runtime_profile_id: stableIdSchema,
-  model_binding_id: stableIdSchema,
   route: gatewayRouteSchema,
   goal: z.string().trim().min(1).max(8000),
   instructions: z.string().optional(),
-  context: turnContextViewSchema.optional(),
-  // Fixed policy snapshot captured at task acceptance/continuation; missing on old snapshots means "no tools".
-  tool_policy: toolPolicySnapshotSchema.optional(),
-  workspace: startWorkspacePlanSchema.optional(),
+  // Only the rendered transcript crosses to the Worker; profiles, bindings, policy and workspace stay host-side.
+  context: turnStartContextSchema.optional(),
   // Authoritative execution budget from the released profile; adapters must not clamp it locally.
   execution_timeout_ms: z.int().positive().max(86_400_000),
   // Host-side approval deadline duration; Worker keeps a longer fallback timer only as a safety net.

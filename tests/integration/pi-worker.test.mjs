@@ -7,6 +7,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
 import { createRuntimeWorker } from '@mofang/runtime/runner'
 import { createRpcDecoder } from '@mofang/runtime/adapters/pi-rpc/rpc-client'
+import { composeWorker } from '@mofang/worker/compose'
 import { findPi, launchPi, routes } from '../../tooling/probes/pi-rpc.mjs'
 import { parseWorkerReport, parseWorkerResponse, workerProgressSchema } from '@mofang/contracts/internal'
 import { mockGateway } from '../fixtures/runtime/pi/gateway.mjs'
@@ -38,6 +39,13 @@ async function fixture(t, scenario, options = {}, onProgress) {
       request_id: message.request_id, decision: choice.decision, reason_code: choice.reason_code,
     })
   }
+  const composed = composeWorker({
+    parent,
+    pi: {
+      find: async () => ({ entry: peer, version: '1.10.0' }),
+      locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }), ...executionOptions,
+    },
+  })
   worker = createRuntimeWorker(generation, message => {
     messages.push(message)
     for (const listener of messageListeners) listener(message)
@@ -46,10 +54,7 @@ async function fixture(t, scenario, options = {}, onProgress) {
     reports.push(message)
     for (const listener of listeners) listener(message)
   }, {
-    execution: {
-      parent, find: async () => ({ entry: peer, version: '1.10.0' }),
-      locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }), ...executionOptions,
-    },
+    ...composed,
     ...(onProgress ? { onProgress } : {}),
     ...workerOptions,
   })
@@ -62,7 +67,7 @@ async function fixture(t, scenario, options = {}, onProgress) {
   })
   const start = (plan = {}) => command({
     command: 'start', execution_id: randomUUID(), revision: 3,
-    plan: { runtime: 'pi', runtime_profile_id: 'profile', model_binding_id: 'binding', route,
+    plan: { runtime: 'pi', route,
       goal: '示例正文 --not-an-argument', execution_timeout_ms: 300_000, approval_deadline_ms: 120_000,
       ...plan },
   })
@@ -390,15 +395,12 @@ test('Pi gate accepts newer versions and blocks versions below the floor without
 test('Pi consumes the engine-independent turn context view for multi-turn prompts', async t => {
   const f = await fixture(t, 'normal')
   const context = {
-    schema_version: 1, turn_id: 'T-1', turn_no: 2,
-    snapshot: { actor_id: 'U-1', instance_id: 'I-1', workspace_id: 'W-1', auth_version: 1, security_epoch: 1, input_refs: [] },
-    snapshot_digest: 'a'.repeat(64),
     messages: [
       { message_id: 'M-1', turn_id: 'T-1', role: 'user', sequence: 1, content: '第一轮问题' },
       { message_id: 'M-2', turn_id: 'T-1', role: 'assistant', sequence: 2, content: '第一轮回答' },
       { message_id: 'M-3', turn_id: 'T-1', role: 'user', sequence: 3, content: '第二轮问题' },
     ],
-    current_message_id: 'M-3', input_refs: [], artifact_refs: [], authorization: null,
+    current_message_id: 'M-3',
   }
   const start = f.start({ goal: '旧目标', instructions: '旧说明', context })
   assert.equal((await f.worker.handle(start)).ok, true)
@@ -480,4 +482,40 @@ test('streams thinking and answer previews separately from run reports', async t
   assert.equal(new Set(progress.map(item => item.source_key)).size, progress.length)
   assert.ok(f.reports.every(report => report.kind === 'worker.report'))
   assert.doesNotMatch(JSON.stringify(f.reports), /先分析问题/)
+})
+
+test('bounded run and receipt retention evicts finished history without breaking active ids', async t => {
+  await t.test('finished runs are evicted oldest first', async t => {
+    const f = await fixture(t, 'normal', { workerOptions: { retention: { runs: 1, receipts: 8 } } })
+    const a = f.start()
+    await f.worker.handle(a)
+    const aFinal = await f.waitReport(a)
+    const b = f.start()
+    await f.worker.handle(b)
+    const bFinal = await f.waitReport(b)
+    const first = await f.worker.handle(f.followup(a, 'inspect'))
+    assert.equal(first.ok, false)
+    assert.equal(first.code, 'execution_mismatch')
+    const second = await f.worker.handle(f.followup(b, 'inspect'))
+    assert.equal(second.ok, true)
+    assert.deepEqual(second.run, bFinal.run)
+    // The retained execution still rejects duplicate starts after its own report.
+    assert.equal((await f.worker.handle({ ...b, command_id: randomUUID() })).code, 'invalid_state')
+    assert.notEqual(aFinal.native_session_id, bFinal.native_session_id)
+    await f.clean()
+  })
+  await t.test('receipt digests are evicted oldest first', async t => {
+    const f = await fixture(t, 'normal', { workerOptions: { retention: { runs: 5, receipts: 1 } } })
+    const a = f.start()
+    assert.equal((await f.worker.handle(a)).ok, true)
+    await f.waitReport(a)
+    const b = f.start()
+    assert.equal((await f.worker.handle(b)).ok, true)
+    await f.waitReport(b)
+    assert.deepEqual(await f.worker.handle(b), await f.worker.handle(b))
+    const replay = await f.worker.handle(a)
+    assert.equal(replay.ok, false)
+    assert.equal(replay.code, 'invalid_state')
+    await f.clean()
+  })
 })

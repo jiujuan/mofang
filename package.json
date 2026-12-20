@@ -39,6 +39,7 @@
     "@mofang/react-app": "workspace:*",
     "@mofang/runtime": "workspace:*",
     "@mofang/storage": "workspace:*",
+    "@mofang/worker": "workspace:*",
     "@types/node": "24.19.5",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",

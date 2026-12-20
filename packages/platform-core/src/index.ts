@@ -24,7 +24,6 @@ export {
   createAgentReleaseOperations, type AgentReleaseDeps, type AgentReleaseOperations,
 } from './application/publish-agent.js'
 export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type PiCatalogDeps, type ResolvedPiBinding } from './application/pi-catalog.js'
-export type { ModelFailureEvidence } from './catalog/model-access.js'
 export {
   createTaskOperations, type TaskOperations, type TaskOperationsDeps,
 } from './application/submit-task.js'

@@ -1,8 +1,9 @@
 import { stripVTControlCharacters } from 'node:util'
 import { engineConfig, gatewayRouteSchema, runtimeMatrixByKind, type PiCatalogProbe, type RuntimeProbeContract } from '@mofang/contracts/internal'
-import { probeCodexSummary } from '../codex/codex-app-server.mjs'
-import { discoverMagpie, getJson, magpieCommand } from './magpie-discovery.mjs'
-import { findPi, magpieVersionAllowed, minimumPiVersion, piVersionAllowed, routes, runPi } from './pi-probe-rpc.mjs'
+import { asRecord } from '../contract.js'
+import { probeCodexSummary } from '../codex/codex-app-server.js'
+import { discoverMagpie, getJson, magpieCommand } from './magpie-discovery.js'
+import { findPi, magpieVersionAllowed, minimumPiVersion, piVersionAllowed, routes, runPi } from './pi-probe-rpc.js'
 
 const flashRoutes = new Set<string>(routes)
 const cliText = (value: string) => stripVTControlCharacters(value).trim()
@@ -44,9 +45,9 @@ async function probeGateway(run: typeof magpieCommand, get: typeof getJson, canc
   if (found.status === 'not_installed') return { status: 'missing', reason: 'command_missing' }
   if (found.status === 'unsafe_gateway_address') return { status: 'unavailable', reason: 'unsafe_address' }
   if (found.status === 'unexpected_gateway_identity') return { status: 'incompatible', reason: 'identity_mismatch' }
-  if (found.status !== 'ready' || !('routes' in found) || !found.routes || !found.origin) return {
+  if (found.status !== 'ready') return {
     status: 'unavailable',
-    reason: ['invalid_catalog', 'catalog_unavailable'].includes(found.status) || found.status?.startsWith('http_')
+    reason: ['invalid_catalog', 'catalog_unavailable'].includes(found.status) || found.status.startsWith('http_')
       ? 'catalog_unavailable' : 'status_unavailable',
   }
   // 契约制：版本只划下限并排除已知坏版本；身份、目录与命令格式已由 discoverMagpie 验证。
@@ -68,16 +69,18 @@ async function probeGateway(run: typeof magpieCommand, get: typeof getJson, canc
       providerChecks.get(provider),
       run(['model', 'wire', route], signal).then(cliText).catch(() => ''),
     ])
-    const [fallback, accounts] = configuration ?? ['', null]
+    const [fallback, accounts] = configuration ?? (['', null] as const)
     const wireName = wire.split(' · what ')[0]
     if (fallback?.includes(' falls back to ') || (wireName && wireName !== model && wire.includes(' · what '))) {
       return { route, routing: 'unsafe' as const }
     }
-    const enabled = Array.isArray(accounts?.data) && accounts.data.filter(
-      (item: { on?: boolean; provider?: string }) => item?.on === true && item.provider === provider,
-    )
+    const accountData = asRecord(accounts)?.data
+    const enabled = Array.isArray(accountData) ? accountData.filter(item => {
+      const account = asRecord(item)
+      return account?.on === true && account.provider === provider
+    }) : null
     if (enabled && enabled.length > 1) return { route, routing: 'unsafe' as const }
-    const pin = enabled && enabled.length === 1 ? enabled[0]?.pin : undefined
+    const pin = enabled && enabled.length === 1 ? asRecord(enabled[0])?.pin : undefined
     const exact = fallback?.includes(' has no fallback · ') && wireName === model && wire.includes(' · what ')
     if (exact && typeof pin === 'string' && pin.startsWith(provider + '/') &&
         pin.length > provider.length + 1 && !/[\r\n]/.test(pin)) {
@@ -97,6 +100,12 @@ export async function locatePiGateway(route: string, signal: AbortSignal) {
 
 export async function probePiCatalog({
   run = magpieCommand, get = getJson, find = findPi, check = runPi, codex = probeCodexSummary,
+}: {
+  run?: typeof magpieCommand
+  get?: typeof getJson
+  find?: typeof findPi
+  check?: typeof runPi
+  codex?: typeof probeCodexSummary
 } = {}): Promise<PiCatalogProbe> {
   const [runtime, gateway, codexProbe] = await Promise.all([
     probePi(find, check).catch(() => ({

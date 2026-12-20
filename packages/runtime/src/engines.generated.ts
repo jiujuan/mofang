@@ -3,7 +3,7 @@ export const engineConfig = {
   codex: {
     engine: 'codex_app_server',
     minimumEngineVersion: '0.171.0',
-    excludedEngineVersions: [],
+    excludedEngineVersions: [] as readonly string[],
     adapterVersion: '1.0.0',
     protocolVersion: '1',
     capabilities: {
@@ -19,7 +19,7 @@ export const engineConfig = {
   pi: {
     engine: 'pi_rpc',
     minimumEngineVersion: '1.10.0',
-    excludedEngineVersions: [],
+    excludedEngineVersions: [] as readonly string[],
     adapterVersion: '1.0.0',
     protocolVersion: '1',
     capabilities: {
@@ -32,7 +32,7 @@ export const engineConfig = {
       tools: 'unsupported',
     },
     minimumMagpieVersion: '0.1.6378',
-    excludedMagpieVersions: [],
+    excludedMagpieVersions: [] as readonly string[],
     routes: [
       'deepseek/deepseek-flash',
       'deepseek/deepseek-v4-flash',
@@ -43,6 +43,6 @@ export const engineConfig = {
       'agnes/agnes-3.0-flash',
       'agnes-plugin/agnes-2.5-flash',
       'agnes-plugin/agnes-3.0-flash',
-    ],
+    ] as readonly string[],
   },
-}
+} as const
