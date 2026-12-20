@@ -1,125 +1,132 @@
 {
-	"version": "7",
-	"dialect": "sqlite",
-	"entries": [
-		{
-			"idx": 0,
-			"version": "6",
-			"when": 1797201611266,
-			"tag": "0000_identity",
-			"breakpoints": true
-		},
-		{
-			"idx": 1,
-			"version": "6",
-			"when": 1797236179660,
-			"tag": "0001_local_identity_and_storage",
-			"breakpoints": true
-		},
-		{
-			"idx": 2,
-			"version": "6",
-			"when": 1797256166427,
-			"tag": "0002_model_restrictions",
-			"breakpoints": true
-		},
-		{
-			"idx": 3,
-			"version": "6",
-			"when": 1797343630503,
-			"tag": "0003_turns_and_context_v2",
-			"breakpoints": true
-		},
-		{
-			"idx": 4,
-			"version": "6",
-			"when": 1797346775984,
-			"tag": "0004_context_and_runtime_bindings",
-			"breakpoints": true
-		},
-		{
-			"idx": 5,
-			"version": "6",
-			"when": 1797347743155,
-			"tag": "0005_scheduler_slots",
-			"breakpoints": true
-		},
-		{
-			"idx": 6,
-			"version": "6",
-			"when": 1797349396362,
-			"tag": "0006_agent_release_integrity",
-			"breakpoints": true
-		},
-		{
-			"idx": 7,
-			"version": "6",
-			"when": 1797351563229,
-			"tag": "0007_tighten_turn_inputs",
-			"breakpoints": true
-		},
-		{
-			"idx": 8,
-			"version": "6",
-			"when": 1797354891347,
-			"tag": "0008_reviews",
-			"breakpoints": true
-		},
-		{
-			"idx": 9,
-			"version": "6",
-			"when": 1797356602890,
-			"tag": "0009_delivery_turns",
-			"breakpoints": true
-		},
-		{
-			"idx": 10,
-			"version": "6",
-			"when": 1797411158032,
-			"tag": "0010_same_turn_retry",
-			"breakpoints": true
-		},
-		{
-			"idx": 11,
-			"version": "6",
-			"when": 1797535521155,
-			"tag": "0011_message_kind",
-			"breakpoints": true
-		},
-		{
-			"idx": 12,
-			"version": "6",
-			"when": 1797538149844,
-			"tag": "0012_misty_retro_girl",
-			"breakpoints": true
-		},
-		{
-			"idx": 13,
-			"version": "6",
-			"when": 1797559424760,
-			"tag": "0013_flawless_wither",
-			"breakpoints": true
-		},
-		{
-			"idx": 14,
-			"version": "6",
-			"when": 1797618229896,
-			"tag": "0014_workspace_directory",
-			"breakpoints": true
-		},
-		{
-			"idx": 15,
-			"version": "6",
-			"when": 1797717497178,
-			"tag": "0015_execution_tool_decisions",
-			"breakpoints": true
-		},
-		{
-			"idx": 16,
-			"version": "6",
-			"when": 1797788164593,
-			"tag": "0016_workspace_directory_domain",
-			"breakpoints": true
-		}
-	]
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797201611266,
+      "tag": "0000_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797236179660,
+      "tag": "0001_local_identity_and_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797256166427,
+      "tag": "0002_model_restrictions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797343630503,
+      "tag": "0003_turns_and_context_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797346775984,
+      "tag": "0004_context_and_runtime_bindings",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797347743155,
+      "tag": "0005_scheduler_slots",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797349396362,
+      "tag": "0006_agent_release_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797351563229,
+      "tag": "0007_tighten_turn_inputs",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797354891347,
+      "tag": "0008_reviews",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797356602890,
+      "tag": "0009_delivery_turns",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797411158032,
+      "tag": "0010_same_turn_retry",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797535521155,
+      "tag": "0011_message_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797538149844,
+      "tag": "0012_misty_retro_girl",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797559424760,
+      "tag": "0013_flawless_wither",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797618229896,
+      "tag": "0014_workspace_directory",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1797717497178,
+      "tag": "0015_execution_tool_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797788164593,
+      "tag": "0016_workspace_directory_domain",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797793631015,
+      "tag": "0017_execution_turn_workspaces",
+      "breakpoints": true
+    }
+  ]
 }

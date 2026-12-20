@@ -37,6 +37,10 @@ export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAccept
     if (blocker === 'pending_confirmation') throw new PlatformError('TURN_AWAITING_CONFIRMATION')
     if (blocker === 'unsettled') throw new PlatformError('TURN_NOT_SETTLED')
     if (blocker === 'delivered' || blocker === 'not_retryable') throw new PlatformError('EXECUTION_NOT_RETRYABLE')
+    // A turn whose workspace state is unknown keeps its copy and needs confirmation before retrying.
+    if (tx.turnWorkspaces.listByTask(row.task.id).at(-1)?.status === 'unknown') {
+      throw new PlatformError('TURN_AWAITING_CONFIRMATION')
+    }
     const spec = taskSpec(row)
     if (spec.binding.agent_version_id !== row.task.agentVersionId) throw new PlatformError('VERSION_CHANGED')
     return { row, spec }

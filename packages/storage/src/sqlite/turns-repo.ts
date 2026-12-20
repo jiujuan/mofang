@@ -133,5 +133,11 @@ export function createTurnsRepo(database: () => BetterSQLite3Database, markSessi
         .leftJoin(executions, and(eq(executions.turnId, turns.id), sql`${executions.attemptNo} = ${latestAttemptOfTurn}`))
         .where(eq(turns.taskId, taskId)).orderBy(asc(turns.turnNo)).all()
     },
+    turnInputs(turnId) {
+      return database().select({
+        turnId: turnInputs.turnId, taskId: turnInputs.taskId, workspaceId: turnInputs.workspaceId,
+        inputId: turnInputs.inputId, position: turnInputs.position, nameKey: turnInputs.nameKey, sha256: turnInputs.sha256,
+      }).from(turnInputs).where(eq(turnInputs.turnId, turnId)).orderBy(asc(turnInputs.position)).all()
+    },
   }
 }

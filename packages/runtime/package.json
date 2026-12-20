@@ -35,6 +35,10 @@
     "./adapters/codex/codex-app-server": {
       "types": "./dist/adapters/codex/codex-app-server.d.ts",
       "import": "./dist/adapters/codex/codex-app-server.js"
+    },
+    "./workspace/staging": {
+      "types": "./dist/workspace/staging.d.ts",
+      "import": "./dist/workspace/staging.js"
     }
   },
   "scripts": {

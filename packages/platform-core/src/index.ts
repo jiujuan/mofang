@@ -51,6 +51,15 @@ export {
 export {
   createDirectoryBindings, type DirectoryBindingDeps, type DirectoryBindings,
 } from './application/directory-binding.js'
+export { createWorkspaceBindingCheck } from './application/workspace-dispatch.js'
+export type {
+  CleanupWorkspaceInput, ExecutionWorkspaceProvider, PrepareTurnWorkspaceInput, ProvisionWorkspaceInput,
+  RestoreTurnWorkspaceInput, SealedChangeManifest, SealTurnWorkspaceInput, TaskWorkspaceLocation,
+  TurnWorkspacePreparation, TurnWorkspaceRecord, TurnWorkspaceRepo, TurnWorkspaceStatus, WorkspaceAccessMode,
+  WorkspaceBindingCheck, WorkspaceChangeSummary, WorkspaceFailureCode, WorkspaceInputFile, WorkspaceLimits,
+  WorkspaceMode, WorkspacePlan,
+} from './dependencies.js'
+export { isWorkspaceFailureCode, workspaceErrorCode, workspaceFailureCodes } from './execution/workspace-provider.js'
 export type { DirectoryHostPort, DirectoryInspection } from './workspaces/directory-host.js'
 export {
   checkContent, decodeBase64Strict, defaultInputRefTtlMs, defaultInputUploadLimits, inputNameKey,

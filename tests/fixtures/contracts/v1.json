@@ -1777,5 +1777,41 @@
       "operation": "workspaces.bindDirectory",
       "workspace_id": "W-3"
     }
+  },
+  "workerStartWorkspace": {
+    "kind": "worker.command",
+    "version": 1,
+    "command": "start",
+    "command_id": "1b6538c8-f612-4533-8673-2da11d24256e",
+    "generation": "0fa1fdb5-0a7d-4ead-a978-a6a919255405",
+    "execution_id": "E-17",
+    "revision": 2,
+    "plan": {
+      "runtime": "pi",
+      "route": "agnes-cn/agnes-3.0-flash",
+      "goal": "验证契约",
+      "context": {
+        "messages": [
+          {
+            "message_id": "M-1",
+            "turn_id": "T-1",
+            "role": "user",
+            "sequence": 1,
+            "content": "第一轮问题"
+          }
+        ],
+        "current_message_id": "M-1"
+      },
+      "execution_timeout_ms": 600000,
+      "approval_deadline_ms": 120000,
+      "workspace": {
+        "mode": "staging",
+        "work_root": "C:/mofang-data/workspaces/tasks/T-17/copy",
+        "execution_root": "C:/mofang-data/workspaces/tasks/T-17/turns/E-17/execution",
+        "inputs_root": "C:/mofang-data/workspaces/tasks/T-17/turns/E-17/inputs",
+        "output_root": "C:/mofang-data/workspaces/tasks/T-17/turns/E-17/output",
+        "access_mode": "read_only"
+      }
+    }
   }
 }

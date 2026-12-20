@@ -56,6 +56,12 @@ export function createContextRepo(database: () => BetterSQLite3Database): LocalT
         createdAt: inputRefs.createdAt, expiresAt: inputRefs.expiresAt, purgedAt: inputRefs.purgedAt,
       }).from(inputRefs).where(inArray(inputRefs.id, ids)).all()
     },
+    inputObjects(ids) {
+      if (!ids.length) return []
+      return database().select({
+        id: inputRefs.id, objectRef: inputRefs.objectRef, sha256: inputRefs.sha256, sizeBytes: inputRefs.sizeBytes,
+      }).from(inputRefs).where(inArray(inputRefs.id, ids)).all()
+    },
     artifacts(taskId, ids) {
       if (!ids.length) return []
       return database().select({

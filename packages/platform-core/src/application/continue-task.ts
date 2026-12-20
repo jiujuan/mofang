@@ -24,6 +24,10 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
     const blocker = continuationBlocker(row)
     if (blocker === 'pending_confirmation') throw new PlatformError('TURN_AWAITING_CONFIRMATION')
     if (blocker) throw new PlatformError('TURN_NOT_SETTLED')
+    // A turn whose workspace state is unknown keeps its copy and needs confirmation before continuing.
+    if (tx.turnWorkspaces.listByTask(row.task.id).at(-1)?.status === 'unknown') {
+      throw new PlatformError('TURN_AWAITING_CONFIRMATION')
+    }
     const spec = taskSpec(row)
     if (spec.binding.agent_version_id !== row.task.agentVersionId) throw new PlatformError('VERSION_CHANGED')
     return { row, spec }

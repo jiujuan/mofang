@@ -269,6 +269,44 @@ export const taskWorkspaces = sqliteTable('task_workspaces', {
     and (${t.cleanedAt} is null or ${t.cleanedAt} >= ${t.createdAt})`),
 ])
 
+// Per-execution workspace directories: the pre-turn baseline reference and isolated turn roots.
+// Host paths stay in local storage and never enter public DTOs, events or diagnostics.
+export const turnWorkspaces = sqliteTable('turn_workspaces', {
+  executionId: text('execution_id').primaryKey().references(() => executions.id),
+  taskId: text('task_id').notNull(),
+  turnId: text('turn_id').notNull(),
+  baselineRef: text('baseline_ref').notNull(),
+  workRoot: text('work_root').notNull(),
+  executionRoot: text('execution_root').notNull(),
+  inputsRoot: text('inputs_root').notNull(),
+  outputRoot: text('output_root').notNull(),
+  accessMode: text('access_mode').notNull(),
+  status: text('status').notNull().default('preparing'),
+  sealedRef: text('sealed_ref'),
+  sealedDigest: text('sealed_digest'),
+  errorCode: text('error_code'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  settledAt: integer('settled_at'),
+}, t => [
+  foreignKey({ columns: [t.executionId, t.taskId], foreignColumns: [executions.id, executions.taskId] }),
+  foreignKey({ columns: [t.executionId, t.turnId], foreignColumns: [executions.id, executions.turnId] }),
+  foreignKey({ columns: [t.taskId], foreignColumns: [taskWorkspaces.taskId] }),
+  foreignKey({ columns: [t.turnId, t.taskId], foreignColumns: [turns.id, turns.taskId] }),
+  index('turn_workspaces_by_task').on(t.taskId, t.createdAt),
+  check('turn_workspace_access_mode', sql`${t.accessMode} in ('read_only','workspace_write')`),
+  check('turn_workspace_status', sql`${t.status} in ('preparing','prepared','sealed','restored','failed','unknown','cleaned')`),
+  check('turn_workspace_paths', sql`length(trim(${t.baselineRef})) between 1 and 128
+    and length(trim(${t.workRoot})) between 1 and 4096
+    and length(trim(${t.executionRoot})) between 1 and 4096
+    and length(trim(${t.inputsRoot})) between 1 and 4096
+    and length(trim(${t.outputRoot})) between 1 and 4096`),
+  check('turn_workspace_sealed_digest', sql`${t.sealedDigest} is null or (length(${t.sealedDigest}) = 64
+    and lower(${t.sealedDigest}) not glob '*[^0-9a-f]*')`),
+  check('turn_workspace_times', sql`${t.updatedAt} >= ${t.createdAt}
+    and (${t.settledAt} is null or ${t.settledAt} >= ${t.createdAt})`),
+])
+
 // One immutable changeset per execution; task/turn/execution ownership is enforced by composite foreign keys.
 export const workspaceChangesets = sqliteTable('workspace_changesets', {
   id: text('id').primaryKey(),

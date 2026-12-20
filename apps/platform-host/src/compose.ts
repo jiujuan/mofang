@@ -6,11 +6,14 @@ import { join } from 'node:path'
 import {
   createApprovalOperations, createArtifactTickets, createDirectoryGrants, createExecutionControl, createInputOperations,
   createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
-  createToolCatalogOperations,
-  type ArtifactTicketEntry, type DirectoryHostPort, type LocalProof, type ResultFileStore, type SlotLimits,
+  createToolCatalogOperations, createWorkspaceBindingCheck,
+  type ArtifactTicketEntry, type DirectoryHostPort, type ExecutionWorkspaceProvider, type LocalProof,
+  type ResultFileStore, type SlotLimits, type WorkspaceLimits,
 } from '@mofang/platform-core'
 import { localProofPayload } from '@mofang/contracts/internal'
-import { createArtifactTicketStore, createInputObjects, createResultFiles, stageCandidate } from '@mofang/storage/files'
+import {
+  createArtifactTicketStore, createInputObjects, createNodeWorkspaceStagingProvider, createResultFiles, stageCandidate,
+} from '@mofang/storage/files'
 import { openStorage } from '@mofang/storage/sqlite'
 import { createDesktopDispatch } from './desktop-dispatch.js'
 import { createWorkerLink, type WorkerLink, type WorkerLinkHooks } from './transports/worker/index.js'
@@ -38,6 +41,14 @@ export interface HostComposeOptions {
   directoryHost?: DirectoryHostPort
   /** Current device identity for per-device directory bindings; defaults to the local device id. */
   deviceId?: () => string
+  /** Replace the task copy provider (e.g. a fault-injecting test double). */
+  workspaceProvider?: ExecutionWorkspaceProvider
+  /** Enables controlled workspace writes only for verified engine/OS combinations; defaults to off. */
+  workspaceWriteEnabled?: boolean
+  /** Retention window for settled task copies and platform-owned runtime directories. */
+  workspaceRetentionMs?: number
+  /** Copy limits applied when seeding task copies and turn baselines. */
+  workspaceLimits?: Partial<WorkspaceLimits>
 }
 
 function defaultVerifyProof(challengeId: string, proof: LocalProof) {
@@ -77,6 +88,7 @@ export interface ComposedHost {
   approvals: ReturnType<typeof createApprovalOperations>
   tickets: ReturnType<typeof createArtifactTickets>
   dispatch: ReturnType<typeof createDesktopDispatch>
+  workspaceProvider: ExecutionWorkspaceProvider
 }
 
 export function composeHost(options: HostComposeOptions): ComposedHost {
@@ -112,21 +124,35 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     isInitialized: storage.isInitialized, workerState: () => worker.status(),
   }, workspaceServices)
   const catalog = createPiCatalog({ ...services, probe: () => worker.probe() })
-  const queue = createTaskQueue({ ...services, catalog, ...(options.limits ? { limits: options.limits } : {}) })
+  const objects = createInputObjects(join(dataRoot, 'inputs'))
+  const workspaceProvider = options.workspaceProvider ?? createNodeWorkspaceStagingProvider({
+    root: join(dataRoot, 'workspaces'),
+    readInput: (objectRef, sha256, sizeBytes) => objects.read(objectRef, sha256, sizeBytes),
+    ...(options.workspaceLimits ? { limits: options.workspaceLimits } : {}),
+  })
+  const workspaceBinding = createWorkspaceBindingCheck(workspaceServices)
+  const queue = createTaskQueue({
+    ...services, catalog,
+    workspaceBinding, workspaceProvider,
+    ...(options.limits ? { limits: options.limits } : {}),
+    ...(options.workspaceWriteEnabled ? { workspaceWriteEnabled: true } : {}),
+    ...(options.workspaceLimits ? { workspaceLimits: options.workspaceLimits } : {}),
+  })
   const stage = options.stage ?? ((id: string, body: string, digest: string) => stageCandidate(dataRoot, id, body, digest))
   const execution = createExecutionControl({
     ...services,
     queue,
     connection: () => worker.connection(),
     stage,
+    workspaceProvider,
     ...(options.approvalTtlMs === undefined ? {} : { approvalTtlMs: options.approvalTtlMs }),
+    ...(options.workspaceRetentionMs === undefined ? {} : { workspaceRetentionMs: options.workspaceRetentionMs }),
   })
   runtime.execution = execution
   const tasks = createTaskOperations({ ...workspaceServices, catalog, execution })
   const delivery = createResultDelivery({
     ...services, files: options.files ?? createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')),
   })
-  const objects = createInputObjects(join(dataRoot, 'inputs'))
   const grants = createDirectoryGrants(workspaceServices)
   const inputs = createInputOperations({
     ...services,
@@ -168,5 +194,6 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     approvals,
     tickets,
     dispatch,
+    workspaceProvider,
   }
 }

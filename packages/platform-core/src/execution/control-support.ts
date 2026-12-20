@@ -8,6 +8,7 @@ import { filterSensitiveContent } from '../context/sensitive-filter.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import type { createScheduler } from './scheduler.js'
+import type { ExecutionWorkspaceProvider } from './workspace-provider.js'
 
 export interface WorkerConnection {
   generation: string
@@ -22,6 +23,10 @@ export interface ExecutionControlDependencies extends ServiceDependencies {
   stage(executionId: string, text: string, digest: string): void
   /** Durable approval window; the start plan carries it and the Worker only adds a longer fallback. */
   approvalTtlMs?: number
+  /** Host-side task copy provider used to seal or restore turns after writers exit. */
+  workspaceProvider?: ExecutionWorkspaceProvider
+  /** Retention window for settled task copies and platform-owned runtime directories. */
+  workspaceRetentionMs?: number
 }
 
 export interface ToolRequestOutcome {

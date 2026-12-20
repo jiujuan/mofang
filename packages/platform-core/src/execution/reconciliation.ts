@@ -13,7 +13,7 @@ import type { ToolApproval } from './tool-approval.js'
 import { transitionExecution } from './transition.js'
 
 type ReconciliationDeps = Pick<ExecutionControlDependencies,
-  'transaction' | 'clock' | 'newId' | 'queue' | 'connection'>
+  'transaction' | 'clock' | 'newId' | 'queue' | 'connection' | 'workspaceProvider' | 'workspaceRetentionMs'>
 
 type PlannedAction = {
   row: TaskRecord
@@ -23,15 +23,19 @@ type PlannedAction = {
 
 const startAcknowledgementMs = 15_000
 const stopGraceMs = 8_000
+const defaultWorkspaceRetentionMs = 7 * 24 * 60 * 60 * 1000
+const pruneIntervalMs = 60_000
+const settledWorkspaceStatuses = new Set(['sealed', 'restored', 'cleaned'])
 const envelope = { kind: 'worker.command', version: 1 } as const
 
 export function createReconciliation(
   deps: ReconciliationDeps, toolApproval: ToolApproval, evidence: EvidenceIngestion,
 ) {
-  const { transaction, clock, newId, queue, connection } = deps
+  const { transaction, clock, newId, queue, connection, workspaceProvider } = deps
   let pending: Promise<void> | undefined
   let closing = false
   let lastInspection: { executionId: string; generation: string; at: number } | undefined
+  let lastPruneAt = 0
 
   function requestStop(tx: LocalTransaction, row: TaskRecord, reason: 'shutdown' | 'timeout') {
     transitionExecution(tx, row, { state: 'Interrupting', now: clock(), eventId: newId(), commandId: newId(), reason })
@@ -54,9 +58,61 @@ export function createReconciliation(
     evidence.applyRun(row, row.start.id, peer.generation, command.command_id, reply.run)
   }
 
+  // Cleans expired task copies and orphaned runtime directories outside any write transaction.
+  async function cleanupWorkspaces() {
+    if (!workspaceProvider) return
+    const now = clock()
+    const cutoff = now - (deps.workspaceRetentionMs ?? defaultWorkspaceRetentionMs)
+    const plan = transaction(tx => {
+      const busyTasks = new Set(tx.tasks.occupied([...occupiedExecutionStates, 'Queued']).map(row => row.task.id))
+      const cleanable: string[] = []
+      const activeTaskIds = new Set<string>(busyTasks)
+      for (const workspace of tx.taskWorkspaces.list()) {
+        if (workspace.status === 'cleaned') continue
+        activeTaskIds.add(workspace.taskId)
+        if (busyTasks.has(workspace.taskId)) continue
+        if (workspace.status !== 'ready' && workspace.status !== 'failed') continue
+        const turns = tx.turnWorkspaces.listByTask(workspace.taskId)
+        const latest = turns[turns.length - 1]
+        if (latest && !settledWorkspaceStatuses.has(latest.status)) continue
+        // Retention counts from the last settled turn rather than only the initial seeding time.
+        const lastActivity = Math.max(workspace.updatedAt, latest?.settledAt ?? latest?.updatedAt ?? 0)
+        if (lastActivity > cutoff) continue
+        cleanable.push(workspace.taskId)
+      }
+      return { cleanable, activeTaskIds: [...activeTaskIds] }
+    })
+    if (!plan) return
+    for (const taskId of plan.cleanable) {
+      try {
+        await workspaceProvider.cleanup({ taskId })
+        transaction(tx => {
+          const current = tx.taskWorkspaces.find(taskId)
+          if (!current || current.status === 'cleaned') return
+          const stamp = clock()
+          tx.taskWorkspaces.update(taskId, {
+            status: 'cleaned', cleanedAt: stamp, updatedAt: stamp, errorCode: null,
+          })
+        })
+      } catch {
+        // A transient cleanup failure keeps the row eligible for the next reconciliation pass.
+      }
+    }
+    if (workspaceProvider.pruneOrphans && now - lastPruneAt >= pruneIntervalMs) {
+      lastPruneAt = now
+      try {
+        await workspaceProvider.pruneOrphans({ activeTaskIds: plan.activeTaskIds, before: cutoff })
+      } catch {
+        // Orphan pruning is best-effort; leftovers stay eligible on the next pass.
+      }
+    }
+  }
+
   async function schedule(session: LocalSession) {
     const peer = connection()
     if (!peer) return
+    await evidence.settle()
+    await cleanupWorkspaces()
     const result = transaction(tx => {
       const now = clock()
       reclaimOrphanedSlots(tx, now)
@@ -144,6 +200,12 @@ export function createReconciliation(
         const current = tx.tasks.execution(row.execution.id)
         if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
           transitionExecution(tx, current, { state: 'Unknown', now, eventId: newId(), errorCode: 'connection_lost' })
+          const turnWorkspace = tx.turnWorkspaces.find(row.execution.id)
+          if (turnWorkspace && !settledWorkspaceStatuses.has(turnWorkspace.status) && turnWorkspace.status !== 'unknown') {
+            tx.turnWorkspaces.update(row.execution.id, {
+              status: 'unknown', errorCode: 'connection_lost', updatedAt: now, settledAt: null,
+            })
+          }
         }
       }
     })

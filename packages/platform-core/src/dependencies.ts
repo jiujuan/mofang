@@ -19,6 +19,7 @@ import type { DeliveriesRepo } from './delivery/deliveries-repo.js'
 import type { ReviewsRepo } from './operations/review-repo.js'
 import type { ContextRepo } from './context/context-repo.js'
 import type { LeasesRepo } from './execution/lease-repo.js'
+import type { TurnWorkspaceRepo } from './execution/turn-workspace-repo.js'
 
 export type {
   DefaultWorkspace, WorkspaceCounts, WorkspaceRecord, WorkspacesRepo,
@@ -30,6 +31,16 @@ export type {
   WorkspaceDirectoryVersionRecord,
 } from './workspaces/directory-repo.js'
 export type { TaskWorkspaceRecord, TaskWorkspaceRepo } from './workspaces/task-workspace-repo.js'
+export type {
+  TurnWorkspaceRecord, TurnWorkspaceRepo, TurnWorkspaceStatus,
+} from './execution/turn-workspace-repo.js'
+export type {
+  CleanupWorkspaceInput, ExecutionWorkspaceProvider, PrepareTurnWorkspaceInput, PruneWorkspacesInput,
+  ProvisionWorkspaceInput, RestoreTurnWorkspaceInput, SealedChangeManifest, SealTurnWorkspaceInput,
+  TaskWorkspaceLocation, TurnWorkspacePreparation, WorkspaceAccessMode, WorkspaceBindingCheck,
+  WorkspaceChangeSummary, WorkspaceFailureCode, WorkspaceInputFile, WorkspaceLimits, WorkspaceMode,
+  WorkspacePlan,
+} from './execution/workspace-provider.js'
 export type {
   WorkspaceChangesRepo, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
 } from './execution/workspace-changes-repo.js'
@@ -49,6 +60,7 @@ export type {
 export type {
   ContextArtifactRecord, ContextInputRefRecord,
 } from './context/context-builder.js'
+export type { ContextInputObjectRecord } from './context/context-repo.js'
 export type {
   AcceptedTask, TaskListItem, TaskRecord, TasksRepo,
 } from './tasks/task-repo.js'
@@ -94,6 +106,7 @@ export interface LocalTransaction {
   readonly workspaces: WorkspacesRepo
   readonly directories: DirectoryRepo
   readonly taskWorkspaces: TaskWorkspaceRepo
+  readonly turnWorkspaces: TurnWorkspaceRepo
   readonly workspaceChanges: WorkspaceChangesRepo
   readonly requests: RequestsRepo
   readonly agents: AgentsRepo

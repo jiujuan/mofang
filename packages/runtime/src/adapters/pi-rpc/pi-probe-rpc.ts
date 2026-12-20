@@ -122,6 +122,8 @@ export interface LaunchPiOptions {
   signal?: AbortSignal | undefined
   stderr?: 'ignore' | 'pipe' | 'inherit' | undefined
   parent?: string | undefined
+  /** Working directory for the engine process; defaults to the private execution root. */
+  cwd?: string | undefined
   maxTokens?: number | undefined
   headers?: Record<string, string> | undefined
 }
@@ -133,7 +135,7 @@ export interface LaunchedPi {
 }
 
 export async function launchPi(pi: PiInstall | null | undefined, {
-  origin, route, switchTo, localKey = probeKey, signal, stderr = 'ignore', parent = tmpdir(), maxTokens = 128, headers,
+  origin, route, switchTo, localKey = probeKey, signal, stderr = 'ignore', parent = tmpdir(), cwd, maxTokens = 128, headers,
 }: LaunchPiOptions): Promise<LaunchedPi> {
   if (!routes.includes(route) || (switchTo && !routes.includes(switchTo))) throw probeError('invalid_route')
   if (!pi || !piVersionAllowed(pi.version) || !isAbsolute(pi.entry)) throw probeError('unsupported_pi_version')
@@ -160,7 +162,7 @@ export async function launchPi(pi: PiInstall | null | undefined, {
     signal?.throwIfAborted()
     const child = spawn(process.execPath, [pi.entry, ...isolationFlags, '--agent-dir', agentDir,
       '--provider', piProvider, '--model', route], {
-      cwd: root, env: safeEnvironment(root), shell: false, windowsHide: true,
+      cwd: cwd ?? root, env: safeEnvironment(root), shell: false, windowsHide: true,
       stdio: ['pipe', 'pipe', stderr],
     })
     return { child, cleanup, root }

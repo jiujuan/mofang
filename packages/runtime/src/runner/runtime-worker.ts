@@ -10,8 +10,10 @@ import {
 } from '@mofang/contracts/internal'
 import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type {
-  ExecutionHooks, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
+  ExecutionHooks, ExecutionResult, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput,
+  ToolRequestResult,
 } from '../adapters/adapter.js'
+import { checkWorkspacePlan, type WorkspaceFailure } from '../workspace/staging.js'
 
 type Start = Extract<WorkerCommand, { command: 'start' }>
 type Interrupt = Extract<WorkerCommand, { command: 'interrupt' }>
@@ -296,8 +298,22 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
         } : {}),
       }
       let control: RuntimeExecution
+      let openCommand = command
+      let workspaceFailure: WorkspaceFailure | undefined
+      if (command.plan.workspace) {
+        // Validate the host-issued workspace roots before any engine process is launched.
+        const checked = await checkWorkspacePlan(runtime, command.plan.workspace)
+        if (checked.ok) openCommand = { ...command, plan: { ...command.plan, workspace: checked.plan } }
+        else workspaceFailure = checked.code
+      }
       try {
-        control = adapters[runtime].open(command, hooks)
+        if (workspaceFailure) {
+          const evidence: RuntimeEvidence = { outcome: 'failed', evidence: 'not_started', code: workspaceFailure }
+          const done = Promise.resolve<ExecutionResult>({ evidence, diagnostics: [], ownedExit: true })
+          control = { done, interrupt: () => Promise.resolve(true), close: () => done }
+        } else {
+          control = adapters[runtime].open(openCommand, hooks)
+        }
       } catch {
         return failed('runtime_error')
       }

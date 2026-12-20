@@ -5,7 +5,7 @@ import {
   type WorkerProgress, type WorkerRunState,
 } from '@mofang/contracts/internal'
 import { bindExecutionSession } from '../context/context-repo.js'
-import type { ContentEvent } from '../dependencies.js'
+import type { ContentEvent, TurnWorkspaceRecord, TurnWorkspaceStatus } from '../dependencies.js'
 import { executionAnswerContent } from '../events/event-service.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import { recordAssistantMessage } from '../tasks/turn-transition.js'
@@ -14,12 +14,15 @@ import { runtimeOf, type ExecutionControlDependencies } from './control-support.
 import { isInspectableExecutionState, isLiveExecutionState } from './state-machine.js'
 import type { ToolApproval } from './tool-approval.js'
 import { transitionExecution, type TaskTransition } from './transition.js'
+import { workspaceErrorCode } from './workspace-provider.js'
 
 const progressWindowMs = 100
 const progressBufferLimit = 64
 
 type EvidenceDeps = Pick<ExecutionControlDependencies,
-  'transaction' | 'clock' | 'newId' | 'hash' | 'connection' | 'stage'>
+  'transaction' | 'clock' | 'newId' | 'hash' | 'connection' | 'stage' | 'workspaceProvider'>
+
+const settledTurnWorkspaceStatuses = new Set(['sealed', 'restored', 'cleaned'])
 
 interface BufferedProgress {
   generation: string
@@ -30,9 +33,77 @@ interface BufferedProgress {
 }
 
 export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolApproval) {
-  const { transaction, clock, newId, hash, connection, stage } = deps
+  const { transaction, clock, newId, hash, connection, stage, workspaceProvider } = deps
   let progressBuffer: BufferedProgress[] = []
   let progressWindowStartedAt = 0
+  const pendingFinalizations = new Set<Promise<void>>()
+
+  function trackFinalization(promise: Promise<void>) {
+    pendingFinalizations.add(promise)
+    void promise.finally(() => { pendingFinalizations.delete(promise) })
+  }
+
+  // Waits for turn sealing/restoring I/O to commit its status before the next reconciliation pass.
+  async function settle() {
+    while (pendingFinalizations.size > 0) {
+      await Promise.allSettled([...pendingFinalizations])
+    }
+  }
+
+  // Seals a normal turn's immutable data or restores the pre-turn baseline after a failed or
+  // interrupted turn. File I/O runs outside the database transaction and commits only its status.
+  function finalizeTurn(executionId: string, action: 'seal' | 'restore', row: TurnWorkspaceRecord) {
+    if (!workspaceProvider) return
+    const promise = (async () => {
+      let status: TurnWorkspaceStatus = action === 'seal' ? 'sealed' : 'restored'
+      let sealedRef: string | null = null
+      let sealedDigest: string | null = null
+      let errorCode: string | null = null
+      try {
+        if (action === 'seal') {
+          const sealed = await workspaceProvider.sealTurn({
+            taskId: row.taskId, executionId, baselineRef: row.baselineRef,
+          })
+          sealedRef = sealed.manifestRef
+          sealedDigest = sealed.manifestDigest
+        } else {
+          await workspaceProvider.restoreTurn({
+            taskId: row.taskId, executionId, baselineRef: row.baselineRef,
+          })
+        }
+      } catch (error) {
+        // An unknown workspace state keeps the copy and blocks later turns, apply and cleanup.
+        status = 'unknown'
+        errorCode = workspaceErrorCode(error)
+      }
+      try {
+        transaction(tx => {
+          const current = tx.turnWorkspaces.find(executionId)
+          if (!current || current.status !== 'prepared') return
+          const now = clock()
+          tx.turnWorkspaces.update(executionId, {
+            status, ...(sealedRef !== null ? { sealedRef } : {}),
+            ...(sealedDigest !== null ? { sealedDigest } : {}),
+            ...(errorCode !== null ? { errorCode } : {}), updatedAt: now,
+            settledAt: status === 'unknown' ? null : now,
+          })
+        })
+      } catch {
+        // The execution evidence is already durable; reconciliation will surface the stale status.
+      }
+    })()
+    trackFinalization(promise)
+  }
+
+  function markTurnWorkspaceUnknown(executionId: string, code: string) {
+    transaction(tx => {
+      const current = tx.turnWorkspaces.find(executionId)
+      if (!current || settledTurnWorkspaceStatuses.has(current.status) || current.status === 'unknown') return
+      tx.turnWorkspaces.update(executionId, {
+        status: 'unknown', errorCode: code, updatedAt: clock(), settledAt: null,
+      })
+    })
+  }
 
   // Progress is best-effort and windowed: several deltas share one write transaction, while every
   // other boundary (other messages, tick, approval, disconnect, shutdown) flushes in arrival order.
@@ -159,6 +230,13 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
       if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
         transitionExecution(tx, current, { state: 'Unknown', now: clock(), eventId: newId(), errorCode: code })
       }
+      const turnWorkspace = tx.turnWorkspaces.find(row.execution.id)
+      if (turnWorkspace && !settledTurnWorkspaceStatuses.has(turnWorkspace.status) &&
+          turnWorkspace.status !== 'unknown') {
+        tx.turnWorkspaces.update(row.execution.id, {
+          status: 'unknown', errorCode: code, updatedAt: clock(), settledAt: null,
+        })
+      }
     })
   }
 
@@ -205,6 +283,8 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
         transition = { ...base, state: 'Failed', phase: 'delivery', errorCode: 'candidate_persistence_failed' }
       }
     }
+    let appliedState: TaskTransition['state'] | undefined
+    let turnWorkspace: TurnWorkspaceRecord | undefined
     transaction(tx => {
       const { tasks, executions } = tx
       const current = tasks.execution(execution.id)
@@ -224,7 +304,11 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
           // A binding conflict must not discard recorded evidence or block the state transition.
         }
       }
-      if (transition) transitionExecution(tx, current, transition)
+      if (transition) {
+        transitionExecution(tx, current, transition)
+        appliedState = transition.state
+        turnWorkspace = tx.turnWorkspaces.find(execution.id)
+      }
       if (finalMessage !== undefined) {
         recordAssistantMessage(tx, {
           id: newId(), sessionId: current.session.id, turnId: current.turn.id,
@@ -243,12 +327,21 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
         if (interrupt) executions.markCommand(interrupt.id, 'settled', interrupt.phase)
       }
     })
+    if (turnWorkspace && appliedState) {
+      if (appliedState === 'Finalizing') {
+        finalizeTurn(execution.id, 'seal', turnWorkspace)
+      } else if (appliedState === 'Failed' || appliedState === 'Interrupted' || appliedState === 'TimedOut') {
+        finalizeTurn(execution.id, 'restore', turnWorkspace)
+      } else if (appliedState === 'Unknown') {
+        markTurnWorkspaceUnknown(execution.id, transition?.state === 'Unknown' ? transition.errorCode : 'connection_lost')
+      }
+    }
     if (run.state === 'finished' || run.state === 'unknown') {
       toolApproval.denyPendingApprovalsFor(execution.id, 'execution_stopped')
     }
   }
 
-  return { receive, flushProgress, applyRun, uncertain }
+  return { receive, flushProgress, applyRun, uncertain, settle }
 }
 
 export type EvidenceIngestion = ReturnType<typeof createEvidenceIngestion>

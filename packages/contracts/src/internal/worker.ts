@@ -19,17 +19,30 @@ const correlation = {
 }
 const execution = { execution_id: stableIdSchema, revision: revisionSchema }
 const executionRef = { ...correlation, ...execution }
+// Trusted Host-only workspace layout for staged executions. Paths stay on the internal channel and never
+// appear in public DTOs, events or diagnostics; legacy plans omit the field and use a private per-turn root.
+const workspacePlanSchema = z.strictObject({
+  mode: z.enum(['staging', 'worktree']),
+  work_root: z.string().min(1).max(4096).refine(path => !path.includes('\0')),
+  execution_root: z.string().min(1).max(4096).refine(path => !path.includes('\0')),
+  inputs_root: z.string().min(1).max(4096).refine(path => !path.includes('\0')),
+  output_root: z.string().min(1).max(4096).refine(path => !path.includes('\0')),
+  access_mode: z.enum(['read_only', 'workspace_write']),
+})
+
 const startPlanSchema = z.strictObject({
   runtime: runtimeKindSchema,
   route: gatewayRouteSchema,
   goal: z.string().trim().min(1).max(8000),
   instructions: z.string().optional(),
-  // Only the rendered transcript crosses to the Worker; profiles, bindings, policy and workspace stay host-side.
+  // Only the rendered transcript crosses to the Worker; profiles, bindings and policy stay host-side.
   context: turnStartContextSchema.optional(),
   // Authoritative execution budget from the released profile; adapters must not clamp it locally.
   execution_timeout_ms: z.int().positive().max(86_400_000),
   // Host-side approval deadline duration; Worker keeps a longer fallback timer only as a safety net.
   approval_deadline_ms: z.int().positive().max(86_400_000),
+  // Staged task copy and per-turn isolated roots; absent for legacy per-execution temp roots.
+  workspace: workspacePlanSchema.optional(),
 })
 
 export const workerCommandSchema = z.discriminatedUnion('command', [
@@ -111,7 +124,10 @@ export const runtimeEvidenceSchema = z.discriminatedUnion('evidence', [
   }),
   z.strictObject({
     outcome: z.literal('failed'), evidence: z.literal('not_started'),
-    code: z.enum(['runtime_unavailable', 'routing_unavailable', 'model_mismatch', 'rpc_setup_failed', 'prompt_handled']),
+    code: z.enum([
+      'runtime_unavailable', 'routing_unavailable', 'model_mismatch', 'rpc_setup_failed', 'prompt_handled',
+      'workspace_path_rejected', 'workspace_edit_unsupported',
+    ]),
   }),
   z.strictObject({
     outcome: z.literal('interrupted'), evidence: z.literal('settled_aborted'),

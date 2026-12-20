@@ -65,6 +65,10 @@ const operationMessages = {
   DIRECTORY_BUSY: '该目录当前正被其他执行占用，请稍后重试。',
   WORKSPACE_CONFLICT: '工作空间目录绑定发生冲突，请核对后重试。',
   GIT_UNAVAILABLE: '当前环境不支持 Git 工作副本，请改用其他隔离方式。',
+  WORKSPACE_LIMIT_EXCEEDED: '工作空间目录内容超过副本容量限制，请缩小目录后重试。',
+  WORKSPACE_PATH_REJECTED: '工作空间目录包含不支持的链接或路径，无法安全准备副本。',
+  WORKSPACE_EDIT_UNSUPPORTED: '当前引擎组合不支持受控文件写入，无法执行需要编辑的任务。',
+  WORKSPACE_PROVISION_FAILED: '无法准备工作空间副本，请检查目录后重试。',
   INTERNAL_ERROR: '本机平台暂时无法完成请求。',
 } as const
 
@@ -128,6 +132,10 @@ export const operationHttpStatus = {
   DIRECTORY_BUSY: 409,
   WORKSPACE_CONFLICT: 409,
   GIT_UNAVAILABLE: 422,
+  WORKSPACE_LIMIT_EXCEEDED: 422,
+  WORKSPACE_PATH_REJECTED: 422,
+  WORKSPACE_EDIT_UNSUPPORTED: 422,
+  WORKSPACE_PROVISION_FAILED: 500,
   INTERNAL_ERROR: 500,
 } as const satisfies Record<OperationErrorCode, number>
 

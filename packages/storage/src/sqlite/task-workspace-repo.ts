@@ -36,5 +36,8 @@ export function createTaskWorkspaceRepo(database: () => BetterSQLite3Database): 
       const row = database().update(taskWorkspaces).set(updates).where(eq(taskWorkspaces.taskId, taskId)).returning().get()
       return row ? record(row) : undefined
     },
+    list() {
+      return database().select().from(taskWorkspaces).all().map(record)
+    },
   }
 }

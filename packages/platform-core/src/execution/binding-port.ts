@@ -20,6 +20,7 @@ export interface PinnedBinding {
 export interface StartBinding {
   resolved: PinnedBinding
   profile: { execution_timeout_ms: number }
+  toolPolicy?: { tools?: readonly { rules?: { kind?: string } }[] }
 }
 
 export type BindingCheck<Verified> =

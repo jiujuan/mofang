@@ -209,4 +209,5 @@ export interface TurnsRepo {
   messageSequence(sessionId: string, messageId: string): number | undefined
   sessionMessages(sessionId: string, query: SessionMessageQuery): SessionMessageRow[]
   timelineTurns(taskId: string): TimelineTurnRow[]
+  turnInputs(turnId: string): TurnInputRecord[]
 }

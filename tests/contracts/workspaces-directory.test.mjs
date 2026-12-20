@@ -300,22 +300,41 @@ test('new directory errors, workspace events and failure phase stay additive', (
   ]) assert.equal(api.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false, event_type)
 })
 
-test('internal start plans reject removed workspace fields and public DTOs stay path-free', () => {
-  const base = fixtures.workerStart
-  assert.deepEqual(internal.workerCommandSchema.parse(base), base)
-  assert.equal(Object.hasOwn(base.plan, 'workspace'), false)
-  for (const workspace of [
+test('internal start plans carry the trusted workspace plan while public DTOs stay path-free', () => {
+  const legacy = fixtures.workerStart
+  assert.deepEqual(internal.workerCommandSchema.parse(legacy), legacy)
+  assert.equal(Object.hasOwn(legacy.plan, 'workspace'), false)
+
+  const staged = fixtures.workerStartWorkspace
+  assert.deepEqual(internal.workerCommandSchema.parse(staged), staged)
+  const workspace = staged.plan.workspace
+  assert.deepEqual(Object.keys(workspace).sort(),
+    ['access_mode', 'execution_root', 'inputs_root', 'mode', 'output_root', 'work_root'])
+  assert.equal(workspace.mode, 'staging')
+  assert.equal(workspace.access_mode, 'read_only')
+  for (const bad of [
     { mode: 'staging', work_root: 'test-work-root', inputs_root: 'test-inputs-root', output_root: 'test-output-root' },
-    { mode: 'direct', work_root: 'test-work-root' },
+    { ...workspace, mode: 'direct' },
+    { ...workspace, access_mode: 'write_only' },
+    { ...workspace, work_root: '' },
+    { ...workspace, execution_root: 'test\0root' },
+    { ...workspace, inputs_root: 'x'.repeat(4097) },
+    { ...workspace, output_root: undefined },
+    { ...workspace, extra: 'field' },
   ]) {
     assert.equal(internal.workerCommandSchema.safeParse({
-      ...base, plan: { ...base.plan, workspace },
-    }).success, false, JSON.stringify(workspace))
+      ...staged, plan: { ...staged.plan, workspace: bad },
+    }).success, false, JSON.stringify(bad))
   }
   // Public task views strip unknown fields and never expose host paths through the contract.
-  const leaked = { ...fixtures.queued, work_root: 'test-work-root', canonical_path: 'test-host-path' }
+  const leaked = {
+    ...fixtures.queued, work_root: 'test-work-root', canonical_path: 'test-host-path',
+    workspace: workspace,
+  }
   const parsed = api.taskViewSchema.parse(leaked)
   assert.equal(Object.hasOwn(parsed, 'work_root'), false)
   assert.equal(Object.hasOwn(parsed, 'canonical_path'), false)
+  assert.equal(Object.hasOwn(parsed, 'workspace'), false)
+  assert.equal(JSON.stringify(parsed).includes('mofang-data'), false)
   assert.equal(Object.hasOwn(api, 'startPlanSchema'), false)
 })

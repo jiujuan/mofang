@@ -17,4 +17,5 @@ export interface TaskWorkspaceRepo {
   find(taskId: string): TaskWorkspaceRecord | undefined
   add(record: TaskWorkspaceRecord): void
   update(taskId: string, patch: Partial<Omit<TaskWorkspaceRecord, 'taskId' | 'createdAt'>>): TaskWorkspaceRecord | undefined
+  list(): TaskWorkspaceRecord[]
 }
