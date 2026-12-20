@@ -71,6 +71,11 @@ const operationMessages = {
 export type OperationErrorCode = keyof typeof operationMessages
 export const operationErrorCodes = Object.keys(operationMessages) as OperationErrorCode[]
 
+// Contract-authored Chinese message for an error code; callers keep their own fallback for unknown codes.
+export function operationErrorMessage(code: string): string | undefined {
+  return operationMessages[code as OperationErrorCode]
+}
+
 // Single exhaustive map from operation error codes to HTTP statuses shared by every route.
 export const operationHttpStatus = {
   MALFORMED_REQUEST: 400,

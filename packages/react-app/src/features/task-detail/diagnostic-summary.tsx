@@ -1,6 +1,6 @@
 // Failure-hint entry to the read-only runtime.diagnostics projection; never infers an execution result.
-import type { PlatformClient } from '@mofang/client'
 import type { RuntimeDiagnosticEntry } from '@mofang/contracts/public'
+import { failurePhaseLabels } from '../../lib/status-presentation.js'
 import { Button } from '../../ui/button.js'
 import { useRuntimeDiagnostics } from './use-runtime-diagnostics.js'
 
@@ -8,7 +8,6 @@ const startupLabels: Record<RuntimeDiagnosticEntry['startup_stage'], string> = {
   not_started: '未启动', command_queued: '命令已排队', command_sent: '命令已发送',
   command_accepted: '执行器已受理', runtime_started: '引擎已启动', unknown: '阶段未知',
 }
-const phaseLabels = { preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区' } as const
 
 function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString() : '未知'
@@ -24,7 +23,7 @@ function Entry({ entry }: { entry: RuntimeDiagnosticEntry }) {
       <dl className="space-y-0.5 text-muted-foreground">
         <div><dt className="inline font-medium">启动时间 </dt><dd className="inline">{formatTime(entry.startup_at)}</dd></div>
         <div><dt className="inline font-medium">错误分类 </dt>
-          <dd className="inline">{error ? `${error.code}（${error.failure_phase ? phaseLabels[error.failure_phase] : '阶段未知'}）` : '未记录错误分类'}</dd>
+          <dd className="inline">{error ? `${error.code}（${error.failure_phase ? failurePhaseLabels[error.failure_phase] : '阶段未知'}）` : '未记录错误分类'}</dd>
         </div>
         <div><dt className="inline font-medium">发生时间 </dt><dd className="inline">{formatTime(error?.occurrence_at ?? entry.occurred_at)}</dd></div>
         <div><dt className="inline font-medium">事件诊断编号 </dt><dd className="inline">{error?.event_diagnostic_id ?? '无'}</dd></div>
@@ -36,8 +35,8 @@ function Entry({ entry }: { entry: RuntimeDiagnosticEntry }) {
   )
 }
 
-export function DiagnosticSummary({ client, diagnosticId }: { client: PlatformClient; diagnosticId: string }) {
-  const query = useRuntimeDiagnostics(client, diagnosticId)
+export function DiagnosticSummary({ diagnosticId }: { diagnosticId: string }) {
+  const query = useRuntimeDiagnostics(diagnosticId)
   const entries = query.data?.entries ?? []
   return (
     <details data-diagnostic-id={diagnosticId} className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs wrap-anywhere">

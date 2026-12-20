@@ -2,14 +2,16 @@
 // and unique request/idempotency ids, then updates identity and resets role-scoped caches.
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { PlatformClient } from '@mofang/client'
 import type { IdentityCurrent, LocalRole } from '@mofang/contracts/public'
-import { resetRoleCache } from '../../lib/role-cache.js'
+import { queryKeys } from '../../state/query-keys.js'
+import { usePlatformClient } from '../../state/platform-context.js'
+import { resetRoleCache } from '../../state/role-cache.js'
 import { describeRoleSwitchFailure, type RoleSwitchFailure, type RoleSwitchOutcome } from './role-switch.js'
 
-export const identityQueryKey = ['identity', 'current'] as const
+export const identityQueryKey = queryKeys.identity
 
-export function useIdentity(client: PlatformClient) {
+export function useIdentity() {
+  const client = usePlatformClient()
   const cache = useQueryClient()
   const query = useQuery({
     queryKey: identityQueryKey,

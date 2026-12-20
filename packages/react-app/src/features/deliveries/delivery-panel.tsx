@@ -2,52 +2,70 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Copy, Download, FileText, RotateCw, ShieldCheck } from 'lucide-react'
-import type { HostFiles, PlatformClient } from '@mofang/client'
 import type {
-  ArtifactPreview, ArtifactProvenance, DeliveryList, DeliveryTurn, TaskView,
+  ArtifactPreview, ArtifactProvenance, DeliveryTurn, TaskView,
 } from '@mofang/contracts/public'
 import { describeCommandError, diagnosticSuffix, parseApiError } from '../../lib/command-error.js'
-import { invalidateTaskViews } from '../../lib/task-cache.js'
+import {
+  deliveryStatusLabels, deliveryStatusTone, failurePhaseLabels, turnStatusLabel, turnStatusTone,
+} from '../../lib/status-presentation.js'
+import { useCommandFlow } from '../../hooks/use-command-flow.js'
+import type { CommandIntent } from '../../state/command-flow.js'
+import { invalidateTaskViews } from '../../state/task-cache.js'
+import { useHostFiles, usePlatformClient } from '../../state/platform-context.js'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
-import { StatusLabel } from '../task-detail/status-label.js'
-import { deliveryAttemptLabel, deliveryAttempts, turnStatusLabel, turnStatusTone } from '../task-detail/task-progress.js'
-import type { TaskStatusTone } from '../task-detail/task-progress.js'
+import { StatusLabel } from '../../components/status-label.js'
+import { deliveryAttemptLabel, deliveryAttempts } from './delivery-attempts.js'
 import { ArtifactPreviewContent } from './artifact-preview.js'
 import { previewGateFor, previewKindLabel } from './preview-policy.js'
 import { useTaskDeliveries } from './use-task-document.js'
 
-const deliveryStatus: Record<DeliveryList['items'][number]['status'], string> = {
-  pending: '等待执行', checking: '正在核验', missing: '缺少成果', invalid: '成果未通过核验',
-  transferring: '正在交付', transfer_failed: '交付失败', verified: '已核验',
-}
-const deliveryStatusTone: Record<DeliveryList['items'][number]['status'], TaskStatusTone> = {
-  pending: 'running', checking: 'running', missing: 'danger', invalid: 'danger',
-  transferring: 'running', transfer_failed: 'danger', verified: 'success',
-}
 function attemptStatus(status: DeliveryTurn['task_result'], executionState: DeliveryTurn['execution_state']) {
   return {
     label: turnStatusLabel({ status, execution_state: executionState }),
     tone: turnStatusTone({ status, execution_state: executionState }),
   }
 }
-const failurePhaseLabel = { preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区' } as const
 type FileAction = 'preview' | 'copy' | 'save' | 'provenance'
 type DeliveryItem = DeliveryTurn['items'][number]
 type DeliveryArtifact = DeliveryItem['artifacts'][number]
 
-interface RetryPending { key: string; executionId: string; itemId: string; failedAttemptId: string }
+interface RetryDeliveryIntent extends CommandIntent {
+  taskId: string
+  executionId: string
+  itemId: string
+  failedAttemptId: string
+}
 
-export function DeliveryPanel({ client, files, task }: { client: PlatformClient; files: HostFiles; task: TaskView }) {
+export function DeliveryPanel({ task }: { task: TaskView }) {
+  const client = usePlatformClient()
+  const files = useHostFiles()
   const cache = useQueryClient()
-  const query = useTaskDeliveries(client, task.task_id)
+  const query = useTaskDeliveries(task.task_id)
   const [preview, setPreview] = useState<ArtifactPreview>()
   const [provenance, setProvenance] = useState<{ name: string; data: ArtifactProvenance }>()
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>()
   const [busy, setBusy] = useState(false)
-  const [retrying, setRetrying] = useState<string>()
-  const [pendingRetries, setPendingRetries] = useState<Record<string, RetryPending>>({})
   const active = useRef(false)
+  const retryFlow = useCommandFlow<RetryDeliveryIntent, { status: string }>('deliveries:retry-pending', {
+    lookup: async intent => {
+      const receipt = await client.lookupRequest({ operation: 'deliveries.retry', idempotency_key: intent.key })
+      if (receipt.status === 'found' && receipt.resource.operation === 'deliveries.retry' &&
+          receipt.resource.task_id === intent.taskId && receipt.resource.execution_id === intent.executionId &&
+          receipt.resource.item_id === intent.itemId) {
+        return { found: true, result: { status: receipt.resource.status } }
+      }
+      return { found: false }
+    },
+    send: (intent, metadata) => client.retryDelivery({
+      execution_id: intent.executionId, item_id: intent.itemId, failed_attempt_id: intent.failedAttemptId,
+    }, metadata),
+    describeFailure: failure => ({
+      rejected: '重新交付未受理。' + failure.message,
+      uncertain: '重新交付待核对，可重试原请求。' + failure.message,
+    }),
+  }, { restoreMessage: '重新交付待核对，可重试原请求。' })
   const apiError = parseApiError(query.error)
   const revoked = !!apiError && ['SESSION_EXPIRED', 'RESOURCE_NOT_FOUND', 'ACCESS_DENIED'].includes(apiError.code)
 
@@ -83,58 +101,44 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
     }
   }
 
-  async function retry(executionId: string, item: DeliveryItem, pending: RetryPending | undefined, key: string) {
-    if (retrying) return
-    const failedAttemptId = pending?.failedAttemptId ?? item.last_attempt_id
+  async function retry(executionId: string, item: DeliveryItem, key: string) {
+    const current = retryFlow.stateOf(key)
+    if (current?.state === 'sending') return
+    const pending = current?.state === 'uncertain' ? current : undefined
+    const failedAttemptId = pending?.intent.failedAttemptId ?? item.last_attempt_id
     if (!failedAttemptId) return
-    setRetrying(key)
     setFeedback(undefined)
-    const idempotencyKey = pending?.key ?? crypto.randomUUID()
-    const intent: RetryPending = { key: idempotencyKey, executionId, itemId: item.item_id, failedAttemptId }
-    try {
-      // Retry replays by idempotency key on the host; resending the same key is safe when the first reply was lost.
-      const attempt = await client.retryDelivery({
-        execution_id: executionId, item_id: item.item_id, failed_attempt_id: failedAttemptId,
-      }, { request_id: crypto.randomUUID(), idempotency_key: idempotencyKey })
-      setPendingRetries(current => {
-        const next = { ...current }
-        delete next[key]
-        return next
-      })
-      setFeedback({ message: `重新交付已提交（${attempt.status}）。` })
+    const outcome = pending
+      ? await retryFlow.reconcile(key)
+      : await retryFlow.execute(key, {
+          operation: 'deliveries.retry', key: crypto.randomUUID(), requestId: crypto.randomUUID(),
+          taskId: task.task_id, executionId, itemId: item.item_id, failedAttemptId,
+        })
+    if (!outcome || outcome.state === 'sending') return
+    if (outcome.state === 'accepted') {
+      setFeedback({ message: `重新交付已提交（${outcome.result?.status ?? ''}）。` })
       await query.refetch()
       void invalidateTaskViews(cache, { taskId: task.task_id, workspaceId: task.workspace_id })
-    } catch (cause) {
-      const failure = describeCommandError(cause, { fallback: '无法连接本机平台。' })
-      if (failure.uncertain) {
-        setPendingRetries(current => ({ ...current, [key]: intent }))
-        setFeedback({ message: '重新交付待核对，可重试原请求。' + failure.message, error: true })
-      } else {
-        setPendingRetries(current => {
-          const next = { ...current }
-          delete next[key]
-          return next
-        })
-        setFeedback({ message: '重新交付未受理。' + failure.message, error: true })
-        void query.refetch()
-      }
-    } finally {
-      setRetrying(undefined)
+      return
     }
+    setFeedback({ message: outcome.message, error: true })
+    if (outcome.state === 'error') void query.refetch()
   }
 
   const turns = query.data?.turns ?? []
 
   function renderItem(executionId: string, item: DeliveryItem, keyPrefix: string) {
     const retryKey = `${keyPrefix}:${executionId}:${item.item_id}`
-    const pendingRetry = pendingRetries[retryKey]
+    const retryState = retryFlow.stateOf(retryKey)
+    const sendingRetry = retryState?.state === 'sending'
+    const pendingRetry = retryState?.state === 'uncertain'
     const canRetry = item.allowed_actions.includes('retry_delivery') && !!item.last_attempt_id
     return (
       <div key={item.item_id} data-delivery-item={item.key} className="space-y-2 border-t border-border pt-2 first:border-t-0 first:pt-0">
         <p className="flex flex-wrap items-center gap-1.5">
           <span className="font-semibold">{item.key}</span>
           <span className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium">{item.required ? '必交' : '可选'}</span>
-          <StatusLabel label={deliveryStatus[item.status]} tone={deliveryStatusTone[item.status]} className="text-muted-foreground" />
+          <StatusLabel label={deliveryStatusLabels[item.status]} tone={deliveryStatusTone[item.status]} className="text-muted-foreground" />
           {item.reason_code && <span className="text-muted-foreground"> · {item.reason_code}</span>}
         </p>
         {item.artifacts.map(artifact => {
@@ -174,8 +178,8 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
         })}
         {canRetry && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" className="px-2 py-1 text-xs" disabled={!!retrying} onClick={() => void retry(executionId, item, pendingRetry, retryKey)}>
-              <RotateCw size={13} aria-hidden />{retrying === retryKey ? '正在重新交付…' : pendingRetry ? '核对并重试原请求' : '重新交付'}
+            <Button type="button" className="px-2 py-1 text-xs" disabled={sendingRetry} onClick={() => void retry(executionId, item, retryKey)}>
+              <RotateCw size={13} aria-hidden />{sendingRetry ? '正在重新交付…' : pendingRetry ? '核对并重试原请求' : '重新交付'}
             </Button>
             {pendingRetry && <span role="status" className="text-muted-foreground">上次重新交付回执未确认。</span>}
           </div>
@@ -209,7 +213,7 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
                   <span>{deliveryAttemptLabel(attempt, attempt.execution_id === turn.execution_id)}</span>
                   <StatusLabel {...attemptStatus(attempt.task_result, attempt.execution_state)} className="text-muted-foreground" />
                 </h5>
-                {attempt.failure_phase && <p className="text-muted-foreground">失败阶段：{failurePhaseLabel[attempt.failure_phase]}</p>}
+                {attempt.failure_phase && <p className="text-muted-foreground">失败阶段：{failurePhaseLabels[attempt.failure_phase]}</p>}
                 {attempt.items.length > 0
                   ? attempt.items.map(item => renderItem(attempt.execution_id, item, turn.turn_id))
                   : <p className="text-muted-foreground">本次尝试暂无交付项。</p>}
@@ -221,7 +225,7 @@ export function DeliveryPanel({ client, files, task }: { client: PlatformClient;
       {!revoked && !turns.length && query.data?.items.map(item => (
         <div key={item.item_id} className="space-y-2">
           <p className="text-muted-foreground">
-            <StatusLabel label={deliveryStatus[item.status]} tone={deliveryStatusTone[item.status]} />
+            <StatusLabel label={deliveryStatusLabels[item.status]} tone={deliveryStatusTone[item.status]} />
             {item.reason_code && ' · ' + item.reason_code}
           </p>
           {item.artifacts.map(artifact => (

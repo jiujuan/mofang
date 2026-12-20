@@ -1,23 +1,18 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, RefreshCw } from 'lucide-react'
-import type { AgentRunSummary } from '@mofang/contracts/public'
-import type { PlatformClient } from '@mofang/client'
 import { formatApiError, parseApiError } from '../lib/command-error.js'
+import { queryKeys } from '../state/query-keys.js'
+import { usePlatformClient } from '../state/platform-context.js'
+import type { AgentRunState } from '../features/task-create/model-catalog.js'
 import type { useWorkspaces } from '../features/workspaces/use-workspaces.js'
 import { Button } from '../ui/button.js'
 import { MofangLogo } from '../ui/mofang-logo.js'
 
-export interface AgentRunState {
-  agent: { agent_id: string; agent_version_id: string; label: string }
-  summary: AgentRunSummary | undefined
-  loading: boolean
-  error: unknown
-}
-
-export function useWorkbenchStatus(client: PlatformClient, enabled = true) {
+export function useWorkbenchStatus(enabled = true) {
+  const client = usePlatformClient()
   const cache = useQueryClient()
   const connection = useQuery({
-    queryKey: ['platform', 'status'],
+    queryKey: queryKeys.platformStatus,
     enabled,
     queryFn: () => client.getStatus(),
     retry: false,
@@ -29,13 +24,13 @@ export function useWorkbenchStatus(client: PlatformClient, enabled = true) {
   const localReady = !connection.isError && connection.data?.database === 'ready' && connection.data.initialized
   const workerReady = localReady && connection.data?.worker === 'ready'
   const agents = useQuery({
-    queryKey: ['agents', 'list'], enabled: enabled && localReady, queryFn: () => client.listAgents({}), retry: false,
+    queryKey: queryKeys.agentsList, enabled: enabled && localReady, queryFn: () => client.listAgents({}), retry: false,
   })
   const items = agents.data?.items ?? []
   // Every published agent gets its own run summary so engine limits and model access come only from platform data.
   const summaryQueries = useQueries({
     queries: items.map(agent => ({
-      queryKey: ['agents', agent.agent_id, agent.agent_version_id, 'run-summary'],
+      queryKey: queryKeys.agentSummary(agent.agent_id, agent.agent_version_id),
       enabled: enabled && workerReady && !agents.isError,
       queryFn: () => client.getAgentRunSummary({ agent_id: agent.agent_id, refresh: true }),
       staleTime: 30_000,
@@ -60,7 +55,7 @@ export function useWorkbenchStatus(client: PlatformClient, enabled = true) {
     const latest = await agents.refetch()
     if (workerReady && latest.isSuccess && latest.data.items.length) {
       await cache.refetchQueries({
-        predicate: query => query.queryKey[0] === 'agents' && query.queryKey.at(-1) === 'run-summary',
+        predicate: query => query.queryKey[0] === queryKeys.agentsList[0] && query.queryKey.at(-1) === 'run-summary',
       })
     } else if (!workerReady || !latest.isSuccess) await connection.refetch()
   }

@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { ChevronsUp, Ellipsis } from 'lucide-react'
-import type { PlatformClient } from '@mofang/client'
 import { Button } from '../../ui/button.js'
 import { TaskRow } from './task-list.js'
 import { taskEmptyMessage, taskSearchTotal } from './task-search.js'
@@ -9,14 +8,13 @@ import { useRecentTasks } from './use-tasks.js'
 const pageSize = 10
 
 interface RecentTasksProps {
-  client: PlatformClient
   selectedId: string | undefined
   search?: string | undefined
   onSelect(workspaceId: string, taskId: string): void
 }
 
-export function RecentTasks({ client, selectedId, search, onSelect }: RecentTasksProps) {
-  const query = useRecentTasks(client, true, search)
+export function RecentTasks({ selectedId, search, onSelect }: RecentTasksProps) {
+  const query = useRecentTasks(true, search)
   const [visible, setVisible] = useState(pageSize)
   const tasks = query.data?.pages.flatMap(page => page.items) ?? []
   const unique = [...new Map(tasks.map(task => [task.task_id, task])).values()]

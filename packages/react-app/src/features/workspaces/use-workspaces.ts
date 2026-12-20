@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
 import type { Workspace } from '@mofang/contracts/public'
+import { queryKeys } from '../../state/query-keys.js'
+import { usePlatformClient } from '../../state/platform-context.js'
 
-const workspaceKey = ['workspaces', 'list'] as const
+const workspaceKey = queryKeys.workspacesList
 const selectionKey = 'mofang:last-workspace'
 
 export type WorkspaceListItem = Awaited<ReturnType<PlatformClient['listWorkspaces']>>['items'][number]
@@ -28,7 +30,8 @@ function readSelection() {
   }
 }
 
-export function useWorkspaces(client: PlatformClient, enabled: boolean) {
+export function useWorkspaces(enabled: boolean) {
+  const client = usePlatformClient()
   const queries = useQueryClient()
   const [selectedId, select] = useState(readSelection)
   const query = useQuery({

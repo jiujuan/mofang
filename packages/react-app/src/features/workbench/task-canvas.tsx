@@ -1,6 +1,6 @@
 import { FolderPlus, MessageSquare, Plus } from 'lucide-react'
 import { Button } from '../../ui/button.js'
-import type { WorkspaceListItem } from '../workspaces/use-workspaces.js'
+import type { WorkspaceListItem } from '../workspaces/index.js'
 
 interface TaskCanvasProps {
   workspace: WorkspaceListItem | undefined

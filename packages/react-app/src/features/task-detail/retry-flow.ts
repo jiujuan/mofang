@@ -1,7 +1,7 @@
-// Retry submission flow: confirmation gating, idempotent tasks.retry calls and lost-reply reconciliation.
+// Retry submission flow: confirmation gating on top of the shared command flow for idempotent tasks.retry calls.
 import type { PlatformClient } from '@mofang/client'
 import type { RetryTaskInput, RetryTaskReceipt, TaskView, TurnTimeline } from '@mofang/contracts/public'
-import { describeCommandError } from '../../lib/command-error.js'
+import { createCommandFlow, type CommandIntent, type CommandState } from '../../state/command-flow.js'
 
 export interface RetryTarget {
   taskId: string
@@ -12,9 +12,7 @@ export interface RetryTarget {
   expectedRevision: number
 }
 
-export interface RetryIntent {
-  key: string
-  requestId: string
+export interface RetryIntent extends CommandIntent {
   input: RetryTaskInput
   target: RetryTarget
 }
@@ -43,7 +41,7 @@ export function retryTarget(
 
 export function createRetryIntent(target: RetryTarget, key: string, requestId: string): RetryIntent {
   return {
-    key, requestId, target,
+    operation: 'tasks.retry', key, requestId, target,
     input: {
       task_id: target.taskId, turn_id: target.turnId,
       execution_id: target.executionId, expected_revision: target.expectedRevision,
@@ -70,7 +68,8 @@ export interface RetryFlowOptions {
   newRequestId?: () => string
 }
 
-// The flow owns per-task phases and in-flight locks so confirmation, resend and lookup stay one intent.
+// The flow owns per-task confirmation and in-flight locks; command execution, idempotency keys and reconciliation
+// are delegated to the shared command flow.
 export function createRetryFlow(
   client: Pick<PlatformClient, 'retryTask' | 'lookupRequest'>,
   hooks: RetryFlowHooks,
@@ -78,53 +77,49 @@ export function createRetryFlow(
 ) {
   const newKey = options.newKey ?? (() => crypto.randomUUID())
   const newRequestId = options.newRequestId ?? (() => crypto.randomUUID())
-  const phases = new Map<string, RetryPhase>()
-  const inFlight = new Set<string>()
+  const confirming = new Map<string, RetryTarget>()
 
-  function phaseOf(taskId: string) {
-    return phases.get(taskId) ?? idleRetry
-  }
-
-  function set(taskId: string, phase: RetryPhase) {
-    phases.set(taskId, phase)
-    hooks.onChange(taskId, phase)
-  }
-
-  async function send(taskId: string, intent: RetryIntent, verifyFirst: boolean) {
-    if (inFlight.has(taskId)) return
-    inFlight.add(taskId)
-    set(taskId, { state: 'sending', intent })
-    let checking = verifyFirst
-    let active = intent
-    try {
-      let accepted = false
-      if (checking) {
-        const receipt = await client.lookupRequest({ operation: 'tasks.retry', idempotency_key: active.key })
-        accepted = lookupAccepted(receipt, active)
-        checking = false
-      }
-      if (!accepted) {
-        // A verified miss keeps the original idempotency key and only advances the request id.
-        if (verifyFirst) active = { ...active, requestId: newRequestId() }
-        const receipt = await client.retryTask(active.input, {
-          request_id: active.requestId, idempotency_key: active.key,
-        })
-        set(taskId, { state: 'accepted', message: acceptedNotice(receipt), turnId: active.target.turnId })
-        hooks.onAccepted(taskId, active.target.workspaceId)
-        return
-      }
-      set(taskId, { state: 'accepted', message: '重试已受理，等待新尝试开始。', turnId: active.target.turnId })
-      hooks.onAccepted(taskId, active.target.workspaceId)
-    } catch (error) {
-      const failure = describeCommandError(error, { checking })
-      if (failure.uncertain) {
-        set(taskId, { state: 'uncertain', intent: active, message: failure.message })
-      } else {
-        set(taskId, { state: 'error', message: '重试未受理。' + failure.message, turnId: active.target.turnId })
-      }
-    } finally {
-      inFlight.delete(taskId)
+  function phaseFromState(state: CommandState<RetryIntent, RetryTaskReceipt>): RetryPhase {
+    switch (state.state) {
+      case 'sending':
+        return { state: 'sending', intent: state.intent }
+      case 'accepted':
+        return {
+          state: 'accepted',
+          message: state.result ? acceptedNotice(state.result) : '重试已受理，等待新尝试开始。',
+          turnId: state.intent.target.turnId,
+        }
+      case 'uncertain':
+        return { state: 'uncertain', intent: state.intent, message: state.message }
+      case 'error':
+        return { state: 'error', message: state.message, turnId: state.intent.target.turnId }
     }
+  }
+
+  const flow = createCommandFlow<RetryIntent, RetryTaskReceipt>({
+    newRequestId,
+    lookup: async intent => {
+      const receipt = await client.lookupRequest({ operation: 'tasks.retry', idempotency_key: intent.key })
+      return { found: lookupAccepted(receipt, intent) }
+    },
+    send: (intent, metadata) => client.retryTask(intent.input, metadata),
+    describeFailure: failure => ({
+      rejected: '重试未受理。' + failure.message,
+      uncertain: failure.message,
+    }),
+    onChange(taskId, state) {
+      hooks.onChange(taskId, state ? phaseFromState(state) : idleRetry)
+    },
+    onAccepted(taskId, intent) {
+      hooks.onAccepted(taskId, intent.target.workspaceId)
+    },
+  })
+
+  function phaseOf(taskId: string): RetryPhase {
+    const target = confirming.get(taskId)
+    if (target) return { state: 'confirming', target }
+    const state = flow.stateOf(taskId)
+    return state ? phaseFromState(state) : idleRetry
   }
 
   return {
@@ -135,27 +130,34 @@ export function createRetryFlow(
       if (current.state === 'confirming' || current.state === 'sending' || current.state === 'uncertain' || current.state === 'accepted') return false
       const target = retryTarget(task, turn)
       if (!target) return false
-      set(task.task_id, { state: 'confirming', target })
+      confirming.set(task.task_id, target)
+      hooks.onChange(task.task_id, { state: 'confirming', target })
       return true
     },
     cancel(taskId: string) {
-      if (phaseOf(taskId).state !== 'confirming') return
-      set(taskId, idleRetry)
+      if (!confirming.has(taskId)) return
+      confirming.delete(taskId)
+      hooks.onChange(taskId, idleRetry)
     },
     confirm(taskId: string) {
-      const current = phaseOf(taskId)
-      if (current.state !== 'confirming') return
-      const intent = createRetryIntent(current.target, newKey(), newRequestId())
-      return send(taskId, intent, false)
+      const target = confirming.get(taskId)
+      if (!target) return
+      confirming.delete(taskId)
+      return flow.execute(taskId, createRetryIntent(target, newKey(), newRequestId()))
     },
     reconcile(taskId: string) {
-      const current = phaseOf(taskId)
-      if (current.state !== 'uncertain') return
-      return send(taskId, current.intent, true)
+      const current = flow.stateOf(taskId)
+      if (!current || current.state !== 'uncertain') return
+      return flow.reconcile(taskId)
     },
     dismiss(taskId: string) {
-      const current = phaseOf(taskId)
-      if (current.state === 'accepted' || current.state === 'error') set(taskId, idleRetry)
+      const current = flow.stateOf(taskId)
+      if (current?.state === 'accepted' || current?.state === 'error') flow.clear(taskId)
+    },
+    // A sending or uncertain retry persisted before a remount resumes as pending reconciliation under its original key.
+    restore(taskId: string, phase: RetryPhase) {
+      if (phase.state === 'uncertain') flow.restore(taskId, phase.intent, phase.message)
+      else if (phase.state === 'sending') flow.restore(taskId, phase.intent, '上次重试回执未确认，请核对原请求。')
     },
   }
 }

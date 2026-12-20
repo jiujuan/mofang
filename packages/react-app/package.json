@@ -61,9 +61,53 @@
       "types": "./dist/lib/command-error.d.ts",
       "import": "./dist/lib/command-error.js"
     },
-    "./lib/role-cache": {
-      "types": "./dist/lib/role-cache.d.ts",
-      "import": "./dist/lib/role-cache.js"
+    "./state/role-cache": {
+      "types": "./dist/state/role-cache.d.ts",
+      "import": "./dist/state/role-cache.js"
+    },
+    "./state/query-keys": {
+      "types": "./dist/state/query-keys.d.ts",
+      "import": "./dist/state/query-keys.js"
+    },
+    "./features/admin": {
+      "types": "./dist/features/admin/index.d.ts",
+      "import": "./dist/features/admin/index.js"
+    },
+    "./features/deliveries": {
+      "types": "./dist/features/deliveries/index.d.ts",
+      "import": "./dist/features/deliveries/index.js"
+    },
+    "./features/task-create": {
+      "types": "./dist/features/task-create/index.d.ts",
+      "import": "./dist/features/task-create/index.js"
+    },
+    "./features/task-detail": {
+      "types": "./dist/features/task-detail/index.d.ts",
+      "import": "./dist/features/task-detail/index.js"
+    },
+    "./features/workbench": {
+      "types": "./dist/features/workbench/index.d.ts",
+      "import": "./dist/features/workbench/index.js"
+    },
+    "./features/workspaces": {
+      "types": "./dist/features/workspaces/index.d.ts",
+      "import": "./dist/features/workspaces/index.js"
+    },
+    "./features/deliveries/delivery-attempts": {
+      "types": "./dist/features/deliveries/delivery-attempts.d.ts",
+      "import": "./dist/features/deliveries/delivery-attempts.js"
+    },
+    "./lib/status-presentation": {
+      "types": "./dist/lib/status-presentation.d.ts",
+      "import": "./dist/lib/status-presentation.js"
+    },
+    "./state/session-store": {
+      "types": "./dist/state/session-store.d.ts",
+      "import": "./dist/state/session-store.js"
+    },
+    "./state/command-flow": {
+      "types": "./dist/state/command-flow.d.ts",
+      "import": "./dist/state/command-flow.js"
     }
   },
   "scripts": {

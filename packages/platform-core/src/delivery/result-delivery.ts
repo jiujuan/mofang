@@ -1,6 +1,6 @@
 // Result delivery service: per-turn manifests, immutable artifacts, retry and provenance-aware downloads.
 import {
-  artifactPreviewLimits, deliveryListSchema, retryDeliveryOperation,
+  artifactPreviewLimits, deliveryAttemptSchema, deliveryListSchema, retryDeliveryOperation, type lookupRequestOperation,
   type artifactProvenanceOperation, type listDeliveriesOperation, type ArtifactPreview, type ArtifactProvenance,
   type CommandMetadata, type DeliveryAttempt, type DeliveryList, type DeliveryTurn, type DeliveryTurnAttempt,
   type OperationInput, type OperationOutput,
@@ -362,6 +362,28 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
       }
       if (!('failure' in outcome)) files.discard(source)
       return finished.output
+    },
+
+    lookupRetryRequest(
+      session: LocalSession, input: OperationInput<typeof lookupRequestOperation>,
+    ): OperationOutput<typeof lookupRequestOperation> {
+      return transaction(tx => {
+        const actorId = member(tx, session).actorId
+        if (input.operation !== retryDeliveryOperation.name) throw new PlatformError('CAPABILITY_REQUIRED')
+        const prior = tx.requests.find(actorId, retryDeliveryOperation.name, input.idempotency_key)
+        if (!prior) return { status: 'not_found' } as const
+        const row = tx.tasks.findOwned(actorId, prior.resourceId)
+        if (!row || !tx.workspaces.findOwned(actorId, row.task.workspaceId)) return { status: 'not_found' } as const
+        const attempt = deliveryAttemptSchema.parse(JSON.parse(prior.receiptJson)) as DeliveryAttempt
+        return {
+          status: 'found',
+          resource: {
+            operation: retryDeliveryOperation.name, task_id: row.task.id,
+            execution_id: attempt.execution_id, item_id: attempt.item_id,
+            attempt_id: attempt.attempt_id, status: attempt.status,
+          },
+        } as const
+      })
     },
 
     authorizeArtifact(session: LocalSession, artifactId: string) {

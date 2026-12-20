@@ -1,7 +1,7 @@
 // Shared status label: success gets a green circled check, failure a red circled cross, both with matching text color.
 import { CircleCheck, CircleX } from 'lucide-react'
-import { cn } from '../../lib/utils.js'
-import type { TaskStatusTone } from './task-progress.js'
+import { cn } from '../lib/utils.js'
+import type { TaskStatusTone } from '../lib/status-presentation.js'
 
 export function StatusLabel({ label, className, tone }: {
   label: string; className?: string; tone?: TaskStatusTone

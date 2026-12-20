@@ -1,5 +1,4 @@
 // Left-panel task list: task goal, turn count hook and same-workspace queue notices.
-import type { PlatformClient } from '@mofang/client'
 import type { QueueWait, TaskReceipt, TurnSummary } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { cn } from '../../lib/utils.js'
@@ -36,15 +35,14 @@ export function TaskRow({ task, selected, indent = false, onSelect }: TaskRowPro
 }
 
 interface WorkspaceTasksProps {
-  client: PlatformClient
   workspaceId: string
   selectedId: string | undefined
   query?: string | undefined
   onSelect(id: string): void
 }
 
-export function WorkspaceTasks({ client, workspaceId, selectedId, query, onSelect }: WorkspaceTasksProps) {
-  const list = useTaskList(client, workspaceId, query)
+export function WorkspaceTasks({ workspaceId, selectedId, query, onSelect }: WorkspaceTasksProps) {
+  const list = useTaskList(workspaceId, query)
   return <TaskList query={list} search={query} selectedId={selectedId} indent onSelect={onSelect} />
 }
 

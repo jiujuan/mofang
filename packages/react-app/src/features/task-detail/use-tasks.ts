@@ -3,14 +3,12 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import type { PlatformClient } from '@mofang/client'
 import type { SessionFrame, TaskView } from '@mofang/contracts/public'
 import { parseApiError, withDiagnostic } from '../../lib/command-error.js'
-import { invalidateTaskViews, removeTaskViews } from '../../lib/task-cache.js'
+import { invalidateTaskViews, removeTaskViews } from '../../state/task-cache.js'
+import { queryKeys } from '../../state/query-keys.js'
+import { usePlatformClient } from '../../state/platform-context.js'
 import { mergeEvents, newestSnapshot } from './task-progress.js'
 
 type EventFrame = Extract<SessionFrame, { kind: 'event' }>
-export {
-  taskListKey, recentTasksKey, taskKey, deliveryKey, timelineKey, contextKey, diagnosticKey, historyKey,
-} from './query-keys.js'
-import { taskListKey, recentTasksKey, taskKey, historyKey } from './query-keys.js'
 
 export function taskAccessError(error: unknown) {
   const apiError = parseApiError(error)
@@ -19,9 +17,10 @@ export function taskAccessError(error: unknown) {
   }
 }
 
-export function useTaskList(client: PlatformClient, workspace: string | undefined, query?: string | undefined, enabled = true) {
+export function useTaskList(workspace: string | undefined, query?: string | undefined, enabled = true) {
+  const client = usePlatformClient()
   return useInfiniteQuery({
-    queryKey: taskListKey(workspace, query), enabled: enabled && !!workspace, initialPageParam: null as string | null,
+    queryKey: queryKeys.tasks.list(workspace, query), enabled: enabled && !!workspace, initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
       if (!workspace) throw new Error('Missing workspace')
       return client.listTasks({
@@ -36,9 +35,10 @@ export function useTaskList(client: PlatformClient, workspace: string | undefine
   })
 }
 
-export function useRecentTasks(client: PlatformClient, enabled: boolean, query?: string | undefined) {
+export function useRecentTasks(enabled: boolean, query?: string | undefined) {
+  const client = usePlatformClient()
   return useInfiniteQuery({
-    queryKey: recentTasksKey(query), enabled, initialPageParam: null as string | null,
+    queryKey: queryKeys.tasks.recent(query), enabled, initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => client.listRecentTasks({
       limit: 10,
       ...(pageParam ? { cursor: pageParam } : {}),
@@ -76,7 +76,8 @@ interface StreamState {
 }
 const initialStream: StreamState = { events: [], gap: false }
 
-export function useTaskDetail(client: PlatformClient, workspace: string | undefined, id: string | undefined, enabled = true) {
+export function useTaskDetail(workspace: string | undefined, id: string | undefined, enabled = true) {
+  const client = usePlatformClient()
   const cache = useQueryClient()
   const [scopedStream, setScopedStream] = useState<{ id: string | undefined; state: StreamState }>()
   const stream = scopedStream?.id === id ? scopedStream?.state ?? initialStream : initialStream
@@ -86,7 +87,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
   }, [id])
   const [retry, setRetry] = useState(0)
   const query = useQuery({
-    queryKey: taskKey(id), enabled: enabled && !!workspace && !!id, retry: false,
+    queryKey: queryKeys.tasks.detail(id), enabled: enabled && !!workspace && !!id, retry: false,
     async queryFn() {
       if (!id || !workspace) throw new Error('Missing task selection')
       const snapshot = await client.getTask({ task_id: id })
@@ -99,7 +100,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
   const task = !enabled || revoked || query.data?.workspace_id !== workspace ? undefined : query.data
   const session = task?.session_id
   const history = useQuery({
-    queryKey: historyKey(session), enabled: enabled && !!task, retry: false,
+    queryKey: queryKeys.sessions.history(session), enabled: enabled && !!task, retry: false,
     queryFn: ({ signal }) => {
       if (!task) throw new Error('Missing task')
       return loadHistory(client, task, signal)
@@ -109,7 +110,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
     if (!enabled || !session || !id || !workspace) return
     const taskId = id
     const scope = { taskId, workspaceId: workspace }
-    const initial = cache.getQueryData<TaskView>(taskKey(taskId))
+    const initial = cache.getQueryData<TaskView>(queryKeys.tasks.detail(taskId))
     if (!initial) return
     let revision = initial.revision
     function refresh() {
@@ -130,7 +131,7 @@ export function useTaskDetail(client: PlatformClient, workspace: string | undefi
         case 'snapshot':
           if (frame.snapshot.session_id !== session || frame.snapshot.task_id !== id ||
               frame.snapshot.workspace_id !== workspace) return
-          cache.setQueryData<TaskView>(taskKey(taskId), previous => newestSnapshot(previous, frame.snapshot))
+          cache.setQueryData<TaskView>(queryKeys.tasks.detail(taskId), previous => newestSnapshot(previous, frame.snapshot))
           if (frame.kind === 'gap') setStream(previous => ({ ...previous, gap: true }))
           revision = Math.max(revision, frame.snapshot.revision)
           refresh()

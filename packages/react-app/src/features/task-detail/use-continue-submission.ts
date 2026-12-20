@@ -1,21 +1,56 @@
-// Continuation submission hook: per-task drafts, idempotent tasks.continue calls and lost-reply reconciliation.
-import { useRef, useState } from 'react'
-import type { PlatformClient } from '@mofang/client'
+// Continuation submission hook: per-task drafts plus the shared command flow for idempotent tasks.continue calls
+// and lost-reply reconciliation.
 import type { ContinueTaskInput, TaskView } from '@mofang/contracts/public'
-import { describeCommandError } from '../../lib/command-error.js'
-import { clearSentContinueDraft, emptyContinueDraft, prepareContinuation } from '../task-create/task-intent.js'
-import type { ContinueDraft } from '../task-create/task-intent.js'
+import { useCommandFlow } from '../../hooks/use-command-flow.js'
+import type { CommandIntent, CommandState } from '../../state/command-flow.js'
+import { usePlatformClient } from '../../state/platform-context.js'
+import { useSessionState } from '../../state/session-store.js'
+import { clearSentContinueDraft, emptyContinueDraft, prepareContinuation, type ContinueDraft } from '../task-create/index.js'
 
-interface ContinueIntent { taskId: string; input: ContinueTaskInput; key: string; revision: number }
+interface ContinueIntent extends CommandIntent {
+  taskId: string
+  input: ContinueTaskInput
+  revision: number
+}
+
 export type ContinueSubmissionState =
   | { state: 'sending' }
   | { state: 'uncertain'; intent: ContinueIntent; message: string }
   | { state: 'error'; message: string }
 
-export function useContinueSubmission(client: PlatformClient, onAccepted: (taskId: string) => void) {
-  const [drafts, setDrafts] = useState<Partial<Record<string, ContinueDraft>>>({})
-  const [submissions, setSubmissions] = useState<Partial<Record<string, ContinueSubmissionState>>>({})
-  const inFlight = useRef(new Set<string>())
+function present(state: CommandState<ContinueIntent, { task_id: string }> | undefined): ContinueSubmissionState | undefined {
+  if (!state) return undefined
+  if (state.state === 'sending') return { state: 'sending' }
+  if (state.state === 'accepted') return undefined
+  if (state.state === 'uncertain') return { state: 'uncertain', intent: state.intent, message: state.message }
+  return { state: 'error', message: state.message }
+}
+
+export function useContinueSubmission(onAccepted: (taskId: string) => void) {
+  const client = usePlatformClient()
+  const [drafts, setDrafts] = useSessionState<Partial<Record<string, ContinueDraft>>>('task-detail:continue-drafts', {})
+  const flow = useCommandFlow<ContinueIntent, { task_id: string }>('task-detail:continue-pending', {
+    lookup: async intent => {
+      const receipt = await client.lookupRequest({ operation: 'tasks.continue', idempotency_key: intent.key })
+      if (receipt.status === 'found' && receipt.resource.operation === 'tasks.continue' &&
+          receipt.resource.task_id === intent.taskId) {
+        return { found: true, result: { task_id: receipt.resource.task_id } }
+      }
+      return { found: false }
+    },
+    send: (intent, metadata) => client.continueTask(intent.input, metadata).then(receipt => ({ task_id: receipt.task_id })),
+    describeFailure: failure => ({
+      rejected: '续聊未受理。' + failure.message,
+      uncertain: failure.message,
+    }),
+    onAccepted: (taskId, intent) => {
+      setDrafts(current => ({
+        ...current,
+        [taskId]: clearSentContinueDraft(current[taskId] ?? emptyContinueDraft, intent.revision),
+      }))
+      onAccepted(taskId)
+    },
+  })
 
   function edit(taskId: string, patch: Partial<Omit<ContinueDraft, 'revision'>>) {
     setDrafts(current => {
@@ -24,45 +59,10 @@ export function useContinueSubmission(client: PlatformClient, onAccepted: (taskI
     })
   }
 
-  async function send(intent: ContinueIntent, verifyFirst: boolean) {
-    const taskId = intent.taskId
-    if (inFlight.current.has(taskId)) return
-    inFlight.current.add(taskId)
-    const update = (submission: ContinueSubmissionState | undefined) =>
-      setSubmissions(current => ({ ...current, [taskId]: submission }))
-    update({ state: 'sending' })
-    let checking = verifyFirst
-    try {
-      let acceptedTaskId: string | undefined
-      if (checking) {
-        const receipt = await client.lookupRequest({ operation: 'tasks.continue', idempotency_key: intent.key })
-        if (receipt.status === 'found' && receipt.resource.operation === 'tasks.continue' && receipt.resource.task_id === taskId) {
-          acceptedTaskId = taskId
-        }
-        checking = false
-      }
-      if (!acceptedTaskId) {
-        const receipt = await client.continueTask(intent.input, {
-          request_id: crypto.randomUUID(), idempotency_key: intent.key,
-        })
-        acceptedTaskId = receipt.task_id
-      }
-      setDrafts(current => ({
-        ...current,
-        [taskId]: clearSentContinueDraft(current[taskId] ?? emptyContinueDraft, intent.revision),
-      }))
-      update(undefined)
-      onAccepted(acceptedTaskId)
-    } catch (error) {
-      const failure = describeCommandError(error, { checking })
-      if (failure.uncertain) {
-        update({ state: 'uncertain', intent, message: failure.message })
-      } else {
-        update({ state: 'error', message: '续聊未受理。' + failure.message })
-      }
-    } finally {
-      inFlight.current.delete(taskId)
-    }
+  const submissions: Partial<Record<string, ContinueSubmissionState>> = {}
+  for (const [taskId, state] of flow.entries()) {
+    const presented = present(state)
+    if (presented) submissions[taskId] = presented
   }
 
   return {
@@ -71,12 +71,12 @@ export function useContinueSubmission(client: PlatformClient, onAccepted: (taskI
       const draft = drafts[task.task_id] ?? emptyContinueDraft
       const prepared = prepareContinuation(task, draft)
       if (!prepared.input) return
-      void send({ taskId: task.task_id, input: prepared.input, key: crypto.randomUUID(), revision: draft.revision }, false)
+      void flow.execute(task.task_id, {
+        operation: 'tasks.continue', key: crypto.randomUUID(), requestId: crypto.randomUUID(),
+        taskId: task.task_id, input: prepared.input, revision: draft.revision,
+      })
     },
-    reconcile(taskId: string) {
-      const pending = submissions[taskId]
-      if (pending?.state === 'uncertain') void send(pending.intent, true)
-    },
+    reconcile(taskId: string) { void flow.reconcile(taskId) },
   }
 }
 

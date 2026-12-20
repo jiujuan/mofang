@@ -1,4 +1,11 @@
-import type { ModelCandidate } from '@mofang/contracts/public'
+import type { AgentRunSummary, ModelCandidate } from '@mofang/contracts/public'
+
+export interface AgentRunState {
+  agent: { agent_id: string; agent_version_id: string; label: string }
+  summary: AgentRunSummary | undefined
+  loading: boolean
+  error: unknown
+}
 
 export interface ModelGroup {
   provider: string

@@ -1,12 +1,13 @@
 // Turn timeline query shared by the conversation, progress and delivery views.
 import { useQuery } from '@tanstack/react-query'
-import type { PlatformClient } from '@mofang/client'
 import type { TaskView } from '@mofang/contracts/public'
-import { timelineKey } from './use-tasks.js'
+import { queryKeys } from '../../state/query-keys.js'
+import { usePlatformClient } from '../../state/platform-context.js'
 
-export function useTaskTimeline(client: PlatformClient, task: TaskView | undefined, enabled = true) {
+export function useTaskTimeline(task: TaskView | undefined, enabled = true) {
+  const client = usePlatformClient()
   return useQuery({
-    queryKey: timelineKey(task?.task_id),
+    queryKey: queryKeys.tasks.timeline(task?.task_id),
     enabled: enabled && !!task,
     retry: false,
     queryFn: () => {

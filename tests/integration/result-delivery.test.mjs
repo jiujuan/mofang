@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createArtifactAccess } from '@mofang/desktop/main/artifact-access'
 import { createResultFiles } from '@mofang/storage/files'
-import { artifactProvenanceOperation, publishAgentOperation, retryDeliveryOperation } from '@mofang/contracts/public'
+import { artifactProvenanceOperation, lookupRequestOperation, publishAgentOperation, retryDeliveryOperation } from '@mofang/contracts/public'
 import { createHostFixture } from '../support/host-fixture.mjs'
 
 const route = 'agnes-cn/agnes-2.5-flash'
@@ -1061,4 +1061,34 @@ test('retried turn keeps earlier turn artifacts downloadable and lists old and n
   assert.equal(oldAttempt.turn_no, 2)
   assert.equal(oldAttempt.task_result, 'delivery_failed')
   assert.equal(oldAttempt.turns[1].attempts.length, 2)
+})
+
+
+test('delivery retry lookup resolves accepted attempts by idempotency key', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  env.failNextPublish(1)
+  const failed = await host.complete('# 需要重新交付\n')
+  host.delivery.finishPending()
+  const view = host.tasks.getTask(host.session, { task_id: failed.task_id })
+  const [item] = host.list(view).items
+  assert.deepEqual(item.allowed_actions, ['retry_delivery'])
+  const key = randomUUID()
+  const input = { execution_id: failed.execution_id, item_id: item.item_id, failed_attempt_id: item.last_attempt_id }
+  const retried = await host.dispatch(retryDeliveryOperation, input, { idempotency_key: key })
+  assert.equal(retried.ok, true, JSON.stringify(retried.error))
+
+  const found = await host.dispatch(lookupRequestOperation, { operation: 'deliveries.retry', idempotency_key: key })
+  assert.equal(found.ok, true, JSON.stringify(found.error))
+  assert.deepEqual(found.data, {
+    status: 'found',
+    resource: {
+      operation: 'deliveries.retry', task_id: view.task_id, execution_id: failed.execution_id,
+      item_id: item.item_id, attempt_id: retried.data.attempt_id, status: 'verified',
+    },
+  })
+  const missing = await host.dispatch(lookupRequestOperation, {
+    operation: 'deliveries.retry', idempotency_key: randomUUID(),
+  })
+  assert.deepEqual(missing.data, { status: 'not_found' })
 })

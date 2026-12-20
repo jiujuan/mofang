@@ -1,6 +1,5 @@
 // Right-panel context provenance: per-turn collapsed source cards backed by the read-only tasks.context query.
 import { Layers } from 'lucide-react'
-import type { PlatformClient } from '@mofang/client'
 import { Button } from '../../ui/button.js'
 import { contextSourceSummary, shortDigest } from './task-progress.js'
 import { useTaskContext } from './use-task-context.js'
@@ -13,9 +12,9 @@ const availabilityLabel = {
   available: '可用', expired: '已过期', unavailable: '不可用', quarantined: '已隔离',
 } as const
 
-export function ContextSourcePanel({ client, detail }: { client: PlatformClient; detail: Detail }) {
+export function ContextSourcePanel({ detail }: { detail: Detail }) {
   const { task, revoked } = detail
-  const query = useTaskContext(client, task?.task_id)
+  const query = useTaskContext(task?.task_id)
   const turns = query.data?.turns ?? []
 
   return (

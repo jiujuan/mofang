@@ -89,8 +89,10 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
   const tickets = artifacts?.tickets
   const lookupWorkspace = platform?.lookupRequest
   const lookupTask = tasks?.lookupTaskRequest
-  const lookupRequest = lookupWorkspace || lookupTask
+  const lookupDelivery = delivery?.lookupRetryRequest
+  const lookupRequest = lookupWorkspace || lookupTask || lookupDelivery
     ? (session: LocalSession, input: OperationInput<typeof lookupRequestOperation>) => {
+      if (lookupDelivery && input.operation === retryDeliveryOperation.name) return lookupDelivery(session, input)
       if (lookupTask && isTaskLookup(input.operation)) return lookupTask(session, input)
       if (lookupWorkspace) return lookupWorkspace(session, input)
       throw new PlatformError('CAPABILITY_REQUIRED')
