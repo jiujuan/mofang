@@ -1,0 +1,187 @@
+// Application shell: reads the active identity, routes between workbench and admin, and orchestrates role switches.
+// The account-scoped session store sits above the keyed workbench subtree so drafts survive a role remount.
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import type { LocalRole } from '@mofang/contracts/public'
+import {
+  AdminLayout, canAccessAdmin, hasCapability, resolveAdminView, roleSwitchTransition, RoleSwitchDialog,
+  RoleSwitcher, useIdentity, WorkbenchUnavailable,
+} from '../features/admin/index.js'
+import { formatApiError } from '../lib/command-error.js'
+import { createSessionStore, SessionProvider } from '../state/session-store.js'
+import { Button } from '../ui/button.js'
+import { MofangLogo } from '../ui/mofang-logo.js'
+import { Workbench } from './workbench.js'
+
+export interface WorkbenchShellProps {
+  initialAdminSection?: string | undefined
+}
+
+export function WorkbenchShell({ initialAdminSection }: WorkbenchShellProps) {
+  const identity = useIdentity()
+  const activeIdentity = identity.identity
+  const [view, setView] = useState<'workbench' | 'admin'>(() => initialAdminSection !== undefined ? 'admin' : 'workbench')
+  const [adminSection, setAdminSection] = useState<string | undefined>(initialAdminSection)
+  const [switchIntent, setSwitchIntent] = useState<LocalRole>()
+  const [notice, setNotice] = useState<string>()
+  const canAdmin = !!activeIdentity && canAccessAdmin(activeIdentity.capabilities)
+  const workbenchAllowed = view === 'workbench' && !!activeIdentity && hasCapability(activeIdentity.capabilities, 'workbench.use')
+  const resolvedAdmin = activeIdentity ? resolveAdminView(activeIdentity.capabilities, adminSection) : undefined
+  const roleSwitcher = activeIdentity
+    ? (
+        <RoleSwitcher
+          roles={activeIdentity.roles}
+          activeRole={activeIdentity.active_role}
+          switchingTo={identity.switchingTo}
+          onRequestSwitch={requestRoleSwitch}
+        />
+      )
+    : null
+
+  function openAdmin() {
+    if (!activeIdentity || !canAccessAdmin(activeIdentity.capabilities)) return
+    setNotice(undefined)
+    setView('admin')
+  }
+
+  function backToWorkbench() {
+    setView('workbench')
+  }
+
+  function selectAdminSection(id: string) {
+    setAdminSection(id)
+    setNotice(undefined)
+  }
+
+  function requestRoleSwitch(role: LocalRole) {
+    if (!activeIdentity || identity.switchingTo || role === activeIdentity.active_role) return
+    identity.clearFailure()
+    setSwitchIntent(role)
+  }
+
+  async function confirmRoleSwitch() {
+    if (!switchIntent || !activeIdentity || identity.switchingTo) return
+    const outcome = await identity.switchRole(switchIntent)
+    const section = resolvedAdmin?.kind === 'section'
+      ? resolvedAdmin.section.id
+      : resolvedAdmin?.kind === 'no-permission'
+        ? resolvedAdmin.requested?.id ?? adminSection
+        : adminSection
+    const transition = roleSwitchTransition({
+      outcome,
+      currentRole: activeIdentity.active_role,
+      view,
+      section,
+    })
+    if (transition.status === 'rejected') return
+    setSwitchIntent(undefined)
+    if (!transition.navigation) return
+    if (transition.navigation.view === 'admin' && transition.navigation.section) {
+      setView('admin')
+      setAdminSection(transition.navigation.section)
+      setNotice(undefined)
+      return
+    }
+    setView('workbench')
+    if (transition.navigation.notice) {
+      setAdminSection(undefined)
+      setNotice(transition.navigation.notice)
+    } else {
+      setNotice(undefined)
+    }
+  }
+
+  const switchDialog = switchIntent && activeIdentity
+    ? (
+        <RoleSwitchDialog
+          target={switchIntent}
+          currentRole={activeIdentity.active_role}
+          busy={identity.switchingTo !== undefined}
+          failure={identity.failure}
+          onConfirm={() => void confirmRoleSwitch()}
+          onCancel={() => {
+            if (identity.switchingTo) return
+            setSwitchIntent(undefined)
+            identity.clearFailure()
+          }}
+        />
+      )
+    : null
+
+  if (identity.query.isError && !activeIdentity) {
+    return (
+      <div className="grid h-dvh place-items-center px-6">
+        <div className="w-full max-w-sm space-y-3 text-sm">
+          <h1 className="text-base font-semibold">无法读取当前身份</h1>
+          <p role="alert" className="text-muted-foreground wrap-anywhere">{formatApiError(identity.query.error, '无法连接本机平台。')}</p>
+          <Button type="button" onClick={() => void identity.query.refetch()}>重试</Button>
+        </div>
+      </div>
+    )
+  }
+  if (!activeIdentity) {
+    return (
+      <div className="grid h-dvh place-items-center">
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <MofangLogo size={20} />正在读取当前身份…
+        </p>
+      </div>
+    )
+  }
+
+  const workbenchKey = `${activeIdentity.account_id}:${activeIdentity.revision}`
+
+  return (
+    <AccountSession key={activeIdentity.account_id}>
+      {view === 'admin' && resolvedAdmin
+        ? (
+            <>
+              <AdminLayout
+                identity={activeIdentity}
+                resolved={resolvedAdmin}
+                switchingTo={identity.switchingTo}
+                onSelectSection={selectAdminSection}
+                onBack={backToWorkbench}
+                onRequestRoleSwitch={requestRoleSwitch}
+                roleSwitcher={roleSwitcher}
+              />
+              {switchDialog}
+            </>
+          )
+        : !workbenchAllowed
+          ? (
+              <>
+                <WorkbenchUnavailable
+                  activeRole={activeIdentity.active_role}
+                  heldRoles={activeIdentity.roles}
+                  canAdmin={canAdmin}
+                  onAdmin={openAdmin}
+                  roleSwitcher={roleSwitcher}
+                  notice={notice}
+                  onDismissNotice={() => setNotice(undefined)}
+                />
+                {switchDialog}
+              </>
+            )
+          : (
+              <>
+                <Workbench
+                  key={workbenchKey}
+                  canAdmin={canAdmin}
+                  onAdmin={openAdmin}
+                  roleSwitcher={roleSwitcher}
+                  notice={notice}
+                  onDismissNotice={() => setNotice(undefined)}
+                />
+                {switchDialog}
+              </>
+            )}
+    </AccountSession>
+  )
+}
+
+// One session store per account: a role switch keeps it, switching accounts mounts a clean store.
+function AccountSession({ children }: { children: ReactNode }) {
+  const [store] = useState(() => createSessionStore())
+  return <SessionProvider store={store}>{children}</SessionProvider>
+}

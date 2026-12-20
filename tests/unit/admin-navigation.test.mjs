@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { identityCapabilities, roleCapabilities } from '@mofang/contracts/public'
 import {
   ADMIN_ACCESS_LOST_NOTICE, canAccessAdmin, canAccessAdminSection, hasCapability, resolveAdminView,
   resolveRoleSwitchNavigation, visibleAdminMenus,
@@ -8,7 +9,7 @@ import { describeRoleSwitchFailure, roleSwitchTransition } from '@mofang/react-a
 import {
   roleCapabilityMatrix, roleColumns, SINGLE_ACCOUNT_APPROVAL_NOTE,
 } from '@mofang/react-app/features/admin/capability-matrix'
-import { resetRoleCache, roleCacheResetPlan } from '@mofang/react-app/lib/role-cache'
+import { isRetainedRoleCacheKey, resetRoleCache, retainedRoleCacheRoots } from '@mofang/react-app/state/role-cache'
 
 const memberCaps = ['workbench.use', 'agents.read', 'approval.confirm', 'identity.switch']
 const builderCaps = ['workbench.use', 'agents.read', 'agents.manage', 'approval.confirm', 'identity.switch']
@@ -171,57 +172,52 @@ test('role switch outcomes map success, ordinary failures and revision conflicts
   assert.match(transport.message, /结果未确认/)
 })
 
-test('role switch cache reset invalidates role-scoped lists and removes restricted data', () => {
-  const entries = roleCacheResetPlan.map(entry => ({ action: entry.action, key: [...entry.queryKey] }))
-  for (const key of [['identity'], ['platform', 'status'], ['agents'], ['workspaces']]) {
-    assert.equal(entries.some(entry => entry.action === 'invalidate' && entry.key.join('/') === key.join('/')), true, `missing invalidate ${key}`)
-  }
-  for (const key of [['tasks'], ['deliveries'], ['artifacts'], ['approvals'], ['audit'], ['runtime'], ['sessions']]) {
-    assert.equal(entries.some(entry => entry.action === 'remove' && entry.key.join('/') === key.join('/')), true, `missing remove ${key}`)
-  }
-  // Artifact preview keys ['artifacts', 'preview', id] and task views ['tasks', 'detail', id] are covered by prefix scopes.
-  assert.ok(roleCacheResetPlan.some(entry => entry.action === 'remove' && entry.queryKey[0] === 'artifacts'))
-  assert.ok(roleCacheResetPlan.some(entry => entry.action === 'remove' && entry.queryKey[0] === 'tasks'))
+test('role switch cache reset clears unknown roots, keeps identity/platform and clears mutations', async () => {
+  assert.deepEqual([...retainedRoleCacheRoots], ['identity', 'platform'])
+  assert.equal(isRetainedRoleCacheKey(['identity', 'current']), true)
+  assert.equal(isRetainedRoleCacheKey(['platform', 'status']), true)
+  assert.equal(isRetainedRoleCacheKey(['tasks', 'detail', 'T-17']), false)
+  assert.equal(isRetainedRoleCacheKey(['some-new-root']), false)
 
-  const calls = []
+  let predicate
+  let mutationsCleared = false
+  let removeCalls = 0
   const cache = {
-    invalidateQueries(filters) {
-      calls.push({ action: 'invalidate', queryKey: [...filters.queryKey] })
-      return Promise.resolve()
-    },
     removeQueries(filters) {
-      calls.push({ action: 'remove', queryKey: [...filters.queryKey] })
+      removeCalls += 1
+      predicate = filters.predicate
+    },
+    getMutationCache() {
+      return { clear() { mutationsCleared = true } }
     },
   }
-  return resetRoleCache(cache).then(() => {
-    assert.deepEqual(calls, entries.map(entry => ({ action: entry.action, queryKey: entry.key })))
-  })
+  await resetRoleCache(cache)
+  assert.equal(removeCalls, 1)
+  assert.equal(mutationsCleared, true)
+  // A closed retain list: any new feature root is removed automatically instead of surviving a role switch.
+  for (const queryKey of [['tasks', 'list', 'W-1'], ['agents', 'list'], ['deliveries', 'T-1'], ['future-feature']]) {
+    assert.equal(predicate({ queryKey }), true, `expected purge for ${queryKey.join('/')}`)
+  }
+  for (const queryKey of [['identity', 'current'], ['platform', 'status']]) {
+    assert.equal(predicate({ queryKey }), false, `expected retain for ${queryKey.join('/')}`)
+  }
 })
 
 test('capability matrix mirrors ui-design §2.3, the server capability list and single-user approval levels', () => {
   assert.deepEqual([...roleColumns], ['Member', 'Builder', 'Approver', 'Admin'])
-  assert.equal(roleCapabilityMatrix.length, 9)
-  assert.equal(roleCapabilityMatrix.some(row => row.capability === 'workbench.use'), true)
-  assert.equal(roleCapabilityMatrix.some(row => row.capability === 'approval.review'), true)
-
+  assert.equal(roleCapabilityMatrix.length, identityCapabilities.length)
   const findRow = capability => roleCapabilityMatrix.find(row => row.capability === capability)
-  assert.deepEqual(findRow('workbench.use').cells, {
-    Member: '是', Builder: '是',
-    Approver: '否（除非同时持有 Member）', Admin: '否（除非同时持有 Member）',
-  })
-  assert.deepEqual(findRow('agents.manage').cells, {
-    Member: '否', Builder: '是', Approver: '否', Admin: '是',
-  })
-  assert.deepEqual(findRow('runtime.manage').cells, {
-    Member: '否', Builder: '否', Approver: '否', Admin: '是',
-  })
-  assert.deepEqual(findRow('approval.confirm').cells, {
-    Member: '是', Builder: '是', Approver: '是', Admin: '是',
-  })
+  for (const row of roleCapabilityMatrix) {
+    for (const role of roleColumns) {
+      const expected = roleCapabilities[role].includes(row.capability) ? '是' : '否'
+      assert.equal(row.cells[role], expected, `${row.capability} / ${role}`)
+    }
+  }
+  assert.equal(findRow('workbench.use').cells.Approver, '否')
+  assert.equal(findRow('approval.review').cells.Approver, '是')
+  assert.equal(findRow('approval.review').cells.Member, '否')
+  assert.equal(roleCapabilityMatrix.some(row => Object.values(row.cells).some(cell => cell.includes('除非'))), false)
   assert.match(findRow('approval.confirm').label, /按所选审批级别/)
-  assert.deepEqual(findRow('approval.review').cells, {
-    Member: '否', Builder: '否', Approver: '是', Admin: '是',
-  })
   assert.match(findRow('approval.review').label, /审批他人/)
   assert.match(SINGLE_ACCOUNT_APPROVAL_NOTE, /单用户可确认本人发起的操作/)
   assert.match(SINGLE_ACCOUNT_APPROVAL_NOTE, /只读.*自动.*完全访问/)

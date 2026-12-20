@@ -1,15 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import type { HostFiles, PlatformClient } from '@mofang/client'
-import { deliveryKey } from '../task-detail/use-tasks.js'
+import { queryKeys } from '../../state/query-keys.js'
+import { useHostFiles, usePlatformClient } from '../../state/platform-context.js'
 import { markdownArtifactOf } from './markdown-artifact.js'
 
 export { markdownArtifactOf, type MarkdownArtifact } from './markdown-artifact.js'
 
-export const artifactPreviewKey = (id: string | undefined) => ['artifacts', 'preview', id] as const
+export const artifactPreviewKey = queryKeys.artifacts.preview
 
-export function useTaskDeliveries(client: PlatformClient, taskId: string | undefined, enabled = true) {
+export function useTaskDeliveries(taskId: string | undefined, enabled = true) {
+  const client = usePlatformClient()
   return useQuery({
-    queryKey: deliveryKey(taskId),
+    queryKey: queryKeys.deliveries.list(taskId),
     enabled: enabled && !!taskId,
     retry: false,
     queryFn: () => {
@@ -20,8 +21,9 @@ export function useTaskDeliveries(client: PlatformClient, taskId: string | undef
 }
 
 // Shares the verified Markdown document and its preview between the middle answer and the right panel.
-export function useTaskDocument(client: PlatformClient, files: HostFiles, taskId: string | undefined, enabled = true) {
-  const deliveries = useTaskDeliveries(client, taskId, enabled)
+export function useTaskDocument(taskId: string | undefined, enabled = true) {
+  const files = useHostFiles()
+  const deliveries = useTaskDeliveries(taskId, enabled)
   const markdown = markdownArtifactOf(deliveries.data)
   const artifactId = markdown?.artifact.artifact_id
   const preview = useQuery({

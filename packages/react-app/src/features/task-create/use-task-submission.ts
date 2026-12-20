@@ -1,20 +1,59 @@
-import { useRef, useState } from 'react'
-import type { PlatformClient } from '@mofang/client'
-import type { SubmitTaskInput } from '@mofang/contracts/public'
-import { describeCommandError } from '../../lib/command-error.js'
+// New-task submission hook: per-workspace drafts plus the shared command flow for idempotent tasks.submit and
+// lost-reply reconciliation.
+import { submitTaskOperation, type SubmitTaskInput } from '@mofang/contracts/public'
+import { useCommandFlow } from '../../hooks/use-command-flow.js'
+import type { CommandIntent, CommandState } from '../../state/command-flow.js'
+import { usePlatformClient } from '../../state/platform-context.js'
+import { useSessionState } from '../../state/session-store.js'
 import { clearRejectedModel, clearSentDraft, emptyDraft } from './task-intent.js'
 import type { TaskDraft } from './task-intent.js'
 
-interface Intent { input: SubmitTaskInput; key: string; revision: number; navigation: number }
+interface SubmitIntent extends CommandIntent {
+  input: SubmitTaskInput
+  revision: number
+  navigation: number
+}
+
 type Submission =
   | { state: 'sending' }
-  | { state: 'uncertain'; intent: Intent; message: string }
+  | { state: 'uncertain'; intent: SubmitIntent; message: string }
   | { state: 'error'; message: string }
 
-export function useTaskSubmission(client: PlatformClient, onAccepted: (workspace: string, task: string, navigation: number) => void, refreshCatalog: () => void) {
-  const [drafts, setDrafts] = useState<Partial<Record<string, TaskDraft>>>({})
-  const [submissions, setSubmissions] = useState<Partial<Record<string, Submission>>>({})
-  const inFlight = useRef(new Set<string>())
+function present(state: CommandState<SubmitIntent, { task_id: string }> | undefined): Submission | undefined {
+  if (!state) return undefined
+  if (state.state === 'sending') return { state: 'sending' }
+  if (state.state === 'accepted') return undefined
+  if (state.state === 'uncertain') return { state: 'uncertain', intent: state.intent, message: state.message }
+  return { state: 'error', message: state.message }
+}
+
+export function useTaskSubmission(onAccepted: (workspace: string, task: string, navigation: number) => void, refreshCatalog: () => void) {
+  const client = usePlatformClient()
+  const [drafts, setDrafts] = useSessionState<Partial<Record<string, TaskDraft>>>('task-create:drafts', {})
+  const flow = useCommandFlow<SubmitIntent, { task_id: string }>('task-create:submit-pending', {
+    lookup: async intent => {
+      const receipt = await client.lookupRequest({
+        operation: submitTaskOperation.name, idempotency_key: intent.key,
+      })
+      if (receipt.status === 'found' && receipt.resource.operation === submitTaskOperation.name) {
+        return { found: true, result: { task_id: receipt.resource.task_id } }
+      }
+      return { found: false }
+    },
+    send: (intent, metadata) => client.submitTask(intent.input, metadata).then(receipt => ({ task_id: receipt.task_id })),
+    describeFailure: failure => ({
+      rejected: '任务未受理。' + failure.message,
+      uncertain: failure.message,
+    }),
+    onAccepted: (workspace, intent, result) => {
+      if (!result) return
+      setDrafts(current => ({
+        ...current,
+        [workspace]: clearSentDraft(current[workspace] ?? emptyDraft, intent.revision),
+      }))
+      onAccepted(workspace, result.task_id, intent.navigation)
+    },
+  })
 
   function edit(workspace: string, patch: Partial<Omit<TaskDraft, 'revision'>>) {
     setDrafts(current => {
@@ -23,53 +62,40 @@ export function useTaskSubmission(client: PlatformClient, onAccepted: (workspace
     })
   }
 
-  async function send(intent: Intent, verifyFirst: boolean) {
+  function handleRejected(intent: SubmitIntent, outcome: CommandState<SubmitIntent, { task_id: string }>) {
+    if (outcome.state !== 'error') return
     const workspace = intent.input.workspace_id
-    if (inFlight.current.has(workspace)) return
-    inFlight.current.add(workspace)
-    const update = (submission: Submission | undefined) => setSubmissions(current => ({ ...current, [workspace]: submission }))
-    update({ state: 'sending' })
-    let checking = verifyFirst
-    try {
-      let task: string | undefined
-      if (checking) {
-        const receipt = await client.lookupRequest({ operation: 'tasks.submit', idempotency_key: intent.key })
-        if (receipt.status === 'found' && receipt.resource.operation === 'tasks.submit') task = receipt.resource.task_id
-        checking = false
-      }
-      if (!task) {
-        const receipt = await client.submitTask(intent.input, {
-          request_id: crypto.randomUUID(), idempotency_key: intent.key,
-        })
-        task = receipt.task_id
-      }
-      setDrafts(current => ({ ...current, [workspace]: clearSentDraft(current[workspace] ?? emptyDraft, intent.revision) }))
-      update(undefined)
-      onAccepted(workspace, task, intent.navigation)
-    } catch (error) {
-      const failure = describeCommandError(error, { checking })
-      if (failure.uncertain) {
-        update({ state: 'uncertain', intent, message: failure.message })
-      } else {
-        update({ state: 'error', message: '任务未受理。' + failure.message })
-        const code = failure.error?.code
-        if (code && ['VERSION_CHANGED', 'INVALID_MODEL_BINDING'].includes(code)) {
-          setDrafts(current => ({ ...current, [workspace]: clearRejectedModel(current[workspace] ?? emptyDraft, intent.input) }))
-        }
-        if (code && ['VERSION_CHANGED', 'INVALID_MODEL_BINDING', 'MODEL_ACCESS_RESTRICTED'].includes(code)) refreshCatalog()
-      }
-    } finally {
-      inFlight.current.delete(workspace)
+    const code = outcome.error?.code
+    if (code && ['VERSION_CHANGED', 'INVALID_MODEL_BINDING'].includes(code)) {
+      setDrafts(current => ({
+        ...current,
+        [workspace]: clearRejectedModel(current[workspace] ?? emptyDraft, intent.input),
+      }))
     }
+    if (code && ['VERSION_CHANGED', 'INVALID_MODEL_BINDING', 'MODEL_ACCESS_RESTRICTED'].includes(code)) refreshCatalog()
+  }
+
+  const submissions: Partial<Record<string, Submission>> = {}
+  for (const [workspace, state] of flow.entries()) {
+    const presented = present(state)
+    if (presented) submissions[workspace] = presented
   }
 
   return {
     drafts, submissions, edit,
-    submit: (input: SubmitTaskInput, revision: number, navigation: number) =>
-      void send({ input, key: crypto.randomUUID(), revision, navigation }, false),
+    submit: (input: SubmitTaskInput, revision: number, navigation: number) => {
+      const intent: SubmitIntent = {
+        operation: submitTaskOperation.name, key: crypto.randomUUID(), requestId: crypto.randomUUID(),
+        input, revision, navigation,
+      }
+      void flow.execute(intent.input.workspace_id, intent).then(outcome => {
+        if (outcome) handleRejected(intent, outcome)
+      })
+    },
     reconcile: (workspace: string) => {
-      const pending = submissions[workspace]
-      if (pending?.state === 'uncertain') void send(pending.intent, true)
+      void flow.reconcile(workspace).then(outcome => {
+        if (outcome) handleRejected(outcome.intent, outcome)
+      })
     },
   }
 }

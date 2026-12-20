@@ -1,23 +1,19 @@
 // Continuation composer for the selected task: reuses the workbench bottom composer slot so a task shows a single input instead of a nested duplicate.
 import { useRef } from 'react'
 import { Bot } from 'lucide-react'
-import type { HostFiles } from '@mofang/client'
-import type { TaskView } from '@mofang/contracts/public'
-import type { AgentRunState } from '../../app/workbench-status.js'
+import { isFailedTaskResult, type TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { ApprovalLevelPicker } from '../../ui/approval-level-picker.js'
 import { Composer } from '../../ui/composer.js'
-import { AttachmentList } from '../task-create/attachment-list.js'
-import { agentName } from '../task-create/agent-picker.js'
-import { ComposerAddMenu } from '../task-create/composer-add-menu.js'
-import { emptyContinueDraft, prepareContinuation, runtimeLabel, shouldSendOnEnter } from '../task-create/task-intent.js'
-import { useAttachmentField } from '../task-create/use-attachment-field.js'
+import {
+  agentName, AttachmentList, ComposerAddMenu, emptyContinueDraft, prepareContinuation, runtimeLabel,
+  shouldSendOnEnter, useAttachmentField, type AgentRunState,
+} from '../task-create/index.js'
 import { continuationGate, stopActionGate } from './task-progress.js'
 import type { ContinueSubmission } from './use-continue-submission.js'
 import type { TaskCommands } from './use-task-commands.js'
 
 interface TaskContinueComposerProps {
-  files: HostFiles
   workspaceId: string
   task: TaskView
   agents: AgentRunState[]
@@ -25,12 +21,12 @@ interface TaskContinueComposerProps {
   commands: TaskCommands
 }
 
-export function TaskContinueComposer({ files, workspaceId, task, agents, continueSubmission, commands }: TaskContinueComposerProps) {
+export function TaskContinueComposer({ workspaceId, task, agents, continueSubmission, commands }: TaskContinueComposerProps) {
   const continueInput = useRef<HTMLTextAreaElement>(null)
   const taskId = task.task_id
   const draft = continueSubmission.drafts[taskId] ?? emptyContinueDraft
   const submission = continueSubmission.submissions[taskId]
-  const attachments = useAttachmentField(files, workspaceId, draft.inputRefs, refs => {
+  const attachments = useAttachmentField(workspaceId, draft.inputRefs, refs => {
     continueSubmission.edit(taskId, { inputRefs: refs })
   })
   const gate = continuationGate(task)
@@ -57,7 +53,7 @@ export function TaskContinueComposer({ files, workspaceId, task, agents, continu
   const agentEngine = agent?.summary ? runtimeLabel(agent.summary.runtime) : undefined
   const model = task.selected_model?.requested_route
   const bindingHint = '续聊沿用当前 Agent 与模型，不可切换'
-  const unfinished = ['execution_failed', 'timed_out', 'interrupted'].includes(task.task_result)
+  const unfinished = isFailedTaskResult(task.task_result) || task.task_result === 'interrupted'
   const resumeHint = unfinished
     ? '上一轮未完成：发送后会带着失败原因和已生成内容继续；如需从头重跑本轮请点「重试」。'
     : undefined

@@ -1,24 +1,35 @@
+// Workspace create/rename modal: validation, revision conflict recovery and the shared command flow for
+// idempotent workspace commands with lost-reply reconciliation.
 import { useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useMutation } from '@tanstack/react-query'
 import { createWorkspaceOperation, renameWorkspaceOperation } from '@mofang/contracts/public'
 import type { Workspace } from '@mofang/contracts/public'
-import type { PlatformClient } from '@mofang/client'
-import { formatApiError, parseApiError } from '../../lib/command-error.js'
+import { useCommandFlow } from '../../hooks/use-command-flow.js'
+import { formatApiError } from '../../lib/command-error.js'
+import type { CommandIntent } from '../../state/command-flow.js'
+import { usePlatformClient } from '../../state/platform-context.js'
 import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
 
 export type WorkspaceEdit = { kind: 'create' } | { kind: 'rename', workspace: Workspace }
 
+type WorkspaceIntent = CommandIntent & (
+  | { operation: typeof createWorkspaceOperation.name; name: string }
+  | { operation: typeof renameWorkspaceOperation.name; name: string; workspaceId: string; expectedRevision: number }
+)
+
+const pendingNotice = '保存结果待确认。请核对原请求。'
+const conflictNotice = '工作空间名称已更新。请刷新后核对当前名称，再保存。'
+
 interface WorkspaceEditorProps {
   edit: WorkspaceEdit
-  client: PlatformClient
   refresh(): Promise<Workspace[]>
   onClose(): void
   onSaved(workspace: Workspace, created: boolean): Promise<void>
 }
 
-export function WorkspaceEditor({ edit, client, refresh, onClose, onSaved }: WorkspaceEditorProps) {
+export function WorkspaceEditor({ edit, refresh, onClose, onSaved }: WorkspaceEditorProps) {
+  const client = usePlatformClient()
   const created = edit.kind === 'create'
   const title = created ? '新建工作空间' : '重命名工作空间'
   const titleId = useId()
@@ -29,52 +40,72 @@ export function WorkspaceEditor({ edit, client, refresh, onClose, onSaved }: Wor
   const [notice, setNotice] = useState('')
   const [conflict, setConflict] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-  const [receiptKey, setReceiptKey] = useState<string | null>(null)
   const inFlight = useRef(false)
+  const resource = original?.workspace_id ?? 'create'
+  const flow = useCommandFlow<WorkspaceIntent, Workspace>('workspaces:editor-pending', {
+    lookup: async intent => {
+      const receipt = await client.lookupRequest({ operation: intent.operation, idempotency_key: intent.key })
+      if (receipt.status === 'found' && 'workspace_id' in receipt.resource) {
+        const workspaceId = receipt.resource.workspace_id
+        const workspace = (await refresh()).find(item => item.workspace_id === workspaceId)
+        if (!workspace) throw new Error('Workspace receipt could not be reconciled')
+        return { found: true, result: workspace }
+      }
+      return { found: false }
+    },
+    send: (intent, metadata) => intent.operation === renameWorkspaceOperation.name
+      ? client.renameWorkspace({
+          workspace_id: intent.workspaceId, expected_revision: intent.expectedRevision, name: intent.name,
+        }, metadata)
+      : client.createWorkspace({ name: intent.name }, metadata),
+    describeFailure: failure => ({ rejected: failure.message, uncertain: failure.message }),
+  }, { restoreMessage: pendingNotice })
+  const state = flow.stateOf(resource)
+  const pending = state?.state === 'uncertain'
+  const busy = state?.state === 'sending' || refreshing
   const validated = createWorkspaceOperation.input.safeParse({ name })
   const unchanged = validated.success && validated.data.name === original?.name
-  const command = useMutation({
-    retry: false,
-    async mutationFn({ name, key, checkReceipt }: { name: string, key: string, checkReceipt: boolean }) {
-      if (checkReceipt) {
-        const receipt = await client.lookupRequest({
-          operation: created ? createWorkspaceOperation.name : renameWorkspaceOperation.name, idempotency_key: key,
-        })
-        if (receipt.status === 'found' && 'workspace_id' in receipt.resource) {
-          const id = receipt.resource.workspace_id
-          const workspace = (await refresh()).find(item => item.workspace_id === id)
-          if (!workspace) throw new Error('Workspace receipt could not be reconciled')
-          return workspace
-        }
-        setReceiptKey(null)
-      }
-      const metadata = { request_id: crypto.randomUUID(), idempotency_key: key }
-      if (!original) return client.createWorkspace({ name }, metadata)
-      return client.renameWorkspace({ workspace_id: original.workspace_id, expected_revision: original.revision, name }, metadata)
-    },
-  })
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (inFlight.current || conflict || unchanged || !validated.success) return
+    if (inFlight.current || busy || conflict || unchanged || !validated.success) return
     inFlight.current = true
     setNotice('')
-    const key = receiptKey ?? crypto.randomUUID()
     try {
-      const saved = await command.mutateAsync({ name: validated.data.name, key, checkReceipt: receiptKey !== null })
-      await onSaved(saved, created)
-    } catch (error) {
-      const apiError = parseApiError(error)
-      if (apiError?.code === 'REVISION_CONFLICT') {
-        setReceiptKey(null)
-        setConflict(true)
-        setNotice('工作空间名称已更新。请刷新后核对当前名称，再保存。')
-      } else if (apiError && !receiptKey && apiError.next_action !== 'lookup_request') {
-        setNotice(formatApiError(apiError))
-      } else {
-        setReceiptKey(key)
-        setNotice('保存结果待确认。请核对原请求。')
+      const outcome = pending
+        ? await flow.reconcile(resource)
+        : await flow.execute(resource, original
+            ? {
+                operation: renameWorkspaceOperation.name, key: crypto.randomUUID(), requestId: crypto.randomUUID(),
+                name: validated.data.name, workspaceId: original.workspace_id, expectedRevision: original.revision,
+              }
+            : {
+                operation: createWorkspaceOperation.name, key: crypto.randomUUID(), requestId: crypto.randomUUID(),
+                name: validated.data.name,
+              })
+      if (!outcome || outcome.state === 'sending') return
+      if (outcome.state === 'accepted') {
+        if (!outcome.result) {
+          setNotice(pendingNotice)
+          return
+        }
+        try {
+          await onSaved(outcome.result, created)
+        } catch {
+          setNotice(pendingNotice)
+        }
+        return
       }
+      if (outcome.state === 'uncertain') {
+        setNotice(pendingNotice)
+        return
+      }
+      if (outcome.error?.code === 'REVISION_CONFLICT') {
+        setConflict(true)
+        setNotice(conflictNotice)
+        return
+      }
+      setNotice(formatApiError(outcome.error))
     } finally {
       inFlight.current = false
     }
@@ -92,6 +123,7 @@ export function WorkspaceEditor({ edit, client, refresh, onClose, onSaved }: Wor
       setOriginal(latest)
       setConflict(false)
       setNotice('')
+      flow.clear(resource)
     } catch {
       setNotice('刷新失败。请重试。')
     } finally {
@@ -99,10 +131,10 @@ export function WorkspaceEditor({ edit, client, refresh, onClose, onSaved }: Wor
     }
   }
 
-  const busy = command.isPending || refreshing
   const validation = !validated.success && name.length > 0
     ? '请输入 1 至 64 个字符的名称，避免使用控制字符。'
     : ''
+  const displayedNotice = notice || (pending ? pendingNotice : '')
 
   return (
     <Modal labelId={titleId} className="workspace-editor" onClose={() => { if (!inFlight.current && !busy) onClose() }}>
@@ -116,7 +148,7 @@ export function WorkspaceEditor({ edit, client, refresh, onClose, onSaved }: Wor
             autoComplete="off"
             className="block w-full rounded-lg border border-border px-3 py-2 text-sm outline-none focus-visible:outline-2 focus-visible:outline-primary"
             value={name}
-            readOnly={busy || receiptKey !== null}
+            readOnly={busy || pending}
             aria-describedby={feedbackId}
             aria-invalid={!!validation}
             onChange={event => setName(event.target.value)}
@@ -124,7 +156,7 @@ export function WorkspaceEditor({ edit, client, refresh, onClose, onSaved }: Wor
           <div id={feedbackId} className="space-y-1 text-xs text-muted-foreground wrap-anywhere">
             {original && <p>当前名称 {original.name}</p>}
             {validation && <p>{validation}</p>}
-            {notice && <p role="alert">{notice}</p>}
+            {displayedNotice && <p role="alert">{displayedNotice}</p>}
           </div>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
@@ -136,7 +168,7 @@ export function WorkspaceEditor({ edit, client, refresh, onClose, onSaved }: Wor
                 disabled={busy || unchanged || !validated.success}
                 className="border-primary bg-primary text-primary-foreground hover:bg-primary-hover"
               >
-                {busy ? '正在保存…' : receiptKey ? '核对并重试' : created ? '新建' : '保存'}
+                {busy ? '正在保存…' : pending ? '核对并重试' : created ? '新建' : '保存'}
               </Button>}
         </div>
       </form>

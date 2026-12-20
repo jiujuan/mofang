@@ -1,12 +1,13 @@
 // Right-panel task details: execution summary and per-turn progress timeline merged with live events.
 import { Activity, ChevronRight, CircleX, ListTree } from 'lucide-react'
-import type { PlatformClient } from '@mofang/client'
 import type { TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
+import { isFailedTaskResult } from '@mofang/contracts/public'
+import { failurePhaseLabels, taskStatus } from '../../lib/status-presentation.js'
 import {
-  eventTitle, failureHint, failureMessage, mergeTurnProgress, progressTitle, taskStatus, turnStatusLabel, turnStatusTone,
+  eventTitle, failureHint, failureMessage, mergeTurnProgress, progressTitle, turnStatusLabel, turnStatusTone,
 } from './task-progress.js'
-import { StatusLabel } from './status-label.js'
+import { StatusLabel } from '../../components/status-label.js'
 import { useTaskTimeline } from './use-task-timeline.js'
 import type { useTaskDetail } from './use-tasks.js'
 
@@ -18,9 +19,9 @@ const connectionLabels: Record<TaskView['connection_state'], string> = {
 
 const toneClass = { running: 'text-primary', success: 'text-emerald-600', danger: 'text-red-600', neutral: 'text-muted-foreground' } as const
 
-export function TaskProgress({ client, detail }: { client: PlatformClient; detail: Detail }) {
+export function TaskProgress({ detail }: { detail: Detail }) {
   const { task, stream, query } = detail
-  const timeline = useTaskTimeline(client, task)
+  const timeline = useTaskTimeline(task)
   if (!task) return null
   const turns = timeline.data?.turns ?? []
   const fallbackTimeline = detail.events.filter(frame => !frame.event.event_type.startsWith('assistant.'))
@@ -97,7 +98,7 @@ export function ExecutionSummary({ task, failureCode, children }: {
   const route = task?.selected_model?.requested_route
   const actualRoute = task?.selected_model?.actual_route
   const hint = failureHint(failureCode)
-  const failed = task ? ['execution_failed', 'delivery_failed', 'timed_out'].includes(task.task_result) : false
+  const failed = task ? isFailedTaskResult(task.task_result) : false
   return (
     <section className="space-y-2 rounded-lg border border-border p-3 text-xs wrap-anywhere" aria-labelledby="execution-summary">
       <h3 id="execution-summary" className="flex items-center gap-2 text-sm font-semibold"><Activity size={16} aria-hidden />执行摘要</h3>
@@ -118,7 +119,7 @@ export function ExecutionSummary({ task, failureCode, children }: {
           {task.queue_wait && <p className="text-muted-foreground">
             {task.queue_wait.reason === 'rate_limited' ? '模型请求受限' : '模型额度用尽'}，预计恢复于 {new Date(task.queue_wait.cooldown_until).toLocaleString()}。
           </p>}
-          {task.failure_phase && <p className="text-muted-foreground">失败阶段 {{ preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区' }[task.failure_phase]}</p>}
+          {task.failure_phase && <p className="text-muted-foreground">失败阶段 {failurePhaseLabels[task.failure_phase]}</p>}
           {task.review_summary && <p className="text-muted-foreground">
             {task.review_summary === 'request_failed' ? '模型请求失败，具体原因未确认。请刷新模型目录后核对。' : task.review_summary}
           </p>}

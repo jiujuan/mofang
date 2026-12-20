@@ -1,0 +1,40 @@
+// Single React Query key factory: every feature reads keys from here so cache scopes cannot drift.
+export const queryKeys = {
+  identity: ['identity', 'current'] as const,
+  platformStatus: ['platform', 'status'] as const,
+  agentsList: ['agents', 'list'] as const,
+  agentSummary: (agentId: string, agentVersionId: string) => ['agents', agentId, agentVersionId, 'run-summary'] as const,
+  workspacesList: ['workspaces', 'list'] as const,
+  tasks: {
+    listBase: (workspace: string | undefined) => ['tasks', 'list', workspace] as const,
+    list: (workspace: string | undefined, query?: string | undefined) => ['tasks', 'list', workspace, query] as const,
+    recentBase: ['tasks', 'recent'] as const,
+    recent: (query?: string | undefined) => ['tasks', 'recent', query] as const,
+    detail: (id: string | undefined) => ['tasks', 'detail', id] as const,
+    timeline: (id: string | undefined) => ['tasks', 'timeline', id] as const,
+    context: (id: string | undefined) => ['tasks', 'context', id] as const,
+  },
+  deliveries: {
+    list: (taskId: string | undefined) => ['deliveries', taskId] as const,
+  },
+  artifacts: {
+    preview: (id: string | undefined) => ['artifacts', 'preview', id] as const,
+  },
+  runtime: {
+    diagnostics: (id: string | undefined) => ['runtime', 'diagnostics', id] as const,
+  },
+  sessions: {
+    history: (session: string | undefined) => ['sessions', 'history', session] as const,
+  },
+} as const
+
+export const taskListBaseKey = queryKeys.tasks.listBase
+export const taskListKey = queryKeys.tasks.list
+export const recentTasksBaseKey = queryKeys.tasks.recentBase
+export const recentTasksKey = queryKeys.tasks.recent
+export const taskKey = queryKeys.tasks.detail
+export const deliveryKey = queryKeys.deliveries.list
+export const timelineKey = queryKeys.tasks.timeline
+export const contextKey = queryKeys.tasks.context
+export const diagnosticKey = queryKeys.runtime.diagnostics
+export const historyKey = queryKeys.sessions.history

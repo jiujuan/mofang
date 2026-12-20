@@ -1,12 +1,11 @@
 // New-task composer: published agent/engine selection, model access restrictions, attachments and draft submission feedback.
 import type { RefObject } from 'react'
 import { RefreshCw } from 'lucide-react'
-import type { HostFiles } from '@mofang/client'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { ApprovalLevelPicker } from '../../ui/approval-level-picker.js'
 import { Composer } from '../../ui/composer.js'
-import type { AgentRunState } from '../../app/workbench-status.js'
+import type { AgentRunState } from './model-catalog.js'
 import { AgentPicker } from './agent-picker.js'
 import { AttachmentList } from './attachment-list.js'
 import { ComposerAddMenu } from './composer-add-menu.js'
@@ -22,7 +21,6 @@ interface TaskComposerProps {
   workspace: Workspace | undefined
   draft: TaskDraft
   agents: AgentRunState[]
-  files: HostFiles
   refreshing: boolean
   submission: ReturnType<typeof useTaskSubmission>['submissions'][string]
   onChange(patch: Partial<Omit<TaskDraft, 'revision'>>): void
@@ -32,9 +30,9 @@ interface TaskComposerProps {
 }
 
 export function TaskComposer({
-  inputRef, workspace, draft, agents, files, refreshing, submission, onChange, onSubmit, onReconcile, onRefresh,
+  inputRef, workspace, draft, agents, refreshing, submission, onChange, onSubmit, onReconcile, onRefresh,
 }: TaskComposerProps) {
-  const attachments = useAttachmentField(files, workspace?.workspace_id, draft.inputRefs, refs => onChange({ inputRefs: refs }))
+  const attachments = useAttachmentField(workspace?.workspace_id, draft.inputRefs, refs => onChange({ inputRefs: refs }))
   if (!workspace) return null
   // Keep the built-in Pi agent first so the default selection stays stable when Codex is published alongside it.
   const orderedAgents = [...agents].sort((left, right) =>

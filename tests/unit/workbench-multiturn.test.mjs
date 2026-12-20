@@ -4,9 +4,10 @@ import { attachmentLimits } from '@mofang/contracts/public'
 import { isInProgressExecutionState } from '@mofang/contracts/public'
 import {
   assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, commandForExecution, continuationGate,
-  deliveryAttemptLabel, deliveryAttempts, failureCodeFromTurns, failureHint, failureMessage, mergeTurnProgress,
+  failureCodeFromTurns, failureHint, failureMessage, mergeTurnProgress,
   progressTitle, retryGate, stopActionGate, summarizeTurns, turnStatusLabel, turnStatusTone,
 } from '@mofang/react-app/features/task-detail/task-progress'
+import { deliveryAttemptLabel, deliveryAttempts } from '@mofang/react-app/features/deliveries/delivery-attempts'
 import { createRetryFlow } from '@mofang/react-app/features/task-detail/retry-flow'
 import {
   clearSentContinueDraft, clearSentDraft, describeAccess, describeAgentLimits, emptyContinueDraft, emptyDraft,
@@ -435,12 +436,12 @@ test('agent runtime descriptions come only from published capabilities and deliv
 
 test('attachment errors are classified and same-name or oversized batches stay recoverable', () => {
   const duplicate = describeInputError({ code: 'INPUT_NAME_CONFLICT', phase: 'platform', message: '附件存在重名，请改名后重试。', diagnostic_id: 'diag-1' })
-  assert.match(duplicate.message, /附件重名/)
+  assert.match(duplicate.message, /附件存在重名/)
   assert.match(duplicate.message, /诊断编号 diag-1/)
-  assert.match(describeInputError({ code: 'INPUT_TOO_LARGE', phase: 'transport', message: '附件大小超过上限，请压缩或减少后重试。', diagnostic_id: 'd' }).message, /附件大小超限/)
-  assert.match(describeInputError({ code: 'INPUT_TOO_MANY', phase: 'transport', message: 'x', diagnostic_id: 'd' }).message, /附件数量超限/)
+  assert.match(describeInputError({ code: 'INPUT_TOO_LARGE', phase: 'transport', message: 'x', diagnostic_id: 'd' }).message, /附件大小超过上限/)
+  assert.match(describeInputError({ code: 'INPUT_TOO_MANY', phase: 'transport', message: 'x', diagnostic_id: 'd' }).message, /附件数量超过上限/)
   assert.match(describeInputError({ code: 'INPUT_UNSUPPORTED_TYPE', phase: 'platform', message: 'x', diagnostic_id: 'd' }).message, /附件类型不支持/)
-  assert.match(describeInputError({ code: 'INPUT_REF_UNAVAILABLE', phase: 'platform', message: 'x', diagnostic_id: 'd' }).message, /附件已过期或不可用/)
+  assert.match(describeInputError({ code: 'INPUT_REF_UNAVAILABLE', phase: 'platform', message: 'x', diagnostic_id: 'd' }).message, /引用的附件已过期、无权访问或不可用/)
   assert.match(describeInputError(new Error('offline')).message, /无法连接本机平台/)
 
   const first = inputRef('in-1', 'notes.txt')

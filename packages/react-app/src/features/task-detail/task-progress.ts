@@ -1,60 +1,19 @@
 // Task state presentation helpers: execution labels, event titles, assistant stream assembly and continuation gating.
 import type {
-  DeliveryTurn, DeliveryTurnAttempt, SessionEvent, SessionFrame, TaskContextTurn, TaskReceipt, TaskView, TurnSummary, TurnTimeline,
+  SessionEvent, SessionFrame, TaskContextTurn, TaskView, TurnSummary, TurnTimeline,
 } from '@mofang/contracts/public'
+import { failurePhaseLabels, taskResultLabels, taskStatus } from '../../lib/status-presentation.js'
+
+export { executionLabels, taskResultLabels, taskStatus, taskStatusTone, turnStatusLabel, turnStatusTone } from '../../lib/status-presentation.js'
+export type { TaskStatusTone } from '../../lib/status-presentation.js'
 
 type EventFrame = Extract<SessionFrame, { kind: 'event' }>
 type EventOfType<Type extends SessionEvent['event_type']> = Extract<SessionEvent, { event_type: Type }>
 
-export const executionLabels: Record<TaskReceipt['execution_state'], string> = {
-  Queued: '排队中', Preparing: '准备中', Starting: '启动中', Running: '执行中', WaitingApproval: '等待确认',
-  Interrupting: '已请求停止，等待确认', Recovering: '正在恢复', Unknown: '执行状态待核查', NeedsAttention: '需要核查',
-  Finalizing: '正在核验交付', Cancelled: '已取消排队', Interrupted: '已停止', TimedOut: '已超时',
-  Failed: '执行失败', Succeeded: '执行完成',
-}
-
-const resultLabels: Record<TaskReceipt['task_result'], string> = {
-  pending: '进行中', awaiting_input: '等待补充信息', cancelled: '已取消', interrupted: '已停止',
-  timed_out: '已超时', execution_failed: '执行失败', delivery_failed: '交付失败', delivered: '已交付',
-}
-
-export function taskStatus(task: Pick<TaskReceipt, 'execution_state' | 'task_result'>) {
-  if (task.task_result === 'delivery_failed') return '交付失败'
-  if (task.task_result === 'delivered') return '已交付'
-  return executionLabels[task.execution_state]
-}
-
-export type TaskStatusTone = 'running' | 'success' | 'danger' | 'neutral'
-
-export function taskStatusTone(task: Pick<TaskReceipt, 'execution_state' | 'task_result'>): TaskStatusTone {
-  if (task.task_result === 'delivered') return 'success'
-  if (['delivery_failed', 'execution_failed', 'timed_out'].includes(task.task_result)) return 'danger'
-  if (['cancelled', 'interrupted'].includes(task.task_result)) return 'neutral'
-  if (['Failed', 'TimedOut', 'NeedsAttention', 'Unknown'].includes(task.execution_state)) return 'danger'
-  if (['Cancelled', 'Interrupted'].includes(task.execution_state)) return 'neutral'
-  return 'running'
-}
-
-// Turn rows reuse task state vocabulary but may have a null execution when a turn never started.
-export function turnStatusLabel(turn: Pick<TurnTimeline, 'status' | 'execution_state'>) {
-  if (turn.status === 'awaiting_input') return '等待补充信息'
-  if (turn.execution_state) return taskStatus({ execution_state: turn.execution_state, task_result: turn.status })
-  return resultLabels[turn.status]
-}
-
-export function turnStatusTone(turn: Pick<TurnTimeline, 'status' | 'execution_state'>): TaskStatusTone {
-  if (turn.status === 'awaiting_input') return 'running'
-  if (turn.execution_state) return taskStatusTone({ execution_state: turn.execution_state, task_result: turn.status })
-  if (turn.status === 'delivered') return 'success'
-  if (['execution_failed', 'delivery_failed', 'timed_out'].includes(turn.status)) return 'danger'
-  if (['cancelled', 'interrupted'].includes(turn.status)) return 'neutral'
-  return 'running'
-}
-
 export function summarizeTurns(turns: TurnSummary[] | undefined) {
   if (!turns?.length) return undefined
   const latest = turns[turns.length - 1]!
-  return { count: turns.length, latest, label: `第 ${latest.turn_no} 轮 · ${resultLabels[latest.status]}` }
+  return { count: turns.length, latest, label: `第 ${latest.turn_no} 轮 · ${taskResultLabels[latest.status]}` }
 }
 
 // Action policy is authoritative in the host and reaches the page as action_blockers. Local checks below only cover
@@ -109,20 +68,6 @@ export function stopActionGate(task: Pick<TaskView, 'allowed_actions'>):
   { allowed: true } | { allowed: false; reason: string } {
   if (task.allowed_actions.includes('cancel')) return { allowed: true }
   return { allowed: false, reason: '当前没有可以停止的执行。' }
-}
-
-// Older responses may not carry the attempts list yet, so the latest attempt fields stay the fallback view.
-export function deliveryAttempts(turn: DeliveryTurn): DeliveryTurnAttempt[] {
-  if (turn.attempts?.length) return turn.attempts
-  return [{
-    attempt_no: turn.attempt_no ?? 1, execution_id: turn.execution_id, task_result: turn.task_result,
-    runtime_outcome: turn.runtime_outcome, execution_state: turn.execution_state,
-    failure_phase: turn.failure_phase, items: turn.items,
-  }]
-}
-
-export function deliveryAttemptLabel(attempt: Pick<DeliveryTurnAttempt, 'attempt_no' | 'execution_id'>, current: boolean) {
-  return `第 ${attempt.attempt_no} 次尝试 · 执行 ${attempt.execution_id} · ${current ? '当前尝试' : '历史尝试'}`
 }
 
 // Context source card summaries keep reference counts and authorization readable without exposing bodies.
@@ -285,11 +230,9 @@ export function failureHint(code: string | null | undefined) {
   return code ? failureHints[code] : undefined
 }
 
-const failurePhases = { preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区' } as const
-
 export function failureMessage(error: Pick<TurnTimeline['errors'][number], 'code' | 'failure_phase'>) {
   const hint = failureHint(error.code)
-  const phase = failurePhases[error.failure_phase]
+  const phase = failurePhaseLabels[error.failure_phase]
   return hint ? `${hint}（${error.code} · ${phase}）` : `${error.code}（${phase}）`
 }
 

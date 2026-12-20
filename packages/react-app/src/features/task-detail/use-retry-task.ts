@@ -1,14 +1,18 @@
-// React adapter for the retry flow: keeps per-task phases and refreshes task, timeline and delivery queries after acceptance.
-import { useMemo, useState } from 'react'
+// React adapter for the retry flow: persists per-task phases, resumes pending reconciliation after a remount and
+// refreshes task, timeline and delivery queries after acceptance.
+import { useEffect, useMemo, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { PlatformClient } from '@mofang/client'
 import type { TaskView, TurnTimeline } from '@mofang/contracts/public'
-import { invalidateTaskViews } from '../../lib/task-cache.js'
+import { invalidateTaskViews } from '../../state/task-cache.js'
+import { usePlatformClient } from '../../state/platform-context.js'
+import { useSessionState } from '../../state/session-store.js'
 import { createRetryFlow, idleRetry, type RetryPhase } from './retry-flow.js'
 
-export function useRetryTask(client: PlatformClient) {
+export function useRetryTask() {
+  const client = usePlatformClient()
   const cache = useQueryClient()
-  const [phases, setPhases] = useState<Partial<Record<string, RetryPhase>>>({})
+  const [phases, setPhases] = useSessionState<Partial<Record<string, RetryPhase>>>('task-detail:retry-phases', {})
+  const initialPhases = useRef(phases)
   const flow = useMemo(() => createRetryFlow(client, {
     onChange(taskId, phase) {
       setPhases(current => ({ ...current, [taskId]: phase }))
@@ -17,7 +21,14 @@ export function useRetryTask(client: PlatformClient) {
       // Acceptance only invalidates queries; the selected task stays put and events drive the new attempt state.
       void invalidateTaskViews(cache, { taskId, workspaceId })
     },
-  }), [cache, client])
+  }), [cache, client, setPhases])
+
+  // A reply lost across a role remount resumes as an uncertain intent keyed by the original idempotency key.
+  useEffect(() => {
+    for (const [taskId, phase] of Object.entries(initialPhases.current)) {
+      if (phase) flow.restore(taskId, phase)
+    }
+  }, [flow])
 
   return {
     phases,

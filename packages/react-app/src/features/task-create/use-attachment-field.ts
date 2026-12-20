@@ -1,15 +1,15 @@
 // Attachment field state shared by the new-task and continuation composers: upload, merge, conflict and removal.
 import { useEffect, useRef, useState } from 'react'
-import type { HostFiles } from '@mofang/client'
 import type { InputRef } from '@mofang/contracts/public'
+import { useHostFiles } from '../../state/platform-context.js'
 import { describeInputError, mergeInputRefs, removeInputRef, type AttachmentProblem } from './input-attachments.js'
 
 export function useAttachmentField(
-  files: HostFiles,
   workspaceId: string | undefined,
   refs: readonly InputRef[],
   onChange: (next: InputRef[]) => void,
 ) {
+  const files = useHostFiles()
   const [uploading, setUploading] = useState(false)
   const [problem, setProblem] = useState<AttachmentProblem>()
   const active = useRef(false)

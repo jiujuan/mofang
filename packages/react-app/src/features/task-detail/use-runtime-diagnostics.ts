@@ -1,11 +1,12 @@
 // Per-diagnostic read-only summary query used by failure hints in the conversation.
 import { useQuery } from '@tanstack/react-query'
-import type { PlatformClient } from '@mofang/client'
-import { diagnosticKey } from './use-tasks.js'
+import { queryKeys } from '../../state/query-keys.js'
+import { usePlatformClient } from '../../state/platform-context.js'
 
-export function useRuntimeDiagnostics(client: PlatformClient, diagnosticId: string | undefined) {
+export function useRuntimeDiagnostics(diagnosticId: string | undefined) {
+  const client = usePlatformClient()
   return useQuery({
-    queryKey: diagnosticKey(diagnosticId),
+    queryKey: queryKeys.runtime.diagnostics(diagnosticId),
     enabled: !!diagnosticId,
     retry: false,
     queryFn: () => {

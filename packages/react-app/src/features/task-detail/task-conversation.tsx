@@ -1,14 +1,13 @@
 // Middle-column conversation: per-turn user messages, clarifications, progress, streamed answers and delivery cards.
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, CircleCheck, CircleX, FileText, Loader2 } from 'lucide-react'
-import type { PlatformClient } from '@mofang/client'
 import { isInProgressExecutionState, type ArtifactPreview, type TurnTimeline } from '@mofang/contracts/public'
+import { deliveryStatusLabels } from '../../lib/status-presentation.js'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
 import { MarkdownContent } from '../../ui/markdown.js'
 import { ThinkingIcon } from '../../ui/thinking-icon.js'
-import type { MarkdownArtifact } from '../deliveries/markdown-artifact.js'
-import type { TaskDocument } from '../deliveries/use-task-document.js'
+import type { MarkdownArtifact, TaskDocument } from '../deliveries/index.js'
 import {
   assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, failureMessage, mergeTurnProgress,
   progressTitle, taskStatus, turnStatusLabel, turnStatusTone,
@@ -23,17 +22,11 @@ import type { useTaskDetail } from './use-tasks.js'
 type Detail = ReturnType<typeof useTaskDetail>
 
 interface TaskConversationProps {
-  client: PlatformClient
   detail: Detail
   document: TaskDocument
   openArtifactId: string | undefined
   onOpenDocument(artifactId: string): void
   retry: RetryTasks
-}
-
-const deliveryItemStatus: Record<TurnTimeline['files'][number]['item']['status'], string> = {
-  pending: '等待执行', checking: '正在核验', missing: '缺少成果', invalid: '未通过核验',
-  transferring: '正在交付', transfer_failed: '交付失败', verified: '已核验',
 }
 
 function documentSnippet(preview: ArtifactPreview | undefined) {
@@ -196,11 +189,11 @@ function turnPlaceholder(turn: TurnTimeline, executionState: string | null | und
 }
 
 export function TaskConversation({
-  client, detail, document, openArtifactId, onOpenDocument, retry,
+  detail, document, openArtifactId, onOpenDocument, retry,
 }: TaskConversationProps) {
   const [thinkingOverrides, setThinkingOverrides] = useState<Record<string, boolean>>({})
   const { task, query, revoked } = detail
-  const timeline = useTaskTimeline(client, task)
+  const timeline = useTaskTimeline(task)
 
   if (!task) {
     return (
@@ -341,7 +334,7 @@ export function TaskConversation({
                     <CircleX size={12} className="mt-0.5 shrink-0" aria-hidden />
                     <span>本轮执行失败 · {failureMessage(error)}诊断编号 {error.diagnostic_id}</span>
                   </p>
-                  <DiagnosticSummary client={client} diagnosticId={error.diagnostic_id} />
+                  <DiagnosticSummary diagnosticId={error.diagnostic_id} />
                 </div>
               ))}
 
@@ -351,7 +344,7 @@ export function TaskConversation({
                 <p className="text-xs text-muted-foreground wrap-anywhere">
                   本轮交付：
                   {turn.files.map(file =>
-                    `${file.item.required ? '必交' : '可选'} ${file.item.key}（${deliveryItemStatus[file.item.status]}）`).join('；')}
+                    `${file.item.required ? '必交' : '可选'} ${file.item.key}（${deliveryStatusLabels[file.item.status]}）`).join('；')}
                 </p>
               )}
 

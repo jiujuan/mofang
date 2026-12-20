@@ -1,11 +1,12 @@
 // Per-task context provenance query shared by the right-panel source cards.
 import { useQuery } from '@tanstack/react-query'
-import type { PlatformClient } from '@mofang/client'
-import { contextKey } from './use-tasks.js'
+import { queryKeys } from '../../state/query-keys.js'
+import { usePlatformClient } from '../../state/platform-context.js'
 
-export function useTaskContext(client: PlatformClient, taskId: string | undefined) {
+export function useTaskContext(taskId: string | undefined) {
+  const client = usePlatformClient()
   return useQuery({
-    queryKey: contextKey(taskId),
+    queryKey: queryKeys.tasks.context(taskId),
     enabled: !!taskId,
     retry: false,
     queryFn: () => {
