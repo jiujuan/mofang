@@ -1,17 +1,18 @@
 // Platform injection boundary: the app root provides the platform client and host file capability once; hooks read them
 // from context instead of threading props through every feature component.
 import { createContext, useContext, type ReactNode } from 'react'
-import type { HostFiles, PlatformClient } from '@mofang/client'
+import type { DirectoryHost, HostFiles, PlatformClient } from '@mofang/client'
 
 interface PlatformContextValue {
   client: PlatformClient
   files: HostFiles
+  directories?: DirectoryHost | undefined
 }
 
 const PlatformContext = createContext<PlatformContextValue | undefined>(undefined)
 
-export function PlatformProvider({ client, files, children }: PlatformContextValue & { children: ReactNode }) {
-  return <PlatformContext.Provider value={{ client, files }}>{children}</PlatformContext.Provider>
+export function PlatformProvider({ client, files, directories, children }: PlatformContextValue & { children: ReactNode }) {
+  return <PlatformContext.Provider value={{ client, files, directories }}>{children}</PlatformContext.Provider>
 }
 
 function usePlatformContext(): PlatformContextValue {
@@ -26,4 +27,8 @@ export function usePlatformClient(): PlatformClient {
 
 export function useHostFiles(): HostFiles {
   return usePlatformContext().files
+}
+
+export function useDirectoryHost(): DirectoryHost | undefined {
+  return usePlatformContext().directories
 }

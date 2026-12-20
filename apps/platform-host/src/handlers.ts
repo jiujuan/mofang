@@ -14,10 +14,10 @@ import {
   uploadInputsOperation,
   type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
-import { desktopConsumeArtifactTicket, desktopIssueArtifactTicket } from '@mofang/contracts/internal'
+import { desktopConsumeArtifactTicket, desktopIssueArtifactTicket, desktopIssueDirectoryGrant } from '@mofang/contracts/internal'
 import {
   operationCapabilities, PlatformError,
-  type ApprovalOperations, type Capability, type InputOperations, type LocalSession, type PiCatalog,
+  type ApprovalOperations, type Capability, type DirectoryGrants, type InputOperations, type LocalSession, type PiCatalog,
   type ResultDelivery, type TaskOperations, type ToolCatalogOperations, type WorkspacePlatform, type ArtifactTickets,
 } from '@mofang/platform-core'
 
@@ -61,6 +61,7 @@ export interface HandlerServices {
     tickets?: Partial<ArtifactTickets>
   }
   inputs?: Partial<InputOperations>
+  grants?: Partial<Pick<DirectoryGrants, 'issueGrant'>>
   tools?: Partial<Pick<ToolCatalogOperations, 'listTools'>>
   approvals?: Partial<Pick<ApprovalOperations, 'listApprovals' | 'getApproval' | 'decideApproval' | 'listAudit'>>
 }
@@ -86,7 +87,7 @@ function isTaskLookup(operation: string) {
 
 // The composition root calls this once and hands the same table to every transport.
 export function createHandlerTable(services: HandlerServices = {}): HandlerTable {
-  const { platform, catalog, tasks, artifacts, inputs, tools, approvals } = services
+  const { platform, catalog, tasks, artifacts, inputs, grants, tools, approvals } = services
   const delivery = artifacts?.delivery
   const tickets = artifacts?.tickets
   const lookupWorkspace = platform?.lookupRequest
@@ -101,6 +102,14 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     }
     : undefined
   const getStatus = platform?.getStatus
+  const issueGrant = grants?.issueGrant
+  const issueDirectoryGrant = issueGrant
+    ? (session: LocalSession, input: OperationInput<typeof desktopIssueDirectoryGrant>) =>
+      issueGrant(session, {
+        path: input.path, purpose: input.purpose,
+        ...(input.workspace_id ? { workspace_id: input.workspace_id } : {}),
+      })
+    : undefined
   const getCapabilities = platform
     ? () => ({
       schema_version: 1 as const,
@@ -131,6 +140,7 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     entry(trustDirectoryOperation, operationCapabilities['workspaces.trustDirectory'], platform?.trustDirectory),
     entry(setIsolationPolicyOperation, operationCapabilities['workspaces.setIsolationPolicy'], platform?.setIsolationPolicy),
     entry(directoryStatusOperation, operationCapabilities['workspaces.directoryStatus'], platform?.directoryStatus),
+    entry(desktopIssueDirectoryGrant, operationCapabilities['directories.issueGrant'], issueDirectoryGrant),
     entry(lookupRequestOperation, operationCapabilities['requests.lookup'], lookupRequest),
     entry(uploadInputsOperation, operationCapabilities['inputs.upload'], inputs?.uploadInputs),
     entry(listAgentsOperation, operationCapabilities['agents.list'], catalog?.listAgents),

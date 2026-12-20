@@ -45,6 +45,11 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     watchSession: createSessionWatcher(readEvents, bridge.onSessionChanged),
     createWorkspace: (input, metadata) => unwrap(bridge.createWorkspace(input, metadata)),
     renameWorkspace: (input, metadata) => unwrap(bridge.renameWorkspace(input, metadata)),
+    bindDirectory: (input, metadata) => unwrap(bridge.bindDirectory(input, metadata)),
+    trustDirectory: (input, metadata) => unwrap(bridge.trustDirectory(input, metadata)),
+    setIsolationPolicy: (input, metadata) => unwrap(bridge.setIsolationPolicy(input, metadata)),
+    directoryStatus: input => unwrap(bridge.directoryStatus(input)),
+    chooseDirectory: input => unwrap(bridge.chooseDirectory(input)),
     uploadInputs: (input, metadata) => unwrap(bridge.uploadInputs(input, metadata)),
     lookupRequest: input => unwrap(bridge.lookupRequest(input)),
   }

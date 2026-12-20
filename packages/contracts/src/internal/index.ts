@@ -3,6 +3,7 @@ export {
   workerHello, type HostMessage, type HostSessionEvent,
 } from './bootstrap.js'
 export { issueArtifactTicketOperation, desktopIssueArtifactTicket, desktopConsumeArtifactTicket } from './artifact-ticket.js'
+export { desktopIssueDirectoryGrant } from './directory-grant.js'
 export { desktopRequest, desktopReply, type DesktopRequest, type DesktopReply } from './desktop.js'
 export {
   modelSelectionPolicySchema, piProfileSchema, codexProfileSchema, runtimeProfileSchema, piDeliverySpecSchema,

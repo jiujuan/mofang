@@ -1,10 +1,12 @@
 import type {
-  agentRunSummaryOperation, cancelTaskOperation, CommandMetadata, continueTaskOperation, createWorkspaceOperation, getCapabilitiesOperation,
+  agentRunSummaryOperation, bindDirectoryOperation, cancelTaskOperation, CommandMetadata, continueTaskOperation, createWorkspaceOperation,
+  directoryStatusOperation, getCapabilitiesOperation,
   identityCurrentOperation,
   retryTaskOperation,
   getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation, recentTasksOperation,
   listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
   renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch, switchRoleOperation,
+  setIsolationPolicyOperation, trustDirectoryOperation,
   artifactProvenanceOperation, retryDeliveryOperation, runtimeDiagnosticsOperation, submitTaskOperation,
   taskContextOperation, taskTimelineOperation, toolsListOperation, uploadInputsOperation,
   approvalGetOperation, approvalsListOperation, approvalDecideOperation, auditListOperation,
@@ -21,6 +23,10 @@ export interface PlatformClient {
   listWorkspaces: Query<typeof listWorkspacesOperation>
   createWorkspace: Command<typeof createWorkspaceOperation>
   renameWorkspace: Command<typeof renameWorkspaceOperation>
+  bindDirectory: Command<typeof bindDirectoryOperation>
+  trustDirectory: Command<typeof trustDirectoryOperation>
+  setIsolationPolicy: Command<typeof setIsolationPolicyOperation>
+  directoryStatus: Query<typeof directoryStatusOperation>
   uploadInputs: Command<typeof uploadInputsOperation>
   listAgents: Query<typeof listAgentsOperation>
   listTools: Query<typeof toolsListOperation>
@@ -50,4 +56,5 @@ export interface PlatformClient {
 }
 
 export type { HostFiles } from './host-files.js'
+export type { DirectoryHost } from './directory-host.js'
 export { createSessionWatcher, type SessionChangeSubscribe } from './subscriptions/session-events.js'

@@ -93,6 +93,10 @@
       "types": "./dist/features/workspaces/index.d.ts",
       "import": "./dist/features/workspaces/index.js"
     },
+    "./features/workspaces/directory-grant": {
+      "types": "./dist/features/workspaces/directory-grant.d.ts",
+      "import": "./dist/features/workspaces/directory-grant.js"
+    },
     "./features/deliveries/delivery-attempts": {
       "types": "./dist/features/deliveries/delivery-attempts.d.ts",
       "import": "./dist/features/deliveries/delivery-attempts.js"

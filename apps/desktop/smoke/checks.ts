@@ -164,6 +164,10 @@ const untrustedInputs: Record<string, unknown> = {
   artifactProvenance: { artifact_id: 'other' },
   createWorkspace: { name: '越权空间' },
   renameWorkspace: { workspace_id: 'other', expected_revision: 1, name: '越权改名' },
+  bindDirectory: { workspace_id: 'other', expected_revision: 0, grant_id: 'other' },
+  trustDirectory: { workspace_id: 'other', expected_revision: 1, decision: 'trusted' },
+  setIsolationPolicy: { workspace_id: 'other', expected_revision: 1, isolation_policy: 'parallel' },
+  directoryStatus: { workspace_id: 'other' },
   uploadInputs: { workspace_id: 'other', files: [{ name: 'a.txt', content_base64: 'aGk=' }] },
   lookupRequest: { idempotency_key: 'other', operation: 'workspaces.create' },
 }
@@ -174,6 +178,7 @@ function untrustedCalls() {
     ...Object.keys(desktopOperations).map(method => ({ method, input: untrustedInputs[method] ?? {}, metadata })),
     ...Object.keys(desktopFileOperations).map(method => ({ method, input: { artifact_id: 'other' }, metadata })),
     { method: 'chooseAndUpload', workspaceId: 'other' },
+    { method: 'chooseDirectory', input: { purpose: 'create' }, metadata },
   ]
 }
 
@@ -197,10 +202,17 @@ async function checkWorkspaceBridge(window: BrowserWindow, page: string) {
     const listed = await api.listWorkspaces({})
     const forged = await api.createWorkspace({ name: '越权空间', owner_id: 'other' },
       { request_id: 'smoke-forged', idempotency_key: 'smoke-forged' })
+    const pendingDirectory = await api.directoryStatus({ workspace_id: id })
+    const naked = await api.chooseDirectory({ purpose: 'create', path: 'C:/secret-host-dir' })
+    const pathField = await api.bindDirectory({ workspace_id: id, expected_revision: 1, grant_id: 'grant-x', path: 'C:/secret-host-dir' },
+      { request_id: 'smoke-dir-path', idempotency_key: 'smoke-dir-path' })
     return receipt.ok && receipt.data.resource?.workspace_id === id && listed.ok &&
       listed.data.items.length === 2 && listed.data.items[0].is_default &&
       listed.data.items[1].workspace_id === id && listed.data.items[1].name === '重启核对' &&
-      listed.data.items[1].revision === 2 && !forged.ok && forged.error.code === 'MALFORMED_REQUEST'
+      listed.data.items[1].revision === 2 && !forged.ok && forged.error.code === 'MALFORMED_REQUEST' &&
+      pendingDirectory.ok && pendingDirectory.data.pending_binding && pendingDirectory.data.occupied_workspaces.length === 0 &&
+      !naked.ok && naked.error.code === 'MALFORMED_REQUEST' && !JSON.stringify(naked).includes('secret-host-dir') &&
+      !pathField.ok && pathField.error.code === 'MALFORMED_REQUEST' && !JSON.stringify(pathField).includes('secret-host-dir')
   })()`)
   if (!ok) throw new Error('Desktop workspace IPC smoke failed')
 
@@ -215,6 +227,7 @@ async function checkWorkspaceBridge(window: BrowserWindow, page: string) {
       const results = await Promise.all(calls.map(call => {
         const api = window.desktop
         if (call.method === 'chooseAndUpload') return api.chooseAndUpload(call.workspaceId)
+        if (call.method === 'chooseDirectory') return api.chooseDirectory(call.input)
         const method = api[call.method]
         if (typeof method !== 'function') return { ok: false, error: { code: 'MISSING_METHOD' } }
         return method(call.input, call.metadata)

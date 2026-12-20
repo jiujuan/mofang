@@ -162,6 +162,34 @@ test('workspace changesets expose summaries and relative conflicts without host 
   assert.deepEqual(api.directoryGrantViewSchema.parse(grant), grant)
   assert.equal(api.directoryGrantViewSchema.safeParse({ ...grant, canonical_path: '/host/dir' }).success, false)
   assert.deepEqual(api.directoryGrantPurposeSchema.options, ['create', 'bind'])
+  assert.deepEqual(api.chooseDirectoryInputSchema.parse({ purpose: 'create' }), { purpose: 'create' })
+  assert.deepEqual(api.chooseDirectoryInputSchema.parse({ purpose: 'bind', workspace_id: 'W-3' }),
+    { purpose: 'bind', workspace_id: 'W-3' })
+  for (const bad of [
+    { purpose: 'bind' },
+    { purpose: 'create', workspace_id: 'W-3' },
+    { purpose: 'create', path: 'C:/host/dir' },
+    { purpose: 'bind', workspace_id: 'W-3', canonical_path: '/host/dir' },
+    { purpose: 'other' },
+  ]) assert.equal(api.chooseDirectoryInputSchema.safeParse(bad).success, false, JSON.stringify(bad))
+
+  // The internal Desktop grant operation accepts only trusted host paths and enforces purpose/workspace pairing.
+  const issue = internal.desktopIssueDirectoryGrant
+  assert.equal(issue.name, 'directories.issueGrant')
+  assert.equal(issue.kind, 'command')
+  assert.equal(issue.idempotency, 'none')
+  assert.deepEqual(issue.input.parse({ path: 'C:/work/项目', purpose: 'create' }),
+    { path: 'C:/work/项目', purpose: 'create' })
+  assert.deepEqual(issue.input.parse({ path: 'C:/work/项目', purpose: 'bind', workspace_id: 'W-3' }),
+    { path: 'C:/work/项目', purpose: 'bind', workspace_id: 'W-3' })
+  assert.deepEqual(issue.output.parse(grant), grant)
+  for (const bad of [
+    { path: '', purpose: 'create' },
+    { path: 'C:/work/项目', purpose: 'bind' },
+    { path: 'C:/work/项目', purpose: 'create', workspace_id: 'W-3' },
+    { path: 'C:/work/项目', purpose: 'create', canonical_path: '/host/dir' },
+    { path: 'C:/work/项目', purpose: 'other' },
+  ]) assert.equal(issue.input.safeParse(bad).success, false, JSON.stringify(bad))
 
   for (const status of ['pending', 'conflicted', 'applying', 'recovery_required', 'applied', 'discarded', 'superseded', 'expired', 'failed']) {
     assert.equal(api.workspaceChangesetStatusSchema.parse(status), status)

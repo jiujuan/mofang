@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
-import { isPreStartExecutionState } from '@mofang/contracts/public'
+import { isPreStartExecutionState, type Workspace } from '@mofang/contracts/public'
 import { WorkbenchLayout, type WorkbenchLayoutHandle } from '../layouts/workbench-layout.js'
 import { TaskCanvas } from '../features/workbench/index.js'
 import {
@@ -140,6 +140,20 @@ export function Workbench({ canAdmin, onAdmin, roleSwitcher, notice, onDismissNo
     requestAnimationFrame(() => input.current?.focus())
   }
 
+  async function recordWorkspace(saved: Workspace, created: boolean) {
+    await spaces.accept(saved, created)
+    if (created) {
+      setWorkspacesCollapsed(false)
+      setExpanded(previous => ({
+        ...previous,
+        ...(workspaceId ? { [workspaceId]: previous[workspaceId] ?? true } : {}),
+        [saved.workspace_id]: true,
+      }))
+      navigation.current++
+      setWorkspaceDrawer(false)
+    }
+  }
+
   return (
     <>
       <WorkbenchLayout
@@ -270,19 +284,10 @@ export function Workbench({ canAdmin, onAdmin, roleSwitcher, notice, onDismissNo
           edit={editor}
           refresh={spaces.refresh}
           onClose={() => setEditor(null)}
+          onAccepted={recordWorkspace}
           onSaved={async (saved, created) => {
-            await spaces.accept(saved, created)
+            await recordWorkspace(saved, created)
             setEditor(null)
-            if (created) {
-              setWorkspacesCollapsed(false)
-              setExpanded(previous => ({
-                ...previous,
-                ...(workspaceId ? { [workspaceId]: previous[workspaceId] ?? true } : {}),
-                [saved.workspace_id]: true,
-              }))
-              navigation.current++
-              setWorkspaceDrawer(false)
-            }
           }}
         />
       )}

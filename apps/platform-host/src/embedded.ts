@@ -2,6 +2,7 @@
 import type {} from 'electron'
 import { join } from 'node:path'
 import { hostMessage, hostSessionEvent, type HostMessage } from '@mofang/contracts/internal'
+import { createNodeDirectoryHost } from '@mofang/storage/files'
 import { composeHost } from './compose.js'
 import { createHostLifecycle } from './lifecycle/index.js'
 import type { WorkerPort } from './transports/worker/index.js'
@@ -24,10 +25,12 @@ function start() {
   const dataRoot = process.argv[2]
   if (!dataRoot) throw new Error('Data directory missing')
   const parent = process.parentPort
+  const directoryRoot = process.env.MOFANG_DIRECTORY_ROOT
   const host = composeHost({
     dataRoot,
     migrationsDir: join(__dirname, 'migrations'),
     dispatchEnabled: process.env.MOFANG_PLATFORM_DISPATCH !== 'disabled',
+    directoryHost: createNodeDirectoryHost(directoryRoot ? { root: directoryRoot } : {}),
     onSessionChanged(sessionId) {
       try {
         parent.postMessage(hostSessionEvent.parse({ kind: 'host.session_changed', version: 1, session_id: sessionId }))

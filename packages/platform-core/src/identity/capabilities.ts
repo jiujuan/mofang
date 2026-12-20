@@ -30,6 +30,7 @@ export const operationCapabilities = {
   'workspaces.trustDirectory': 'workbench.use',
   'workspaces.setIsolationPolicy': 'workbench.use',
   'workspaces.directoryStatus': 'workbench.use',
+  'directories.issueGrant': 'workbench.use',
   'executions.workspaceChanges': 'workbench.use',
   'executions.previewWorkspaceChanges': 'workbench.use',
   'executions.resolveWorkspaceChanges': 'workbench.use',

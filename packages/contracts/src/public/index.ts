@@ -71,7 +71,7 @@ export {
   renameWorkspaceRequestSchema, workspaceNameSchema, workspaceSchema,
   workspaceDirectorySchema, workspaceDirectoryKindSchema, workspaceDirectoryTrustSchema,
   workspaceIsolationPolicySchema, workspaceResolvedModeSchema, workspaceTrustDecisionSchema,
-  directoryGrantPurposeSchema, directoryGrantViewSchema,
+  directoryGrantPurposeSchema, directoryGrantViewSchema, chooseDirectoryInputSchema,
   workspaceDirectorySelectionSchema, workspaceDirectoryStateSchema, workspaceDirectoryStatusSchema,
   workspaceDirectoryOccupantSchema, workspaceRelativePathSchema, workspaceChangeSummarySchema,
   workspaceChangeConflictSchema, workspaceChangeConflictChoiceSchema, workspaceChangeConflictResolutionSchema,
@@ -83,8 +83,9 @@ export {
   setIsolationPolicyRequestSchema, resolveWorkspaceChangesRequestSchema, closeWorkspaceChangesRecoveryRequestSchema,
   inputRefSchema, inputRefListSchema, inputUploadFileSchema, uploadInputsOperation,
   attachmentLimits, attachmentLimitsSchema,
-  type Workspace, type WorkspaceDirectory, type WorkspaceDirectoryState, type WorkspaceDirectoryStatus,
-  type DirectoryGrantView, type WorkspaceChanges,
+  type Workspace, type WorkspaceDirectory, type WorkspaceDirectoryKind, type WorkspaceDirectoryTrust,
+  type WorkspaceIsolationPolicy, type WorkspaceDirectoryState, type WorkspaceDirectoryStatus,
+  type DirectoryGrantView, type DirectoryChooseInput, type WorkspaceChanges,
   type WorkspaceChangePreview, type InputRef, type UploadInputsInput, type UploadInputsResult,
 } from './workspaces.js'
 export {

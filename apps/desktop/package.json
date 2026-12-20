@@ -38,6 +38,7 @@
   },
   "exports": {
     "./main/artifact-access": "./dist/lib/main/artifact-access.js",
+    "./main/directory-host": "./dist/lib/main/directory-host.js",
     "./main/host-rpc": "./dist/lib/main/host-rpc.js",
     "./main/input-upload": "./dist/lib/main/input-upload.js",
     "./main/local-credential": "./dist/lib/main/local-credential.js",

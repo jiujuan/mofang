@@ -5,6 +5,7 @@ export const queryKeys = {
   agentsList: ['agents', 'list'] as const,
   agentSummary: (agentId: string, agentVersionId: string) => ['agents', agentId, agentVersionId, 'run-summary'] as const,
   workspacesList: ['workspaces', 'list'] as const,
+  workspaceDirectory: (workspaceId: string | undefined) => ['workspaces', 'directory', workspaceId] as const,
   tasks: {
     listBase: (workspace: string | undefined) => ['tasks', 'list', workspace] as const,
     list: (workspace: string | undefined, query?: string | undefined) => ['tasks', 'list', workspace, query] as const,

@@ -143,7 +143,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   })
   const dispatch = createDesktopDispatch({
     platform, authorize: identity.authorize, newId,
-    catalog, tasks, artifacts: { delivery, tickets }, inputs, tools, approvals,
+    catalog, tasks, artifacts: { delivery, tickets }, inputs, grants, tools, approvals,
   })
   const installation = identity.prepare()
 

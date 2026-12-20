@@ -29,6 +29,14 @@ export const workspaceDirectorySchema = z.strictObject({
 
 export const directoryGrantPurposeSchema = z.enum(['create', 'bind'])
 
+// Host capability input: create selections carry no workspace, bind selections must name their target.
+export const chooseDirectoryInputSchema = z.strictObject({
+  purpose: directoryGrantPurposeSchema,
+  workspace_id: idSchema.optional(),
+}).refine(input => input.purpose === 'bind' ? input.workspace_id !== undefined : input.workspace_id === undefined, {
+  message: 'workspace_scope_mismatch', path: ['workspace_id'],
+})
+
 // Host-issued one-time directory selection credential view; the opaque grant id never contains a host path.
 export const directoryGrantViewSchema = z.strictObject({
   grant_id: idSchema,
@@ -306,9 +314,13 @@ export const closeWorkspaceChangesRecoveryRequestSchema = commandRequestSchema(c
 
 export type Workspace = z.output<typeof workspaceSchema>
 export type WorkspaceDirectory = z.output<typeof workspaceDirectorySchema>
+export type WorkspaceDirectoryKind = z.output<typeof workspaceDirectoryKindSchema>
+export type WorkspaceDirectoryTrust = z.output<typeof workspaceDirectoryTrustSchema>
+export type WorkspaceIsolationPolicy = z.output<typeof workspaceIsolationPolicySchema>
 export type WorkspaceDirectoryStatus = z.output<typeof workspaceDirectoryStatusSchema>
 export type WorkspaceDirectoryState = z.output<typeof workspaceDirectoryStateSchema>
 export type DirectoryGrantView = z.output<typeof directoryGrantViewSchema>
+export type DirectoryChooseInput = z.output<typeof chooseDirectoryInputSchema>
 export type WorkspaceChanges = z.output<typeof workspaceChangesSchema>
 export type WorkspaceChangePreview = z.output<typeof workspaceChangePreviewSchema>
 export type InputRef = z.output<typeof inputRefSchema>
