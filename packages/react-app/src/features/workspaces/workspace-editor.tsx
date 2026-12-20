@@ -13,6 +13,7 @@ import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
 import { formatDirectoryGrantExpiry, isDirectoryGrantExpired } from './directory-grant.js'
 import { WorkspaceDirectorySettings } from './workspace-directory-settings.js'
+import { suggestWorkspaceName } from './workspace-name.js'
 
 export type WorkspaceEdit = { kind: 'create' } | { kind: 'rename', workspace: Workspace }
 
@@ -36,13 +37,14 @@ function isDirectoryErrorCode(code: string | undefined) {
 interface WorkspaceEditorProps {
   edit: WorkspaceEdit
   refresh(): Promise<Workspace[]>
+  existingNames?: readonly string[]
   onClose(): void
   onSaved(workspace: Workspace, created: boolean): Promise<void>
   /** Records a created workspace without closing, used while its selected directory awaits trust. */
   onAccepted?(workspace: Workspace, created: boolean): Promise<void>
 }
 
-export function WorkspaceEditor({ edit, refresh, onClose, onSaved, onAccepted }: WorkspaceEditorProps) {
+export function WorkspaceEditor({ edit, refresh, existingNames = [], onClose, onSaved, onAccepted }: WorkspaceEditorProps) {
   const client = usePlatformClient()
   const directories = useDirectoryHost()
   const directoryEnabled = !!directories
@@ -58,6 +60,7 @@ export function WorkspaceEditor({ edit, refresh, onClose, onSaved, onAccepted }:
   const [refreshing, setRefreshing] = useState(false)
   const [directoryMode, setDirectoryMode] = useState<'default' | 'selected'>('default')
   const [grant, setGrant] = useState<DirectoryGrantView>()
+  const [autoFilledName, setAutoFilledName] = useState<string>()
   const [choosing, setChoosing] = useState(false)
   const [confirming, setConfirming] = useState<Workspace>()
   const inFlight = useRef(false)
@@ -100,6 +103,12 @@ export function WorkspaceEditor({ edit, refresh, onClose, onSaved, onAccepted }:
         setGrant(undefined)
         setNotice('目录授权已过期，请重新选择目录。')
         return
+      }
+      // Fill the workspace name from the directory only when the user has not typed or kept their own name.
+      if (name.trim().length === 0 || name === autoFilledName) {
+        const suggested = suggestWorkspaceName(chosen.display_name, existingNames)
+        setName(suggested)
+        setAutoFilledName(suggested)
       }
       setGrant(chosen)
       setDirectoryMode('selected')
@@ -247,7 +256,10 @@ export function WorkspaceEditor({ edit, refresh, onClose, onSaved, onAccepted }:
             readOnly={busy || pending}
             aria-describedby={feedbackId}
             aria-invalid={!!validation}
-            onChange={event => setName(event.target.value)}
+            onChange={event => {
+              setName(event.target.value)
+              if (autoFilledName !== undefined && event.target.value !== autoFilledName) setAutoFilledName(undefined)
+            }}
           />
           <div id={feedbackId} className="space-y-1 text-xs text-muted-foreground wrap-anywhere">
             {original && <p>当前名称 {original.name}</p>}

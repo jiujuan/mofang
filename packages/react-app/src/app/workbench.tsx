@@ -283,6 +283,7 @@ export function Workbench({ canAdmin, onAdmin, roleSwitcher, notice, onDismissNo
         <WorkspaceEditor
           edit={editor}
           refresh={spaces.refresh}
+          existingNames={spaces.query.data?.map(item => item.name) ?? []}
           onClose={() => setEditor(null)}
           onAccepted={recordWorkspace}
           onSaved={async (saved, created) => {

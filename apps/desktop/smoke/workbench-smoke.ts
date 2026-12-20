@@ -343,7 +343,6 @@ async function checkDirectoryWorkflow(
 
   await click(create)
   await waitFor(active(field), 'directory create name focus')
-  await type(field, '选定目录空间')
   await key('Tab', 9)
   await waitFor(active('[data-directory-mode="default"]'), 'Tab to default directory choice')
   await key('Tab', 9)
@@ -354,6 +353,7 @@ async function checkDirectoryWorkflow(
   await click('[data-directory-mode="selected"]')
   await waitFor("!document.querySelector('[data-directory-mode=\"selected\"]').textContent.includes('正在打开')", 'cancelled directory picker')
   assert.equal(await evaluate("document.querySelector('[data-directory-mode=\"default\"]').getAttribute('aria-pressed')"), 'true')
+  assert.equal(await evaluate("document.querySelector('dialog[open] input').value"), '')
   assert.equal(fixture.pickerCalls(), 1)
 
   // An expired grant is rejected before binding and requires selecting again.
@@ -362,11 +362,15 @@ async function checkDirectoryWorkflow(
   await click('[data-directory-mode="selected"]')
   await waitFor(text('目录授权已过期，请重新选择目录'), 'expired directory grant')
   assert.equal(await evaluate("document.querySelector('[data-directory-mode=\"default\"]').getAttribute('aria-pressed')"), 'true')
+  assert.equal(await evaluate("document.querySelector('dialog[open] input').value"), '')
 
+  // A successful selection fills an empty name from the directory display name.
   fixture.pickDirectory(fixture.selectedA)
   await click('[data-directory-mode="selected"]')
   await waitFor("document.querySelector('[data-directory-grant]')?.textContent.includes('selected-a')", 'selected directory grant')
+  await waitFor("document.querySelector('dialog[open] input').value === 'selected-a'", 'directory name autofill')
   await waitFor(text('回写时可能新增、覆盖或删除'), 'directory overwrite warning')
+  await type(field, '选定目录空间')
   await clickText('新建')
   await waitFor(dialogHas("dialog.textContent.includes('确认目录信任') && dialog.querySelector('[data-directory-trust=\"untrusted\"]')"), 'trust confirmation step')
   assert.equal(await evaluate("document.querySelector('dialog[open]').textContent.includes('修订 1')"), true)

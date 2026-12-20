@@ -14,6 +14,7 @@ import { describeDirectoryCommandFailure, formatDirectoryError } from '@mofang/r
 import {
   formatDirectoryGrantExpiry, isDirectoryGrantExpired,
 } from '@mofang/react-app/features/workspaces/directory-grant'
+import { suggestWorkspaceName } from '@mofang/react-app/features/workspaces/workspace-name'
 
 const directory = (overrides = {}) => ({
   directory_id: 'D-1', display_name: '客户资料', kind: 'selected', trust: 'trusted',
@@ -69,6 +70,24 @@ test('directory errors use shared diagnostics and map platform codes to actionab
   const uncertain = describeDirectoryCommandFailure({ error: undefined, message: '结果待核对。', uncertain: true })
   assert.equal(uncertain.rejected, '结果待核对。')
   assert.equal(uncertain.uncertain, '结果待核对。')
+})
+
+test('suggested workspace names use the directory name, stay valid and avoid duplicates', () => {
+  assert.equal(suggestWorkspaceName('客户资料', []), '客户资料')
+  assert.equal(suggestWorkspaceName('  客户资料  ', ['其他空间']), '客户资料')
+  assert.equal(suggestWorkspaceName('客户资料', ['客户资料']), '客户资料 (2)')
+  assert.equal(suggestWorkspaceName('客户资料', ['客户资料', '客户资料 (2)']), '客户资料 (3)')
+  assert.equal(suggestWorkspaceName('客户资料', ['  客户资料  ']), '客户资料 (2)')
+  assert.equal(suggestWorkspaceName('bad\u0000name', []), 'badname')
+  assert.equal(suggestWorkspaceName('   ', []), '工作空间')
+  const long = '长'.repeat(80)
+  const suggested = suggestWorkspaceName(long, [long.slice(0, 64)])
+  assert.equal(suggested.length <= 64, true)
+  assert.match(suggested, / \(2\)$/)
+  assert.equal(suggested.length, 64)
+  assert.equal(suggestWorkspaceName('长'.repeat(80), []).length, 64)
+  // A directory name that already ends with a suffix-like suffix still gets a distinct name.
+  assert.equal(suggestWorkspaceName('项目 (2)', ['项目 (2)']), '项目 (2) (2)')
 })
 
 test('grant expiry helpers treat malformed timestamps as expired and format valid times', () => {
