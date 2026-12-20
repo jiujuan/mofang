@@ -8,8 +8,7 @@ import { parseStoredRelease } from '../agents/agent-release.js'
 import { parseToolCatalogRecord } from '../governance/tool-catalog.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
 import { runtimeProbeFor, runtimeReadyForExecution } from '../catalog/runtime-compatibility.js'
-import { classifyModelFailure, restrictionForRoute, restrictionFromFailure,
-  type ModelFailureEvidence } from '../catalog/model-access.js'
+import { restrictionForRoute } from '../catalog/model-access.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from '../kernel/errors.js'
@@ -69,7 +68,6 @@ export interface PiCatalogDeps extends ServiceDependencies {
 export function createPiCatalog(deps: PiCatalogDeps) {
   let pending: Promise<PiCatalogProbe> | undefined
   let cache: { values: PiCatalogProbe; expires: number } | undefined
-  const verifiedRoutes = new Map<string, number>()
   const { forMember } = createMemberAccess(deps, operationCapabilities['agents.list'])
 
   function probe(refresh: boolean) {
@@ -116,7 +114,7 @@ export function createPiCatalog(deps: PiCatalogDeps) {
     }
   }
 
-  function routeAccess(runtime: RuntimeKind, route: string, environment: PiCatalogProbe, now: number,
+  function routeAccess(runtime: RuntimeKind, route: string, environment: PiCatalogProbe,
     restriction?: ModelAccess): ModelAccess {
     if (environment.gateway.status !== 'ready') return unavailable('gateway_unavailable', 'gateway')
     const visible = environment.gateway.routes.find(entry => entry.route === route)
@@ -125,9 +123,7 @@ export function createPiCatalog(deps: PiCatalogDeps) {
       return unavailable('runtime_incompatible')
     }
     if (visible.routing !== 'exact') return unavailable(visible.routing === 'unsafe' ? 'routing_unsafe' : 'routing_unverified')
-    return restriction ?? {
-      state: 'available', verification: (verifiedRoutes.get(route) ?? 0) > now ? 'inference_verified' : 'catalog_only',
-    }
+    return restriction ?? { state: 'available', verification: 'catalog_only' }
   }
 
   function toolPolicyFor(tx: LocalTransaction, releaseId: string, profile: ReturnType<typeof parseStoredRelease>['profile']): ToolPolicySnapshot {
@@ -197,7 +193,7 @@ export function createPiCatalog(deps: PiCatalogDeps) {
     const now = deps.clock()
     // A failed catalog probe cannot erase a known access restriction or its deadline.
     const restriction = restrictionForRoute(route, tx.modelRestrictions.active(now))
-    const access = restriction ?? routeAccess(runtime, route, environment, now)
+    const access = restriction ?? routeAccess(runtime, route, environment)
     if (access.state !== 'available') throw new ModelAccessError(access)
     return access
   }
@@ -291,7 +287,7 @@ export function createPiCatalog(deps: PiCatalogDeps) {
         const restrictions = tx.modelRestrictions.active(now)
         const visible = new Set(snapshot.gateway.status === 'ready' ? snapshot.gateway.routes.map(entry => entry.route) : [])
         const models: ModelCandidate[] = candidates.filter(entry => visible.has(entry.selection.route)).map(entry => ({
-          ...entry, access: routeAccess(profile.runtime, entry.selection.route, snapshot, now,
+          ...entry, access: routeAccess(profile.runtime, entry.selection.route, snapshot,
             restrictionForRoute(entry.selection.route, restrictions)),
         }))
         const providers = new Map<string, { provider: string; label: string; model_binding_ids: string[] }>()
@@ -322,23 +318,6 @@ export function createPiCatalog(deps: PiCatalogDeps) {
     },
     prepareActiveBinding: (session: LocalSession, input: BindingSelection) => prepareBindingCheck(session, input),
     preparePinnedBinding: (session: LocalSession, pinned: ResolvedPiBinding) => prepareBindingCheck(session, pinned, pinned),
-    recordAccessFailure(route: string, evidence: ModelFailureEvidence) {
-      verifiedRoutes.delete(route)
-      deps.transaction(({ modelRestrictions }) => {
-        const now = deps.clock()
-        const restriction = restrictionFromFailure(route, evidence, now)
-        if (restriction) {
-          modelRestrictions.active(now)
-          modelRestrictions.save(restriction)
-        }
-      })
-      return classifyModelFailure(evidence)
-    },
-    // Only a trusted successful execution with a verified actual route can call this hook.
-    recordVerifiedAccess(route: string) {
-      deps.transaction(({ modelRestrictions }) => modelRestrictions.removeRoute(route))
-      verifiedRoutes.set(route, deps.clock() + 60_000)
-    },
   }
 }
 

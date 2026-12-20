@@ -1,1 +1,1 @@
-export * from '../../packages/runtime/src/adapters/codex/codex-app-server.mjs'
+export * from '@mofang/runtime/adapters/codex/codex-app-server'

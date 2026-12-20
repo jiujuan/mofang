@@ -225,7 +225,7 @@ sequenceDiagram
 
 ### 5.2 Runtime 与工具接入
 
-Worker 组合根按 `engine_kind` 选择适配器工厂。首期使用 Codex App Server 和 Pi RPC，内置工厂注册表只包含已打包实现。核心端口覆盖 `probe`、`open`、`bind`、`submit`、`observe`、`resolveApproval`、`interrupt`、`inspect`、`close`。原生消息先解码为版本化事实，Platform 按执行保存原生关联并提供本轮输入快照。Worker 按执行隔离运行状态、中断控制和诊断。引擎健康与任务结果分别上报。
+Worker 组合根（`apps/worker/src/compose.ts`）按 `engine_kind` 注入适配器与探测，不读取进程全局；进程入口只接父端口并把显式选项交给它。首期使用 Codex App Server 和 Pi RPC，内置工厂注册表只包含已打包实现。两个适配器共用 [contract.ts](../../packages/runtime/src/adapters/contract.ts) 的生命周期、退出分类、进度与错误上限实现，以及 [engine-process.ts](../../packages/runtime/src/adapters/engine-process.ts) 的 JSONL 解码、RPC 客户端、环境清洗与可信路径检查。核心端口覆盖 `probe`、`open`、`bind`、`submit`、`observe`、`resolveApproval`、`interrupt`、`inspect`、`close`。原生消息先解码为版本化事实，Platform 按执行保存原生关联并提供本轮输入快照。Worker 按执行隔离运行状态、中断控制和诊断。引擎健康与任务结果分别上报。启动握手与内部通道的 `version` 固定为 1，不做版本协商：Main、Host 与 Worker 必须同版本发布。
 
 | 扩展对象 | 实施步骤 | 发布前证据 |
 |---|---|---|

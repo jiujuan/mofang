@@ -1500,29 +1500,7 @@
     "decision": "allow",
     "reason_code": "allowed_workspace_operation"
   },
-  "toolPolicySnapshot": {
-    "schema_version": 1,
-    "policy_rules_version": 1,
-    "allowed_tools": [
-      "fs.read"
-    ],
-    "approval_mode": "required",
-    "tools": [
-      {
-        "catalog_version_id": "fs-v1",
-        "tool_id": "fs.read",
-        "version": 1,
-        "status": "enabled",
-        "name": "读取文件",
-        "risk_level": "low",
-        "rules": {
-          "kind": "workspace_read",
-          "path_max_length": 512
-        }
-      }
-    ]
-  },
-  "workerStartWithToolPolicy": {
+  "workerStart": {
     "kind": "worker.command",
     "version": 1,
     "command": "start",
@@ -1532,34 +1510,22 @@
     "revision": 2,
     "plan": {
       "runtime": "pi",
-      "runtime_profile_id": "pi-rpc",
-      "model_binding_id": "binding-2",
       "route": "agnes-cn/agnes-3.0-flash",
       "goal": "验证契约",
-      "execution_timeout_ms": 600000,
-      "approval_deadline_ms": 120000,
-      "tool_policy": {
-        "schema_version": 1,
-        "policy_rules_version": 1,
-        "allowed_tools": [
-          "fs.read"
-        ],
-        "approval_mode": "required",
-        "tools": [
+      "context": {
+        "messages": [
           {
-            "catalog_version_id": "fs-v1",
-            "tool_id": "fs.read",
-            "version": 1,
-            "status": "enabled",
-            "name": "读取文件",
-            "risk_level": "low",
-            "rules": {
-              "kind": "workspace_read",
-              "path_max_length": 512
-            }
+            "message_id": "M-1",
+            "turn_id": "T-1",
+            "role": "user",
+            "sequence": 1,
+            "content": "第一轮问题"
           }
-        ]
-      }
+        ],
+        "current_message_id": "M-1"
+      },
+      "execution_timeout_ms": 600000,
+      "approval_deadline_ms": 120000
     }
   },
   "workspaceLegacy": {

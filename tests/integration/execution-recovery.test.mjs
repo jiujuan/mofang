@@ -1033,7 +1033,8 @@ test('retried attempts survive restart while late old evidence, old stops and bi
   assert.deepEqual(freshCommands.map(command => [command.command, command.execution_id]), [['start', retried.execution_id]])
   const start2 = freshCommands[0]
   assert.equal(start2.plan.goal, '同轮重跑隔离')
-  assert.equal(start2.plan.context?.schema_version, 2)
+  assert.deepEqual(Object.keys(start2.plan.context ?? {}).sort(), ['current_message_id', 'messages'])
+  assert.equal(start2.plan.context.messages.at(-1).content, '同轮重跑隔离')
   assert.equal(host.get(task).execution_id, retried.execution_id)
   assert.equal(host.get(task).execution_state, 'Starting')
   assert.equal(host.get(task).attempt_no, 2)
@@ -1160,7 +1161,7 @@ test('unfinished terminal turns leave a resumable outcome notice that the next t
     ['user', 'answer', 1], ['assistant', 'outcome_notice', 2], ['user', 'answer', 3],
   ])
   assert.match(context.messages[1].content, /本轮执行未完成/)
-  assert.deepEqual(context.snapshot.history_messages.map(ref => ref.role), ['user', 'assistant'])
+  assert.equal(Object.hasOwn(context, 'snapshot'), false)
 
   // Stopping a running turn also records an unfinished notice in its assistant slot.
   host.report(start2, { state: 'running' })

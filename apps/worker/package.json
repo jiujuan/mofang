@@ -6,6 +6,9 @@
   "scripts": {
     "build": "tsc -b && node ../../tooling/build/embedded.mjs --target worker"
   },
+  "exports": {
+    "./compose": "./dist/compose.mjs"
+  },
   "dependencies": {
     "@mofang/runtime": "workspace:*",
     "@mofang/contracts": "workspace:*"

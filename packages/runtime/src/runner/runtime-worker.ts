@@ -5,16 +5,13 @@ import { clearTimeout, setTimeout } from 'node:timers'
 import {
   approvalFallbackGraceMs, parseWorkerCommand, workerProgressSchema, workerReportSchema, workerResponseSchema,
   workerToolEventSchema, workerToolRequestSchema, workerToolResultSchema,
-  type RuntimeEvidence, type RuntimeKind, type WorkerCommand, type WorkerMessage, type WorkerProgress,
-  type WorkerReport, type WorkerResponse, type WorkerRunState,
+  type PiCatalogProbe, type RuntimeEvidence, type RuntimeKind, type WorkerCommand, type WorkerMessage,
+  type WorkerProgress, type WorkerReport, type WorkerResponse, type WorkerRunState,
 } from '@mofang/contracts/internal'
 import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type {
   ExecutionHooks, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
 } from '../adapters/adapter.js'
-import { createCodexAdapter, type CodexExecutionDependencies } from '../adapters/codex/codex-execution.js'
-import { probePiCatalog } from '../adapters/pi-rpc/magpie-probe.js'
-import { createPiAdapter, type PiExecutionDependencies } from '../adapters/pi-rpc/pi-execution.js'
 
 type Start = Extract<WorkerCommand, { command: 'start' }>
 type Interrupt = Extract<WorkerCommand, { command: 'interrupt' }>
@@ -22,9 +19,26 @@ type ExecutionCommand = Extract<WorkerCommand, { execution_id: string }>
 type FailureCode = Extract<WorkerResponse, { ok: false }>['code']
 type Diagnostics = NonNullable<WorkerReport['diagnostics']>
 
-export type WorkerExecutionOptions = Omit<PiExecutionDependencies, 'onProgress'> & {
-  codex?: Omit<CodexExecutionDependencies, 'onProgress' | 'onNativeSession'>
+/** Bounded retention keeps long-lived Workers from accumulating finished runs or receipt digests. */
+export interface RuntimeWorkerRetention {
+  runs?: number
+  receipts?: number
 }
+
+export interface RuntimeWorkerOptions {
+  /** Runtime/storage capability probe reported to the Host. */
+  probe: () => Promise<PiCatalogProbe>
+  /** Engine adapter registry, composed by the Worker entry from bundled factories. */
+  adapters: Record<RuntimeKind, RuntimeAdapter>
+  clock?: () => number
+  onProgress?: (progress: WorkerProgress) => void
+  /** Explicit override for tests; production uses the Host deadline from the start plan plus grace. */
+  toolDecisionTimeoutMs?: number
+  retention?: RuntimeWorkerRetention
+}
+
+const defaultRetainedRuns = 64
+const defaultRetainedReceipts = 1024
 
 interface Run {
   control: RuntimeExecution | undefined
@@ -73,29 +87,23 @@ function summarizeToolRequest(toolName: string, args: Record<string, unknown>): 
 }
 
 export function createRuntimeWorker(generation: string, send: (message: WorkerMessage) => void, {
-  probe = probePiCatalog, execution, clock = Date.now, onProgress, toolDecisionTimeoutMs,
-}: {
-  probe?: typeof probePiCatalog
-  execution?: WorkerExecutionOptions
-  clock?: () => number
-  onProgress?: (progress: WorkerProgress) => void
-  /** Explicit override for tests; production uses the Host deadline from the start plan plus grace. */
-  toolDecisionTimeoutMs?: number
-} = {}) {
-  const { codex: codexOptions, ...piOptions } = execution ?? {}
-  const adapters: Record<RuntimeKind, RuntimeAdapter> = {
-    pi: createPiAdapter(piOptions),
-    codex: createCodexAdapter({
-      ...(codexOptions ?? {}),
-      ...(codexOptions?.parent === undefined && piOptions.parent !== undefined ? { parent: piOptions.parent } : {}),
-    }),
-  }
+  probe, adapters, clock = Date.now, onProgress, toolDecisionTimeoutMs, retention,
+}: RuntimeWorkerOptions) {
+  const maxRuns = Math.max(1, retention?.runs ?? defaultRetainedRuns)
+  const maxReceipts = Math.max(1, retention?.receipts ?? defaultRetainedReceipts)
   const runs = new Map<string, Run>()
   const pendingTools = new Map<string, PendingToolRequest>()
   let stopping: Promise<boolean> | undefined
   let unconfirmedExit = false
-  const started = new Set<string>()
   const receipts = new Map<string, { digest: string; response: Promise<WorkerResponse> }>()
+
+  // Drop the oldest finished runs once the bounded window overflows; active runs stay until they settle.
+  function evictRuns() {
+    for (const [executionId, run] of runs) {
+      if (runs.size <= maxRuns) return
+      if (run.done) runs.delete(executionId)
+    }
+  }
 
   function publish(run: Run, command: { command_id: string; execution_id: string; revision: number },
     state: WorkerRunState) {
@@ -245,8 +253,7 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
       })
     }
     if (command.command === 'start') {
-      if (stopping || started.has(command.execution_id)) return failed('invalid_state')
-      started.add(command.execution_id)
+      if (stopping || runs.has(command.execution_id)) return failed('invalid_state')
       const runtime = command.plan.runtime
       const run: Run = {
         control: undefined, runtime, start: { command_id: command.command_id, execution_id: command.execution_id },
@@ -292,11 +299,11 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
       try {
         control = adapters[runtime].open(command, hooks)
       } catch {
-        started.delete(command.execution_id)
         return failed('runtime_error')
       }
       run.control = control
       runs.set(command.execution_id, run)
+      evictRuns()
       publish(run, command, run.state)
       void control.done.then(({ evidence, ownedExit, diagnostics }) => {
         run.done = true
@@ -307,6 +314,7 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
         const state: WorkerRunState = !ownedExit ? unconfirmed('identity_unconfirmed', run.observedAt)
           : evidence.outcome === 'unknown' ? unconfirmed(evidence.reason, run.observedAt) : { state: 'finished', evidence }
         publish(run, evidence.outcome === 'interrupted' && run.interrupt ? run.interrupt : command, state)
+        evictRuns()
       }).catch(() => {
         // A closed transport may reject publication after resources have already been released.
       })
@@ -350,6 +358,10 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
     }
     const response = execute(command)
     receipts.set(command.command_id, { digest, response })
+    for (const key of receipts.keys()) {
+      if (receipts.size <= maxReceipts) break
+      receipts.delete(key)
+    }
     return response
   }
 

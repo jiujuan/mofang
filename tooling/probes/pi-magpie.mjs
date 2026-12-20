@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { URL, pathToFileURL } from 'node:url'
 import { findPi, listen, magpieVersionAllowed, probeError, readBounded, routes, runPi } from './pi-rpc.mjs'
 
-import { discoverMagpie, getJson } from '../../packages/runtime/src/adapters/pi-rpc/magpie-discovery.mjs'
+import { discoverMagpie, getJson } from '@mofang/runtime/adapters/pi-rpc/magpie-discovery'
 
 export { discoverMagpie, getJson }
 const { AbortController, AbortSignal, fetch } = globalThis

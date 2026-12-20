@@ -29,7 +29,6 @@ const ready = (routes = [cn25, cn30, agnes30, plugin25, plugin30], routing = 'ex
   runtime: { status: 'ready', version: '1.10.0' },
   gateway: { status: 'ready', routes: routes.map(route => ({ route, routing })) },
 })
-const http = (status, fields) => ({ source: 'gateway_http', status, ...fields })
 
 let legacySession = null
 
@@ -223,52 +222,41 @@ test('authenticated IPC groups the visible allowlist, merges refreshes and expir
   }
 })
 
-test('trusted failures and time evidence drive persisted route, group and gateway restrictions', async t => {
+test('legacy persisted restrictions stay readable and expire without a runtime write hook', async t => {
   const { open, control, inspect } = await fixture(t)
-  let host = open()
+  const host = open()
+  assert.equal(Object.hasOwn(host.catalog, 'recordAccessFailure'), false)
+  assert.equal(Object.hasOwn(host.catalog, 'recordVerifiedAccess'), false)
   const summary = await host.summary()
-  const pin = await host.catalog.resolveBinding(host.session, selection(summary, cn25))
-  const record = (route, evidence) => host.catalog.recordAccessFailure(route, evidence)
-  const access = async route => byRoute(await host.summary(true), route).access
-  for (const [status, reason] of [[401, 'authentication_failed'], [403, 'permission_denied'], [404, 'model_unavailable']]) {
-    assert.equal(record(agnes30, http(status)), reason)
-    assert.deepEqual(await access(agnes30), { state: 'unavailable', scope: 'route', reason, cooldown_until: null })
-    assert.equal((await access(cn25)).state, 'available')
-    host.catalog.recordVerifiedAccess(agnes30)
-    assert.equal((await access(agnes30)).verification, 'inference_verified')
-  }
-  assert.equal(record(agnes30, http(503, { retryAfter: '7200' })), 'request_failed')
-  assert.equal(record(agnes30, { source: 'unstructured', status: 429, retryAfter: '7200' }), 'request_failed')
-  assert.equal((await access(agnes30)).verification, 'catalog_only')
-  assert.equal(record(agnes30, http(402, { quotaResetAt: 'tomorrow' })), 'quota_exhausted')
-  assert.equal((await access(agnes30)).cooldown_until, null)
-  host.catalog.recordVerifiedAccess(agnes30)
-  const reset = new Date(control.now() + 40_000).toISOString()
-  assert.equal(record(agnes30, http(429, { errorCode: 'insufficient_quota', quotaResetAt: reset })), 'quota_exhausted')
-  assert.equal((await access(agnes30)).cooldown_until, reset)
-  const until = new Date(control.now() + 90_000).toISOString()
-  record(cn25, http(429, { retryAfter: '90', scope: { kind: 'shared_quota', routes: [cn30, cn25] } }))
-  record(cn30, http(429, { retryAfter: '80', scope: { kind: 'shared_quota', routes: [cn25, cn30] } }))
-  const group = { state: 'cooldown', reason: 'rate_limited', scope: 'shared_quota', cooldown_until: until }
-  assert.deepEqual(await access(cn25), group)
-  assert.deepEqual(await access(cn30), group)
-  await assert.rejects(host.catalog.resolveBinding(host.session, selection(summary, cn25)), { access: group })
-  host = open()
-  assert.deepEqual(await access(cn30), group)
-  await assert.rejects(host.catalog.recheckPinnedBinding(host.session, pin), { access: group })
-  control.advance(40_000)
-  assert.equal((await access(agnes30)).state, 'available')
-  control.advance(50_000)
-  assert.deepEqual(await host.catalog.recheckPinnedBinding(host.session, pin), pin)
-  assert.equal((await access(cn30)).state, 'available')
+  assert.ok(summary.model_candidates.every(candidate => candidate.access.verification === 'catalog_only'))
+  const until = control.now() + 2_000
+  const groupUntil = control.now() + 60_000
+  inspect(db => {
+    db.prepare('INSERT INTO model_restrictions (scope, target, reason, until_ms) VALUES (?, ?, ?, ?)')
+      .run('route', cn25, 'rate_limited', until)
+    db.prepare('INSERT INTO model_restrictions (scope, target, reason, until_ms) VALUES (?, ?, ?, ?)')
+      .run('shared_quota', JSON.stringify([cn30, agnes30]), 'quota_exhausted', groupUntil)
+  })
+  assert.deepEqual(byRoute(await host.summary(true), cn25).access, {
+    state: 'cooldown', reason: 'rate_limited', scope: 'route', cooldown_until: new Date(until).toISOString(),
+  })
+  assert.deepEqual(byRoute(await host.summary(true), cn30).access, {
+    state: 'unavailable', reason: 'quota_exhausted', scope: 'shared_quota', cooldown_until: new Date(groupUntil).toISOString(),
+  })
+  assert.deepEqual(byRoute(await host.summary(true), agnes30).access, {
+    state: 'unavailable', reason: 'quota_exhausted', scope: 'shared_quota', cooldown_until: new Date(groupUntil).toISOString(),
+  })
+  await assert.rejects(host.catalog.resolveBinding(host.session, selection(summary, cn30)), { code: 'MODEL_ACCESS_RESTRICTED' })
+  inspect(db => db.prepare('INSERT INTO model_restrictions (scope, target, reason, until_ms) VALUES (?, ?, ?, null)')
+    .run('gateway', '*', 'model_unavailable'))
+  assert.deepEqual(byRoute(await host.summary(true), cn25).access, {
+    state: 'unavailable', reason: 'model_unavailable', scope: 'gateway', cooldown_until: null,
+  })
+  inspect(db => db.prepare("DELETE FROM model_restrictions WHERE scope = 'gateway'").run())
+  control.advance(60_000)
+  const cleared = await host.summary(true)
+  assert.deepEqual(cleared.model_candidates.map(candidate => candidate.access.verification), ['catalog_only', 'catalog_only', 'catalog_only'])
   assert.equal(inspect(db => db.prepare('SELECT count(*) AS n FROM model_restrictions').get().n), 0)
-  const retryDate = new Date(control.now() + 25_000)
-  record(cn25, http(429, { retryAfter: retryDate.toUTCString(), scope: { kind: 'route' } }))
-  assert.equal((await access(cn25)).cooldown_until, retryDate.toISOString())
-  assert.equal((await access(cn30)).state, 'available')
-  record(cn25, http(429, { retryAfter: '9999999999' }))
-  assert.deepEqual(await access(agnes30), { state: 'cooldown', reason: 'rate_limited', scope: 'gateway',
-    cooldown_until: new Date(control.now() + 60_000).toISOString() })
 })
 
 test('Worker read-only discovery follows port changes, keeps a distinct routing state and sends zero inference requests', async t => {

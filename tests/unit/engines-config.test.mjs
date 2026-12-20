@@ -23,7 +23,7 @@ test('engine version policy applies a numeric floor, explicit exclusions and for
   }), false)
 })
 
-test('generated TypeScript and runtime MJS engine configs stay identical', () => {
+test('generated contract and runtime engine configs stay identical', () => {
   assert.deepEqual(runtimeEngineConfig, engineConfig)
   assert.equal(engineConfig.pi.minimumEngineVersion, '1.10.0')
   assert.equal(engineConfig.codex.minimumEngineVersion, '0.171.0')

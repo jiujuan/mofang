@@ -97,6 +97,12 @@ export const turnContextViewSchema = z.strictObject({
   authorization: contextAuthorizationSchema.nullable(),
 })
 
+// Start plans carry only the transcript adapters render; snapshot metadata and authorization stay host-side.
+export const turnStartContextSchema = z.strictObject({
+  messages: z.array(contextViewMessageSchema).max(512),
+  current_message_id: idSchema,
+})
+
 export type TaskContextMessageRef = z.output<typeof contextMessageRefSchema>
 export type TaskContextInputRef = z.output<typeof contextInputRefSchema>
 export type TaskContextArtifactRef = z.output<typeof contextArtifactRefSchema>
@@ -105,3 +111,4 @@ export type TaskContextSpecV2 = z.output<typeof taskContextSpecV2Schema>
 export type TaskContextSpec = z.output<typeof taskContextSpecSchema>
 export type TurnContextView = z.output<typeof turnContextViewSchema>
 export type ContextViewMessage = z.output<typeof contextViewMessageSchema>
+export type TurnStartContext = z.output<typeof turnStartContextSchema>

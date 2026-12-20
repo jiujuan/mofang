@@ -45,4 +45,12 @@ if (host) {
     outdir: 'dist', outbase: 'src', platform: 'node', format: 'esm', target: 'node24',
     outExtension: { '.js': '.mjs' }, bundle: true, packages: 'external',
   })
+} else {
+  // Emit the Worker composition root as a standalone module for integration tests.
+  await build({
+    entryPoints: ['src/compose.ts'],
+    outdir: 'dist',
+    platform: 'node', format: 'esm', target: 'node24',
+    outExtension: { '.js': '.mjs' }, bundle: true, packages: 'external',
+  })
 }

@@ -1,8 +1,12 @@
 import { workerHello } from '@mofang/contracts/internal'
 export { probePiCatalog } from '../adapters/pi-rpc/magpie-probe.js'
-export { createPiWorker, createRuntimeWorker, type WorkerExecutionOptions } from './runtime-worker.js'
-export { createPiAdapter } from '../adapters/pi-rpc/pi-execution.js'
-export { createCodexAdapter, createCodexExecution } from '../adapters/codex/codex-execution.js'
+export {
+  createPiWorker, createRuntimeWorker, type RuntimeWorkerOptions, type RuntimeWorkerRetention,
+} from './runtime-worker.js'
+export { createPiAdapter, type PiExecutionDependencies } from '../adapters/pi-rpc/pi-execution.js'
+export {
+  createCodexAdapter, createCodexExecution, type CodexExecutionDependencies,
+} from '../adapters/codex/codex-execution.js'
 export type { RuntimeAdapter, RuntimeExecution } from '../adapters/adapter.js'
 
 export function createWorkerHello(generation: string) {

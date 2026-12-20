@@ -169,7 +169,8 @@ test('publication changes during the probe reject a new acceptance and preserve 
   assert.equal(sink.sent.length, 1)
   assert.equal(sink.sent[0].execution_id, queued.execution_id)
   assert.equal(sink.sent[0].plan.route, cn25)
-  assert.equal(sink.sent[0].plan.model_binding_id, input.model_binding_id)
+  assert.equal(Object.hasOwn(sink.sent[0].plan, 'model_binding_id'), false)
+  assert.deepEqual(Object.keys(sink.sent[0].plan.context ?? {}).sort(), ['current_message_id', 'messages'])
 })
 
 test('last-step storage failure rolls back the entire graph and the original intent can be retried', async t => {
@@ -393,7 +394,8 @@ test('cooldown holds a queued task while another route proceeds; expired and rev
   const a = await host.task.submitTask(host.session, cool, metadata('cool'))
   env.advance(10)
   const b = await host.task.submitTask(host.session, other, metadata('ready'))
-  host.catalog.recordAccessFailure(cn25, { source: 'gateway_http', status: 429, retryAfter: '2', scope: { kind: 'route' } })
+  env.sql(db => db.prepare('INSERT INTO model_restrictions (scope, target, reason, until_ms) VALUES (?, ?, ?, ?)')
+    .run('route', cn25, 'rate_limited', env.now() + 2000))
   assert.equal((await host.call('tasks.submit', cool, metadata('new-cool'))).error.code, 'MODEL_ACCESS_RESTRICTED')
   let probeCount = 0
   env.useProbe(async () => ++probeCount === 1
@@ -683,7 +685,7 @@ test('same-turn retry keeps the fixed binding after the active agent version cha
   await host.queue.dispatchNext(host.session, sink)
   assert.equal(sink.sent.length, 1)
   assert.equal(sink.sent[0].execution_id, response.data.execution_id)
-  assert.equal(sink.sent[0].plan.context?.schema_version, 2)
+  assert.deepEqual(Object.keys(sink.sent[0].plan.context ?? {}).sort(), ['current_message_id', 'messages'])
   // The old release pinned cn25; the new active release only exposes cn30.
   assert.equal(sink.sent[0].plan.route, cn25)
   assert.equal(sink.sent[0].plan.runtime, 'pi')
@@ -1095,7 +1097,7 @@ test('same-turn retry queues a new attempt for each retryable terminal state and
       assert.equal(sink.sent.length, 1)
       assert.equal(sink.sent[0].execution_id, receipt.execution_id)
       assert.equal(sink.sent[0].plan.goal, input.goal)
-      assert.equal(sink.sent[0].plan.context?.schema_version, 2)
+      assert.deepEqual(Object.keys(sink.sent[0].plan.context ?? {}).sort(), ['current_message_id', 'messages'])
     })
   }
 })

@@ -1,4 +1,4 @@
-// 引擎公共配置生成器：从 tooling/config/engines.toml 生成 contracts TS 与 runtime MJS 两份常量。
+// 引擎公共配置生成器：从 tooling/config/engines.toml 生成 contracts 与 runtime 两份类型化 TS 常量。
 // 生成期解析受控 TOML 子集并严格校验字段，运行时不解析 TOML，也不把 TOML 打进 Electron 产物。
 import console from 'node:console'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -8,7 +8,7 @@ import { URL, fileURLToPath, pathToFileURL } from 'node:url'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const tomlPath = fileURLToPath(new URL('./engines.toml', import.meta.url))
 const tsOutput = fileURLToPath(new URL('../../packages/contracts/src/internal/engines.generated.ts', import.meta.url))
-const mjsOutput = fileURLToPath(new URL('../../packages/runtime/src/engines.generated.mjs', import.meta.url))
+const runtimeOutput = fileURLToPath(new URL('../../packages/runtime/src/engines.generated.ts', import.meta.url))
 const versionPattern = /^\d+\.\d+\.\d+$/
 const capabilityKeys = ['input', 'events', 'interrupt', 'file_delivery', 'session_binding', 'approval', 'tools']
 const capabilityStates = ['native', 'emulated', 'degraded', 'unsupported', 'unknown']
@@ -237,18 +237,13 @@ export function renderEnginesTs(parsed) {
   return renderHeader() + 'export const engineConfig = ' + renderValue(config, 0, true) + ' as const\n'
 }
 
-export function renderEnginesMjs(parsed) {
-  const config = toEngineConfig(parsed)
-  return renderHeader() + 'export const engineConfig = ' + renderValue(config, 0, false) + '\n'
-}
-
 async function main(args) {
   const check = args.includes('--check')
   if (args.some(arg => arg !== '--check')) throw new Error('usage: node tooling/config/generate-engines.mjs [--check]')
   const parsed = validateEngines(parseEnginesToml(await readFile(tomlPath, 'utf8')))
   const outputs = [
     [tsOutput, renderEnginesTs(parsed)],
-    [mjsOutput, renderEnginesMjs(parsed)],
+    [runtimeOutput, renderEnginesTs(parsed)],
   ]
   if (check) {
     const stale = []

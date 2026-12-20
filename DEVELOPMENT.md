@@ -101,6 +101,25 @@ Get-FileHash -LiteralPath '<另存文件路径>' -Algorithm SHA256
 | [共享 React 应用](packages/react-app/src/app/app.tsx) · [组件配置](packages/react-app/components.json) | TanStack Query、Tailwind CSS、Base UI、Lucide，shadcn/ui 组件目录位于 `src/ui` |
 | [存储](packages/storage/src/sqlite/index.ts) · [Drizzle Kit](packages/storage/drizzle.config.ts) | SQLite 连接、约束和迁移，由 Platform Host 统一持有 |
 
+## 新增一个引擎
+
+Worker 的适配器注册由 [组合根](apps/worker/src/compose.ts)注入；当前只打包 Pi 与 Codex。接入第三个引擎时至少改动以下位置，缺一项就会出现类型、探针、存储约束或契约样本不一致：
+
+1. [引擎配置](tooling/config/engines.toml) 与 [生成器](tooling/config/generate-engines.mjs)：新增 `[<engine>]` 段（`engine`、`minimum_version`、`excluded_versions`、`adapter_version`、`protocol_version`、`capabilities`），并把新引擎加入生成器的合法引擎白名单与 `engine` 名映射，最后执行 `pnpm engines:generate`。
+2. [运行时契约](packages/contracts/src/internal/runtime.ts)：扩展 `runtimeKindSchema`、`runtimeEngineSchema`、`runtimeMatrixByKind` 与 `runtimeCompatibilityMatrix`。
+3. [模型策略契约](packages/contracts/src/internal/model-policy.ts)：新增该引擎的 `*ProfileSchema` 并加入 `runtimeProfileSchema` 判别联合，在 [契约入口](packages/contracts/src/internal/index.ts) 同步导出类型。
+4. [Worker 契约](packages/contracts/src/internal/worker.ts)：`runtimeEnginesProbeSchema` 增加新引擎的探测结果字段。
+5. [上下文契约](packages/contracts/src/public/context.ts) 与 [运行诊断契约](packages/contracts/src/public/runtime-diagnostics.ts)：补齐公共 DTO 的 `runtime` 枚举。
+6. [Agent 发布](packages/platform-core/src/agents/agent-release.ts)：接受新的 `profile.runtime`；在 `packages/platform-core/src/agents/` 新增内置预设，从 [platform-core 入口](packages/platform-core/src/index.ts) 导出，并在 [Host 生命周期](apps/platform-host/src/lifecycle/index.ts) 初始化。
+7. [运行诊断](packages/platform-core/src/application/runtime-diagnostics.ts)、[上下文仓储适配](packages/platform-core/src/context/context-repo.ts)、[控制支持](packages/platform-core/src/execution/control-support.ts)：替换写死的 `'pi' | 'codex'` 联合与默认回退。
+8. [目录服务](packages/platform-core/src/application/pi-catalog.ts) 与引擎探测聚合（当前在 [magpie-probe.ts](packages/runtime/src/adapters/pi-rpc/magpie-probe.ts)）：返回新引擎的探测结果与能力矩阵。
+9. `packages/runtime/src/adapters/<engine>/`：新建适配器实现 `RuntimeAdapter`，复用 [公共基类](packages/runtime/src/adapters/contract.ts) 与 [引擎进程层](packages/runtime/src/adapters/engine-process.ts)；在 [runtime 入口](packages/runtime/src/runner/index.ts) 导出工厂与依赖类型，并按需在 [包导出](packages/runtime/package.json) 增加子路径。
+10. [Worker 组合根](apps/worker/src/compose.ts)：把新适配器工厂加入 `adapters` 注册表并挂到探针；`start-worker.ts` 只做转发，无需改动。
+11. [存储表定义](packages/storage/src/sqlite/schema/execution.ts)：`runtime_session_bindings` 的 `binding_runtime` CHECK 加入新值。已发布迁移不能修改，须用 `pnpm db:generate --name <engine>_runtime_binding` 生成重建表的新迁移，并在临时库核对首次建库与升级。
+12. `tooling/probes/`：新增引擎探针转发（参照现有 `pi-rpc.mjs` / `codex-rpc.mjs`）；同步更新 [桌面冒烟](apps/desktop/smoke.mjs) 与 [桥接检查](apps/desktop/smoke/checks.ts) 里写死的 Agent 数量与引擎列表断言。
+13. `tests/fixtures/runtime/<engine>/`：新增可执行的协议替身；补充契约能力矩阵与版本策略断言、`tests/unit/engines-config.test.mjs` 配置校验、以及适配器与 Worker 的集成回归。
+14. 文档：同步 [技术架构](docs/architecture/03-Technical-Architecture.md)、[目录设计](docs/architecture/04-Project-Structure.md) 与 [Schema 架构](docs/architecture/08-Schema-and-Contracts-Architecture.md) 的引擎清单、能力矩阵与通道版本约束。
+
 ## 数据与资源
 
 正式启动继续使用 Electron 默认 `userData`。开发模式使用应用数据目录下的 `Mofang-dev`，冒烟测试使用临时配置。各自保存 `db/mofang.sqlite`、`artifacts/` 和系统加密的 `local-credential.bin`。手动调用 `openStorage()` 只会迁移和打开数据库。修改表定义后先执行 `pnpm db:generate --name <模块>_<变更>`（例如 `pnpm db:generate --name workspace_directory`），审阅生成的 SQL 并保留 `STRICT`、外键和索引。生成时必须指定名字，文件名包含责任模块，不使用 Drizzle 的随机名。已经交付的迁移保持原内容，通过新迁移修正。

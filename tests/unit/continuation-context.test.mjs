@@ -15,7 +15,7 @@ const contextOf = messages => ({
   messages, current_message_id: messages.at(-1).message_id, input_refs: [], artifact_refs: [], authorization: null,
 })
 
-const planOf = context => ({ runtime: 'pi', runtime_profile_id: 'P-1', route: 'r', model_binding_id: 'B-1', goal: '写报告', context })
+const planOf = context => ({ runtime: 'pi', route: 'r', goal: '写报告', context })
 
 const unfinishedHistory = [
   { message_id: 'M-1', turn_id: 'T-1', role: 'user', kind: 'answer', sequence: 1, content: '写报告' },

@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import { runtimeMatrixByKind } from '@mofang/contracts/internal'
 import { createRuntimeWorker } from '@mofang/runtime/runner'
+import { composeWorker } from '@mofang/worker/compose'
 import { createHostFixture } from '../support/host-fixture.mjs'
 
 const codexPeer = fileURLToPath(new URL('../fixtures/runtime/codex/app-server-peer.mjs', import.meta.url))
@@ -54,7 +55,9 @@ async function fixture(t, { scenario = 'normal', timeoutMs = 120_000 } = {}) {
     worker: hooks => {
       const generation = randomUUID()
       const runtime = createRuntimeWorker(generation, report => hooks.onEvidence(report), {
-        execution: { codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.171.0' }) } },
+        ...composeWorker({
+          codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.171.0' }) },
+        }),
         onProgress: progress => hooks.onEvidence(progress),
       })
       worker = runtime
@@ -230,9 +233,12 @@ test('Codex execution persists native thread binding changes, files and session 
   assert.equal(start.command, 'start')
   assert.equal(start.plan.runtime, 'codex')
   assert.equal(start.plan.route, route)
-  assert.equal(start.plan.context.turn_no, 1)
+  assert.deepEqual(Object.keys(start.plan.context).sort(), ['current_message_id', 'messages'])
   assert.equal(start.plan.context.current_message_id, start.plan.context.messages.at(-1).message_id)
   assert.equal(start.plan.context.messages.at(-1).content, '端到端测试正文')
+  for (const removed of ['runtime_profile_id', 'model_binding_id', 'tool_policy', 'workspace']) {
+    assert.equal(Object.hasOwn(start.plan, removed), false, removed)
+  }
 
   const staged = await f.waitForState(receipt.task_id, ['Finalizing', 'Failed', 'Unknown'])
   assert.equal(staged.execution_state, 'Finalizing')
@@ -305,9 +311,10 @@ test('Codex multi-turn continuation keeps one task and session with distinct exe
 
   assert.equal(f.starts.length, 2)
   const [firstStart, secondStart] = f.starts
-  assert.equal(firstStart.plan.context.turn_no, 1)
+  assert.equal(firstStart.plan.context.messages.at(-1).content, '第一轮 Codex 目标')
   assert.equal(secondStart.plan.runtime, 'codex')
-  assert.equal(secondStart.plan.context.turn_no, 2)
+  assert.equal(secondStart.plan.context.messages.at(-1).content, '第二轮 Codex 目标')
+  assert.equal(Object.hasOwn(secondStart.plan.context, 'turn_no'), false)
   assert.deepEqual(secondStart.plan.context.messages.map(message => [message.role, message.content]), [
     ['user', '第一轮 Codex 目标'], ['assistant', '收到 😀'], ['user', '第二轮 Codex 目标'],
   ])

@@ -1,10 +1,8 @@
 import {
-  defaultApprovalDeadlineMs, piTaskSpecSchema, workerCommandSchema,
-  type ToolPolicySnapshot, type WorkerCommand,
+  defaultApprovalDeadlineMs, piTaskSpecSchema, workerCommandSchema, type WorkerCommand,
 } from '@mofang/contracts/internal'
 import type { QueueWait } from '@mofang/contracts/public'
 import { authorizeTaskContext } from '../context/context-authorization.js'
-import { loadToolPolicySnapshot } from '../governance/tool-policy-snapshot.js'
 import { loadTurnContextView } from '../context/context-repo.js'
 import type { ServiceDependencies } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
@@ -122,19 +120,14 @@ export function createScheduler({
             }
             const { resolved, profile } = verified.value
             timeoutMs = profile.execution_timeout_ms
-            const context = loadTurnContextView(tx, row.execution.id, hash)
-            // The start plan carries only the fixed policy snapshot captured at acceptance/continuation;
-            // missing tool_policy on old snapshots fails closed to "no tools" in the Worker.
-            const toolPolicy: ToolPolicySnapshot | undefined = loadToolPolicySnapshot(tx, row.execution.id)
+            const view = loadTurnContextView(tx, row.execution.id, hash)
             const parsed = workerCommandSchema.parse({
               version: 1, generation: receiver.generation, kind: 'worker.command',
               command: 'start', command_id: row.start.id, execution_id: row.execution.id, revision: row.execution.revision + 1,
               plan: {
-                runtime: resolved.runtime, runtime_profile_id: resolved.runtime_profile_id,
-                route: resolved.route, model_binding_id: resolved.model_binding_id, goal: row.task.goal,
+                runtime: resolved.runtime, route: resolved.route, goal: row.task.goal,
                 ...(row.task.instructions === null ? {} : { instructions: row.task.instructions }),
-                ...(context ? { context } : {}),
-                ...(toolPolicy ? { tool_policy: toolPolicy } : {}),
+                ...(view ? { context: { messages: view.messages, current_message_id: view.current_message_id } } : {}),
                 execution_timeout_ms: timeoutMs,
                 approval_deadline_ms: approvalDeadlineMs,
               },

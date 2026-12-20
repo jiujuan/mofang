@@ -7,6 +7,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
 import { setTimeout } from 'node:timers'
 import { createRuntimeWorker } from '@mofang/runtime/runner'
+import { composeWorker } from '@mofang/worker/compose'
 import { parseWorkerReport, parseWorkerResponse, workerProgressSchema } from '@mofang/contracts/internal'
 import { routes } from '../../tooling/probes/pi-rpc.mjs'
 import { launchCodex } from '../../tooling/probes/codex-rpc.mjs'
@@ -19,15 +20,12 @@ const terminal = report => report.run.state === 'finished' || report.run.state =
 
 function contextWindow() {
   return {
-    schema_version: 1, turn_id: 'T-1', turn_no: 2,
-    snapshot: { actor_id: 'U-1', instance_id: 'I-1', workspace_id: 'W-1', auth_version: 1, security_epoch: 1, input_refs: [] },
-    snapshot_digest: 'a'.repeat(64),
     messages: [
       { message_id: 'M-1', turn_id: 'T-1', role: 'user', sequence: 1, content: '第一轮问题' },
       { message_id: 'M-2', turn_id: 'T-1', role: 'assistant', sequence: 2, content: '第一轮回答' },
       { message_id: 'M-3', turn_id: 'T-1', role: 'user', sequence: 3, content: '第二轮问题' },
     ],
-    current_message_id: 'M-3', input_refs: [], artifact_refs: [], authorization: null,
+    current_message_id: 'M-3',
   }
 }
 
@@ -54,6 +52,14 @@ async function codexFixture(t, scenario, {
       request_id: message.request_id, decision: choice.decision, reason_code: choice.reason_code,
     })
   }
+  const composed = composeWorker({
+    codex: {
+      parent,
+      ...(find ? { find } : { find: async () => found ?? { entry: codexPeer, version: '0.171.0' } }),
+      launch: launchCodex,
+      ...codexOverrides,
+    },
+  })
   worker = createRuntimeWorker(generation, message => {
     messages.push(message)
     for (const listener of messageListeners) listener(message)
@@ -62,14 +68,7 @@ async function codexFixture(t, scenario, {
     reports.push(message)
     for (const listener of listeners) listener(message)
   }, {
-    execution: {
-      codex: {
-        parent,
-        ...(find ? { find } : { find: async () => found ?? { entry: codexPeer, version: '0.171.0' } }),
-        launch: launchCodex,
-        ...codexOverrides,
-      },
-    },
+    ...composed,
     ...(onProgress ? { onProgress } : {}),
     ...workerOptions,
   })
@@ -83,7 +82,7 @@ async function codexFixture(t, scenario, {
   const start = (plan = {}) => command({
     command: 'start', execution_id: randomUUID(), revision: 3,
     plan: {
-      runtime: 'codex', runtime_profile_id: 'codex-profile', model_binding_id: 'binding', route, goal: '示例正文',
+      runtime: 'codex', route, goal: '示例正文',
       execution_timeout_ms: 300_000, approval_deadline_ms: 120_000,
       ...plan,
     },
@@ -353,17 +352,18 @@ test('Codex stops before prompt and isolates stop to one execution across engine
     const generation = randomUUID()
     const reports = []
     const listeners = new Set()
+    const composed = composeWorker({
+      parent: piParent,
+      pi: {
+        find: async () => ({ entry: piPeer, version: '1.10.0' }),
+        locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }),
+      },
+      codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.171.0' }) },
+    })
     const worker = createRuntimeWorker(generation, report => {
       reports.push(report)
       for (const listener of listeners) listener(report)
-    }, {
-      execution: {
-        parent: piParent,
-        find: async () => ({ entry: piPeer, version: '1.10.0' }),
-        locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }),
-        codex: { parent: codexParent, find: async () => ({ entry: codexPeer, version: '0.171.0' }) },
-      },
-    })
+    }, composed)
     t.after(async () => {
       await worker.close()
       await rm(piParent, { recursive: true, force: true })
@@ -374,7 +374,7 @@ test('Codex stops before prompt and isolates stop to one execution across engine
     })
     const start = (runtime, goal) => command({
       command: 'start', execution_id: randomUUID(), revision: 3,
-      plan: { runtime, runtime_profile_id: runtime + '-profile', model_binding_id: 'binding', route, goal,
+      plan: { runtime, route, goal,
         execution_timeout_ms: 300_000, approval_deadline_ms: 120_000 },
     })
     const interrupt = item => command({

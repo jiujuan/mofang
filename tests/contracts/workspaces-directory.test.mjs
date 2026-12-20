@@ -254,39 +254,17 @@ test('new directory errors, workspace events and failure phase stay additive', (
   ]) assert.equal(api.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false, event_type)
 })
 
-test('internal start plans may carry a trusted workspace plan while public DTOs stay path-free', () => {
-  const oldPlan = fixtures.workerStartWithToolPolicy
-  assert.deepEqual(internal.workerCommandSchema.parse(oldPlan), oldPlan)
-  assert.equal(Object.hasOwn(oldPlan.plan, 'workspace'), false)
-
-  const withWorkspace = {
-    ...oldPlan,
-    plan: {
-      ...oldPlan.plan,
-      workspace: {
-        mode: 'staging',
-        work_root: 'test-work-root',
-        inputs_root: 'test-inputs-root',
-        output_root: 'test-output-root',
-      },
-    },
-  }
-  assert.deepEqual(internal.workerCommandSchema.parse(withWorkspace), withWorkspace)
-  const minimalWorkspace = {
-    ...withWorkspace,
-    plan: { ...withWorkspace.plan, workspace: { mode: 'direct', work_root: 'test-work-root' } },
-  }
-  assert.deepEqual(internal.workerCommandSchema.parse(minimalWorkspace), minimalWorkspace)
-  for (const bad of [
-    { mode: 'copy', work_root: 'test-work-root' },
-    { mode: 'staging' },
-    { mode: 'staging', work_root: '   ' },
-    { mode: 'staging', work_root: 'test-work-root', execution_root: 'extra' },
-    { mode: 'staging', work_root: 'test-work-root', canonical_path: 'extra' },
+test('internal start plans reject removed workspace fields and public DTOs stay path-free', () => {
+  const base = fixtures.workerStart
+  assert.deepEqual(internal.workerCommandSchema.parse(base), base)
+  assert.equal(Object.hasOwn(base.plan, 'workspace'), false)
+  for (const workspace of [
+    { mode: 'staging', work_root: 'test-work-root', inputs_root: 'test-inputs-root', output_root: 'test-output-root' },
+    { mode: 'direct', work_root: 'test-work-root' },
   ]) {
     assert.equal(internal.workerCommandSchema.safeParse({
-      ...withWorkspace, plan: { ...withWorkspace.plan, workspace: bad },
-    }).success, false, JSON.stringify(bad))
+      ...base, plan: { ...base.plan, workspace },
+    }).success, false, JSON.stringify(workspace))
   }
   // Public task views strip unknown fields and never expose host paths through the contract.
   const leaked = { ...fixtures.queued, work_root: 'test-work-root', canonical_path: 'test-host-path' }
