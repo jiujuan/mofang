@@ -3,6 +3,7 @@
 import {
   isCancelledTaskResult, isDeliveredTaskResult, isFailedTaskResult, isProblemExecutionState,
   isStopConfirmedExecutionState, type DeliveryList, type ExecutionState, type FailurePhase, type TaskResult,
+  type WorkspaceChangesetStatus,
   type WorkspaceDirectory, type WorkspaceDirectoryKind, type WorkspaceDirectoryTrust, type WorkspaceIsolationPolicy,
 } from '@mofang/contracts/public'
 
@@ -96,6 +97,15 @@ export function directoryTrustNotice(trust: WorkspaceDirectoryTrust): string {
 }
 
 // Single source for directory status wording shown in the workspace settings and task composer.
+export const workspaceChangesStatusLabels: Record<WorkspaceChangesetStatus, string> = {
+  pending: '待确认回写', conflicted: '存在冲突', applying: '正在回写', recovery_required: '回写中断待恢复',
+  applied: '已回写', discarded: '已丢弃', superseded: '已被前序变更取代', expired: '已过期', failed: '回写失败',
+}
+
+export const workspaceChangeActionLabels: Record<string, string> = {
+  create: '新增', overwrite: '覆盖', delete: '删除', keep_both: '保留两者', skip: '跳过',
+}
+
 export function workspaceDirectoryHint(directory: WorkspaceDirectory | undefined): string | undefined {
   if (!directory) return undefined
   const name = directory.display_name

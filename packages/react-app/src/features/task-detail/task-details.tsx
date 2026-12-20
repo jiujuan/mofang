@@ -9,6 +9,7 @@ import {
 } from './task-progress.js'
 import { StatusLabel } from '../../components/status-label.js'
 import { useTaskTimeline } from './use-task-timeline.js'
+import { WorkspaceChangesPanel } from './workspace-changes-panel.js'
 import type { useTaskDetail } from './use-tasks.js'
 
 type Detail = ReturnType<typeof useTaskDetail>
@@ -71,6 +72,7 @@ export function TaskProgress({ detail }: { detail: Detail }) {
                       ))}
                     </ol>
                   ) : <p className="text-muted-foreground">本轮暂无进度记录。</p>}
+                  {turn.execution_id && <WorkspaceChangesPanel executionId={turn.execution_id} />}
                 </div>
               </details>
             )

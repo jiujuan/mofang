@@ -192,9 +192,15 @@ export const workspaceChangesSchema = z.strictObject({
   revision: revisionSchema,
   summary: workspaceChangeSummarySchema,
   conflicts: z.array(workspaceChangeConflictSchema).max(512),
+  // Present once a confirmed write-back operation exists, so the UI can follow a lost reply across reloads.
+  operation_id: idSchema.optional(),
   can_apply: z.boolean(),
   allowed_actions: z.array(z.enum(['apply', 'discard'])).max(2)
     .refine(actions => new Set(actions).size === actions.length, { message: 'duplicate_action', path: [] }),
+})
+
+export const workspaceChangesResolutionSchema = workspaceChangesSchema.extend({
+  operation_id: idSchema.optional(),
 })
 
 export const workspaceChangesResultSchema = z.strictObject({
@@ -214,6 +220,7 @@ export const workspaceChangePreviewSchema = z.strictObject({
   revision: revisionSchema,
   preview_digest: sha256Schema,
   items: z.array(workspaceChangePreviewItemSchema).max(2048),
+  conflicts: z.array(workspaceChangeConflictSchema).max(512),
 })
 
 const conflictsField = z.array(workspaceChangeConflictResolutionSchema).max(512)
@@ -231,7 +238,7 @@ export const workspaceChangesOperation = {
 export const previewWorkspaceChangesOperation = {
   name: 'executions.previewWorkspaceChanges', kind: 'query', idempotency: 'none',
   input: z.strictObject({
-    execution_id: idSchema,
+    changeset_id: idSchema,
     expected_revision: revisionSchema,
     conflicts: conflictsField.optional(),
   }),
@@ -242,12 +249,13 @@ export const previewWorkspaceChangesOperation = {
 export const resolveWorkspaceChangesOperation = {
   name: 'executions.resolveWorkspaceChanges', kind: 'command', idempotency: 'required',
   input: z.strictObject({
-    execution_id: idSchema,
+    changeset_id: idSchema,
     expected_revision: revisionSchema,
     resolution: z.enum(['apply', 'discard']),
+    preview_digest: sha256Schema.optional(),
     conflicts: conflictsField.optional(),
   }),
-  output: workspaceChangesSchema,
+  output: workspaceChangesResolutionSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
 
@@ -258,7 +266,7 @@ export const closeWorkspaceChangesRecoveryOperation = {
     operation_id: idSchema,
     expected_revision: revisionSchema,
   }),
-  output: workspaceChangesSchema,
+  output: workspaceChangesResolutionSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
 
@@ -321,7 +329,9 @@ export type WorkspaceDirectoryStatus = z.output<typeof workspaceDirectoryStatusS
 export type WorkspaceDirectoryState = z.output<typeof workspaceDirectoryStateSchema>
 export type DirectoryGrantView = z.output<typeof directoryGrantViewSchema>
 export type DirectoryChooseInput = z.output<typeof chooseDirectoryInputSchema>
+export type WorkspaceChangesetStatus = z.output<typeof workspaceChangesetStatusSchema>
 export type WorkspaceChanges = z.output<typeof workspaceChangesSchema>
+export type WorkspaceChangesResolution = z.output<typeof workspaceChangesResolutionSchema>
 export type WorkspaceChangePreview = z.output<typeof workspaceChangePreviewSchema>
 export type InputRef = z.output<typeof inputRefSchema>
 export type UploadInputsInput = z.output<typeof uploadInputsOperation.input>

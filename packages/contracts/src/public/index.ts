@@ -75,7 +75,7 @@ export {
   workspaceDirectorySelectionSchema, workspaceDirectoryStateSchema, workspaceDirectoryStatusSchema,
   workspaceDirectoryOccupantSchema, workspaceRelativePathSchema, workspaceChangeSummarySchema,
   workspaceChangeConflictSchema, workspaceChangeConflictChoiceSchema, workspaceChangeConflictResolutionSchema,
-  workspaceChangesetStatusSchema, workspaceChangesSchema, workspaceChangesResultSchema,
+  workspaceChangesetStatusSchema, workspaceChangesSchema, workspaceChangesResolutionSchema, workspaceChangesResultSchema,
   workspaceChangePreviewItemSchema, workspaceChangePreviewSchema,
   bindDirectoryOperation, trustDirectoryOperation, setIsolationPolicyOperation, directoryStatusOperation,
   workspaceChangesOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
@@ -85,8 +85,8 @@ export {
   attachmentLimits, attachmentLimitsSchema,
   type Workspace, type WorkspaceDirectory, type WorkspaceDirectoryKind, type WorkspaceDirectoryTrust,
   type WorkspaceIsolationPolicy, type WorkspaceDirectoryState, type WorkspaceDirectoryStatus,
-  type DirectoryGrantView, type DirectoryChooseInput, type WorkspaceChanges,
-  type WorkspaceChangePreview, type InputRef, type UploadInputsInput, type UploadInputsResult,
+  type DirectoryGrantView, type DirectoryChooseInput, type WorkspaceChanges, type WorkspaceChangesResolution,
+  type WorkspaceChangePreview, type WorkspaceChangesetStatus, type InputRef, type UploadInputsInput, type UploadInputsResult,
 } from './workspaces.js'
 export {
   agentRunSummaryOperation, agentRunSummarySchema, listAgentsOperation, modelAccessSchema,

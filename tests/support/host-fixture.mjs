@@ -108,6 +108,7 @@ export async function createHostFixture(t, options = {}) {
     const workspaceLimits = openOptions.workspaceLimits ?? options.workspaceLimits
     const workspaceRetentionMs = openOptions.workspaceRetentionMs ?? options.workspaceRetentionMs
     const workspaceWriteEnabled = openOptions.workspaceWriteEnabled ?? options.workspaceWriteEnabled
+    const workspaceChangeFiles = openOptions.workspaceChangeFiles ?? options.workspaceChangeFiles
     const host = composeHost({
       dataRoot,
       migrationsDir,
@@ -129,6 +130,7 @@ export async function createHostFixture(t, options = {}) {
       ...(workspaceLimits ? { workspaceLimits } : {}),
       ...(workspaceRetentionMs === undefined ? {} : { workspaceRetentionMs }),
       ...(workspaceWriteEnabled ? { workspaceWriteEnabled: true } : {}),
+      ...(workspaceChangeFiles ? { workspaceChangeFiles } : {}),
     })
     hosts.push(host)
     let closed = false

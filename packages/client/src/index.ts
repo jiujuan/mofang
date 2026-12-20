@@ -1,6 +1,7 @@
 import type {
-  agentRunSummaryOperation, bindDirectoryOperation, cancelTaskOperation, CommandMetadata, continueTaskOperation, createWorkspaceOperation,
-  directoryStatusOperation, getCapabilitiesOperation,
+  agentRunSummaryOperation, bindDirectoryOperation, cancelTaskOperation, closeWorkspaceChangesRecoveryOperation,
+  CommandMetadata, continueTaskOperation, createWorkspaceOperation,
+  directoryStatusOperation, getCapabilitiesOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
   identityCurrentOperation,
   retryTaskOperation,
   getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation, recentTasksOperation,
@@ -8,7 +9,7 @@ import type {
   renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch, switchRoleOperation,
   setIsolationPolicyOperation, trustDirectoryOperation,
   artifactProvenanceOperation, retryDeliveryOperation, runtimeDiagnosticsOperation, submitTaskOperation,
-  taskContextOperation, taskTimelineOperation, toolsListOperation, uploadInputsOperation,
+  taskContextOperation, taskTimelineOperation, toolsListOperation, uploadInputsOperation, workspaceChangesOperation,
   approvalGetOperation, approvalsListOperation, approvalDecideOperation, auditListOperation,
 } from '@mofang/contracts/public'
 
@@ -27,6 +28,10 @@ export interface PlatformClient {
   trustDirectory: Command<typeof trustDirectoryOperation>
   setIsolationPolicy: Command<typeof setIsolationPolicyOperation>
   directoryStatus: Query<typeof directoryStatusOperation>
+  workspaceChanges: Query<typeof workspaceChangesOperation>
+  previewWorkspaceChanges: Query<typeof previewWorkspaceChangesOperation>
+  resolveWorkspaceChanges: Command<typeof resolveWorkspaceChangesOperation>
+  closeWorkspaceChangesRecovery: Command<typeof closeWorkspaceChangesRecoveryOperation>
   uploadInputs: Command<typeof uploadInputsOperation>
   listAgents: Query<typeof listAgentsOperation>
   listTools: Query<typeof toolsListOperation>

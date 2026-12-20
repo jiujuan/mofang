@@ -42,9 +42,22 @@ export interface LeaseRequest {
   limits: SlotLimits
 }
 
+export interface DirectoryHoldRequest {
+  id: string
+  executionId: string
+  workerId: string
+  scopeId: string
+  now: number
+  expiresAt: number
+}
+
 export interface LeasesRepo {
   // Atomically reserves one system, one workspace and one engine slot, or returns undefined.
   acquire(request: LeaseRequest): LeaseRecord | undefined
+  // Write-back uses a separate physical-directory hold instead of an execution slot.
+  acquireDirectoryHold(request: DirectoryHoldRequest): LeaseRecord | undefined
+  releaseDirectoryHold(leaseId: string, now: number): boolean
+  find(leaseId: string): LeaseRecord | undefined
   current(executionId: string): LeaseRecord | undefined
   holds(leaseId: string): SlotHoldRecord[]
   live(): LeaseRecord[]

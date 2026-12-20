@@ -20,7 +20,7 @@ const progressWindowMs = 100
 const progressBufferLimit = 64
 
 type EvidenceDeps = Pick<ExecutionControlDependencies,
-  'transaction' | 'clock' | 'newId' | 'hash' | 'connection' | 'stage' | 'workspaceProvider'>
+  'transaction' | 'clock' | 'newId' | 'hash' | 'connection' | 'stage' | 'workspaceProvider' | 'workspaceChangeSealing'>
 
 const settledTurnWorkspaceStatuses = new Set(['sealed', 'restored', 'cleaned'])
 
@@ -33,7 +33,7 @@ interface BufferedProgress {
 }
 
 export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolApproval) {
-  const { transaction, clock, newId, hash, connection, stage, workspaceProvider } = deps
+  const { transaction, clock, newId, hash, connection, stage, workspaceProvider, workspaceChangeSealing } = deps
   let progressBuffer: BufferedProgress[] = []
   let progressWindowStartedAt = 0
   const pendingFinalizations = new Set<Promise<void>>()
@@ -66,6 +66,16 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
           })
           sealedRef = sealed.manifestRef
           sealedDigest = sealed.manifestDigest
+          if (workspaceChangeSealing) {
+            try {
+              await workspaceChangeSealing.recordSealed({
+                executionId, manifestRef: sealed.manifestRef,
+                manifestDigest: sealed.manifestDigest, summary: sealed.summary,
+              })
+            } catch {
+              // Sealing evidence is queryable independently; a failed projection must not mark the turn unknown.
+            }
+          }
         } else {
           await workspaceProvider.restoreTurn({
             taskId: row.taskId, executionId, baselineRef: row.baselineRef,

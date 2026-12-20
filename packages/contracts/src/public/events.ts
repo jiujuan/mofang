@@ -171,6 +171,14 @@ export const sessionEventSchema = z.discriminatedUnion('event_type', [
       revision: revisionSchema,
     }),
   }),
+  eventBaseSchema.extend({
+    event_type: z.literal('execution.changes_recovery_required'),
+    payload: z.strictObject({
+      changeset_id: idSchema,
+      operation_id: idSchema,
+      revision: revisionSchema,
+    }),
+  }),
 ])
 
 const eventFrame = z.object({ kind: z.literal('event'), task_revision: revisionSchema, event: sessionEventSchema })

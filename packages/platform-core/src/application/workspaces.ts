@@ -1,6 +1,7 @@
 // Workspace application operations: listing, creation, rename and request lookup with per-device directory projection.
 import {
-  bindDirectoryOperation, createWorkspaceOperation, renameWorkspaceOperation, setIsolationPolicyOperation,
+  bindDirectoryOperation, closeWorkspaceChangesRecoveryOperation, createWorkspaceOperation,
+  renameWorkspaceOperation, resolveWorkspaceChangesOperation, setIsolationPolicyOperation,
   trustDirectoryOperation, uploadInputsOperation,
   type CommandMetadata, type listWorkspacesOperation, type lookupRequestOperation, type OperationInput,
   type OperationOutput, type Workspace,
@@ -26,7 +27,7 @@ function view(record: WorkspaceRecord, directory?: Workspace['directory']): Work
 export function createWorkspaceOperations(deps: WorkspaceDependencies) {
   const { transaction, clock, newId, hash } = deps
   const bindings = createDirectoryBindings(deps)
-  const { forMember, ownedWorkspace } = createMemberAccess({ transaction })
+  const { forMember, ownedWorkspace, ownedTask } = createMemberAccess({ transaction })
 
   function viewOwned(tx: LocalTransaction, actorId: string, record: WorkspaceRecord): Workspace {
     return view(record, bindings.workspaceDirectory(tx, actorId, record.id))
@@ -93,6 +94,19 @@ export function createWorkspaceOperations(deps: WorkspaceDependencies) {
     lookupRequest(session: LocalSession, input: OperationInput<typeof lookupRequestOperation>): OperationOutput<typeof lookupRequestOperation> {
       return forMember(session, (tx, actorId) => {
         const { operation, idempotency_key } = input
+        if (operation === resolveWorkspaceChangesOperation.name || operation === closeWorkspaceChangesRecoveryOperation.name) {
+          const changeset = input.changeset_id ? tx.workspaceChanges.find(input.changeset_id) : undefined
+          if (!changeset) return { status: 'not_found' } as const
+          ownedTask(tx, actorId, changeset.taskId)
+          const active = tx.workspaceApply.findActive(changeset.id)
+          return {
+            status: 'found',
+            resource: {
+              operation, changeset_id: changeset.id, task_id: changeset.taskId, status: changeset.status,
+              ...(active ? { operation_id: active.id } : {}),
+            },
+          } as const
+        }
         if (operation !== createWorkspaceOperation.name && operation !== renameWorkspaceOperation.name &&
           operation !== uploadInputsOperation.name && operation !== bindDirectoryOperation.name &&
           operation !== trustDirectoryOperation.name && operation !== setIsolationPolicyOperation.name) {

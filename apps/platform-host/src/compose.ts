@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import {
   createApprovalOperations, createArtifactTickets, createDirectoryGrants, createExecutionControl, createInputOperations,
   createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
-  createToolCatalogOperations, createWorkspaceBindingCheck,
+  createToolCatalogOperations, createWorkspaceBindingCheck, createWorkspaceChangeSealing,
   type ArtifactTicketEntry, type DirectoryHostPort, type ExecutionWorkspaceProvider, type LocalProof,
-  type ResultFileStore, type SlotLimits, type WorkspaceLimits,
+  type ResultFileStore, type SlotLimits, type WorkspaceChangeFiles, type WorkspaceLimits,
 } from '@mofang/platform-core'
 import { localProofPayload } from '@mofang/contracts/internal'
 import {
-  createArtifactTicketStore, createInputObjects, createNodeWorkspaceStagingProvider, createResultFiles, stageCandidate,
+  createArtifactTicketStore, createInputObjects, createNodeWorkspaceChangeFiles, createNodeWorkspaceStagingProvider,
+  createResultFiles, stageCandidate,
 } from '@mofang/storage/files'
 import { openStorage } from '@mofang/storage/sqlite'
 import { createDesktopDispatch } from './desktop-dispatch.js'
@@ -49,6 +50,8 @@ export interface HostComposeOptions {
   workspaceRetentionMs?: number
   /** Copy limits applied when seeding task copies and turn baselines. */
   workspaceLimits?: Partial<WorkspaceLimits>
+  /** Replace sealed-change file I/O (e.g. fault injection in tests). */
+  workspaceChangeFiles?: WorkspaceChangeFiles
 }
 
 function defaultVerifyProof(challengeId: string, proof: LocalProof) {
@@ -89,6 +92,7 @@ export interface ComposedHost {
   tickets: ReturnType<typeof createArtifactTickets>
   dispatch: ReturnType<typeof createDesktopDispatch>
   workspaceProvider: ExecutionWorkspaceProvider
+  workspaceChangeFiles: WorkspaceChangeFiles
 }
 
 export function composeHost(options: HostComposeOptions): ComposedHost {
@@ -101,8 +105,14 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     ...(options.onSessionChanged ? { onSessionChanged: options.onSessionChanged } : {}),
   })
   const services = { transaction: storage.transaction, clock, newId, hash }
+  const workspaceChangeFiles = options.workspaceChangeFiles ?? createNodeWorkspaceChangeFiles({
+    root: join(dataRoot, 'workspaces'),
+  })
+  const writerId = newId()
   const workspaceServices = {
     ...services,
+    workspaceChangeFiles,
+    writerId: () => writerId,
     ...(options.directoryHost ? { directoryHost: options.directoryHost } : {}),
     ...(options.deviceId ? { deviceId: options.deviceId } : {}),
   }
@@ -139,12 +149,14 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     ...(options.workspaceLimits ? { workspaceLimits: options.workspaceLimits } : {}),
   })
   const stage = options.stage ?? ((id: string, body: string, digest: string) => stageCandidate(dataRoot, id, body, digest))
+  const workspaceChangeSealing = createWorkspaceChangeSealing(workspaceServices)
   const execution = createExecutionControl({
     ...services,
     queue,
     connection: () => worker.connection(),
     stage,
     workspaceProvider,
+    workspaceChangeSealing,
     ...(options.approvalTtlMs === undefined ? {} : { approvalTtlMs: options.approvalTtlMs }),
     ...(options.workspaceRetentionMs === undefined ? {} : { workspaceRetentionMs: options.workspaceRetentionMs }),
   })
@@ -195,5 +207,6 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     tickets,
     dispatch,
     workspaceProvider,
+    workspaceChangeFiles,
   }
 }

@@ -158,6 +158,12 @@ test('workspace changesets expose summaries and relative conflicts without host 
     assert.deepEqual(api.lookupRequestOperation.output.parse({ status: 'found', resource: { operation, workspace_id: 'W-3' } }),
       { status: 'found', resource: { operation, workspace_id: 'W-3' } })
   }
+  assert.deepEqual(api.lookupRequestOperation.input.parse(fixtures.changesetLookupInput), fixtures.changesetLookupInput)
+  assert.deepEqual(api.lookupRequestOperation.output.parse(fixtures.changesetLookupResult), fixtures.changesetLookupResult)
+  for (const bad of [
+    { ...fixtures.changesetLookupInput, changeset_id: '' },
+    { operation: 'executions.previewWorkspaceChanges', idempotency_key: 'k', changeset_id: 'CS-17' },
+  ]) assert.equal(api.lookupRequestOperation.input.safeParse(bad).success, false, JSON.stringify(bad))
   const grant = { grant_id: 'grant-17', display_name: '产品资料', expires_at: '2026-12-15T00:40:00Z' }
   assert.deepEqual(api.directoryGrantViewSchema.parse(grant), grant)
   assert.equal(api.directoryGrantViewSchema.safeParse({ ...grant, canonical_path: '/host/dir' }).success, false)
@@ -212,7 +218,7 @@ test('workspace changesets expose summaries and relative conflicts without host 
   assert.equal(resolve.kind, 'command')
   assert.equal(resolve.idempotency, 'required')
   assert.deepEqual(resolve.input.parse(fixtures.resolveWorkspaceChangesInput), fixtures.resolveWorkspaceChangesInput)
-  const discard = { execution_id: 'E-17', expected_revision: 3, resolution: 'discard' }
+  const discard = { changeset_id: 'CS-17', expected_revision: 3, resolution: 'discard' }
   assert.deepEqual(resolve.input.parse(discard), discard)
   for (const bad of [
     { ...discard, resolution: 'cancel' },
@@ -221,12 +227,15 @@ test('workspace changesets expose summaries and relative conflicts without host 
     { ...discard, conflicts: [{ path: 'summary.csv', choice: 'rename' }] },
     { ...discard, conflicts: [{ path: '../summary.csv', choice: 'skip' }] },
     { ...discard, conflicts: [{ path: 'summary.csv', choice: 'skip' }, { path: 'summary.csv', choice: 'overwrite' }] },
+    { ...discard, execution_id: 'E-17' },
+    { ...fixtures.resolveWorkspaceChangesInput, preview_digest: 'short' },
   ]) assert.equal(resolve.input.safeParse(bad).success, false, JSON.stringify(bad))
 
   const preview = api.previewWorkspaceChangesOperation
   assert.equal(preview.name, 'executions.previewWorkspaceChanges')
   assert.equal(preview.kind, 'query')
   assert.deepEqual(preview.input.parse(fixtures.previewWorkspaceChangesInput), fixtures.previewWorkspaceChangesInput)
+  assert.equal(preview.input.safeParse({ ...fixtures.previewWorkspaceChangesInput, execution_id: 'E-17' }).success, false)
   assert.deepEqual(preview.output.parse(fixtures.workspaceChangePreview), fixtures.workspaceChangePreview)
   assert.equal(preview.output.safeParse({ ...fixtures.workspaceChangePreview, preview_digest: 'short' }).success, false)
   assert.equal(preview.output.safeParse({
@@ -261,8 +270,9 @@ test('continueTask accepts an optional pending changeset pair and rejects partia
 test('new directory errors, workspace events and failure phase stay additive', () => {
   for (const code of [
     'DIRECTORY_UNTRUSTED', 'DIRECTORY_UNAVAILABLE', 'DIRECTORY_GRANT_INVALID', 'DIRECTORY_BUSY',
-    'WORKSPACE_CONFLICT', 'GIT_UNAVAILABLE',
+    'WORKSPACE_CONFLICT', 'WORKSPACE_RECOVERY_REQUIRED', 'GIT_UNAVAILABLE',
   ]) assert.ok(api.operationErrorCodes.includes(code), code)
+  assert.equal(api.operationHttpStatus.WORKSPACE_RECOVERY_REQUIRED, 409)
   assert.deepEqual(api.failurePhaseSchema.options, ['preparation', 'execution', 'delivery'])
   assert.equal(api.failurePhaseSchema.safeParse('workspace').success, false)
   assert.equal(api.failurePhaseSchema.parse('preparation'), 'preparation')
@@ -283,6 +293,7 @@ test('new directory errors, workspace events and failure phase stay additive', (
     ['execution.changes_ready', fixtures.executionChangesReady.event.payload],
     ['execution.conflict_detected', { changeset_id: 'CS-17', revision: 3, conflict_count: 1 }],
     ['execution.changes_applied', { changeset_id: 'CS-17', revision: 4 }],
+    ['execution.changes_recovery_required', fixtures.executionChangesRecoveryRequired.event.payload],
   ]
   for (const [event_type, payload] of events) {
     const sample = frame(event_type, payload)
@@ -297,6 +308,7 @@ test('new directory errors, workspace events and failure phase stay additive', (
     ['workspace.directory_unavailable', { workspace_id: 'W-3', directory_id: 'D-3', trust: 'trusted', revision: 3 }],
     ['execution.conflict_detected', { changeset_id: 'CS-17', revision: 3, conflict_count: -1 }],
     ['execution.changes_applied', { changeset_id: 'CS-17', revision: 0 }],
+    ['execution.changes_recovery_required', { changeset_id: 'CS-17', operation_id: 'OP-17', revision: 0 }],
   ]) assert.equal(api.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false, event_type)
 })
 

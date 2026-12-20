@@ -9,6 +9,7 @@ import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import type { createScheduler } from './scheduler.js'
 import type { ExecutionWorkspaceProvider } from './workspace-provider.js'
+import type { WorkspaceChangeSealing } from './workspace-change-sealing.js'
 
 export interface WorkerConnection {
   generation: string
@@ -27,6 +28,8 @@ export interface ExecutionControlDependencies extends ServiceDependencies {
   workspaceProvider?: ExecutionWorkspaceProvider
   /** Retention window for settled task copies and platform-owned runtime directories. */
   workspaceRetentionMs?: number
+  /** Seals a normal turn's manifest into a replayable changeset. */
+  workspaceChangeSealing?: WorkspaceChangeSealing
 }
 
 export interface ToolRequestOutcome {

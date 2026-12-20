@@ -66,6 +66,11 @@ const desktop: DesktopBridge = {
   trustDirectory: (input, metadata) => invoke(desktopOperations.trustDirectory, input, metadata),
   setIsolationPolicy: (input, metadata) => invoke(desktopOperations.setIsolationPolicy, input, metadata),
   directoryStatus: input => invoke(desktopOperations.directoryStatus, input),
+  workspaceChanges: input => invoke(desktopOperations.workspaceChanges, input),
+  previewWorkspaceChanges: input => invoke(desktopOperations.previewWorkspaceChanges, input),
+  resolveWorkspaceChanges: (input, metadata) => invoke(desktopOperations.resolveWorkspaceChanges, input, metadata),
+  closeWorkspaceChangesRecovery: (input, metadata) =>
+    invoke(desktopOperations.closeWorkspaceChangesRecovery, input, metadata),
   chooseDirectory: input => invoke(desktopDirectoryOperation, input),
   uploadInputs: (input, metadata) => invoke(desktopOperations.uploadInputs, input, metadata),
   lookupRequest: input => invoke(desktopOperations.lookupRequest, input),

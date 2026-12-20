@@ -55,6 +55,7 @@ const directoryErrorMessages: Readonly<Record<string, string>> = {
   DIRECTORY_UNAVAILABLE: '目录当前不可用，请检查目录或重新选择。',
   DIRECTORY_BUSY: '目录当前正被其他执行占用，请稍后重试。',
   WORKSPACE_CONFLICT: '所选目录与已有工作空间目录冲突，不能互相包含。',
+  WORKSPACE_RECOVERY_REQUIRED: '回写中断，请核对已写入项后结束恢复。',
   REVISION_CONFLICT: '目录设置已更新，请刷新后重试。',
 }
 

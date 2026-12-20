@@ -313,9 +313,17 @@ export const workspaceChangesets = sqliteTable('workspace_changesets', {
   executionId: text('execution_id').notNull().unique(),
   taskId: text('task_id').notNull(),
   turnId: text('turn_id').notNull(),
+  // Nullable columns keep pre-T05 rows readable; every newly sealed changeset fills them.
+  predecessorId: text('predecessor_id'),
+  manifestRef: text('manifest_ref'),
+  manifestDigest: text('manifest_digest'),
+  baselineRef: text('baseline_ref'),
+  directoryVersionId: text('directory_version_id'),
+  trustRevision: integer('trust_revision'),
   status: text('status').notNull(),
   summaryJson: text('summary_json').notNull(),
   conflictsJson: text('conflicts_json'),
+  reasonCode: text('reason_code'),
   revision: integer('revision').notNull().default(1),
   appliedAt: integer('applied_at'),
   createdAt: integer('created_at').notNull(),
@@ -325,9 +333,64 @@ export const workspaceChangesets = sqliteTable('workspace_changesets', {
   foreignKey({ columns: [t.executionId, t.turnId], foreignColumns: [executions.id, executions.turnId] }),
   foreignKey({ columns: [t.taskId], foreignColumns: [taskWorkspaces.taskId] }),
   foreignKey({ columns: [t.turnId, t.taskId], foreignColumns: [turns.id, turns.taskId] }),
+  foreignKey({ columns: [t.directoryVersionId], foreignColumns: [workspaceDirectoryVersions.id] }),
+  unique().on(t.id, t.taskId),
   index('workspace_changesets_by_task').on(t.taskId, t.createdAt),
+  index('workspace_changesets_by_predecessor').on(t.predecessorId),
   check('workspace_changeset_status', sql`${t.status} in ('pending','conflicted','applying','recovery_required',
     'applied','discarded','superseded','expired','failed')`),
   check('workspace_changeset_content', sql`${t.revision} > 0 and json_valid(${t.summaryJson})
     and (${t.conflictsJson} is null or json_valid(${t.conflictsJson}))`),
+  check('workspace_changeset_evidence', sql`(${t.manifestDigest} is null or (length(${t.manifestDigest}) = 64
+    and lower(${t.manifestDigest}) not glob '*[^0-9a-f]*'))
+    and (${t.trustRevision} is null or ${t.trustRevision} > 0)
+    and (${t.predecessorId} is null or ${t.predecessorId} <> ${t.id})`),
+])
+
+// Apply operations hold an independent directory lock and persist the confirmed plan before any file write.
+export const workspaceApplyOperations = sqliteTable('workspace_apply_operations', {
+  id: text('id').primaryKey(),
+  changesetId: text('changeset_id').notNull().references(() => workspaceChangesets.id),
+  leaseId: text('lease_id').notNull(),
+  confirmedRevision: integer('confirmed_revision').notNull(),
+  previewDigest: text('preview_digest').notNull(),
+  planRef: text('plan_ref').notNull(),
+  status: text('status').notNull(),
+  writerId: text('writer_id').notNull(),
+  writerReleasedAt: integer('writer_released_at'),
+  errorCode: text('error_code'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  index('workspace_apply_by_changeset').on(t.changesetId, t.createdAt),
+  uniqueIndex('workspace_apply_one_active').on(t.changesetId)
+    .where(sql`${t.status} in ('queued','applying','recovery_required')`),
+  check('workspace_apply_operation_status', sql`${t.status} in ('queued','applying','recovery_required','completed','closed')`),
+  check('workspace_apply_operation_content', sql`${t.confirmedRevision} > 0
+    and length(${t.previewDigest}) = 64 and lower(${t.previewDigest}) not glob '*[^0-9a-f]*'
+    and length(trim(${t.planRef})) between 1 and 1024
+    and length(trim(${t.writerId})) between 1 and 512
+    and (${t.writerReleasedAt} is null or ${t.writerReleasedAt} >= ${t.createdAt})`),
+])
+
+// Per-file evidence: the planned before/after state and what the writer actually observed.
+export const workspaceApplySteps = sqliteTable('workspace_apply_steps', {
+  operationId: text('operation_id').notNull().references(() => workspaceApplyOperations.id),
+  stepNo: integer('step_no').notNull(),
+  path: text('path').notNull(),
+  action: text('action').notNull(),
+  expectedBefore: text('expected_before'),
+  expectedAfter: text('expected_after'),
+  targetPath: text('target_path'),
+  actualDigest: text('actual_digest'),
+  status: text('status').notNull(),
+  errorCode: text('error_code'),
+}, t => [
+  primaryKey({ columns: [t.operationId, t.stepNo] }),
+  check('workspace_apply_step_action', sql`${t.action} in ('create','overwrite','delete','keep_both','skip')`),
+  check('workspace_apply_step_status', sql`${t.status} in ('ready','writing','applied','skipped','unknown','failed')`),
+  check('workspace_apply_step_path', sql`length(${t.path}) between 1 and 1024
+    and (${t.expectedBefore} is null or length(${t.expectedBefore}) = 64)
+    and (${t.expectedAfter} is null or length(${t.expectedAfter}) = 64)
+    and (${t.actualDigest} is null or length(${t.actualDigest}) = 64)`),
 ])

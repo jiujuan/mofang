@@ -5,6 +5,7 @@ import type { WorkspacesRepo } from './workspaces/workspaces-repo.js'
 import type { DirectoryRepo } from './workspaces/directory-repo.js'
 import type { TaskWorkspaceRepo } from './workspaces/task-workspace-repo.js'
 import type { WorkspaceChangesRepo } from './execution/workspace-changes-repo.js'
+import type { WorkspaceApplyRepo } from './execution/workspace-apply-repo.js'
 import type { RequestsRepo } from './requests/requests-repo.js'
 import type { AgentsRepo } from './agents/agents-repo.js'
 import type { ToolCatalogRepo } from './governance/tool-catalog.js'
@@ -44,6 +45,15 @@ export type {
 export type {
   WorkspaceChangesRepo, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
 } from './execution/workspace-changes-repo.js'
+export type {
+  WorkspaceChangeConflict, WorkspaceChangeConflictChoice, WorkspaceChangeFiles, WorkspaceChangeManifest,
+  WorkspaceChangeManifestItem, WorkspaceChangePlan, WorkspaceChangePlanItem, WorkspaceChangePreview,
+  WorkspaceChangePreviewItem, WorkspaceChangeStepResult,
+} from './execution/workspace-change-files.js'
+export type {
+  WorkspaceApplyAction, WorkspaceApplyOperationPatch, WorkspaceApplyOperationRecord, WorkspaceApplyRepo,
+  WorkspaceApplyStepPatch, WorkspaceApplyStepRecord, WorkspaceApplyStepStatus, WorkspaceApplyStatus,
+} from './execution/workspace-apply-repo.js'
 export type { LocalAccount } from './identity/identity-repo.js'
 export type { LocalRole } from './identity/identity-repo.js'
 export type { ToolCatalogRecord, ToolCatalogRepo, ToolStatus } from './governance/tool-catalog.js'
@@ -51,7 +61,7 @@ export type {
   ApprovalRecord, ApprovalRepo, AuditRecord, AuditRepo, AuditRole, NewApproval,
 } from './governance/approval-repo.js'
 export type {
-  LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits, SlotScopeKind,
+  DirectoryHoldRequest, LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits, SlotScopeKind,
 } from './execution/lease-repo.js'
 export type {
   ContextExecutionRecord, ContextRepo, ContextSnapshotRecord, RuntimeSessionBindingInput,
@@ -77,7 +87,8 @@ export type {
   ExecutionTransitionPlan, TaskTransition,
 } from './execution/transition.js'
 export type {
-  ContentEvent, ContentEventType, DiagnosticEventMatch, EventRepo, NewEventRecord, StoredEventRecord,
+  ContentEvent, ContentEventType, DiagnosticEventMatch, EventRepo, LifecycleEvent, LifecycleEventType,
+  NewEventRecord, StoredEventRecord,
 } from './events/event-repo.js'
 export type {
   DeliveryAttemptRecord, DeliveryCompletionSource, DeliveryItemRecord, DeliveryStatus, DeliveryTurnRecord,
@@ -108,6 +119,7 @@ export interface LocalTransaction {
   readonly taskWorkspaces: TaskWorkspaceRepo
   readonly turnWorkspaces: TurnWorkspaceRepo
   readonly workspaceChanges: WorkspaceChangesRepo
+  readonly workspaceApply: WorkspaceApplyRepo
   readonly requests: RequestsRepo
   readonly agents: AgentsRepo
   readonly tools: ToolCatalogRepo

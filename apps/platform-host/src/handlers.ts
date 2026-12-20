@@ -3,15 +3,17 @@ import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, approvalDecideHttp, approvalDecideOperation, approvalGetHttp, approvalGetOperation,
   approvalsListHttp, approvalsListOperation, artifactProvenanceOperation, auditListHttp, auditListOperation,
-  bindDirectoryOperation, cancelTaskOperation, continueTaskOperation, createReviewOperation, createWorkspaceOperation,
+  bindDirectoryOperation, cancelTaskOperation, closeWorkspaceChangesRecoveryOperation, continueTaskOperation,
+  createReviewOperation, createWorkspaceOperation,
   directoryStatusOperation, getAgentOperation, getCapabilitiesOperation, getStatusOperation, getTaskOperation,
+  previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
   identityCurrentHttp, identityCurrentOperation, inspectTaskOperation, listAgentsOperation, listAgentVersionsOperation,
   listDeliveriesOperation, listTasksOperation, listWorkspacesOperation, lookupRequestOperation, publishAgentOperation,
   recentTasksOperation, renameWorkspaceOperation, retryDeliveryOperation, retryTaskHttp, retryTaskOperation,
   runtimeDiagnosticsHttp, runtimeDiagnosticsOperation, setIsolationPolicyOperation, sessionEventsOperation,
   sessionMessagesOperation, submitTaskOperation, switchRoleHttp, switchRoleOperation, taskContextHttp,
   taskContextOperation, taskTimelineOperation, toolsListHttp, toolsListOperation, trustDirectoryOperation,
-  uploadInputsOperation,
+  uploadInputsOperation, workspaceChangesOperation,
   type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
 import { desktopConsumeArtifactTicket, desktopIssueArtifactTicket, desktopIssueDirectoryGrant } from '@mofang/contracts/internal'
@@ -91,12 +93,23 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
   const delivery = artifacts?.delivery
   const tickets = artifacts?.tickets
   const lookupWorkspace = platform?.lookupRequest
+  const lookupChangeset = platform?.lookupChangeset
   const lookupTask = tasks?.lookupTaskRequest
   const lookupDelivery = delivery?.lookupRetryRequest
-  const lookupRequest = lookupWorkspace || lookupTask || lookupDelivery
+  const changesetLookup = (operation: string) => operation === resolveWorkspaceChangesOperation.name ||
+    operation === closeWorkspaceChangesRecoveryOperation.name
+  const lookupRequest = lookupWorkspace || lookupChangeset || lookupTask || lookupDelivery
     ? (session: LocalSession, input: OperationInput<typeof lookupRequestOperation>) => {
       if (lookupDelivery && input.operation === retryDeliveryOperation.name) return lookupDelivery(session, input)
       if (lookupTask && isTaskLookup(input.operation)) return lookupTask(session, input)
+      if (lookupChangeset && changesetLookup(input.operation)) {
+        const found = lookupChangeset(session, {
+          operation: input.operation, idempotency_key: input.idempotency_key,
+          changeset_id: input.changeset_id ?? '',
+        })
+        if (found) return { status: 'found' as const, resource: found }
+        return { status: 'not_found' as const }
+      }
       if (lookupWorkspace) return lookupWorkspace(session, input)
       throw new PlatformError('CAPABILITY_REQUIRED')
     }
@@ -140,6 +153,13 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     entry(trustDirectoryOperation, operationCapabilities['workspaces.trustDirectory'], platform?.trustDirectory),
     entry(setIsolationPolicyOperation, operationCapabilities['workspaces.setIsolationPolicy'], platform?.setIsolationPolicy),
     entry(directoryStatusOperation, operationCapabilities['workspaces.directoryStatus'], platform?.directoryStatus),
+    entry(workspaceChangesOperation, operationCapabilities['executions.workspaceChanges'], platform?.workspaceChanges),
+    entry(previewWorkspaceChangesOperation, operationCapabilities['executions.previewWorkspaceChanges'],
+      platform?.previewWorkspaceChanges),
+    entry(resolveWorkspaceChangesOperation, operationCapabilities['executions.resolveWorkspaceChanges'],
+      platform?.resolveWorkspaceChanges),
+    entry(closeWorkspaceChangesRecoveryOperation, operationCapabilities['executions.closeWorkspaceChangesRecovery'],
+      platform?.closeWorkspaceChangesRecovery),
     entry(desktopIssueDirectoryGrant, operationCapabilities['directories.issueGrant'], issueDirectoryGrant),
     entry(lookupRequestOperation, operationCapabilities['requests.lookup'], lookupRequest),
     entry(uploadInputsOperation, operationCapabilities['inputs.upload'], inputs?.uploadInputs),

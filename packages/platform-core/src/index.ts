@@ -1,7 +1,10 @@
 import { getStatus } from './application/get-status.js'
 import { createIdentityOperations } from './application/identity.js'
-import { createWorkspaceOperations, type WorkspaceDependencies } from './application/workspaces.js'
+import { createWorkspaceOperations } from './application/workspaces.js'
 import { createDirectoryOperations } from './application/workspace-directory.js'
+import {
+  createWorkspaceChangeOperations, type WorkspaceChangeDeps,
+} from './application/workspace-changes.js'
 import type { PlatformDependencies } from './dependencies.js'
 export {
   createLocalIdentity, authorizeLocalSession, requireLocalActor, authorizeHeldRole,
@@ -52,6 +55,11 @@ export {
   createDirectoryBindings, type DirectoryBindingDeps, type DirectoryBindings,
 } from './application/directory-binding.js'
 export { createWorkspaceBindingCheck } from './application/workspace-dispatch.js'
+export {
+  createWorkspaceChangeOperations, createWorkspaceChangeSealing,
+  type WorkspaceChangeDeps, type WorkspaceChangeOperations,
+} from './application/workspace-changes.js'
+export type { WorkspaceChangeSealing } from './execution/workspace-change-sealing.js'
 export type {
   CleanupWorkspaceInput, ExecutionWorkspaceProvider, PrepareTurnWorkspaceInput, ProvisionWorkspaceInput,
   RestoreTurnWorkspaceInput, SealedChangeManifest, SealTurnWorkspaceInput, TaskWorkspaceLocation,
@@ -60,6 +68,18 @@ export type {
   WorkspaceMode, WorkspacePlan,
 } from './dependencies.js'
 export { isWorkspaceFailureCode, workspaceErrorCode, workspaceFailureCodes } from './execution/workspace-provider.js'
+export type {
+  WorkspaceApplyAction, WorkspaceApplyOperationRecord, WorkspaceApplyRepo, WorkspaceApplyStepRecord,
+  WorkspaceApplyStepStatus, WorkspaceApplyStatus,
+} from './dependencies.js'
+export type {
+  WorkspaceChangeConflict, WorkspaceChangeConflictChoice, WorkspaceChangeFiles, WorkspaceChangeManifest,
+  WorkspaceChangeManifestItem, WorkspaceChangePlan, WorkspaceChangePlanItem, WorkspaceChangePreview,
+  WorkspaceChangePreviewItem, WorkspaceChangeStepResult,
+} from './execution/workspace-change-files.js'
+export type {
+  WorkspaceChangesRepo, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
+} from './dependencies.js'
 export type { DirectoryHostPort, DirectoryInspection } from './workspaces/directory-host.js'
 export {
   checkContent, decodeBase64Strict, defaultInputRefTtlMs, defaultInputUploadLimits, inputNameKey,
@@ -148,16 +168,17 @@ export interface Platform {
 }
 
 export type WorkspacePlatform = Platform & ReturnType<typeof createWorkspaceOperations> & ReturnType<typeof createIdentityOperations> &
-  ReturnType<typeof createDirectoryOperations>
+  ReturnType<typeof createDirectoryOperations> & ReturnType<typeof createWorkspaceChangeOperations>
 
-export function createPlatform(deps: PlatformDependencies, workspaceDeps: WorkspaceDependencies): WorkspacePlatform
+export function createPlatform(deps: PlatformDependencies, workspaceDeps: WorkspaceChangeDeps): WorkspacePlatform
 export function createPlatform(deps: PlatformDependencies): Platform
-export function createPlatform(deps: PlatformDependencies, workspaceDeps?: WorkspaceDependencies) {
+export function createPlatform(deps: PlatformDependencies, workspaceDeps?: WorkspaceChangeDeps) {
   return {
     getStatus: () => getStatus(deps),
     ...workspaceDeps && createWorkspaceOperations(workspaceDeps),
     ...workspaceDeps && createIdentityOperations(workspaceDeps),
     ...workspaceDeps && createDirectoryOperations(workspaceDeps),
+    ...workspaceDeps && createWorkspaceChangeOperations(workspaceDeps),
   }
 }
 export {

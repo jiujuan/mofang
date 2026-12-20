@@ -1,6 +1,9 @@
 // Unified command-flow state machine: one idempotency key per confirmed intent, lookup-before-resend on lost
 // replies, fresh request ids per attempt, in-flight locking and definite-vs-uncertain failure classification.
-import { bindDirectoryOperation, setIsolationPolicyOperation, trustDirectoryOperation } from '@mofang/contracts/public'
+import {
+  bindDirectoryOperation, closeWorkspaceChangesRecoveryOperation, resolveWorkspaceChangesOperation,
+  setIsolationPolicyOperation, trustDirectoryOperation,
+} from '@mofang/contracts/public'
 import type { ApiError } from '@mofang/contracts/public'
 import { describeCommandError, type CommandFailure } from '../lib/command-error.js'
 
@@ -9,6 +12,12 @@ export const directoryCommandOperations = [
   bindDirectoryOperation.name, trustDirectoryOperation.name, setIsolationPolicyOperation.name,
 ] as const
 export type DirectoryCommandOperation = (typeof directoryCommandOperations)[number]
+
+// Changeset commands use the same idempotency and lookup-before-resend flow as directory commands.
+export const workspaceChangeCommandOperations = [
+  resolveWorkspaceChangesOperation.name, closeWorkspaceChangesRecoveryOperation.name,
+] as const
+export type WorkspaceChangeCommandOperation = (typeof workspaceChangeCommandOperations)[number]
 
 export interface CommandIntent {
   operation: string

@@ -2,6 +2,7 @@ import type { DirectoryHost, HostFiles, PlatformClient } from '@mofang/client'
 import {
   agentRunSummaryOperation, bindDirectoryOperation, listAgentsOperation, createWorkspaceOperation, directoryStatusOperation,
   getCapabilitiesOperation, getStatusOperation, identityCurrentOperation, switchRoleOperation,
+  closeWorkspaceChangesRecoveryOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
   listWorkspacesOperation, lookupRequestOperation, setIsolationPolicyOperation, trustDirectoryOperation,
   cancelTaskOperation, continueTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, recentTasksOperation,
   retryTaskOperation,
@@ -9,7 +10,7 @@ import {
   runtimeDiagnosticsOperation,
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
   artifactProvenanceOperation, retryDeliveryOperation, chooseDirectoryInputSchema, directoryGrantViewSchema,
-  inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation,
+  inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation, workspaceChangesOperation,
   toolsListOperation, approvalsListOperation, approvalGetOperation, approvalDecideOperation, auditListOperation,
   type ApiError, type Operation,
 } from '@mofang/contracts/public'
@@ -49,6 +50,10 @@ export const desktopOperations = {
   trustDirectory: trustDirectoryOperation,
   setIsolationPolicy: setIsolationPolicyOperation,
   directoryStatus: directoryStatusOperation,
+  workspaceChanges: workspaceChangesOperation,
+  previewWorkspaceChanges: previewWorkspaceChangesOperation,
+  resolveWorkspaceChanges: resolveWorkspaceChangesOperation,
+  closeWorkspaceChangesRecovery: closeWorkspaceChangesRecoveryOperation,
   uploadInputs: uploadInputsOperation,
   lookupRequest: lookupRequestOperation,
 } as const satisfies Record<string, Operation>

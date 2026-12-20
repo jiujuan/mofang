@@ -4,9 +4,16 @@ export interface WorkspaceChangesetRecord {
   executionId: string
   taskId: string
   turnId: string
+  predecessorId: string | null
+  manifestRef: string | null
+  manifestDigest: string | null
+  baselineRef: string | null
+  directoryVersionId: string | null
+  trustRevision: number | null
   status: 'pending' | 'conflicted' | 'applying' | 'recovery_required' | 'applied' | 'discarded' | 'superseded' | 'expired' | 'failed'
   summaryJson: string
   conflictsJson: string | null
+  reasonCode: string | null
   revision: number
   appliedAt: number | null
   createdAt: number
@@ -15,8 +22,8 @@ export interface WorkspaceChangesetRecord {
 
 export interface WorkspaceChangesetPatch {
   status?: WorkspaceChangesetRecord['status']
-  summaryJson?: string
   conflictsJson?: string | null
+  reasonCode?: string | null
   appliedAt?: number | null
   updatedAt: number
 }
@@ -24,6 +31,7 @@ export interface WorkspaceChangesetPatch {
 export interface WorkspaceChangesRepo {
   findByExecution(executionId: string): WorkspaceChangesetRecord | undefined
   find(id: string): WorkspaceChangesetRecord | undefined
+  listByTask(taskId: string): WorkspaceChangesetRecord[]
   add(record: WorkspaceChangesetRecord): void
   update(id: string, expectedRevision: number, patch: WorkspaceChangesetPatch): WorkspaceChangesetRecord | undefined
 }

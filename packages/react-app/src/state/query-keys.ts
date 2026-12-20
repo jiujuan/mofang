@@ -14,6 +14,9 @@ export const queryKeys = {
     detail: (id: string | undefined) => ['tasks', 'detail', id] as const,
     timeline: (id: string | undefined) => ['tasks', 'timeline', id] as const,
     context: (id: string | undefined) => ['tasks', 'context', id] as const,
+    workspaceChanges: (executionId: string | undefined) => ['tasks', 'workspace-changes', executionId] as const,
+    workspaceChangePreview: (changesetId: string | undefined, key: string) =>
+      ['tasks', 'workspace-change-preview', changesetId, key] as const,
   },
   deliveries: {
     list: (taskId: string | undefined) => ['deliveries', taskId] as const,
