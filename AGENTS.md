@@ -19,7 +19,7 @@
 
 ## 3. 编码与安全
 
-- 遵循 [React 与 TypeScript 规范](docs/ai/react-typescript-style-guide.md)。保留严格类型检查，文件用 `kebab-case`，组件用 `PascalCase`。跨包使用公开导出，依赖方向见[目录设计](docs/architecture/04-Project-Structure.md)。
+- 遵循 [React 与 TypeScript 编码规范](docs/ai/react-typescript-style-guide.md)：保留严格类型检查，文件用 `kebab-case`，组件用 `PascalCase`，跨包使用公开导出；只收代码写法规则。依赖方向与目录职责见[目录设计](docs/architecture/04-Project-Structure.md)，操作、幂等与错误语义见 [API 架构](docs/architecture/06-API-Architecture.md)，契约见[契约设计](docs/architecture/08-Schema-and-Contracts-Architecture.md)。
 - 按[契约设计](docs/architecture/08-Schema-and-Contracts-Architecture.md)校验跨边界数据。平台复核权限，页面不直接访问 Node、Electron 或数据库。日志和样本不得包含凭证、宿主路径或用户正文。
 - 提交任务、审批、取消和重传关闭自动重试。响应丢失先核对原结果，同一意图重送时保留幂等键并更新请求 ID。`202` 仅表示已受理。
 - TS 代码文件在开头加文件功能注释，说明该文件的职责；对不直观的逻辑补必要代码注释，并用必要空行分隔逻辑块，让代码更容易阅读。注释只解释「为什么」和意图，不复述代码本身。

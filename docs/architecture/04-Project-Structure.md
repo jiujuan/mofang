@@ -125,9 +125,17 @@ apps/desktop/
 └── tsconfig.renderer.json
 ```
 
-Main、Preload、Renderer 分别构建。Renderer 的类型环境只允许 DOM 和 `DesktopBridge` 声明，不授予 Node 全局变量。Preload 使用沙箱支持的接口并打包必要依赖。`bridge/public-api.ts` 通过 `Pick<PlatformClient, 'getStatus'>` 复用已开放签名，输入输出限于公共 DTO。能力清单见 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，禁止通过 `invoke(channel, args)` 向页面开放任意通道。
+Main、Preload、Renderer 分别构建。Renderer 的类型环境只允许 DOM 和 `DesktopBridge` 声明，不授予 Node 全局变量。Preload 使用沙箱支持的接口并打包必要依赖。`bridge/public-api.ts` 只通过 `desktopOperations` 列出已开放的操作并复用 `PlatformClient` 签名，输入输出限于公共 DTO。能力清单见 [ADR-0001](../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)，禁止通过 `invoke(channel, args)` 向页面开放任意通道。
 
-主进程启动 Platform 并等待迁移结果，再启动 Worker，移交内部通道。业务请求经 `main/ipc/` 转发，上传和另存经 `main/files/` 处理。远端模式由 Main 连接受控服务，关闭本机调度入口。关窗、主动退出、异常恢复的语义见[技术架构 §2](./03-Technical-Architecture.md)。
+主进程启动 Platform 并等待迁移结果，再启动 Worker，移交内部通道。业务请求经 `main/ipc/` 转发，上传和另存经 `main/files/` 处理。远端模式由 Main 连接受控服务，关闭本机调度入口。关窗、主动退出、异常恢复的语义见[技术架构 §2](./03-Technical-Architecture.md)。窗口安全设置（`contextIsolation`、渲染器沙箱、`webSecurity`、关闭 `nodeIntegration`、内容安全策略与导航/弹窗/权限限制）见[技术架构 §6.1](./03-Technical-Architecture.md#61-最小权限)。
+
+宿主能力按以下规则向页面开放：
+
+- `HostFiles` 作为独立能力注入。能力缺失时提供可理解的禁用原因，禁止回退到 Node 文件系统或让页面提交任意本机路径。
+- 文件选择与另存由宿主控制。上传完成后页面只持有受控引用，提交时使用有序 `input_refs`；宿主按实际字节、大小、类型、授权和有效期校验，取消、失败或退出时释放临时资源。
+- 下载和另存前重新核对文件可用性与权限，用户另存结果与平台交付结果分开显示。宿主绝对路径、内部端口、原生句柄和凭据不得返回页面。
+- 外部 URL 在宿主侧解析并核对协议、目标和用户动作，默认拒绝任意本地文件、脚本协议及未获准的系统调用。模型生成的链接不能直接交给系统打开。
+- 桌面远端凭据由 Main 保管，后续 Web 由服务端认证方案处理 Cookie 与写请求来源校验。禁止在共享组件中持久化令牌，也不得把认证凭据或文件内容当作普通命令保留或重放。
 
 ### 3.2 Platform Host 与 Worker
 
@@ -242,6 +250,15 @@ packages/react-app/src/
 | 任务详情与文件状态 | `features/task-detail/`、`features/deliveries/` | 按服务端修订号更新，文件不可用时单独刷新可用性 |
 | 事件订阅和会话游标 | `client/src/subscriptions/` | 最后一个观察者退出时释放，撤权立即清空缓冲 |
 | 支持的原生能力 | `apps/desktop/src/renderer/` 或 `apps/web/src/` 注入 | 仅影响界面入口，业务操作仍需平台授权 |
+
+查询键统一从 `react-app/src/state/query-keys.ts` 的 `queryKeys` 工厂读取，缓存范围按实例、账号和权限版本隔离（当前本机单账户会话在角色切换时清空缓存，只保留 `identity` 与 `platform` 根，见 `state/role-cache.ts`）。键中禁止放入令牌、下载凭据、原始正文或文件字节。
+
+**退出、切换实例与撤权** 按以下顺序清理，前一步失败不能跳过后续步骤：
+
+1. 立即隐藏受限视图，将旧会话代际标记为失效，阻止旧查询和回调继续发布结果。
+2. 释放订阅、计时器、文件句柄和待处理缓冲，取消在途查询。中止网络等待不能证明平台已取消写入。
+3. 清除受影响的 Query 和 mutation 缓存、敏感草稿及临时引用。首期不持久化业务缓存，不把原始文件、下载凭据写入缓存或浏览器存储。
+4. 重新确认身份、实例和 `auth_version` 后建立新范围。即使再次登录相同账号也要拒绝前一会话的迟到响应。
 
 ## 5. 业务模块、存储和运行时目录
 
