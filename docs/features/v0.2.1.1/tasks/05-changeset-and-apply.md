@@ -1,6 +1,6 @@
 # V211-T05 每轮变更集、确认回写与中断恢复
 
-> 计划日期 2026-12-19 · 2026-12-21 重构后校准 · P2 · 状态 待实施 · [v0.2.1.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-19 · 2026-12-21 重构后校准 · P2 · 状态 已实施（2026-12-21） · [v0.2.1.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置 V211-T04。方案依据：[R2 §2.2–§2.3、§3.3、§4.1、§6.3、§6.6](../../../architecture/09-Workspace-Directory-and-Execution-Isolation.md)。开工前先阅读 [T01 §9.1 口径校准](./01-contracts-and-migration.md)。
 
@@ -43,9 +43,9 @@
 
 ## 7. 完成标准（DoD）
 
-- [ ] 变更集可按轮重放，冲突、应用和恢复界面可追溯。
-- [ ] 确认、失联、外部修改、授权竞争和重复请求用例通过。
-- [ ] T01 §9.1 中变更集命令形态与恢复错误码/事件缺口关闭，测试样本同步。
+- [x] 变更集可按轮重放，冲突、应用和恢复界面可追溯。
+- [x] 确认、失联、外部修改、授权竞争和重复请求用例通过。
+- [x] T01 §9.1 中变更集命令形态与恢复错误码/事件缺口关闭，测试样本同步。
 
 ## 8. 验收方式
 
@@ -59,9 +59,9 @@ pnpm test:e2e:desktop
 
 | 记录项 | 实施结果 |
 |---|---|
-| 实施日期、分支和提交 | 待实施。 |
-| 实际修改与关键决策 | 待实施。 |
-| 数据库与迁移 | 待实施。 |
-| 契约与路由 | 待实施（含 `changeset_id` 定位、预览摘要、恢复错误码与事件、`requests.lookup` 分支）。 |
-| 验证命令、结果与证据 | 待实施。 |
-| 偏差、未验证项及后续处理 | 待实施。 |
+| 实施日期、分支和提交 | 2026-12-21，分支 `feat/workspace-directory`，实现提交 `481dcac`（基线 `5e378ca`）；本记录随文档提交同步。 |
+| 实际修改与关键决策 | ① 封存：`evidence-ingestion.ts` 在 T04 正常轮封存后调用新的 `WorkspaceChangeSealing`，仅对有文件变更的轮次写入变更集；固定前序、清单引用/摘要、轮前基线、目录版本与信任修订，并按需探测冲突。② 用例与仓储：新增 `application/workspace-changes.ts`，提供查询、预览、确认/丢弃、恢复结案、幂等回放和续聊待决校验；按表新增 `execution/workspace-apply-repo.ts`、`storage/sqlite/workspace-apply-repo.ts`，扩展 `workspace-changes-repo.ts` 的顺序查询；OS I/O 只经 `execution/workspace-change-files.ts` 端口。③ 持锁应用：独立回写操作通过 `leases` + `slot_holds.scope_kind='directory'` 持有物理目录锁，先持久化计划与逐项目标摘要，再在数据库事务外写目标侧临时文件并原子替换；每一步写前复核授权代际与文件基线，与撤权/切换绑定互斥。④ 恢复：写入失败标记 `recovery_required` 并发出事件；结案前按计划逐项核对文件证据，只补记可证明的结果，无法核实项保留 `unknown` 证据并使变更集 `failed`、依赖轮 `superseded`。⑤ 前端：任务详情按轮展示变更集、冲突选择、预览项、确认回写、丢弃重建与恢复结案；续聊输入在有待决变更时要求先回写、在当前副本继续（显式带变更集 ID/修订）或丢弃重建，全部命令走 `state/command-flow.ts`。 |
+| 数据库与迁移 | `pnpm db:generate --name workspace_changeset_apply` 生成 `0018_workspace_changeset_apply.sql`；在 `workspace_changesets` 补 `predecessor_id`、`manifest_ref`、`manifest_digest`、`baseline_ref`、`directory_version_id`、`trust_revision`、`reason_code` 及 `(id, task_id)` 唯一约束；新增 `workspace_apply_operations`（活动操作唯一索引、计划引用、预览摘要、写入者释放时间）与 `workspace_apply_steps`（路径、动作、预期前后摘要、实际摘要、状态）。生成 SQL 手工修正旧行回填为 NULL 并补 `STRICT`，三张表在临时库首次建库/升级验证通过。顺序查询以 `createdAt` + `rowid` 排序，避免冻结时钟下 UUID 随机序影响最早待决轮判定。 |
+| 契约与路由 | `previewWorkspaceChanges`/`resolveWorkspaceChanges` 统一以 `changeset_id` 定位；`resolveWorkspaceChanges` 补 `preview_digest`，应用前校验修订、摘要与无未决冲突；预览输出补 `conflicts` 以支持外部修改后的重新裁决。新增 `WORKSPACE_RECOVERY_REQUIRED`（409）与 `execution.changes_recovery_required` 事件，`requests.lookup` 支持变更集回写/结案回执核对；`v1.json` 增加正反例与恢复事件样本。操作只进入 `handlers.ts` 处理器表与 Desktop 白名单/桥接，HTTP 路由仍按计划由 T08 启用，未运行 `pnpm api:export`。R2 §4.1 口径已与实现一致。 |
+| 验证命令、结果与证据 | `pnpm db:generate` 生成 0018；`pnpm check` 全绿：engines、lint、bounds（292 源文件、0 豁免）、typecheck、构建通过，单元 158、契约 70、集成 288 项全部通过。新增 `tests/integration/workspace-changes-apply.test.mjs` 4 项：两轮同文件按序回写与幂等重送、外部修改后 `keep_both` 重预览、丢弃后依赖失效与副本重建、注入写中断后的步证据与恢复结案。契约测试更新命令形态、恢复错误码/事件与查找回执。`env -u ELECTRON_RUN_AS_NODE pnpm test:e2e:desktop` 在桌面构建后失败于 `checkWorkspaceBridge` 的 “Untrusted desktop window could access IPC”，与 T03/T04 同类无头桌面环境限制；沙箱同时拦截 `wsl.exe`，未重试。 |
+| 偏差、未验证项及后续处理 | ① 桌面冒烟未通过，需在干净桌面环境或 CI 复跑；本任务未改动 Main/Preload 信任判定逻辑，仅扩展白名单与桥接方法。② 正式引擎编辑能力仍关闭（Pi `--no-tools`、Codex `read-only`），真实引擎写入回写留待支持矩阵验证后启用。③ 恢复结案要求原写入者已释放或租约到期；届时才允许接管目录锁，未到期拒绝接管。④ Windows 上原子替换依赖 `renameSync` 覆盖语义，POSIX 分支与长路径/占用文件场景需在试点复核；封存与操作材料保留至结案，容量与保留期仍由试点确定。 |

@@ -221,7 +221,7 @@ directory: z.object({
 - `workspaces.create` 输入增加可选 `directory: { grant_id } | { mode: 'default' }`。先将 `workspaces.rename` 的输入与创建输入解耦，保持其原有严格字段集合。
 - `workspaces.bindDirectory` 接收 `{ workspace_id, expected_revision, grant_id }`，首次绑定使用约定的空修订 `0`。返回当前目录及修订。`workspaces.trustDirectory` 接收 `{ workspace_id, directory_id, expected_revision, decision: 'trusted' | 'rejected' | 'revoked' }`。`workspaces.setIsolationPolicy` 接收 `{ workspace_id, expected_revision, isolation_policy }`。
 - `workspaces.directoryStatus` 查询当前绑定、是否待绑定和调用者有权查看的占用信息。`executions.workspaceChanges` 按执行查询变更集、当前状态和是否允许回写。
-- `executions.previewWorkspaceChanges` 根据变更集及拟选的冲突处理方式返回目标预览、变更集修订号和 `preview_digest`。预览包含新增、覆盖、删除、保留两者的实际名称和跳过项。调用者调整选择后重新预览。
+- `executions.previewWorkspaceChanges` 根据变更集及拟选的冲突处理方式返回目标预览、变更集修订号、`preview_digest` 和当前冲突清单。预览包含新增、覆盖、删除、保留两者的实际名称和跳过项。调用者调整选择后重新预览；确认时冲突未清零或摘要不匹配即拒绝。
 - `executions.resolveWorkspaceChanges` 接收 `{ changeset_id, expected_revision, resolution: 'apply' | 'discard', preview_digest?, conflicts? }`。应用必须带预览摘要；冲突裁决中每项用变更条目 ID 和 `overwrite`、`keep_both` 或 `skip` 表达。`overwrite` 对删除条目表示确认删除变化后的目标。回写开始后的取消请求返回当前操作状态；确认前取消只关闭预览，显式丢弃才改变变更集状态。
 - `executions.closeWorkspaceChangesRecovery` 接收 `{ changeset_id, operation_id, expected_revision }`，仅在调用者有权管理该变更集、操作处于 `recovery_required`、原写入者已退出且平台已保全现有记录时结案。结案保留已应用项及无法核实的项，操作与依赖变更集按 §3.3 更新。
 - `tasks.continue` 发现有待决变更时提示用户选择。先回写或丢弃使用上面的变更集命令，再重新提交续聊。选择在当前副本继续时，续聊命令显式附带用户所见的最早待决变更集 ID 与修订号，服务端在受理事务中核对。
