@@ -184,7 +184,7 @@ test('Codex completes a turn with context input, native thread binding and isola
   assert.deepEqual(turn.params.input, [
     { type: 'text', text: '[user]\n第一轮问题' },
     { type: 'text', text: '[assistant]\n第一轮回答' },
-    { type: 'text', text: '第二轮问题' },
+    { type: 'text', text: '[user · 本轮问题]\n第二轮问题' },
   ])
   await f.clean()
 })

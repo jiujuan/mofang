@@ -47,8 +47,24 @@ function historyLabel(message: ContextViewMessage): string {
   return message.kind === 'outcome_notice' ? 'assistant · 本轮未完成' : message.role
 }
 
+// A verbose prior answer can dominate a weak model's attention and be mistaken for the current topic.
+// This layer has no model call, so bound it deterministically instead of asking an LLM to summarize.
+const historyAnswerChars = 400
+
+function historyContent(message: ContextViewMessage): string {
+  // Failure notices carry the reason and partial output needed for continuation, so keep them whole.
+  if (message.role !== 'assistant' || message.kind === 'outcome_notice') return message.content
+  if (message.content.length <= historyAnswerChars) return message.content
+  return `${message.content.slice(0, historyAnswerChars)}\n……（历史回答已省略）`
+}
+
 function historyTranscript(history: readonly ContextViewMessage[]): string[] {
-  return history.map(message => `[${historyLabel(message)}]\n${message.content}`)
+  return history.map(message => `[${historyLabel(message)}]\n${historyContent(message)}`)
+}
+
+// A distinct label keeps weak models from reading the latest turn as part of the preceding answer.
+function currentTurn(text: string): string {
+  return `[user · 本轮问题]\n${text}`
 }
 
 function legacyPrompt(plan: StartPlan): string {
@@ -65,7 +81,7 @@ export function piPromptForPlan(plan: StartPlan): string {
   return [
     ...historyTranscript(history),
     ...(guidance ? [guidance] : []),
-    current.content,
+    currentTurn(current.content),
   ].join('\n\n')
 }
 
@@ -74,10 +90,11 @@ export function codexInputForPlan(plan: StartPlan): { type: 'text'; text: string
   if (!plan.context) return [{ type: 'text', text: legacyPrompt(plan) }]
   const { history, current } = translateTurnContext(plan.context)
   if (!current) return [{ type: 'text', text: legacyPrompt(plan) }]
+  if (!history.length) return [{ type: 'text', text: current.content }]
   const guidance = continuationGuidance(history, current)
   return [
     ...historyTranscript(history).map(text => ({ type: 'text' as const, text })),
     ...(guidance ? [{ type: 'text' as const, text: guidance }] : []),
-    { type: 'text' as const, text: current.content },
+    { type: 'text' as const, text: currentTurn(current.content) },
   ]
 }

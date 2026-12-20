@@ -63,13 +63,13 @@ test('adapters label unfinished history and add resume guidance only for a conti
     '[user]\n写报告',
     '[assistant · 本轮未完成]\n' + unfinishedHistory[1].content,
     '[平台说明] 上一轮执行未完成，用户要求继续。请基于上方记录的失败原因和已生成内容接着完成，不要从零重新开始或重复已完成步骤。',
-    '继续',
+    '[user · 本轮问题]\n继续',
   ].join('\n\n'))
   assert.deepEqual(codexInputForPlan(planOf(context)).map(item => item.text), [
     '[user]\n写报告',
     '[assistant · 本轮未完成]\n' + unfinishedHistory[1].content,
     '[平台说明] 上一轮执行未完成，用户要求继续。请基于上方记录的失败原因和已生成内容接着完成，不要从零重新开始或重复已完成步骤。',
-    '继续',
+    '[user · 本轮问题]\n继续',
   ])
 
   // A completed answer ends the failure chain, so a later continue carries no failure guidance.
@@ -79,7 +79,7 @@ test('adapters label unfinished history and add resume guidance only for a conti
     unfinishedHistory[2],
   ])
   assert.equal(continuationGuidance(translateTurnContext(completed).history, translateTurnContext(completed).current), undefined)
-  assert.equal(piPromptForPlan(planOf(completed)), '[user]\n写报告\n\n[assistant]\n已完成回答\n\n继续')
+  assert.equal(piPromptForPlan(planOf(completed)), '[user]\n写报告\n\n[assistant]\n已完成回答\n\n[user · 本轮问题]\n继续')
 
   // A detailed message keeps the notice label but gets no platform guidance.
   const detailed = contextOf([
@@ -89,4 +89,35 @@ test('adapters label unfinished history and add resume guidance only for a conti
   const detailedPrompt = piPromptForPlan(planOf(detailed))
   assert.match(detailedPrompt, /\[assistant · 本轮未完成\]/)
   assert.equal(detailedPrompt.includes('[平台说明]'), false)
+})
+
+test('long prior answers are bounded while the current question stays distinguishable', () => {
+  const conclusion = '通用 Agent 架构和 pi 的常见描述回答了此问题'
+  const longAnswer = '前'.repeat(500) + conclusion
+  const context = contextOf([
+    { message_id: 'M-1', turn_id: 'T-1', role: 'user', kind: 'answer', sequence: 1, content: 'agent 的技术组成' },
+    { message_id: 'M-2', turn_id: 'T-1', role: 'assistant', kind: 'answer', sequence: 2, content: longAnswer },
+    { message_id: 'M-3', turn_id: 'T-2', role: 'user', kind: 'answer', sequence: 3, content: 'codex harness的技术组件组成' },
+  ])
+  const prompt = piPromptForPlan(planOf(context))
+  assert.match(prompt, /^\[user\]\nagent 的技术组成/u)
+  assert.match(prompt, /……（历史回答已省略）/u)
+  assert.equal(prompt.includes(conclusion), false)
+  assert.match(prompt, /\[user · 本轮问题\]\ncodex harness的技术组件组成$/u)
+  const items = codexInputForPlan(planOf(context)).map(item => item.text)
+  assert.equal(items.length, 3)
+  assert.equal(items[1].includes(conclusion), false)
+  assert.equal(items.at(-1), '[user · 本轮问题]\ncodex harness的技术组件组成')
+})
+
+test('failure notices keep full content even when long', () => {
+  const notice = '[本轮执行未完成] ' + '失败'.repeat(400)
+  const context = contextOf([
+    { message_id: 'M-1', turn_id: 'T-1', role: 'user', kind: 'answer', sequence: 1, content: '写报告' },
+    { message_id: 'M-2', turn_id: 'T-1', role: 'assistant', kind: 'outcome_notice', sequence: 2, content: notice },
+    { message_id: 'M-3', turn_id: 'T-2', role: 'user', kind: 'answer', sequence: 3, content: '继续' },
+  ])
+  const prompt = piPromptForPlan(planOf(context))
+  assert.equal(prompt.includes(notice), true)
+  assert.equal(prompt.includes('历史回答已省略'), false)
 })
