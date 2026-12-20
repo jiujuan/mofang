@@ -2,8 +2,8 @@ import {
   TOOL_POLICY_RULES_VERSION, toolPolicySnapshotSchema,
   type PiCatalogProbe, type ModelSelectionPolicy, type RuntimeKind, type ToolPolicySnapshot,
 } from '@mofang/contracts/internal'
-import type { agentRunSummaryOperation, AgentRunSummary, listAgentsOperation, ModelAccess, ModelCandidate,
-  OperationInput, OperationOutput, QueueWait } from '@mofang/contracts/public'
+import type { agentRunSummaryOperation, AgentRunSummary, ApprovalLevel, listAgentsOperation, ModelAccess,
+  ModelCandidate, OperationInput, OperationOutput, QueueWait } from '@mofang/contracts/public'
 import { parseStoredRelease } from '../agents/agent-release.js'
 import { parseToolCatalogRecord } from '../governance/tool-catalog.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
@@ -24,6 +24,7 @@ interface BindingSelection {
   agent_id: string
   agent_version_id: string
   model_binding_id?: string | undefined
+  approval_level?: ApprovalLevel | undefined
 }
 
 export interface ResolvedPiBinding extends BindingSelection {
@@ -126,7 +127,8 @@ export function createPiCatalog(deps: PiCatalogDeps) {
     return restriction ?? { state: 'available', verification: 'catalog_only' }
   }
 
-  function toolPolicyFor(tx: LocalTransaction, releaseId: string, profile: ReturnType<typeof parseStoredRelease>['profile']): ToolPolicySnapshot {
+  function toolPolicyFor(tx: LocalTransaction, releaseId: string, profile: ReturnType<typeof parseStoredRelease>['profile'],
+    approvalLevel: ApprovalLevel = 'auto'): ToolPolicySnapshot {
     const bound = new Map(tx.tools.listBound(releaseId).map(record => [record.toolId, record]))
     const resolved = profile.allowed_tools.map(toolId => {
       const record = bound.get(toolId)
@@ -156,6 +158,7 @@ export function createPiCatalog(deps: PiCatalogDeps) {
       policy_rules_version: Math.max(TOOL_POLICY_RULES_VERSION, ...resolved.map(tool => tool.rulesVersion)),
       allowed_tools: [...profile.allowed_tools],
       approval_mode: profile.approval_mode,
+      approval_level: approvalLevel,
       tools: resolved.map(tool => tool.binding),
     })
     if (!parsed.success) {
@@ -185,7 +188,7 @@ export function createPiCatalog(deps: PiCatalogDeps) {
     return {
       resolved, profile: parsed.profile, selection: candidate.selection,
       deliveries: parsed.deliveries, modelPolicy: parsed.modelPolicy,
-      toolPolicy: toolPolicyFor(tx, release.id, parsed.profile),
+      toolPolicy: toolPolicyFor(tx, release.id, parsed.profile, input.approval_level ?? 'auto'),
     }
   }
 

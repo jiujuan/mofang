@@ -1,6 +1,6 @@
 // Pure tool policy engine: default-deny decisions for registered, bound, bounded and redacted tool calls.
 import {
-  toolPolicyDecisionSchema, type ToolPolicyDecision, type ToolPolicyReasonCode,
+  toolPolicyDecisionSchema, type ApprovalLevel, type ToolPolicyDecision, type ToolPolicyReasonCode,
 } from '@mofang/contracts/public'
 import type { ToolRules } from '@mofang/contracts/internal'
 import { containsCredentialContent, containsHostPathContent, filterSensitiveContent } from '../context/sensitive-filter.js'
@@ -27,6 +27,8 @@ export interface ToolPolicyInput {
   args: unknown
   agentPolicy: ToolAgentPolicy
   executionContext: ToolExecutionContext
+  // Fixed per execution; missing snapshots and callers default to the agent's own approval mode (auto).
+  approvalLevel?: ApprovalLevel | undefined
 }
 
 type Decision = ToolPolicyDecision['decision']
@@ -157,6 +159,7 @@ function highRiskDecision(toolId: string, args: unknown, approvalMode: 'none' | 
 
 export function decideToolCall(input: ToolPolicyInput): ToolPolicyDecision {
   const { tool, args, agentPolicy, executionContext } = input
+  const approvalLevel = input.approvalLevel ?? 'auto'
   if (!tool || tool.status === 'unregistered') {
     return result(tool?.tool_id ?? 'unknown', args, 'deny', 'tool_not_registered')
   }
@@ -188,8 +191,14 @@ export function decideToolCall(input: ToolPolicyInput): ToolPolicyDecision {
     }
     const path = checkPath(args.path, rules.path_max_length, executionContext)
     if (!path.ok) return result(tool.tool_id, args, 'deny', path.reason)
+    if (rules.kind === 'workspace_read') {
+      return result(tool.tool_id, args, 'allow', 'allowed_workspace_operation')
+    }
+    // The selected level decides whether a validated write waits for confirmation; hard checks above still deny.
+    if (approvalLevel === 'full_access') return result(tool.tool_id, args, 'allow', 'allowed_workspace_operation')
+    if (approvalLevel === 'read_only') return result(tool.tool_id, args, 'require_approval', 'approval_required')
     // Writes may be low risk yet still require the Agent's one-shot confirmation.
-    if (tool.risk_level === 'high' || (rules.kind === 'workspace_write' && agentPolicy.approval_mode === 'required')) {
+    if (tool.risk_level === 'high' || agentPolicy.approval_mode === 'required') {
       return highRiskDecision(tool.tool_id, args, agentPolicy.approval_mode)
     }
     return result(tool.tool_id, args, 'allow', 'allowed_workspace_operation')
@@ -225,6 +234,8 @@ export function decideToolCall(input: ToolPolicyInput): ToolPolicyDecision {
     if (!rules.command_whitelist.includes(args.command)) {
       return result(tool.tool_id, args, 'deny', 'command_not_allowed')
     }
+    if (approvalLevel === 'full_access') return result(tool.tool_id, args, 'allow', 'allowed_workspace_operation')
+    if (approvalLevel === 'read_only') return result(tool.tool_id, args, 'require_approval', 'approval_required')
     if (tool.risk_level === 'high') return highRiskDecision(tool.tool_id, args, agentPolicy.approval_mode)
     return result(tool.tool_id, args, 'allow', 'allowed_workspace_operation')
   }

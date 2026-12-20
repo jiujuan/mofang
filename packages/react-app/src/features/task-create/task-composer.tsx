@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-react'
 import type { HostFiles } from '@mofang/client'
 import type { Workspace } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
+import { ApprovalLevelPicker } from '../../ui/approval-level-picker.js'
 import { Composer } from '../../ui/composer.js'
 import type { AgentRunState } from '../../app/workbench-status.js'
 import { AgentPicker } from './agent-picker.js'
@@ -103,6 +104,11 @@ export function TaskComposer({
               effort: defaultEffort(candidate),
             })}
             onEffort={effort => onChange({ effort })}
+          />
+          <ApprovalLevelPicker
+            value={draft.approvalLevel}
+            disabled={sending || uncertain}
+            onChange={approvalLevel => onChange({ approvalLevel })}
           />
           <Button type="button" aria-label="刷新模型目录" title="刷新模型目录"
             className="size-7 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground hover:bg-hover hover:text-foreground"

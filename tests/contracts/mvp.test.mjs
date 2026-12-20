@@ -425,3 +425,33 @@ test('reviews.create binds evidence and conclusion without allowing direct succe
     { ...reviewRecord, reviewer_id: '' }, { ...reviewRecord, revision: 0 },
   ]) assert.equal(api.createReviewOperation.output.safeParse(bad).success, false)
 })
+
+test('approval level is an optional, validated input on task submission and continuation', () => {
+  const submit = v1.submit.input
+  const continuation = v1.continue.input
+  // The Desktop MVP contract does not accept artifact references from continuation input.
+  const mvpContinuation = { ...continuation, artifact_refs: [] }
+  for (const level of ['read_only', 'auto', 'full_access']) {
+    assert.equal(api.submitTaskSchema.safeParse({ ...submit, approval_level: level }).success, true)
+    assert.equal(api.mvpSubmitTaskSchema.safeParse({ ...submit, approval_level: level }).success, true)
+    assert.equal(api.continueTaskSchema.safeParse({ ...continuation, approval_level: level }).success, true)
+    assert.equal(api.mvpContinueTaskSchema.safeParse({ ...mvpContinuation, approval_level: level }).success, true)
+  }
+  // Older callers omit the field and the host records auto by default.
+  const omitted = { ...submit }
+  delete omitted.approval_level
+  assert.equal(api.submitTaskSchema.safeParse(omitted).success, true)
+  const omittedContinue = { ...continuation }
+  delete omittedContinue.approval_level
+  assert.equal(api.continueTaskSchema.safeParse(omittedContinue).success, true)
+  for (const bad of ['unrestricted', 'readonly', '', 1, null]) {
+    assert.equal(api.submitTaskSchema.safeParse({ ...submit, approval_level: bad }).success, false)
+    assert.equal(api.continueTaskSchema.safeParse({ ...continuation, approval_level: bad }).success, false)
+  }
+  assert.equal(api.defaultApprovalLevel, 'auto')
+
+  const legacyPolicy = { schema_version: 1, policy_rules_version: 1, allowed_tools: [], approval_mode: 'none', tools: [] }
+  assert.equal(internal.toolPolicySnapshotSchema.safeParse(legacyPolicy).success, true)
+  assert.equal(internal.toolPolicySnapshotSchema.safeParse({ ...legacyPolicy, approval_level: 'read_only' }).success, true)
+  assert.equal(internal.toolPolicySnapshotSchema.safeParse({ ...legacyPolicy, approval_level: 'manual' }).success, false)
+})

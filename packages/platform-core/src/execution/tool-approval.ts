@@ -217,6 +217,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
       const decision = decideToolCall({
         tool: target, args: request.arguments, agentPolicy,
         executionContext: { allowed_roots: request.allowed_roots, symlinks: request.symlinks },
+        approvalLevel: policy?.approval_level ?? 'auto',
       })
       const result: ToolRequestOutcome = {
         decision: decision.decision === 'require_approval' ? 'pending_approval' : decision.decision,

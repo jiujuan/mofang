@@ -1,5 +1,5 @@
-// Read-only role capability matrix shown on the Roles & Permissions page. Mirrors ui-design §2.3 and the server
-// capability table; it is explanatory copy only and never decides access.
+// Read-only role capability matrix shown on the Roles & Permissions page. Mirrors the server capability table;
+// it is explanatory copy only and never decides access. Single-user confirmations follow the execution's approval level.
 import type { IdentityCapability } from '@mofang/contracts/public'
 
 export const roleColumns = ['Member', 'Builder', 'Approver', 'Admin'] as const
@@ -43,16 +43,13 @@ export const roleCapabilityMatrix: readonly RoleCapabilityMatrixRow[] = [
   },
   {
     key: 'approval-confirm', capability: 'approval.confirm',
-    label: '低风险操作单次确认（本人发起）',
+    label: '本人发起操作的单次确认（按所选审批级别）',
     cells: { Member: '是', Builder: '是', Approver: '是', Admin: '是' },
   },
   {
     key: 'approval-review', capability: 'approval.review',
-    label: '高风险操作独立审批',
-    cells: {
-      Member: '否（本人不得自批）', Builder: '否（本人不得自批）',
-      Approver: '否（单账户下因本人身份仍不可确认）', Admin: '否（单账户下因本人身份仍不可确认）',
-    },
+    label: '审批他人发起的高风险操作',
+    cells: { Member: '否', Builder: '否', Approver: '是', Admin: '是' },
   },
   {
     key: 'identity-switch', capability: 'identity.switch',
@@ -66,4 +63,4 @@ export const roleCapabilityMatrix: readonly RoleCapabilityMatrixRow[] = [
   },
 ]
 
-export const SINGLE_ACCOUNT_APPROVAL_NOTE = '单账户试点下高风险操作需要独立审批人，当前不可确认；高风险操作不能由发起人本人批准，切换活动角色不改变这一点。'
+export const SINGLE_ACCOUNT_APPROVAL_NOTE = '单用户可确认本人发起的操作：审批要求按任务所选级别执行（只读需确认写入与命令；自动沿用 Agent 的审批模式；完全访问在策略边界内不再确认），审计记录操作者与活动角色；审批他人发起的请求需要 approval.review。'

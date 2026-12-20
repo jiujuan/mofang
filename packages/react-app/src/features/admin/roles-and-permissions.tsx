@@ -1,5 +1,5 @@
 // Roles & Permissions page: read-only account role card, current capabilities, shared role-switch entry and the
-// ui-design §2.3 capability matrix with the single-account high-risk approval note.
+// ui-design §2.3 capability matrix with the single-user approval-level note.
 import type { IdentityCurrent, LocalRole } from '@mofang/contracts/public'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
@@ -86,7 +86,7 @@ export function RolesAndPermissions({ identity, switchingTo, onRequestRoleSwitch
 
       <section aria-labelledby="roles-matrix-title" className="space-y-3 rounded-xl border border-border p-5">
         <h3 id="roles-matrix-title" className="text-sm font-semibold">角色能力矩阵（只读）</h3>
-        <p className="text-xs text-muted-foreground">下表对应 v0.2.2 UI 设计 §2.3 与服务端能力表，仅说明各角色的能力边界；同一时刻只按活动角色裁决。</p>
+        <p className="text-xs text-muted-foreground">下表对应 v0.2.2 UI 设计 §2.3 与服务端能力表，仅说明各角色的能力边界；同一时刻只按活动角色裁决，本人发起的确认按任务所选审批级别执行。</p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-left text-xs">
             <caption className="sr-only">角色能力矩阵</caption>
