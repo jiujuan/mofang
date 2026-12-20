@@ -15,7 +15,7 @@ export const taskResultSchema = z.enum([
   'pending', 'awaiting_input', 'cancelled', 'interrupted', 'timed_out', 'execution_failed', 'delivery_failed', 'delivered',
 ])
 export const runtimeOutcomeSchema = z.enum(['normal', 'failed', 'interrupted', 'unknown'])
-export const failurePhaseSchema = z.enum(['preparation', 'execution', 'delivery', 'workspace'])
+export const failurePhaseSchema = z.enum(['preparation', 'execution', 'delivery'])
 export type FailurePhase = z.output<typeof failurePhaseSchema>
 
 // One classification row per task result, mirroring execution profiles so display and gating share one taxonomy.

@@ -5,7 +5,7 @@ import {
 } from 'drizzle-orm/sqlite-core'
 import { requests, tasks } from './tasks.js'
 import { users } from './identity.js'
-import { inputRefs, workspaceDirectories } from './workspaces.js'
+import { inputRefs, workspaceDirectoryVersions } from './workspaces.js'
 
 export const sessions = sqliteTable('sessions', {
   id: text('id').primaryKey(),
@@ -114,7 +114,7 @@ export const executions = sqliteTable('executions', {
     'Interrupting','Recovering','Unknown','NeedsAttention','Finalizing','Cancelled','Interrupted',
     'TimedOut','Failed','Succeeded')`),
   check('runtime_outcome', sql`${t.runtimeOutcome} in ('normal','failed','interrupted','unknown')`),
-  check('failure_phase', sql`${t.failurePhase} in ('preparation','execution','delivery','workspace')`),
+  check('failure_phase', sql`${t.failurePhase} in ('preparation','execution','delivery')`),
   check('failed_execution_phase', sql`${t.state} <> 'Failed' or ${t.failurePhase} is not null`),
   check('cancelled_before_start', sql`${t.state} <> 'Cancelled' or ${t.startedAt} is null`),
 ])
@@ -247,10 +247,11 @@ export const reviews = sqliteTable('reviews', {
   check('review_reason', sql`length(trim(${t.reason})) between 1 and 1000`),
 ])
 
-// Per-task workspace copy bound to one directory record; host paths stay in local storage.
+// Per-task workspace copy bound to one immutable directory version; host paths stay in local storage.
 export const taskWorkspaces = sqliteTable('task_workspaces', {
   taskId: text('task_id').primaryKey().references(() => tasks.id),
-  workspaceDirId: text('workspace_dir_id').notNull().references(() => workspaceDirectories.id),
+  directoryVersionId: text('directory_version_id').notNull().references(() => workspaceDirectoryVersions.id),
+  trustRevision: integer('trust_revision').notNull().default(1),
   mode: text('mode'),
   workRoot: text('work_root'),
   baseRef: text('base_ref'),
@@ -260,8 +261,9 @@ export const taskWorkspaces = sqliteTable('task_workspaces', {
   updatedAt: integer('updated_at').notNull(),
   cleanedAt: integer('cleaned_at'),
 }, t => [
-  index('task_workspaces_by_directory').on(t.workspaceDirId, t.status),
-  check('task_workspace_mode', sql`${t.mode} is null or ${t.mode} in ('direct','worktree','staging')`),
+  index('task_workspaces_by_directory').on(t.directoryVersionId, t.status),
+  check('task_workspace_trust_revision', sql`${t.trustRevision} > 0`),
+  check('task_workspace_mode', sql`${t.mode} is null or ${t.mode} in ('worktree','staging')`),
   check('task_workspace_status', sql`${t.status} in ('pending','provisioning','ready','failed','cleaned')`),
   check('task_workspace_times', sql`${t.updatedAt} >= ${t.createdAt}
     and (${t.cleanedAt} is null or ${t.cleanedAt} >= ${t.createdAt})`),

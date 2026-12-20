@@ -1543,7 +1543,8 @@
     "kind": "selected",
     "trust": "trusted",
     "isolation_policy": "parallel",
-    "resolved_mode": "staging"
+    "resolved_mode": "staging",
+    "revision": 2
   },
   "workspaceWithDirectory": {
     "workspace_id": "W-3",
@@ -1557,7 +1558,8 @@
       "kind": "selected",
       "trust": "trusted",
       "isolation_policy": "parallel",
-      "resolved_mode": "staging"
+      "resolved_mode": "staging",
+      "revision": 2
     }
   },
   "createWorkspaceInput": {
@@ -1580,7 +1582,8 @@
       "kind": "selected",
       "trust": "trusted",
       "isolation_policy": "parallel",
-      "resolved_mode": "staging"
+      "resolved_mode": "staging",
+      "revision": 2
     }
   },
   "trustDirectoryInput": {
@@ -1603,7 +1606,8 @@
       "kind": "selected",
       "trust": "trusted",
       "isolation_policy": "parallel",
-      "resolved_mode": "staging"
+      "resolved_mode": "staging",
+      "revision": 2
     },
     "occupied_workspaces": [
       {
@@ -1761,6 +1765,17 @@
           "total": 3
         }
       }
+    }
+  },
+  "directoryBindLookupInput": {
+    "operation": "workspaces.bindDirectory",
+    "idempotency_key": "bind-dir"
+  },
+  "directoryBindLookupResult": {
+    "status": "found",
+    "resource": {
+      "operation": "workspaces.bindDirectory",
+      "workspace_id": "W-3"
     }
   }
 }

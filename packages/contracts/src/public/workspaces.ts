@@ -12,8 +12,8 @@ const directoryDisplayNameSchema = z.string().refine(name => !/\p{Cc}/u.test(nam
 
 export const workspaceDirectoryKindSchema = z.enum(['default', 'selected'])
 export const workspaceDirectoryTrustSchema = z.enum(['trusted', 'untrusted', 'missing', 'unavailable'])
-export const workspaceIsolationPolicySchema = z.enum(['parallel', 'serial', 'direct'])
-export const workspaceResolvedModeSchema = z.enum(['direct', 'worktree', 'staging'])
+export const workspaceIsolationPolicySchema = z.enum(['parallel', 'serial'])
+export const workspaceResolvedModeSchema = z.enum(['worktree', 'staging'])
 export const workspaceTrustDecisionSchema = z.enum(['trusted', 'rejected', 'revoked'])
 
 // Public directory view carries only approved identifiers and display metadata; host paths stay local.
@@ -24,6 +24,16 @@ export const workspaceDirectorySchema = z.strictObject({
   trust: workspaceDirectoryTrustSchema,
   isolation_policy: workspaceIsolationPolicySchema,
   resolved_mode: workspaceResolvedModeSchema,
+  revision: revisionSchema,
+})
+
+export const directoryGrantPurposeSchema = z.enum(['create', 'bind'])
+
+// Host-issued one-time directory selection credential view; the opaque grant id never contains a host path.
+export const directoryGrantViewSchema = z.strictObject({
+  grant_id: idSchema,
+  display_name: directoryDisplayNameSchema,
+  expires_at: timestampSchema,
 })
 
 export const workspaceSchema = z.object({
@@ -297,6 +307,8 @@ export const closeWorkspaceChangesRecoveryRequestSchema = commandRequestSchema(c
 export type Workspace = z.output<typeof workspaceSchema>
 export type WorkspaceDirectory = z.output<typeof workspaceDirectorySchema>
 export type WorkspaceDirectoryStatus = z.output<typeof workspaceDirectoryStatusSchema>
+export type WorkspaceDirectoryState = z.output<typeof workspaceDirectoryStateSchema>
+export type DirectoryGrantView = z.output<typeof directoryGrantViewSchema>
 export type WorkspaceChanges = z.output<typeof workspaceChangesSchema>
 export type WorkspaceChangePreview = z.output<typeof workspaceChangePreviewSchema>
 export type InputRef = z.output<typeof inputRefSchema>

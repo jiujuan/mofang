@@ -4,16 +4,27 @@ import { apiErrorSchema } from './errors.js'
 import { commandMetadataSchema } from './operation.js'
 import type { Operation } from './operation.js'
 import { cancelTaskOperation, continueTaskOperation, retryTaskOperation, submitTaskOperation } from './tasks.js'
-import { createWorkspaceOperation, renameWorkspaceOperation, uploadInputsOperation } from './workspaces.js'
+import {
+  bindDirectoryOperation, createWorkspaceOperation, renameWorkspaceOperation, setIsolationPolicyOperation,
+  trustDirectoryOperation, uploadInputsOperation,
+} from './workspaces.js'
 import { retryDeliveryOperation } from './deliveries.js'
+
+const directoryWorkspaceOperations = [
+  bindDirectoryOperation.name, trustDirectoryOperation.name, setIsolationPolicyOperation.name,
+] as const
 
 const lookupOperationSchema = z.enum([
   createWorkspaceOperation.name, renameWorkspaceOperation.name, uploadInputsOperation.name,
+  ...directoryWorkspaceOperations,
   submitTaskOperation.name, cancelTaskOperation.name, continueTaskOperation.name, retryTaskOperation.name,
   retryDeliveryOperation.name,
 ])
 const requestResourceSchema = z.discriminatedUnion('operation', [
-  z.object({ operation: z.literal([createWorkspaceOperation.name, renameWorkspaceOperation.name, uploadInputsOperation.name]), workspace_id: idSchema }),
+  z.object({
+    operation: z.literal([createWorkspaceOperation.name, renameWorkspaceOperation.name, uploadInputsOperation.name, ...directoryWorkspaceOperations]),
+    workspace_id: idSchema,
+  }),
   z.object({
     operation: z.literal([submitTaskOperation.name, cancelTaskOperation.name]),
     task_id: idSchema,

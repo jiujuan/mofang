@@ -18,7 +18,7 @@ export type TaskTransition = { eventId: string; now: number } & (
   { state: 'Interrupted' | 'TimedOut' } |
   { state: 'Finalizing'; evidence: Omit<Extract<RuntimeEvidence, { outcome: 'normal' }>, 'candidate_text'> } |
   { state: 'Succeeded'; item: TaskReceipt['delivery_items'][number]; artifactId: string } |
-  { state: 'Failed'; errorCode: string; phase?: 'preparation' | 'execution' | 'delivery' | 'workspace' }
+  { state: 'Failed'; errorCode: string; phase?: 'preparation' | 'execution' | 'delivery' }
 )
 
 const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const

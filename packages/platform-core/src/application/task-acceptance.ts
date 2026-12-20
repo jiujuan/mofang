@@ -9,13 +9,14 @@ import type { PiCatalog } from './pi-catalog.js'
 import { inputNameKey } from '../workspaces/input-ref.js'
 import { PlatformError } from '../kernel/errors.js'
 import { createMemberAccess, type MemberAccess } from './member-access.js'
+import type { DirectoryBindingDeps } from './directory-binding.js'
 
 export type TaskContextInput = TurnContextRequest
 
 // The context module owns assembly; tests or future adapters may still inject a specialized assembler.
 export type TaskContextAssembler = (tx: LocalTransaction, input: TaskContextInput) => TaskContextSpecV2
 
-export interface TaskAcceptanceDeps extends ServiceDependencies {
+export interface TaskAcceptanceDeps extends ServiceDependencies, DirectoryBindingDeps {
   catalog: Pick<PiCatalog, 'prepareActiveBinding' | 'preparePinnedBinding'>
   context?: TaskContextAssembler
 }

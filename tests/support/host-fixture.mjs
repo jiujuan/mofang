@@ -118,6 +118,9 @@ export async function createHostFixture(t, options = {}) {
       ...(openOptions.files ? { files: openOptions.files } : {}),
       ...(openOptions.stage ? { stage: openOptions.stage } : {}),
       ...(openOptions.onSessionChanged ? { onSessionChanged: openOptions.onSessionChanged } : {}),
+      ...(openOptions.directoryHost ?? options.directoryHost
+        ? { directoryHost: openOptions.directoryHost ?? options.directoryHost } : {}),
+      deviceId: openOptions.deviceId ?? options.deviceId,
     })
     hosts.push(host)
     let closed = false

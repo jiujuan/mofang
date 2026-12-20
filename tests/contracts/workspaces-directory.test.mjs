@@ -21,11 +21,11 @@ test('workspace directory views are optional, keep legacy responses readable and
   })
   assert.deepEqual(legacyReader.parse(workspaceWithDirectory), workspaceLegacy)
 
-  for (const policy of ['parallel', 'serial', 'direct']) {
+  for (const policy of ['parallel', 'serial']) {
     const view = { ...workspaceDirectory, isolation_policy: policy }
     assert.deepEqual(api.workspaceDirectorySchema.parse(view), view)
   }
-  for (const mode of ['direct', 'worktree', 'staging']) {
+  for (const mode of ['worktree', 'staging']) {
     const view = { ...workspaceDirectory, resolved_mode: mode }
     assert.deepEqual(api.workspaceDirectorySchema.parse(view), view)
   }
@@ -38,7 +38,11 @@ test('workspace directory views are optional, keep legacy responses readable and
     { ...workspaceDirectory, kind: 'managed' },
     { ...workspaceDirectory, trust: 'revoked' },
     { ...workspaceDirectory, isolation_policy: 'invalid' },
+    { ...workspaceDirectory, isolation_policy: 'direct' },
     { ...workspaceDirectory, resolved_mode: 'copy' },
+    { ...workspaceDirectory, resolved_mode: 'direct' },
+    { ...workspaceDirectory, revision: 0 },
+    { ...workspaceDirectory, revision: 1.5 },
     { ...workspaceDirectory, directory_id: '' },
     { ...workspaceDirectory, display_name: '   ' },
     { ...workspaceDirectory, display_name: 'bad\u0000name' },
@@ -112,10 +116,11 @@ test('directory commands validate revisions, decisions, policies and reject path
   ]) assert.equal(trust.safeParse(bad).success, false, JSON.stringify(bad))
 
   const policy = api.setIsolationPolicyOperation.input
-  for (const isolation_policy of ['parallel', 'serial', 'direct']) {
+  for (const isolation_policy of ['parallel', 'serial']) {
     assert.equal(policy.safeParse({ workspace_id: 'W-3', expected_revision: 2, isolation_policy }).success, true)
   }
   for (const bad of [
+    { workspace_id: 'W-3', expected_revision: 2, isolation_policy: 'direct' },
     { workspace_id: 'W-3', expected_revision: 2, isolation_policy: 'concurrent' },
     { workspace_id: 'W-3', expected_revision: 0, isolation_policy: 'parallel' },
     { workspace_id: 'W-3', expected_revision: 2, isolation_policy: 'parallel', work_root: '/tmp' },
@@ -146,6 +151,17 @@ test('workspace changesets expose summaries and relative conflicts without host 
   assert.deepEqual(changes.output.parse(fixtures.workspaceChangesResult), fixtures.workspaceChangesResult)
   assert.deepEqual(changes.output.parse({ execution_id: 'E-17', changeset: null }), { execution_id: 'E-17', changeset: null })
   assert.deepEqual(api.workspaceChangesSchema.parse(workspaceChanges), workspaceChanges)
+  // Directory commands participate in request lookup with workspace-scoped results.
+  for (const operation of ['workspaces.bindDirectory', 'workspaces.trustDirectory', 'workspaces.setIsolationPolicy']) {
+    const input = { operation, idempotency_key: 'dir-key' }
+    assert.deepEqual(api.lookupRequestOperation.input.parse(input), input)
+    assert.deepEqual(api.lookupRequestOperation.output.parse({ status: 'found', resource: { operation, workspace_id: 'W-3' } }),
+      { status: 'found', resource: { operation, workspace_id: 'W-3' } })
+  }
+  const grant = { grant_id: 'grant-17', display_name: '产品资料', expires_at: '2026-12-15T00:40:00Z' }
+  assert.deepEqual(api.directoryGrantViewSchema.parse(grant), grant)
+  assert.equal(api.directoryGrantViewSchema.safeParse({ ...grant, canonical_path: '/host/dir' }).success, false)
+  assert.deepEqual(api.directoryGrantPurposeSchema.options, ['create', 'bind'])
 
   for (const status of ['pending', 'conflicted', 'applying', 'recovery_required', 'applied', 'discarded', 'superseded', 'expired', 'failed']) {
     assert.equal(api.workspaceChangesetStatusSchema.parse(status), status)
@@ -219,12 +235,14 @@ test('new directory errors, workspace events and failure phase stay additive', (
     'DIRECTORY_UNTRUSTED', 'DIRECTORY_UNAVAILABLE', 'DIRECTORY_GRANT_INVALID', 'DIRECTORY_BUSY',
     'WORKSPACE_CONFLICT', 'GIT_UNAVAILABLE',
   ]) assert.ok(api.operationErrorCodes.includes(code), code)
-  assert.deepEqual(api.failurePhaseSchema.options, ['preparation', 'execution', 'delivery', 'workspace'])
-  assert.equal(api.failurePhaseSchema.parse('workspace'), 'workspace')
+  assert.deepEqual(api.failurePhaseSchema.options, ['preparation', 'execution', 'delivery'])
+  assert.equal(api.failurePhaseSchema.safeParse('workspace').success, false)
+  assert.equal(api.failurePhaseSchema.parse('preparation'), 'preparation')
   assert.equal(api.failurePhaseSchema.safeParse('startup').success, false)
+  // Directory preparation failures reuse the preparation phase with a diagnostic code instead of a workspace phase.
   assert.equal(api.runtimeDiagnosticErrorSchema.safeParse({
     ...fixtures.runtimeDiagnostics.entries[0].error, failure_phase: 'workspace',
-  }).success, true)
+  }).success, false)
 
   const frame = (event_type, payload) => ({
     ...fixtures.finished, event: { ...fixtures.finished.event, event_type, payload },

@@ -2,6 +2,9 @@
 import type { PlatformStatus } from '@mofang/contracts/public'
 import type { IdentityRepo } from './identity/identity-repo.js'
 import type { WorkspacesRepo } from './workspaces/workspaces-repo.js'
+import type { DirectoryRepo } from './workspaces/directory-repo.js'
+import type { TaskWorkspaceRepo } from './workspaces/task-workspace-repo.js'
+import type { WorkspaceChangesRepo } from './execution/workspace-changes-repo.js'
 import type { RequestsRepo } from './requests/requests-repo.js'
 import type { AgentsRepo } from './agents/agents-repo.js'
 import type { ToolCatalogRepo } from './governance/tool-catalog.js'
@@ -18,9 +21,18 @@ import type { ContextRepo } from './context/context-repo.js'
 import type { LeasesRepo } from './execution/lease-repo.js'
 
 export type {
-  DefaultWorkspace, DirectoryGrantRecord, TaskWorkspaceRecord, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
-  WorkspaceCounts, WorkspaceDirectoryPatch, WorkspaceDirectoryRecord, WorkspaceRecord, WorkspacesRepo,
+  DefaultWorkspace, WorkspaceCounts, WorkspaceRecord, WorkspacesRepo,
 } from './workspaces/workspaces-repo.js'
+export type {
+  DirectoryAuthorizationPatch, DirectoryAuthorizationRecord, DirectoryAvailability, DirectoryBindingRecord,
+  DirectoryGrantPurpose, DirectoryGrantRecord, DirectoryKind, DirectoryPointerPatch, DirectoryRepo,
+  DirectoryTrustState, IsolationPolicy, ResolvedMode, WorkspaceDirectoryPointerRecord,
+  WorkspaceDirectoryVersionRecord,
+} from './workspaces/directory-repo.js'
+export type { TaskWorkspaceRecord, TaskWorkspaceRepo } from './workspaces/task-workspace-repo.js'
+export type {
+  WorkspaceChangesRepo, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
+} from './execution/workspace-changes-repo.js'
 export type { LocalAccount } from './identity/identity-repo.js'
 export type { LocalRole } from './identity/identity-repo.js'
 export type { ToolCatalogRecord, ToolCatalogRepo, ToolStatus } from './governance/tool-catalog.js'
@@ -80,6 +92,9 @@ export interface PlatformDependencies {
 export interface LocalTransaction {
   readonly identity: IdentityRepo
   readonly workspaces: WorkspacesRepo
+  readonly directories: DirectoryRepo
+  readonly taskWorkspaces: TaskWorkspaceRepo
+  readonly workspaceChanges: WorkspaceChangesRepo
   readonly requests: RequestsRepo
   readonly agents: AgentsRepo
   readonly tools: ToolCatalogRepo

@@ -8,6 +8,7 @@ import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, retryBlocker } from '../tasks/task-policy.js'
 import { acceptRetry } from '../tasks/turn-transition.js'
 import { acceptStagedCommand } from './accept-command.js'
+import { createDirectoryBindings } from './directory-binding.js'
 import { PlatformError } from '../kernel/errors.js'
 import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
@@ -15,6 +16,7 @@ const requiredSnapshots = ['spec', 'context', 'policy', 'environment'] as const
 
 export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
+  const directories = createDirectoryBindings(deps)
   const { forMember, ownedTask, taskSpec, probePinnedBinding } = acceptance
 
   function target(tx: LocalTransaction, actorId: string, input: RetryTaskInput) {
@@ -86,6 +88,8 @@ export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAccept
         if (!requiredSnapshots.every(kind => kinds.has(kind))) throw new PlatformError('INTERNAL_ERROR')
 
         const now = clock()
+        // Retries verify against the task's pinned directory version: a rebound or revoked directory blocks reruns.
+        directories.requirePinnedTaskBinding(tx, actorId, row.task.id, row.task.workspaceId, now)
         const executionId = newId()
         const commandId = newId()
         const eventId = newId()

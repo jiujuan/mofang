@@ -465,30 +465,41 @@ test('desktop file picker sends bounded bytes without leaking host paths or bypa
   assert.equal(dialogs, 0)
 })
 
-test('workspace reads project bound directories and synthesize a path-free default view for legacy rows', async t => {
-  const host = await fixture(t)
+test('workspace reads project current-device directory bindings and omit the field for unbound rows', async t => {
+  const env = await createHostFixture(t, {
+    prefix: 'mofang-workspaces-',
+    start: 1797210000000,
+    probe: { runtime: { status: 'ready', version: '1.10.0' }, gateway: { status: 'ready', routes: [] } },
+  })
+  // A stub host keeps probes available so trust projections stay stable in this read-focused test.
+  const stubHost = {
+    inspect: path => ({ status: 'available', identity: { canonicalPath: path, displayName: path.split('/').at(-1), volumeId: 'vol', objectId: path } }),
+    ensureDefault: (workspaceId, _ownerId, displayName) => ({
+      status: 'available',
+      identity: { canonicalPath: `stub://${workspaceId}`, displayName, volumeId: 'vol', objectId: `stub://${workspaceId}` },
+    }),
+  }
+  const host = env.open({ directoryHost: stubHost })
   const { call } = connect(host.dispatch, host.session)
   const created = await call(createWorkspaceOperation, { name: '目录空间' }, command('create-dir'))
   assert.equal(created.ok, true, JSON.stringify(created.error))
   const id = created.data.workspace_id
-  const legacyView = {
-    directory_id: `default:${id}`,
-    display_name: '目录空间',
-    kind: 'default',
-    trust: 'untrusted',
-    isolation_policy: 'parallel',
-    resolved_mode: 'direct',
-  }
-  assert.deepEqual(created.data.directory, legacyView)
+  // No binding exists yet: the directory projection stays absent and no host path leaks.
+  assert.equal(created.data.directory, undefined)
   assert.equal(JSON.stringify(created.data).includes('canonical_path'), false)
 
-  const db = host.inspect()
+  const db = env.inspect()
   const sentinelPath = 'C:/private-host-folder/secret-project'
-  db.prepare(`INSERT INTO workspace_directories
-    (id, workspace_id, owner_id, device_id, kind, canonical_path, display_name, fingerprint, trust_state,
-      isolation_policy, revision, created_at, updated_at)
-    VALUES ('D-bound', ?, ?, 'local', 'selected', ?, '客户资料', 'fp-bound', 'trusted', 'serial', 3, 1, 1)`)
+  db.prepare(`INSERT INTO workspace_directory_versions
+    (id, workspace_id, owner_id, device_id, kind, canonical_path, display_name, directory_identity, created_at)
+    VALUES ('D-bound', ?, ?, 'local', 'selected', ?, '客户资料', 'v1:vol:C:/private-host-folder/secret-project', 1)`)
     .run(id, host.session.actorId, sentinelPath)
+  db.prepare(`INSERT INTO workspace_directory_authorizations
+    (directory_version_id, trust_state, trust_revision, availability, updated_at)
+    VALUES ('D-bound', 'trusted', 1, 'available', 1)`).run()
+  db.prepare(`INSERT INTO workspace_directories
+    (workspace_id, owner_id, device_id, current_directory_version_id, isolation_policy, revision, created_at, updated_at)
+    VALUES (?, ?, 'local', 'D-bound', 'serial', 3, 1, 1)`).run(id, host.session.actorId)
   // A workspace created before directory binding existed has no row and must still be readable.
   db.prepare(`INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
     VALUES ('W-legacy', ?, '旧空间', 0, 2, 2)`).run(host.session.actorId)
@@ -502,16 +513,10 @@ test('workspace reads project bound directories and synthesize a path-free defau
     trust: 'trusted',
     isolation_policy: 'serial',
     resolved_mode: 'staging',
+    revision: 3,
   })
   const legacy = listed.find(item => item.workspace_id === 'W-legacy')
-  assert.deepEqual(legacy.directory, {
-    directory_id: 'default:W-legacy',
-    display_name: '旧空间',
-    kind: 'default',
-    trust: 'untrusted',
-    isolation_policy: 'parallel',
-    resolved_mode: 'direct',
-  })
+  assert.equal(legacy.directory, undefined)
   const serialized = JSON.stringify(listed)
   assert.equal(serialized.includes(sentinelPath), false)
   assert.equal(serialized.includes('canonical_path'), false)
@@ -525,10 +530,13 @@ test('workspace reads project bound directories and synthesize a path-free defau
   assert.deepEqual(renamed.data.directory, bound.directory)
   assert.equal(JSON.stringify(renamed.data).includes(sentinelPath), false)
 
-  // New directory selection is accepted by the v1 contract but not enabled until the directory use cases land.
+  // Requesting the managed default directory initializes a trusted platform-managed binding at creation time.
   const withDirectory = await call(createWorkspaceOperation, {
     name: '待启用目录', directory: { mode: 'default' },
   }, command('create-with-directory'))
-  assert.equal(withDirectory.error.code, 'CAPABILITY_REQUIRED')
-  assert.equal(db.prepare("SELECT count(*) AS n FROM workspaces WHERE name = '待启用目录'").get().n, 0)
+  assert.equal(withDirectory.ok, true, JSON.stringify(withDirectory.error))
+  assert.equal(withDirectory.data.directory.kind, 'default')
+  assert.equal(withDirectory.data.directory.trust, 'trusted')
+  assert.equal(withDirectory.data.directory.revision, 1)
+  assert.equal(db.prepare("SELECT count(*) AS n FROM workspaces WHERE name = '待启用目录'").get().n, 1)
 })

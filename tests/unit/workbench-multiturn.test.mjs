@@ -336,7 +336,8 @@ test('runtime failure codes map to user-facing reasons and keep unknown codes', 
   assert.equal(failureMessage({ code: 'stream_incomplete', failure_phase: 'execution' }),
     '回答达到长度上限被截断（stream_incomplete · 执行）')
   assert.equal(failureMessage({ code: 'X', failure_phase: 'preparation' }), 'X（准备）')
-  assert.equal(failureMessage({ code: 'X', failure_phase: 'workspace' }), 'X（工作区）')
+  // The retired workspace failure phase no longer has a user-facing label (T01 §9.1 calibration).
+  assert.equal(failureMessage({ code: 'X', failure_phase: 'workspace' }), 'X（undefined）')
   assert.equal(progressTitle(event('e', 'runtime.failed', 2, 'U-1',
     { code: 'stream_incomplete', diagnostic_id: 'd', failure_phase: 'execution' }).event), '执行失败 · 回答达到长度上限被截断')
   const turns = [

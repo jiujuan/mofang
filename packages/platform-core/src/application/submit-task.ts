@@ -18,6 +18,7 @@ import { actionBlockersForState, cancelDecision } from '../tasks/task-policy.js'
 import { taskDeliveries, taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { acceptCommand, acceptStagedCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
+import { createDirectoryBindings } from './directory-binding.js'
 import { createExecutionReview } from './execution-review.js'
 import { createRetryTask } from './retry-task.js'
 import { createTaskContext } from './task-context.js'
@@ -39,6 +40,7 @@ function confirmedStopped(state: string): boolean | null {
 export function createTaskOperations(deps: TaskOperationsDeps) {
   const { clock, newId, hash } = deps
   const acceptance = createTaskAcceptance(deps)
+  const directories = createDirectoryBindings(deps)
   const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
   const { continueTask } = createContinueTask(deps, acceptance)
   const { retryTask } = createRetryTask(deps, acceptance)
@@ -79,6 +81,8 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         if (!verified.ok) throw verified.error
         const { resolved, selection, profile, deliveries, environment, modelPolicy, toolPolicy } = verified.value
         const now = clock()
+        // The submission freezes the workspace's trusted directory version; later turns verify against it.
+        const binding = directories.requireTaskBinding(tx, actorId, input.workspace_id, now, role)
         const taskId = newId()
         const sessionId = newId()
         const turnId = newId()
@@ -125,6 +129,13 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           deliveries: deliveries.map(item => ({ id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item) })),
           inputs,
         })
+        if (binding) {
+          tx.taskWorkspaces.add({
+            taskId, directoryVersionId: binding.version.id, trustRevision: binding.authorization.trustRevision,
+            mode: null, workRoot: null, baseRef: null, status: 'pending', errorCode: null,
+            createdAt: now, updatedAt: now, cleanedAt: null,
+          })
+        }
         return receipt
       },
     })

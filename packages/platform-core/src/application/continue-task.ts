@@ -8,11 +8,13 @@ import { actionBlockersForState, continuationBlocker } from '../tasks/task-polic
 import { taskDeliveries } from '../tasks/task-view.js'
 import { acceptTurn } from '../tasks/turn-transition.js'
 import { acceptStagedCommand } from './accept-command.js'
+import { createDirectoryBindings } from './directory-binding.js'
 import { PlatformError } from '../kernel/errors.js'
 import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
 export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
+  const directories = createDirectoryBindings(deps)
   const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
 
   function target(tx: LocalTransaction, actorId: string, input: ContinueTaskInput) {
@@ -77,6 +79,8 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
         }
 
         const now = clock()
+        // A pinned task may only continue against its frozen directory version and trust revision.
+        directories.requirePinnedTaskBinding(tx, actorId, row.task.id, row.task.workspaceId, now)
         const turnId = newId()
         const messageId = newId()
         const executionId = newId()

@@ -18,7 +18,7 @@ export const taskResultLabels: Record<TaskResult, string> = {
 }
 
 export const failurePhaseLabels: Record<FailurePhase, string> = {
-  preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区',
+  preparation: '准备', execution: '执行', delivery: '交付',
 }
 
 export type TaskStatusTone = 'running' | 'success' | 'danger' | 'neutral'

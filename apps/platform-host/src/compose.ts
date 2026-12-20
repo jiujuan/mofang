@@ -4,9 +4,10 @@ import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  createApprovalOperations, createArtifactTickets, createExecutionControl, createInputOperations, createLocalIdentity,
-  createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue, createToolCatalogOperations,
-  type ArtifactTicketEntry, type LocalProof, type ResultFileStore, type SlotLimits,
+  createApprovalOperations, createArtifactTickets, createDirectoryGrants, createExecutionControl, createInputOperations,
+  createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
+  createToolCatalogOperations,
+  type ArtifactTicketEntry, type DirectoryHostPort, type LocalProof, type ResultFileStore, type SlotLimits,
 } from '@mofang/platform-core'
 import { localProofPayload } from '@mofang/contracts/internal'
 import { createArtifactTicketStore, createInputObjects, createResultFiles, stageCandidate } from '@mofang/storage/files'
@@ -33,6 +34,10 @@ export interface HostComposeOptions {
   stage?: (id: string, body: string, digest: string) => void
   /** Override the worker link (e.g. deterministic tests); the override must consume the provided hooks. */
   worker?: (hooks: WorkerLinkHooks) => WorkerLink
+  /** Host-side directory probe and default ensure; the desktop process installs the real implementation. */
+  directoryHost?: DirectoryHostPort
+  /** Current device identity for per-device directory bindings; defaults to the local device id. */
+  deviceId?: () => string
 }
 
 function defaultVerifyProof(challengeId: string, proof: LocalProof) {
@@ -67,6 +72,7 @@ export interface ComposedHost {
   delivery: ReturnType<typeof createResultDelivery>
   inputs: ReturnType<typeof createInputOperations>
   objects: ReturnType<typeof createInputObjects>
+  grants: ReturnType<typeof createDirectoryGrants>
   tools: ReturnType<typeof createToolCatalogOperations>
   approvals: ReturnType<typeof createApprovalOperations>
   tickets: ReturnType<typeof createArtifactTickets>
@@ -83,6 +89,11 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     ...(options.onSessionChanged ? { onSessionChanged: options.onSessionChanged } : {}),
   })
   const services = { transaction: storage.transaction, clock, newId, hash }
+  const workspaceServices = {
+    ...services,
+    ...(options.directoryHost ? { directoryHost: options.directoryHost } : {}),
+    ...(options.deviceId ? { deviceId: options.deviceId } : {}),
+  }
   const identity = createLocalIdentity({
     ...services, read: storage.identity, verify: options.verifyProof ?? defaultVerifyProof,
   })
@@ -99,7 +110,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   })
   const platform = createPlatform({
     isInitialized: storage.isInitialized, workerState: () => worker.status(),
-  }, services)
+  }, workspaceServices)
   const catalog = createPiCatalog({ ...services, probe: () => worker.probe() })
   const queue = createTaskQueue({ ...services, catalog, ...(options.limits ? { limits: options.limits } : {}) })
   const stage = options.stage ?? ((id: string, body: string, digest: string) => stageCandidate(dataRoot, id, body, digest))
@@ -111,11 +122,12 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     ...(options.approvalTtlMs === undefined ? {} : { approvalTtlMs: options.approvalTtlMs }),
   })
   runtime.execution = execution
-  const tasks = createTaskOperations({ ...services, catalog, execution })
+  const tasks = createTaskOperations({ ...workspaceServices, catalog, execution })
   const delivery = createResultDelivery({
     ...services, files: options.files ?? createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')),
   })
   const objects = createInputObjects(join(dataRoot, 'inputs'))
+  const grants = createDirectoryGrants(workspaceServices)
   const inputs = createInputOperations({
     ...services,
     objects,
@@ -151,6 +163,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     delivery,
     inputs,
     objects,
+    grants,
     tools,
     approvals,
     tickets,

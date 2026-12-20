@@ -1,6 +1,7 @@
 import { getStatus } from './application/get-status.js'
 import { createIdentityOperations } from './application/identity.js'
 import { createWorkspaceOperations, type WorkspaceDependencies } from './application/workspaces.js'
+import { createDirectoryOperations } from './application/workspace-directory.js'
 import type { PlatformDependencies } from './dependencies.js'
 export {
   createLocalIdentity, authorizeLocalSession, requireLocalActor, authorizeHeldRole,
@@ -43,6 +44,14 @@ export {
   createInputOperations, inputRefView,
   type InputObjectStore, type InputOperations, type InputOperationsDeps,
 } from './application/upload-input.js'
+export {
+  createDirectoryGrants, createDirectoryOperations,
+  type DirectoryDependencies, type DirectoryGrants, type DirectoryOperations, type IssueDirectoryGrantInput,
+} from './application/workspace-directory.js'
+export {
+  createDirectoryBindings, type DirectoryBindingDeps, type DirectoryBindings,
+} from './application/directory-binding.js'
+export type { DirectoryHostPort, DirectoryInspection } from './workspaces/directory-host.js'
 export {
   checkContent, decodeBase64Strict, defaultInputRefTtlMs, defaultInputUploadLimits, inputNameKey,
   issuesToPlatformError, normalizeInputName, supportedInputMediaTypes, validateUploadBatch,
@@ -129,7 +138,8 @@ export interface Platform {
   getStatus(): ReturnType<typeof getStatus>
 }
 
-export type WorkspacePlatform = Platform & ReturnType<typeof createWorkspaceOperations> & ReturnType<typeof createIdentityOperations>
+export type WorkspacePlatform = Platform & ReturnType<typeof createWorkspaceOperations> & ReturnType<typeof createIdentityOperations> &
+  ReturnType<typeof createDirectoryOperations>
 
 export function createPlatform(deps: PlatformDependencies, workspaceDeps: WorkspaceDependencies): WorkspacePlatform
 export function createPlatform(deps: PlatformDependencies): Platform
@@ -138,6 +148,7 @@ export function createPlatform(deps: PlatformDependencies, workspaceDeps?: Works
     getStatus: () => getStatus(deps),
     ...workspaceDeps && createWorkspaceOperations(workspaceDeps),
     ...workspaceDeps && createIdentityOperations(workspaceDeps),
+    ...workspaceDeps && createDirectoryOperations(workspaceDeps),
   }
 }
 export {
