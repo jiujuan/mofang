@@ -299,48 +299,50 @@ export function useOnVisible(onVisible: () => void) {
 
 ### 9.2 查询键与读取
 
-在每个应用根或独立会话范围稳定创建 `QueryClient`，例如[启动页](../../packages/react-app/src/app/app.tsx)使用 `useState(() => new QueryClient())`。禁止在每次渲染时重建缓存或让多个登录会话共享无隔离的全局缓存。
+在每个应用根或独立会话范围稳定创建 `QueryClient`：[应用入口](../../packages/react-app/src/app/app.tsx)用 `useState(createQueryClient)` 创建 [state/query-client.ts](../../packages/react-app/src/state/query-client.ts) 的实例，默认查询与写操作都不自动重试。禁止在每次渲染时重建缓存或让多个登录会话共享无隔离的全局缓存。
 
-**参考** 当前启动状态没有用户业务数据，可以使用公共键。下面展示最小读取写法，重试和轮询由调用场景决定。
+**参考** 当前启动状态没有用户业务数据。下面展示最小读取写法，键取自统一的查询键工厂，重试和轮询由调用场景决定。
 
 ```ts
 import { useQuery } from '@tanstack/react-query'
 import type { PlatformClient } from '@mofang/client'
+import { queryKeys } from '../state/query-keys.js'
 
 export function usePlatformStatus(client: PlatformClient) {
   return useQuery({
-    queryKey: ['platform', 'status'],
+    queryKey: queryKeys.platformStatus,
     queryFn: () => client.getStatus(),
-    retry: false,
   })
 }
 ```
 
-**必须** 受保护资源的查询键以 `[instanceId, userId, authVersion]` 隔离。后接资源名称、标识、影响结果的筛选和分页条件。键从可信会话生成，禁止放入令牌、下载凭据、原始正文或文件字节。
+**必须** 查询键统一从 [state/query-keys.ts](../../packages/react-app/src/state/query-keys.ts) 的 `queryKeys` 工厂读取，调用方不手写数组字面量。当前本机单账户会话在角色切换时默认清空缓存（只保留 `identity` 与 `platform` 根），多账户视图接入后把 `[instanceId, userId, authVersion]` 前缀加进工厂即可。键中禁止放入令牌、下载凭据、原始正文或文件字节。
 
-**参考** 下面为任务功能设计查询键工厂，`scope` 是客户端内部只读元组。普通分页包含页码，无限查询的续页参数交由 `pageParam` 管理。
+**参考** 工厂按资源分组给出基础前缀与带筛选的键，普通分页包含页码，无限查询的续页参数交由 `pageParam` 管理。
 
 ```ts
-type QueryScope = readonly [instanceId: string, userId: string, authVersion: number]
-
-export function taskKeys(scope: QueryScope) {
-  const lists = (workspaceId: string) => [...scope, 'tasks', workspaceId] as const
-
-  return {
-    lists,
-    page: (workspaceId: string, filter: string, page: number) =>
-      [...lists(workspaceId), filter, page] as const,
-    detail: (taskId: string) => [...scope, 'task', taskId] as const,
-  }
-}
+// packages/react-app/src/state/query-keys.ts（节选）
+export const queryKeys = {
+  identity: ['identity', 'current'] as const,
+  workspacesList: ['workspaces', 'list'] as const,
+  tasks: {
+    listBase: (workspace: string | undefined) => ['tasks', 'list', workspace] as const,
+    list: (workspace: string | undefined, query?: string) =>
+      ['tasks', 'list', workspace, query] as const,
+    detail: (id: string | undefined) => ['tasks', 'detail', id] as const,
+  },
+  deliveries: {
+    list: (taskId: string | undefined) => ['deliveries', taskId] as const,
+  },
+} as const
 ```
 
-提交受理后按 `lists(workspaceId)` 前缀失效相关列表，通过 `detail(taskId)` 读取详情。审批变化刷新对应待办，文件重传后刷新任务详情和交付清单。避免让一次更新触发所有页面重查。
+提交受理后按 `queryKeys.tasks.listBase(workspaceId)` 前缀失效相关列表，通过 `queryKeys.tasks.detail(taskId)` 读取详情。审批变化刷新对应待办，文件重传后刷新任务详情和交付清单。避免让一次更新触发所有页面重查。
 
 ### 9.3 写入、重试与失效
 
 - 查询函数通过注入的客户端读取，失败要向 Query 返回拒绝。只对明确可恢复的读取故障做有限重试，遵守平台等待提示。鉴权失败、输入错误、版本冲突先处理原因。
-- **必须** 提交、发布、批准、拒绝、取消、重传等操作显式设置 `retry: false`。客户端和传输适配层同样不得静默重放。离线时阻止新提交，恢复连接后先核对已有意图。
+- **必须** 提交、发布、批准、拒绝、取消、重传等写入统一经 [hooks/use-command-flow.ts](../../packages/react-app/src/hooks/use-command-flow.ts)（状态机在 [state/command-flow.ts](../../packages/react-app/src/state/command-flow.ts)）：同一意图保留幂等键、丢失响应先核对、核对未命中才换 `request_id` 重发、结果未知时保留未决意图；`createQueryClient` 已统一关闭查询与写操作的自动重试。客户端和传输适配层同样不得静默重放。离线时阻止新提交，恢复连接后先核对已有意图。
 - `mutate` 适用于由 `onError` 或 mutation 状态显示失败的交互。后续动作依赖回执时用 `await mutateAsync(...)`，在 `try/catch` 中处理失败或明确交给上层。禁止 `await mutate(...)` 等待结果。
 - 防重复点击仅改善交互。平台幂等规则见[第 10 章](#10-zod-契约与-api-调用)。写入期间可以显示“正在提交”，禁止提前标记“已交付”“已停止”或“审批已执行”。
 - 新快照写缓存前检查当前会话和资源修订。拒绝旧响应覆盖新视图。只有事件携带完整且仍获授权的新视图时才可直接更新，否则失效并重查。
