@@ -20,6 +20,7 @@ const samples = [
   [contracts.approvalDecideRequestSchema, fixtures.approvalDecideRequest],
   [contracts.approvalDecisionResultSchema, fixtures.approvalDecisionResult],
   [contracts.auditEntrySchema, fixtures.auditEntry],
+  [contracts.auditEntrySchema, fixtures.auditEntrySystem],
   [contracts.auditListOperation.output, fixtures.auditList],
   [contracts.auditListOperation.input, fixtures.auditListInput],
   [contracts.deliveryListSchema, transferFailed],

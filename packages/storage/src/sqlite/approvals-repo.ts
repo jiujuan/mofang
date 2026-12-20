@@ -1,5 +1,5 @@
 // SQLite implementation of durable approval requests, one-shot claims and the audit trail.
-import { and, desc, eq, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, lte, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type {
   ApprovalRecord, ApprovalRepo, AuditRecord, AuditRepo, NewApproval,
@@ -49,6 +49,10 @@ export function createApprovalsRepo(database: () => BetterSQLite3Database): Appr
       return database().select().from(approvals).orderBy(desc(approvals.requestedAt), desc(approvals.id))
         .all().map(toApproval)
     },
+    listPending() {
+      return database().select().from(approvals).where(eq(approvals.status, 'Pending'))
+        .orderBy(asc(approvals.requestedAt), asc(approvals.id)).all().map(toApproval)
+    },
     decide(input) {
       const row = database().update(approvals).set({
         status: input.status, revision: sql`${approvals.revision} + 1`,
@@ -63,6 +67,12 @@ export function createApprovalsRepo(database: () => BetterSQLite3Database): Appr
       return database().update(approvals).set({ status: 'Expired' })
         .where(and(eq(approvals.status, 'Pending'), lte(approvals.expiresAt, now)))
         .returning().all().map(toApproval)
+    },
+    expireOne(approvalId, now) {
+      const row = database().update(approvals).set({ status: 'Expired', decidedAt: now, decisionReason: 'approval_timed_out' })
+        .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'Pending')))
+        .returning().get()
+      return row ? toApproval(row) : undefined
     },
     cancelForExecution(executionId, now) {
       return database().update(approvals).set({ status: 'Cancelled', decidedAt: now, decisionReason: 'execution_stopped' })

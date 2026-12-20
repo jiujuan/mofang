@@ -254,8 +254,8 @@ test('a Worker-side denial reaches the timeline and audit without sending a deci
   assert.equal(decisions(env).length, before, 'no redundant decision is sent back to the Worker')
 
   const audit = env.sql(db => db.prepare(
-    "SELECT outcome, reason_code FROM audit_entries WHERE operation = 'tool.execution' AND reason_code = 'approval_timed_out'").all())
-  assert.deepEqual(audit, [{ outcome: 'denied', reason_code: 'approval_timed_out' }])
+    "SELECT outcome, reason_code, role FROM audit_entries WHERE operation = 'tool.execution' AND reason_code = 'approval_timed_out'").all())
+  assert.deepEqual(audit, [{ outcome: 'denied', reason_code: 'approval_timed_out', role: 'System' }])
 
   // A late retransmission does not duplicate the denial.
   host.execution.receive({
@@ -379,4 +379,51 @@ test('Malformed tool requests are ignored or denied without leaking raw values',
   assert.equal(serialized.includes('/tmp/escape'), false)
   assert.equal(serialized.includes('\u0000'), false)
   assert.equal(toolEvents(events).at(-1).payload.tool_name, 'fs read')
+})
+
+test('Tool decisions survive a host restart and replay without duplicate events', async t => {
+  const env = await setup(t)
+  const first = env.open(undefined, { approvalTtlMs: 60_000 })
+  const task = await first.submit()
+  setToolPolicy(env, task.execution_id, toolPolicy())
+  await first.advance()
+  const [start] = env.outgoing
+  assert.equal(start.command, 'start')
+  first.report(start, { state: 'running' })
+
+  const allowed = toolRequest(env, start)
+  first.execution.receive(allowed)
+  first.execution.receive(toolEvent(env, start, allowed.request_id, 'started'))
+  const denied = toolRequest(env, start, { args: { path: '../secret.txt' } })
+  first.execution.receive(denied)
+  const pending = toolRequest(env, start, {
+    tool: 'shell.exec', args: { command: 'node', args: ['scripts/restart.mjs'] },
+  })
+  first.execution.receive(pending)
+  const toolBefore = first.events(task).frames
+    .filter(frame => frame.kind === 'event').map(frame => frame.event)
+    .filter(event => event.event_type.startsWith('tool.'))
+  const decisionsBefore = decisions(env).length
+  first.close()
+
+  const second = env.open(undefined, { approvalTtlMs: 60_000 })
+  second.execution.receive(allowed)
+  second.execution.receive(denied)
+  second.execution.receive(pending)
+  const replay = decisions(env).slice(decisionsBefore)
+  assert.deepEqual(replay.map(command => [command.request_id, command.decision, command.reason_code]), [
+    [allowed.request_id, 'allow', 'allowed_workspace_operation'],
+    [denied.request_id, 'deny', 'path_outside_root'],
+    [pending.request_id, 'pending_approval', 'approval_required'],
+  ])
+  const afterReplay = second.events(task).frames
+    .filter(frame => frame.kind === 'event').map(frame => frame.event)
+  assert.equal(afterReplay.filter(event => event.event_type.startsWith('tool.')).length, toolBefore.length)
+
+  // A lifecycle report for the allowed request finds its durable decision after restart.
+  second.execution.receive(toolEvent(env, start, allowed.request_id, 'finished', { duration_ms: 5, detail: 'done' }))
+  const finished = second.events(task).frames
+    .filter(frame => frame.kind === 'event').map(frame => frame.event).at(-1)
+  assert.equal(finished.event_type, 'tool.finished')
+  assert.equal(finished.payload.tool_name, 'fs.read')
 })

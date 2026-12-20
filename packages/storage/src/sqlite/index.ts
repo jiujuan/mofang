@@ -8,6 +8,7 @@ import { createWorkspacesRepo } from './workspaces-repo.js'
 import { createAgentsRepo } from './agents-repo.js'
 import { createToolsRepo } from './tools-repo.js'
 import { createApprovalsRepo, createAuditRepo } from './approvals-repo.js'
+import { createToolDecisionsRepo } from './tool-decisions-repo.js'
 import { createModelRestrictionsRepo } from './model-restrictions-repo.js'
 import { createTasksRepo } from './tasks-repo.js'
 import { createExecutionsRepo } from './executions-repo.js'
@@ -30,12 +31,8 @@ interface LocalStorage {
 export function openStorage(filename: string, migrationsFolder: string, hooks?: {
   onSessionChanged?: (sessionId: string) => void
 }): LocalStorage {
-  const connection = new Database(filename)
+  const connection = openConnection(filename)
   try {
-    connection.pragma('foreign_keys = ON')
-    if (connection.pragma('foreign_keys', { simple: true }) !== 1) {
-      throw new Error('SQLite foreign key enforcement unavailable')
-    }
     const db = drizzle(connection)
     // Fail before running migrations against an inconsistent database.
     checkForeignKeys(connection)
@@ -66,7 +63,8 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
             identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
             requests: createRequestsRepo(activeDatabase),
             agents: createAgentsRepo(activeDatabase), tools: createToolsRepo(activeDatabase),
-            approvals: createApprovalsRepo(activeDatabase), audit: createAuditRepo(activeDatabase),
+            approvals: createApprovalsRepo(activeDatabase), toolDecisions: createToolDecisionsRepo(activeDatabase),
+            audit: createAuditRepo(activeDatabase),
             modelRestrictions: createModelRestrictionsRepo(activeDatabase),
             tasks: createTasksRepo(activeDatabase, markSessionEvent),
             executions: createExecutionsRepo(activeDatabase, markSessionEvent),
@@ -109,6 +107,49 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
   } catch (error) {
     connection.close()
     throw error
+  }
+}
+
+function openConnection(filename: string): Database.Database {
+  for (let attempt = 0; ; attempt += 1) {
+    const connection = new Database(filename)
+    try {
+      configureConnection(connection)
+      // Touch the write lock once so the WAL sidecars are opened read-write before other work.
+      connection.exec('BEGIN IMMEDIATE')
+      connection.exec('COMMIT')
+      return connection
+    } catch (error) {
+      try { connection.close() } catch { /* Report the original failure. */ }
+      if (attempt >= 4 || !isSqliteReadOnly(error)) throw error
+      // Concurrent openers can race to create the WAL sidecars and leave one pager read-only;
+      // the sidecars now exist, so a fresh connection can open them read-write.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 * (attempt + 1))
+    }
+  }
+}
+
+function isSqliteReadOnly(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error &&
+    (error as { code?: unknown }).code === 'SQLITE_READONLY'
+}
+
+function configureConnection(connection: Database.Database) {
+  // WAL keeps readers unblocked while one short writer commits; NORMAL avoids an fsync per commit
+  // in WAL mode. A process crash stays consistent; an OS crash or power loss may drop recent commits.
+  connection.pragma('busy_timeout = 5000')
+  if (connection.pragma('busy_timeout', { simple: true }) !== 5000) {
+    throw new Error('SQLite busy timeout unavailable')
+  }
+  const journalMode = connection.pragma('journal_mode = WAL', { simple: true })
+  if (journalMode !== 'wal') throw new Error('SQLite WAL journal mode unavailable')
+  connection.pragma('synchronous = NORMAL')
+  if (connection.pragma('synchronous', { simple: true }) !== 1) {
+    throw new Error('SQLite synchronous NORMAL unavailable')
+  }
+  connection.pragma('foreign_keys = ON')
+  if (connection.pragma('foreign_keys', { simple: true }) !== 1) {
+    throw new Error('SQLite foreign key enforcement unavailable')
   }
 }
 

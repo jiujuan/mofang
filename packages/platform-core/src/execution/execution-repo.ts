@@ -1,4 +1,5 @@
 // Execution repository contract: executions, commands and receipts.
+import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type { ExecutionTransitionPlan } from './transition.js'
 
 export interface ExecutionCommandRecord {
@@ -48,4 +49,26 @@ export interface ExecutionsRepo {
   recordReceipt(receipt: ExecutionReceipt): boolean
   retrySources(executionId: string): { snapshots: RetrySnapshotSource[]; deliveries: RetryDeliverySource[] }
   diagnosticEvidence(executionId: string): DiagnosticEvidenceRecord
+}
+
+export interface ToolDecisionRecord {
+  executionId: string
+  requestId: string
+  generation: string
+  commandId: string
+  revision: number
+  decision: 'allow' | 'deny' | 'pending_approval'
+  reasonCode: ToolPolicyReasonCode
+  toolName: string
+  argumentsHash: string
+  argumentSummary: string
+  approvalId: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ToolDecisionsRepo {
+  get(executionId: string, requestId: string): ToolDecisionRecord | undefined
+  /** Inserts a new decision or updates the settlement fields of an existing request. */
+  save(record: ToolDecisionRecord): void
 }

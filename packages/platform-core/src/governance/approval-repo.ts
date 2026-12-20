@@ -2,6 +2,8 @@
 import type { ApprovalRisk, ApprovalStatus } from '@mofang/contracts/public'
 import type { LocalRole } from '../identity/identity-repo.js'
 
+export type AuditRole = LocalRole | 'System'
+
 export interface ApprovalRecord {
   id: string
   executionId: string
@@ -51,7 +53,11 @@ export interface ApprovalRepo {
     decidedBy: string
     reason: string | null
   }): ApprovalRecord | undefined
+  /** Pending requests ordered oldest first, used after restarts and for shutdown/disconnect cleanup. */
+  listPending(): ApprovalRecord[]
   expire(now: number): ApprovalRecord[]
+  /** Expire one named pending request even when its deadline is still in the future. */
+  expireOne(approvalId: string, now: number): ApprovalRecord | undefined
   cancelForExecution(executionId: string, now: number): ApprovalRecord[]
   invalidate(approvalId: string, now: number, reason: string): ApprovalRecord | undefined
   claim(input: {
@@ -62,7 +68,7 @@ export interface ApprovalRepo {
 export interface AuditRecord {
   id: string
   actorId: string
-  role: LocalRole
+  role: AuditRole
   operation: string
   objectType: string
   objectId: string

@@ -1,9 +1,10 @@
 import {
-  defaultApprovalDeadlineMs, piTaskSpecSchema, toolPolicySnapshotSchema, workerCommandSchema,
+  defaultApprovalDeadlineMs, piTaskSpecSchema, workerCommandSchema,
   type ToolPolicySnapshot, type WorkerCommand,
 } from '@mofang/contracts/internal'
 import type { QueueWait } from '@mofang/contracts/public'
 import { authorizeTaskContext } from '../context/context-authorization.js'
+import { loadToolPolicySnapshot } from '../governance/tool-policy-snapshot.js'
 import { loadTurnContextView } from '../context/context-repo.js'
 import type { ServiceDependencies } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
@@ -124,17 +125,7 @@ export function createScheduler({
             const context = loadTurnContextView(tx, row.execution.id, hash)
             // The start plan carries only the fixed policy snapshot captured at acceptance/continuation;
             // missing tool_policy on old snapshots fails closed to "no tools" in the Worker.
-            let toolPolicy: ToolPolicySnapshot | undefined
-            const policyJson = tx.context.policyContent(row.execution.id)
-            if (policyJson) {
-              try {
-                const snapshot = JSON.parse(policyJson) as { tool_policy?: unknown }
-                const parsedPolicy = toolPolicySnapshotSchema.safeParse(snapshot?.tool_policy)
-                if (parsedPolicy.success) toolPolicy = parsedPolicy.data
-              } catch {
-                // Malformed snapshots carry no allowlisted tools.
-              }
-            }
+            const toolPolicy: ToolPolicySnapshot | undefined = loadToolPolicySnapshot(tx, row.execution.id)
             const parsed = workerCommandSchema.parse({
               version: 1, generation: receiver.generation, kind: 'worker.command',
               command: 'start', command_id: row.start.id, execution_id: row.execution.id, revision: row.execution.revision + 1,

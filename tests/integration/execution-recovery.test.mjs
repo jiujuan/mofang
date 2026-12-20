@@ -394,6 +394,7 @@ test('assistant preview events advance the session cursor without changing the t
   host.execution.receive(progress('answer', '重复内容', 'preview-2'))
   host.execution.receive(progress('answer', '旧代际', 'preview-3', { generation: randomUUID() }))
   host.execution.receive(progress('answer', '旧修订', 'preview-4', { revision: start.revision - 1 }))
+  host.execution.flushProgress()
   const view = host.get(task)
   assert.equal(view.revision, running.revision)
   assert.equal(view.execution_state, 'Running')
@@ -414,8 +415,50 @@ test('assistant preview events advance the session cursor without changing the t
   } })
   const finalizing = host.get(task)
   host.execution.receive(progress('answer', '结束后', 'preview-5'))
+  host.execution.flushProgress()
   assert.equal(host.get(task).event_cursor.sequence, finalizing.event_cursor.sequence)
   assert.equal(host.events(task).frames.filter(frame => frame.event.event_type.startsWith('assistant.')).length, 2)
+})
+
+test('progress deltas inside one window commit in a single transaction and keep arrival order', async t => {
+  const hints = []
+  const env = await setup(t)
+  const host = env.open({ onSessionChanged: sessionId => hints.push(sessionId) })
+  const task = await host.submit()
+  await host.advance()
+  const [start] = env.outgoing
+  host.report(start, { state: 'running' })
+  const running = host.get(task)
+  const before = hints.length
+  const progress = (index, sourceKey = 'batch-' + index) => ({
+    kind: 'worker.progress', version: 1, generation: start.generation, command_id: start.command_id,
+    execution_id: start.execution_id, revision: start.revision, source_key: sourceKey,
+    occurred_at: '2026-12-15T00:00:00.000Z', channel: index % 2 ? 'thinking' : 'answer',
+    delta: '段' + index,
+  })
+  for (let index = 0; index < 12; index += 1) host.execution.receive(progress(index))
+  host.execution.receive(progress(3, 'batch-2'))
+  assert.equal(hints.length, before, 'progress is buffered until the window flushes')
+  assert.equal(host.get(task).event_cursor.sequence, running.event_cursor.sequence)
+  host.execution.flushProgress()
+  assert.equal(hints.length, before + 1, 'the buffered window commits once')
+  const view = host.get(task)
+  assert.equal(view.event_cursor.sequence, running.event_cursor.sequence + 12)
+  const previews = host.events(task).frames
+    .filter(frame => frame.kind === 'event' && frame.event.event_type.startsWith('assistant.'))
+    .map(frame => [frame.event.event_type, frame.event.payload.delta])
+  assert.deepEqual(previews, Array.from({ length: 12 }, (_, index) => [
+    index % 2 ? 'assistant.thinking' : 'assistant.answer', '段' + index,
+  ]))
+
+  // The next delta starts a new window; one arriving after the window flushes the first one.
+  host.execution.receive(progress(12))
+  env.elapse(150)
+  host.execution.receive(progress(13))
+  assert.equal(hints.length, before + 2)
+  host.execution.flushProgress()
+  assert.equal(hints.length, before + 3)
+  assert.equal(host.get(task).event_cursor.sequence, running.event_cursor.sequence + 14)
 })
 
 test('session change hints fire once per committed transaction and never for rollbacks or duplicates', async t => {
@@ -444,8 +487,10 @@ test('session change hints fire once per committed transaction and never for rol
     occurred_at: '2026-12-15T00:00:00.000Z', channel: 'answer', delta: '正文',
   }
   host.execution.receive(progress)
+  host.execution.flushProgress()
   assert.equal(hints.length, afterStart + 2)
   host.execution.receive(progress)
+  host.execution.flushProgress()
   assert.equal(hints.length, afterStart + 2)
 })
 
