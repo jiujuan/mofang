@@ -22,6 +22,17 @@ export const identityCapabilities = [
 export const identityCapabilitySchema = z.enum(identityCapabilities)
 export type IdentityCapability = z.output<typeof identityCapabilitySchema>
 
+// Single role-capability table shared by server authorization and the read-only UI matrix.
+export const roleCapabilities: Record<LocalRole, readonly IdentityCapability[]> = {
+  Member: ['workbench.use', 'agents.read', 'approval.confirm', 'identity.switch'],
+  Builder: ['workbench.use', 'agents.read', 'agents.manage', 'approval.confirm', 'identity.switch'],
+  Approver: ['approval.review', 'approval.confirm', 'identity.switch'],
+  Admin: [
+    'agents.read', 'agents.manage', 'runtime.manage', 'audit.read',
+    'approval.confirm', 'approval.review', 'identity.switch', 'identity.manage',
+  ],
+}
+
 export const identityCurrentSchema = z.strictObject({
   account_id: idSchema,
   roles: z.array(localRoleSchema).min(1).max(4),

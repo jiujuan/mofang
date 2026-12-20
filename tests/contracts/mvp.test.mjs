@@ -144,6 +144,32 @@ test('request lookup exposes only resources for allowed idempotent commands', ()
   assert.equal(api.lookupRequestOperation.output.safeParse({
     status: 'found', resource: { operation: 'tasks.continue', workspace_id: 'W-3' },
   }).success, false)
+  const deliveryLookup = { operation: 'deliveries.retry', idempotency_key: 'delivery-retry-1' }
+  assert.deepEqual(api.lookupRequestOperation.input.parse(deliveryLookup), deliveryLookup)
+  const deliveryResource = {
+    operation: 'deliveries.retry', task_id: 'T-17', execution_id: 'E-19',
+    item_id: 'I-1', attempt_id: 'A-2', status: 'verified',
+  }
+  assert.deepEqual(api.lookupRequestOperation.output.parse({ status: 'found', resource: deliveryResource }),
+    { status: 'found', resource: deliveryResource })
+  for (const field of ['task_id', 'execution_id', 'item_id', 'attempt_id', 'status']) {
+    const resource = { ...deliveryResource }
+    delete resource[field]
+    assert.equal(api.lookupRequestOperation.output.safeParse({ status: 'found', resource }).success, false)
+  }
+})
+
+test('shared error messages and result classification come from the public contract', () => {
+  assert.equal(api.operationErrorMessage('INPUT_NAME_CONFLICT'), '附件存在重名，请改名后重试。')
+  assert.equal(api.operationErrorMessage('NOT_A_CODE'), undefined)
+  assert.deepEqual(api.failedTaskResults, ['timed_out', 'execution_failed', 'delivery_failed'])
+  assert.deepEqual(api.unfinishedTaskResults, ['pending', 'awaiting_input'])
+  assert.equal(api.isFailedTaskResult('execution_failed'), true)
+  assert.equal(api.isFailedTaskResult('delivered'), false)
+  assert.equal(api.isPreStartExecutionState('Queued'), true)
+  assert.equal(api.isPreStartExecutionState('Starting'), false)
+  assert.equal(api.isProblemExecutionState('NeedsAttention'), true)
+  assert.equal(api.isProblemExecutionState('Running'), false)
 })
 
 test('continuation MVP input trims the message and rejects unvalidated references', () => {

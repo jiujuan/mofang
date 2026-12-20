@@ -8,19 +8,25 @@ export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export {
   executionStates, executionStateSchema, taskResultSchema, runtimeOutcomeSchema, failurePhaseSchema,
+  failedTaskResults, cancelledTaskResults, unfinishedTaskResults,
+  isTaskResult, isFailedTaskResult, isCancelledTaskResult, isUnfinishedTaskResult,
+  isAwaitingInputTaskResult, isDeliveredTaskResult,
   unsettledExecutionStates, liveExecutionStates, pendingConfirmationStates, terminalExecutionStates,
   stopConfirmedExecutionStates, stopNotAppliedExecutionStates, slotHoldingStates,
   inspectableExecutionStates, retryableExecutionStates, inProgressExecutionStates,
+  preStartExecutionStates, problemExecutionStates,
   isExecutionState, isUnsettledExecutionState, isLiveExecutionState, isPendingConfirmationState, isTerminalExecutionState,
   isStopConfirmedExecutionState, isStopNotAppliedExecutionState, holdsSlots,
   isInspectableExecutionState, isRetryableExecutionState, isInProgressExecutionState,
-  type ExecutionState, type UnsettledExecutionState, type LiveExecutionState, type PendingConfirmationState,
+  isPreStartExecutionState, isProblemExecutionState,
+  type FailurePhase, type ExecutionState, type TaskResult, type FailedTaskResult, type CancelledTaskResult, type UnfinishedTaskResult,
+  type UnsettledExecutionState, type LiveExecutionState, type PendingConfirmationState,
   type TerminalExecutionState, type StopConfirmedExecutionState, type StopNotAppliedExecutionState,
   type SlotHoldingState, type InspectableExecutionState, type RetryableExecutionState,
-  type InProgressExecutionState,
+  type InProgressExecutionState, type PreStartExecutionState, type ProblemExecutionState,
 } from './executions.js'
 export {
-  apiErrorSchema, operationFailure, operationErrorCodes, operationHttpStatus,
+  apiErrorSchema, operationFailure, operationErrorCodes, operationErrorMessage, operationHttpStatus,
   type ApiError, type OperationErrorCode,
 } from './errors.js'
 export {
@@ -109,7 +115,7 @@ export {
   type ReviewConclusion, type ReviewRecord,
 } from './reviews.js'
 export {
-  localRoleSchema, identityCapabilities, identityCapabilitySchema, identityCurrentSchema,
+  localRoleSchema, identityCapabilities, identityCapabilitySchema, roleCapabilities, identityCurrentSchema,
   identityCurrentOperation, switchRoleOperation, switchRoleRequestSchema,
   identityCurrentHttp, switchRoleHeadersSchema, switchRoleHttp,
   type LocalRole, type IdentityCapability, type IdentityCurrent,

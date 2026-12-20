@@ -1,5 +1,5 @@
 // Role capability matrix and per-operation capability declarations for local authorization.
-import type { IdentityCapability } from '@mofang/contracts/public'
+import { roleCapabilities, type IdentityCapability } from '@mofang/contracts/public'
 import type { LocalRole } from './identity-repo.js'
 
 export type Capability = IdentityCapability
@@ -9,16 +9,6 @@ const capabilityOrder: readonly Capability[] = [
   'workbench.use', 'agents.read', 'agents.manage', 'runtime.manage', 'audit.read',
   'approval.confirm', 'approval.review', 'identity.switch', 'identity.manage',
 ]
-
-const roleCapabilities: Record<LocalRole, readonly Capability[]> = {
-  Member: ['workbench.use', 'agents.read', 'approval.confirm', 'identity.switch'],
-  Builder: ['workbench.use', 'agents.read', 'agents.manage', 'approval.confirm', 'identity.switch'],
-  Approver: ['approval.review', 'approval.confirm', 'identity.switch'],
-  Admin: [
-    'agents.read', 'agents.manage', 'runtime.manage', 'audit.read',
-    'approval.confirm', 'approval.review', 'identity.switch', 'identity.manage',
-  ],
-}
 
 export function capabilitiesForRole(role: LocalRole): Capability[] {
   return capabilityOrder.filter(capability => roleCapabilities[role].includes(capability))
