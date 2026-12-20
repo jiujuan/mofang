@@ -5,6 +5,7 @@ import type { HostFiles } from '@mofang/client'
 import type { TaskView } from '@mofang/contracts/public'
 import type { AgentRunState } from '../../app/workbench-status.js'
 import { Button } from '../../ui/button.js'
+import { ApprovalLevelPicker } from '../../ui/approval-level-picker.js'
 import { Composer } from '../../ui/composer.js'
 import { AttachmentList } from '../task-create/attachment-list.js'
 import { agentName } from '../task-create/agent-picker.js'
@@ -109,6 +110,11 @@ export function TaskContinueComposer({ files, workspaceId, task, agents, continu
             >
               <span className="max-w-64 truncate">{model?.model_label ?? '沿用当前模型'}</span>
             </span>
+            <ApprovalLevelPicker
+              value={draft.approvalLevel}
+              disabled={!gate.canSend || !!stop || sending || uncertain}
+              onChange={approvalLevel => continueSubmission.edit(taskId, { approvalLevel })}
+            />
           </>
         )}
         footer={(

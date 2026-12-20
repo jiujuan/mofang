@@ -27,13 +27,13 @@ async function fixture(t) {
     const host = env.open({ approvalTtlMs })
     return {
       ...host,
-      async submit() {
+      async submit(extra = {}) {
         const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
         const candidate = summary.model_candidates.find(item => item.selection.route === route)
         return host.tasks.submitTask(host.session, {
           workspace_id: host.workspace,
           agent_id: 'pi', expected_agent_version_id: summary.agent_version_id,
-          model_binding_id: candidate.model_binding_id, input_refs: [], goal: '生成汇总文件',
+          model_binding_id: candidate.model_binding_id, input_refs: [], goal: '生成汇总文件', ...extra,
         }, metadata())
       },
       events: task => host.tasks.listSessionEvents(host.session, { session_id: task.session_id, limit: 100 }),
@@ -42,10 +42,11 @@ async function fixture(t) {
   return { ...env, decisions: () => decisions(env), open }
 }
 
-function policy() {
+function policy(overrides = {}) {
   return {
     schema_version: 1, policy_rules_version: 1, approval_mode: 'required',
     allowed_tools: ['fs.write', 'shell.exec'],
+    ...overrides,
     tools: [
       { catalog_version_id: 'fs-write-v1', tool_id: 'fs.write', version: 1, status: 'enabled',
         name: '写入文件', risk_level: 'low',
@@ -57,13 +58,15 @@ function policy() {
   }
 }
 
-async function pending(host, tool, args, summary) {
+async function pending(host, tool, args, summary, options = {}) {
   const env = await host.open()
-  const task = await env.submit()
+  const task = await env.submit(options.submit)
   host.sql(db => {
     const row = db.prepare("SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'policy'").get(task.execution_id)
     const content = JSON.parse(row.content_json)
-    content.tool_policy = policy()
+    const storedLevel = content.tool_policy?.approval_level ?? 'auto'
+    // Keep the level recorded at submission while supplying a test tool policy.
+    content.tool_policy = { ...policy(options.policy), approval_level: storedLevel }
     db.prepare('UPDATE snapshots SET content_json = ?, digest = ? WHERE execution_id = ? AND kind = ?')
       .run(JSON.stringify(content), host.hash(JSON.stringify(content)), task.execution_id, 'policy')
   })
@@ -84,6 +87,7 @@ async function pending(host, tool, args, summary) {
     occurred_at: new Date(host.now()).toISOString(),
   })
   const decided = host.decisions().at(-1)
+  if (options.expectPending === false) return { env, task, start, requestId, args }
   assert.equal(decided.decision, 'pending_approval')
   const listed = await env.call('approvals.list', {})
   assert.equal(listed.ok, true, JSON.stringify(listed.error))
@@ -138,24 +142,61 @@ test('a low-risk write is confirmed once, reaches the worker and leaves a redact
   assert.equal(JSON.stringify(audit.data.items).includes('secret-body'), false)
 })
 
-test('a high-risk request cannot be self-approved but can be self-rejected', async t => {
+test('a single user can approve or reject their own high-risk request', async t => {
   const host = await fixture(t)
   const args = { command: 'node', args: ['scripts/report.mjs'] }
   const { env, approval } = await pending(host, 'shell.exec', args, 'shell.exec command=node')
   assert.equal(approval.risk_level, 'high')
 
-  const blocked = await env.call('approvals.decide', decideInput(approval, args), metadata('self-approve'))
-  assert.equal(blocked.ok, false)
-  assert.equal(blocked.error.code, 'SELF_APPROVAL_FORBIDDEN')
-  assert.equal(host.decisions().length, 1)
-  assert.equal((await env.call('approvals.get', { approval_id: approval.approval_id })).data.status, 'Pending')
+  const approved = await env.call('approvals.decide', decideInput(approval, args), metadata('self-approve'))
+  assert.equal(approved.ok, true, JSON.stringify(approved.error))
+  assert.equal(approved.data.status, 'Approved')
+  assert.equal(approved.data.consumption, 'Claimed')
+  assert.equal(host.decisions().at(-1).decision, 'allow')
+  assert.equal(host.decisions().at(-1).reason_code, 'approval_granted')
 
-  const rejected = await env.call('approvals.decide', decideInput(approval, args, 'reject'), metadata('self-reject'))
+  const rejectHost = await fixture(t)
+  const rejectedPending = await pending(rejectHost, 'shell.exec', args, 'shell.exec command=node')
+  const rejected = await rejectedPending.env.call(
+    'approvals.decide', decideInput(rejectedPending.approval, args, 'reject'), metadata('self-reject'),
+  )
   assert.equal(rejected.ok, true, JSON.stringify(rejected.error))
   assert.equal(rejected.data.status, 'Rejected')
   assert.equal(rejected.data.consumption, 'Invalidated')
-  assert.equal(host.decisions().at(-1).decision, 'deny')
-  assert.equal(host.decisions().at(-1).reason_code, 'approval_rejected')
+  assert.equal(rejectHost.decisions().at(-1).decision, 'deny')
+  assert.equal(rejectHost.decisions().at(-1).reason_code, 'approval_rejected')
+})
+
+test('the submitted approval level is fixed in the snapshot and decides whether a validated call waits', async t => {
+  const host = await fixture(t)
+  const args = { path: 'out/level.csv', content: 'a,b\n' }
+  const strict = await pending(host, 'fs.write', args, 'fs.write path=out/level.csv content_bytes=4', {
+    submit: { approval_level: 'read_only' }, policy: { approval_mode: 'none' },
+  })
+  host.sql(db => {
+    const row = db.prepare("SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'policy'").get(strict.task.execution_id)
+    assert.equal(JSON.parse(row.content_json).tool_policy.approval_level, 'read_only')
+  })
+  assert.equal(strict.approval.risk_level, 'low')
+  const allowed = await strict.env.call('approvals.decide', decideInput(strict.approval, args), metadata('read-only-approve'))
+  assert.equal(allowed.ok, true, JSON.stringify(allowed.error))
+  assert.equal(allowed.data.status, 'Approved')
+  assert.equal(host.decisions().at(-1).decision, 'allow')
+
+  const openHost = await fixture(t)
+  const openArgs = { command: 'node', args: ['scripts/report.mjs'] }
+  const open = await pending(openHost, 'shell.exec', openArgs, 'shell.exec command=node', {
+    submit: { approval_level: 'full_access' }, expectPending: false,
+  })
+  openHost.sql(db => {
+    const row = db.prepare("SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'policy'").get(open.task.execution_id)
+    assert.equal(JSON.parse(row.content_json).tool_policy.approval_level, 'full_access')
+  })
+  assert.equal(openHost.decisions().at(-1).decision, 'allow')
+  assert.equal(openHost.decisions().at(-1).reason_code, 'allowed_workspace_operation')
+  const none = await open.env.call('approvals.list', {})
+  assert.equal(none.ok, true, JSON.stringify(none.error))
+  assert.equal(none.data.items.length, 0)
 })
 
 test('an expired decision and a changed hash never release the tool call', async t => {

@@ -1,7 +1,7 @@
 // Internal tool catalog specs and fixed tool policy snapshots shared by platform services and storage.
 import { z } from 'zod/v4'
 import { stableIdSchema, textSchema } from '../shared/fields.js'
-import { toolParameterConstraintSchema, toolRiskLevelSchema } from '../public/tools.js'
+import { approvalLevelSchema, toolParameterConstraintSchema, toolRiskLevelSchema } from '../public/tools.js'
 
 export const TOOL_POLICY_RULES_VERSION = 1 as const
 export const toolIdSchema = stableIdSchema
@@ -50,6 +50,8 @@ export const toolPolicySnapshotSchema = z.strictObject({
   policy_rules_version: z.int().positive(),
   allowed_tools: z.array(toolIdSchema).max(32),
   approval_mode: z.enum(['none', 'required']),
+  // Optional so snapshots written before approval levels stay readable and default to auto.
+  approval_level: approvalLevelSchema.optional(),
   tools: z.array(toolPolicyBindingSchema).max(32),
 }).refine(snapshot => new Set(snapshot.allowed_tools).size === snapshot.allowed_tools.length &&
   new Set(snapshot.tools.map(tool => tool.tool_id)).size === snapshot.tools.length &&

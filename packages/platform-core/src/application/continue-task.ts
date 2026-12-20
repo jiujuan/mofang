@@ -31,9 +31,12 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
     const parsed = mvpContinueTaskSchema.safeParse(raw)
     if (!parsed.success) throw new PlatformError('MALFORMED_REQUEST')
     const input = parsed.data
+    const approvalLevel = input.approval_level ?? 'auto'
+    // The optional level joins the hash only when supplied, so old stored requests keep their original hash.
     const requestHash = hash(JSON.stringify([
       input.task_id, input.session_id, input.expected_turn_id, input.message,
       input.input_refs, input.artifact_refs ?? [],
+      ...(input.approval_level === undefined ? [] : [input.approval_level]),
     ]))
 
     return acceptStagedCommand(forMember, session, {
@@ -53,7 +56,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
       preflight: prepared => preflightInputRefs(session, prepared.workspace_id, input.input_refs),
       probe: prepared => probeActiveBinding(session, {
         agent_id: prepared.agent_id, agent_version_id: prepared.agent_version_id,
-        model_binding_id: prepared.model_binding_id,
+        model_binding_id: prepared.model_binding_id, approval_level: approvalLevel,
       }),
       replay: (tx, actorId, prior) => {
         ownedTask(tx, actorId, prior.resourceId)

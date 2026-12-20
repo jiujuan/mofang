@@ -24,7 +24,7 @@ const draft = { ...emptyDraft, goal: '  核验结果  ', provider: 'provider-a',
 test('composer submits only its chosen binding and trimmed goal', () => {
   assert.deepEqual(prepareSubmission('space-a', draft, summary).input, {
     workspace_id: 'space-a', agent_id: 'pi', expected_agent_version_id: 'version-1',
-    model_binding_id: 'binding-a', goal: '核验结果', input_refs: [],
+    model_binding_id: 'binding-a', goal: '核验结果', input_refs: [], approval_level: 'auto',
   })
   for (const patch of [{ provider: 'provider-b' }, { version: 'old' }, { goal: ' ' }, { goal: '问'.repeat(8001) }]) {
     assert.equal(prepareSubmission('space-a', { ...draft, ...patch }, summary).input, undefined)

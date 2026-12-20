@@ -118,6 +118,7 @@ export function createApprovalOperations({
         if (!approval) throw new PlatformError('APPROVAL_NOT_ALLOWED')
         const review = roleHasCapability(actor.activeRole, 'approval.review')
         if (approval.requesterId !== actor.actorId && !review) throw new PlatformError('APPROVAL_NOT_ALLOWED')
+        // Own decisions use approval.confirm; another actor's request needs approval.review.
         authorizeApprovalDecision({
           actor, requesterId: approval.requesterId, risk: approval.riskLevel, decision: input.decision,
         })

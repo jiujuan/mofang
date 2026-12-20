@@ -78,6 +78,7 @@
       "workspace_id": "W-3",
       "agent_id": "table",
       "expected_agent_version_id": "table-v3",
+      "approval_level": "read_only",
       "goal": "合并两份表格，保留全部记录，输出 summary.csv",
       "input_refs": [
         "input-a",
@@ -231,7 +232,8 @@
       ],
       "artifact_refs": [
         "AR-17"
-      ]
+      ],
+      "approval_level": "full_access"
     }
   },
   "continueHttp": {

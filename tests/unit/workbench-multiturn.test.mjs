@@ -378,6 +378,7 @@ test('continuation payloads trim messages, keep attachment refs and clear only t
   const draft = { ...emptyContinueDraft, message: '  继续分析  ', inputRefs: [ref], revision: 2 }
   assert.deepEqual(prepareContinuation(task, draft).input, {
     task_id: 'T-1', session_id: 'S-1', expected_turn_id: 'U-1', message: '继续分析', input_refs: ['in-1'],
+    approval_level: 'auto',
   })
   for (const bad of [{ message: '   ' }, { message: '问'.repeat(8001) }, { inputRefs: Array.from({ length: 33 }, (_, index) => inputRef('in-' + index)) }]) {
     const result = prepareContinuation(task, { ...draft, ...bad })
@@ -386,7 +387,7 @@ test('continuation payloads trim messages, keep attachment refs and clear only t
   }
   assert.equal(prepareContinuation({ ...task, turn_id: undefined }, draft).input, undefined)
   const cleared = clearSentContinueDraft(draft, 2)
-  assert.deepEqual(cleared, { message: '', inputRefs: [], revision: 3 })
+  assert.deepEqual(cleared, { message: '', inputRefs: [], revision: 3, approvalLevel: 'auto' })
   assert.equal(cleared.inputRefs?.length, 0)
   assert.equal(clearSentContinueDraft({ ...draft, revision: 3 }, 2).message, '  继续分析  ')
 })
@@ -396,7 +397,7 @@ test('new-task submission carries attachments and clears them only on acceptance
   const draft = { ...emptyDraft, goal: '  分析附件  ', provider: 'p-1', version: 'pi-v1', binding: 'b-1', inputRefs: [ref], revision: 1 }
   assert.deepEqual(prepareSubmission('W-1', draft, piSummary).input, {
     workspace_id: 'W-1', agent_id: 'pi', expected_agent_version_id: 'pi-v1',
-    model_binding_id: 'b-1', goal: '分析附件', input_refs: ['in-1'],
+    model_binding_id: 'b-1', goal: '分析附件', input_refs: ['in-1'], approval_level: 'auto',
   })
   const many = { ...draft, inputRefs: Array.from({ length: 33 }, (_, index) => inputRef('in-' + index)) }
   assert.match(prepareSubmission('W-1', many, piSummary).reason, /附件数量/)

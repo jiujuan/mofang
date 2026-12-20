@@ -247,42 +247,44 @@ test('accepted commands record the operator and the active role at acceptance ti
   )
 })
 
-test('high-risk self approval is always rejected regardless of the active role', async t => {
+test('single-user self confirmation uses approval.confirm while reviewing others still needs approval.review', async t => {
   const env = await fixture(t)
   const host = env.open()
   const actorId = host.session.actorId
   const roles = ['Member', 'Builder', 'Approver', 'Admin']
 
+  // Every held role can confirm or reject the same operator's own request, including high-risk operations.
   for (const role of roles) {
     const actor = { actorId, instanceId: host.session.instanceId, activeRole: role }
-    assert.throws(
-      () => authorizeApprovalDecision({ actor, requesterId: actorId, risk: 'high' }),
-      error => error.code === 'SELF_APPROVAL_FORBIDDEN',
-      `high-risk self approval must be forbidden for ${role}`,
-    )
-    assert.doesNotThrow(() => authorizeApprovalDecision({ actor, requesterId: actorId, risk: 'low' }))
+    for (const risk of ['low', 'high']) {
+      for (const decision of ['approve', 'reject']) {
+        assert.doesNotThrow(
+          () => authorizeApprovalDecision({ actor, requesterId: actorId, risk, decision }),
+          `${role} must be able to ${decision} own ${risk}-risk request`,
+        )
+      }
+    }
   }
-  // Switching the active role through the platform does not relax the same-account rule.
+  // Switching the active role keeps the same self-confirmation rule for every held role.
   const approver = await switchRole(host, 'Approver', 'self-approver')
   assert.equal(approver.ok, true, JSON.stringify(approver.error))
-  assert.throws(
-    () => authorizeApprovalDecision({
-      actor: { actorId, instanceId: host.session.instanceId, activeRole: approver.data.active_role },
-      requesterId: actorId, risk: 'high',
-    }),
-    error => error.code === 'SELF_APPROVAL_FORBIDDEN',
-  )
-  // Independent reviewers (future multi-account) need approval.review; low-risk self confirmation stays open.
+  assert.doesNotThrow(() => authorizeApprovalDecision({
+    actor: { actorId, instanceId: host.session.instanceId, activeRole: approver.data.active_role },
+    requesterId: actorId, risk: 'high',
+  }))
+  // Reviewing another actor's request still requires approval.review; low-risk and own requests stay on confirm.
   for (const role of roles) {
     const actor = { actorId: 'U-OTHER', instanceId: host.session.instanceId, activeRole: role }
     if (role === 'Approver' || role === 'Admin') {
       assert.doesNotThrow(() => authorizeApprovalDecision({ actor, requesterId: actorId, risk: 'high' }))
       assert.doesNotThrow(() => authorizeApprovalDecision({ actor, requesterId: actorId, risk: 'low' }))
     } else {
-      assert.throws(
-        () => authorizeApprovalDecision({ actor, requesterId: actorId, risk: 'high' }),
-        error => error.code === 'ROLE_FORBIDDEN',
-      )
+      for (const risk of ['low', 'high']) {
+        assert.throws(
+          () => authorizeApprovalDecision({ actor, requesterId: actorId, risk }),
+          error => error.code === 'ROLE_FORBIDDEN',
+        )
+      }
     }
   }
 })

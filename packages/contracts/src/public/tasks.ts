@@ -8,6 +8,7 @@ import { apiErrorSchema } from './errors.js'
 import { commandRequestSchema, operationResponseSchema } from './operation.js'
 import type { Operation, OperationInput, OperationOutput } from './operation.js'
 import { pageInputFields, pageSchema } from './pagination.js'
+import { approvalLevelSchema } from './tools.js'
 import {
   executionStateSchema, failurePhaseSchema, runtimeOutcomeSchema, taskResultSchema,
 } from './executions.js'
@@ -24,6 +25,8 @@ export const submitTaskSchema = z.strictObject({
   goal: textSchema,
   instructions: z.string().optional(),
   input_refs: z.array(idSchema.regex(/^[^/\\:]+$/)),
+  // Optional for older callers; the host records the resolved level (default auto) in the execution policy snapshot.
+  approval_level: approvalLevelSchema.optional(),
 })
 
 // Host can apply these Desktop MVP constraints after decoding the compatible v1 request.
@@ -39,6 +42,7 @@ export const continueTaskSchema = z.strictObject({
   message: textSchema,
   input_refs: z.array(idSchema.regex(/^[^/\\:]+$/)),
   artifact_refs: z.array(idSchema.regex(/^[^/\\:]+$/)).optional(),
+  approval_level: approvalLevelSchema.optional(),
   // Set when continuing on a pending workspace copy; both fields identify the earliest pending changeset.
   pending_changeset_id: idSchema.optional(),
   pending_changeset_revision: revisionSchema.optional(),

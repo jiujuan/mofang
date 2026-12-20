@@ -120,8 +120,9 @@ export {
   type ArtifactPreview, type ArtifactPreviewKind, type ArtifactReference, type ArtifactSaveResult,
 } from './artifact-access.js'
 export {
-  toolStatusSchema, toolRiskLevelSchema, toolParameterConstraintSchema, toolSummarySchema, toolsListSchema,
+  toolStatusSchema, toolRiskLevelSchema, approvalLevelSchema, defaultApprovalLevel,
+  toolParameterConstraintSchema, toolSummarySchema, toolsListSchema,
   toolsListOperation, toolsListHttp, toolPolicyDecisions, toolPolicyReasonCodes, toolPolicyDecisionSchema,
-  type ToolStatus, type ToolRiskLevel, type ToolParameterConstraint, type ToolSummary,
+  type ApprovalLevel, type ToolStatus, type ToolRiskLevel, type ToolParameterConstraint, type ToolSummary,
   type ToolPolicyDecisionKind, type ToolPolicyReasonCode, type ToolPolicyDecision,
 } from './tools.js'

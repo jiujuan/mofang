@@ -19,8 +19,8 @@ const policy = (allowedTools, approvalMode = 'none') => ({
 const context = (overrides = {}) => ({
   allowed_roots: ['/workspace/W-1'], symlinks: [], ...overrides,
 })
-const call = (tool, args, agentPolicy, executionContext = context()) =>
-  decideToolCall({ tool, args, agentPolicy, executionContext })
+const call = (tool, args, agentPolicy, executionContext = context(), approvalLevel) =>
+  decideToolCall({ tool, args, agentPolicy, executionContext, ...(approvalLevel ? { approvalLevel } : {}) })
 const says = (result, decision, reason) => {
   assert.equal(result.decision, decision, JSON.stringify(result))
   assert.equal(result.reason_code, reason, JSON.stringify(result))
@@ -146,4 +146,34 @@ test('unknown rule kinds and missing rules fail closed with default deny', () =>
   assert.equal(unknown.reason_code, 'default_deny')
   says(call({ tool_id: 'future.tool', status: 'enabled', risk_level: 'low', rules: undefined },
     { path: 'a.md' }, policy(['future.tool'])), 'deny', 'default_deny')
+})
+
+test('approval levels tighten, keep or relax confirmations inside the hard policy limits', () => {
+  const read = call(target('fs.read'), { path: 'docs/a.md' }, policy(['fs.read'], 'required'), context(), 'read_only')
+  says(read, 'allow', 'allowed_workspace_operation')
+
+  // read_only asks before validated writes and commands even when the Agent declared no approval.
+  says(call(target('fs.write'), { path: 'out/a.md', content: 'x' }, policy(['fs.write'], 'none'),
+    context(), 'read_only'), 'require_approval', 'approval_required')
+  says(call(target('shell.exec'), { command: 'node', args: ['run.js'] }, policy(['shell.exec'], 'none'),
+    context(), 'read_only'), 'require_approval', 'approval_required')
+  // Missing snapshots and callers without a level keep the existing Agent approval-mode behavior.
+  says(call(target('fs.write'), { path: 'out/a.md', content: 'x' }, policy(['fs.write'], 'none')),
+    'allow', 'allowed_workspace_operation')
+  says(call(target('shell.exec'), { command: 'node', args: ['run.js'] }, policy(['shell.exec'], 'none')),
+    'deny', 'approval_unavailable')
+
+  // full_access skips confirmations but never bypasses registration, binding, whitelist or path checks.
+  says(call(target('fs.write'), { path: 'out/a.md', content: 'x' }, policy(['fs.write'], 'required'),
+    context(), 'full_access'), 'allow', 'allowed_workspace_operation')
+  says(call(target('shell.exec'), { command: 'node', args: ['run.js'] }, policy(['shell.exec'], 'required'),
+    context(), 'full_access'), 'allow', 'allowed_workspace_operation')
+  says(call(target('fs.write'), { path: '/etc/passwd', content: 'x' }, policy(['fs.write'], 'required'),
+    context(), 'full_access'), 'deny', 'host_path_forbidden')
+  says(call(target('shell.exec'), { command: 'rm', args: ['-rf'] }, policy(['shell.exec'], 'required'),
+    context(), 'full_access'), 'deny', 'command_not_allowed')
+  says(call(target('shell.exec'), { command: 'node', args: ['../outside'] }, policy(['shell.exec'], 'required'),
+    context(), 'full_access'), 'deny', 'path_outside_root')
+  says(call(target('fs.read'), { path: 'docs/a.md' }, policy([]), context(), 'full_access'),
+    'deny', 'tool_not_bound')
 })

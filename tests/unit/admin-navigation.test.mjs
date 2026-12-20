@@ -198,7 +198,7 @@ test('role switch cache reset invalidates role-scoped lists and removes restrict
   })
 })
 
-test('capability matrix mirrors ui-design §2.3 and the server capability list', () => {
+test('capability matrix mirrors ui-design §2.3, the server capability list and single-user approval levels', () => {
   assert.deepEqual([...roleColumns], ['Member', 'Builder', 'Approver', 'Admin'])
   assert.equal(roleCapabilityMatrix.length, 9)
   assert.equal(roleCapabilityMatrix.some(row => row.capability === 'workbench.use'), true)
@@ -218,9 +218,11 @@ test('capability matrix mirrors ui-design §2.3 and the server capability list',
   assert.deepEqual(findRow('approval.confirm').cells, {
     Member: '是', Builder: '是', Approver: '是', Admin: '是',
   })
-  for (const role of roleColumns) {
-    assert.match(findRow('approval.review').cells[role], /^否（/)
-  }
-  assert.match(findRow('approval.review').cells.Approver, /本人身份/)
-  assert.match(SINGLE_ACCOUNT_APPROVAL_NOTE, /单账户试点下高风险操作需要独立审批人，当前不可确认/)
+  assert.match(findRow('approval.confirm').label, /按所选审批级别/)
+  assert.deepEqual(findRow('approval.review').cells, {
+    Member: '否', Builder: '否', Approver: '是', Admin: '是',
+  })
+  assert.match(findRow('approval.review').label, /审批他人/)
+  assert.match(SINGLE_ACCOUNT_APPROVAL_NOTE, /单用户可确认本人发起的操作/)
+  assert.match(SINGLE_ACCOUNT_APPROVAL_NOTE, /只读.*自动.*完全访问/)
 })

@@ -6,6 +6,10 @@ import type { Operation } from './operation.js'
 
 export const toolStatusSchema = z.enum(['enabled', 'disabled'])
 export const toolRiskLevelSchema = z.enum(['low', 'high'])
+// User-selected confirmation level for one execution: read_only asks before writes and commands, auto keeps the
+// agent's declared approval mode, full_access skips confirmations inside the hard tool-policy limits.
+export const approvalLevelSchema = z.enum(['read_only', 'auto', 'full_access'])
+export const defaultApprovalLevel: ApprovalLevel = 'auto'
 
 export const toolParameterConstraintSchema = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
@@ -73,6 +77,7 @@ export const toolPolicyDecisionSchema = z.strictObject({
   argument_summary: z.string().max(1024),
 })
 
+export type ApprovalLevel = z.output<typeof approvalLevelSchema>
 export type ToolStatus = z.output<typeof toolStatusSchema>
 export type ToolRiskLevel = z.output<typeof toolRiskLevelSchema>
 export type ToolParameterConstraint = z.output<typeof toolParameterConstraintSchema>

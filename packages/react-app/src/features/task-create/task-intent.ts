@@ -1,7 +1,7 @@
 // Task draft preparation: submission/continuation payload checks, agent runtime descriptions and draft mutation helpers.
-import { attachmentLimits, mvpContinueTaskSchema, mvpSubmitTaskSchema } from '@mofang/contracts/public'
+import { attachmentLimits, defaultApprovalLevel, mvpContinueTaskSchema, mvpSubmitTaskSchema } from '@mofang/contracts/public'
 import type {
-  AgentRunSummary, ContinueTaskInput, InputRef, ModelAccess, SubmitTaskInput, TaskView,
+  AgentRunSummary, ApprovalLevel, ContinueTaskInput, InputRef, ModelAccess, SubmitTaskInput, TaskView,
 } from '@mofang/contracts/public'
 
 export interface TaskDraft {
@@ -13,18 +13,23 @@ export interface TaskDraft {
   version: string
   effort: string
   inputRefs: InputRef[]
+  approvalLevel: ApprovalLevel
 }
 
 export interface ContinueDraft {
   message: string
   revision: number
   inputRefs: InputRef[]
+  approvalLevel: ApprovalLevel
 }
 
 export const emptyDraft: TaskDraft = {
   goal: '', revision: 0, agent: '', provider: '', binding: '', version: '', effort: '', inputRefs: [],
+  approvalLevel: defaultApprovalLevel,
 }
-export const emptyContinueDraft: ContinueDraft = { message: '', revision: 0, inputRefs: [] }
+export const emptyContinueDraft: ContinueDraft = {
+  message: '', revision: 0, inputRefs: [], approvalLevel: defaultApprovalLevel,
+}
 
 const runtimeNames: Record<string, string> = { pi: 'Pi', codex: 'Codex' }
 
@@ -73,6 +78,7 @@ export function prepareSubmission(workspaceId: string | undefined, draft: TaskDr
     workspace_id: workspaceId, agent_id: summary.agent_id, expected_agent_version_id: summary.agent_version_id,
     model_binding_id: model.model_binding_id, goal: draft.goal,
     input_refs: draft.inputRefs.map(ref => ref.input_id),
+    approval_level: draft.approvalLevel,
   })
   if (!parsed.success) return { reason: draft.goal.trim() ? '问题最多 8000 个字符。' : '请输入问题。' } as const
   return { input: parsed.data satisfies SubmitTaskInput } as const
@@ -83,6 +89,7 @@ export function prepareContinuation(task: Pick<TaskView, 'task_id' | 'session_id
   const parsed = mvpContinueTaskSchema.safeParse({
     task_id: task.task_id, session_id: task.session_id, expected_turn_id: task.turn_id,
     message: draft.message, input_refs: draft.inputRefs.map(ref => ref.input_id),
+    approval_level: draft.approvalLevel,
   })
   if (!parsed.success) return { reason: draft.message.trim() ? '消息最多 8000 个字符或附件过多。' : '请输入续聊内容。' } as const
   return { input: parsed.data satisfies ContinueTaskInput } as const

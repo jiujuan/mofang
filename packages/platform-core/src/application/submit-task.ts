@@ -50,9 +50,12 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
     const parsed = mvpSubmitTaskSchema.safeParse(raw)
     if (!parsed.success) throw new PlatformError('MALFORMED_REQUEST')
     const input = parsed.data
+    const approvalLevel = input.approval_level ?? 'auto'
+    // The optional level joins the hash only when supplied, so old stored requests keep their original hash.
     const requestHash = hash(JSON.stringify([
       input.workspace_id, input.agent_id, input.expected_agent_version_id, input.model_binding_id ?? null,
       input.goal, input.instructions ?? null, input.input_refs,
+      ...(input.approval_level === undefined ? [] : [input.approval_level]),
     ]))
 
     return acceptStagedCommand(forMember, session, {
@@ -64,6 +67,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       preflight: () => preflightInputRefs(session, input.workspace_id, input.input_refs),
       probe: () => probeActiveBinding(session, {
         agent_id: input.agent_id, agent_version_id: input.expected_agent_version_id, model_binding_id: input.model_binding_id,
+        approval_level: approvalLevel,
       }),
       replay: (tx, actorId, prior) => {
         const row = ownedTask(tx, actorId, prior.resourceId)
