@@ -191,7 +191,8 @@ select:disabled {
 
 .workbench-history::-webkit-scrollbar,
 .workbench-context-scroll::-webkit-scrollbar,
-.workbench-sidebar-scroll::-webkit-scrollbar {
+.workbench-sidebar-scroll::-webkit-scrollbar,
+.workbench-sidebar-header::-webkit-scrollbar {
   width: var(--scrollbar-size);
   height: var(--scrollbar-size);
   background: transparent;
