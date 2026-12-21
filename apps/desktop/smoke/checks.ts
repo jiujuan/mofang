@@ -168,6 +168,10 @@ const untrustedInputs: Record<string, unknown> = {
   trustDirectory: { workspace_id: 'other', expected_revision: 1, decision: 'trusted' },
   setIsolationPolicy: { workspace_id: 'other', expected_revision: 1, isolation_policy: 'parallel' },
   directoryStatus: { workspace_id: 'other' },
+  workspaceChanges: { execution_id: 'other' },
+  previewWorkspaceChanges: { changeset_id: 'other', expected_revision: 1 },
+  resolveWorkspaceChanges: { changeset_id: 'other', expected_revision: 1, resolution: 'discard' },
+  closeWorkspaceChangesRecovery: { changeset_id: 'other', operation_id: 'other', expected_revision: 1 },
   uploadInputs: { workspace_id: 'other', files: [{ name: 'a.txt', content_base64: 'aGk=' }] },
   lookupRequest: { idempotency_key: 'other', operation: 'workspaces.create' },
 }
@@ -206,11 +210,16 @@ async function checkWorkspaceBridge(window: BrowserWindow, page: string) {
     const naked = await api.chooseDirectory({ purpose: 'create', path: 'C:/secret-host-dir' })
     const pathField = await api.bindDirectory({ workspace_id: id, expected_revision: 1, grant_id: 'grant-x', path: 'C:/secret-host-dir' },
       { request_id: 'smoke-dir-path', idempotency_key: 'smoke-dir-path' })
+    // A fresh workspace awaits its first binding; once a task lazily backfills the default directory
+    // (or a reopened profile already has one), the status reports that trusted default instead.
+    const boundDefault = !pendingDirectory.data.pending_binding && pendingDirectory.data.directory?.kind === 'default' &&
+      pendingDirectory.data.directory?.trust === 'trusted'
     return receipt.ok && receipt.data.resource?.workspace_id === id && listed.ok &&
       listed.data.items.length === 2 && listed.data.items[0].is_default &&
       listed.data.items[1].workspace_id === id && listed.data.items[1].name === '重启核对' &&
       listed.data.items[1].revision === 2 && !forged.ok && forged.error.code === 'MALFORMED_REQUEST' &&
-      pendingDirectory.ok && pendingDirectory.data.pending_binding && pendingDirectory.data.occupied_workspaces.length === 0 &&
+      pendingDirectory.ok && (pendingDirectory.data.pending_binding || boundDefault) &&
+      pendingDirectory.data.occupied_workspaces.length === 0 &&
       !naked.ok && naked.error.code === 'MALFORMED_REQUEST' && !JSON.stringify(naked).includes('secret-host-dir') &&
       !pathField.ok && pathField.error.code === 'MALFORMED_REQUEST' && !JSON.stringify(pathField).includes('secret-host-dir')
   })()`)

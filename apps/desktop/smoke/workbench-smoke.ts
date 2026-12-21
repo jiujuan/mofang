@@ -284,7 +284,8 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   assert.equal(collapsed.railFocused, true, 'focus moves to rail entry on collapse')
   await click(railWorkspace)
   await waitFor("document.querySelector('aside.workbench-sidebar')?.clientWidth === 220", 'sidebar restored from rail')
-  assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(railWorkspace)})?.getAttribute('aria-expanded') ?? 'expanded'`), 'expanded', 'rail entry absent when expanded')
+  // The rail entry stays rendered as a toggle in both states and reports the expanded sidebar.
+  assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(railWorkspace)})?.getAttribute('aria-expanded') ?? 'missing'`), 'true', 'rail entry reports expanded state')
   assert.equal(await evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(collapseButton)})`), true, 'focus returns to collapse button on expand')
 
   const contextRange = await gripRange(contextGrip)
