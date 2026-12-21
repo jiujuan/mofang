@@ -1,23 +1,22 @@
-// Node host adapter for the ExecutionWorkspaceProvider port: private task copies, per-turn roots,
-// pre-turn baselines, sealed change manifests and retention cleanup. All file I/O stays in this
-// storage adapter; platform-core only sees the port and sanitized failure codes.
-import { createHash, randomUUID } from 'node:crypto'
+// Node host adapter for the staging workspace mode: private task copies, per-turn roots, pre-turn
+// baselines, sealed change manifests and retention cleanup. All file I/O stays in this storage
+// adapter; platform-core only sees the port and sanitized failure codes.
+import { randomUUID } from 'node:crypto'
 import {
-  chmodSync, constants, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync,
-  rmSync, statSync, writeFileSync,
+  chmodSync, constants, copyFileSync, lstatSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
 } from 'node:fs'
-import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import {
+  assertDirectory, checkSegment, defaultLimits, ensurePrivateDir, ensureTurnRoots, failure,
+  isUnder, materializeTurnInputs, maxDepth, readWorkspaceMarker, removeTreeQuietly, reservedName, sha256,
+  writePrivateFile,
+} from './workspace-layout.js'
 import type {
   CleanupWorkspaceInput, ExecutionWorkspaceProvider, PrepareTurnWorkspaceInput, ProvisionWorkspaceInput,
   PruneWorkspacesInput, RestoreTurnWorkspaceInput, SealedChangeManifest, SealTurnWorkspaceInput,
-  TaskWorkspaceLocation, TurnWorkspacePreparation, WorkspaceChangeSummary, WorkspaceFailureCode, WorkspaceLimits,
+  TaskWorkspaceLocation, TurnWorkspacePreparation, WorkspaceChangeSummary, WorkspaceLimits,
   WorkspacePlan,
 } from '@mofang/platform-core/dependencies'
-
-const defaultLimits: WorkspaceLimits = { maxFiles: 10_000, maxBytes: 512 * 1024 * 1024 }
-const maxDepth = 64
-const safeSegment = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-const reservedName = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i
 const ignoredNames = new Set([
   '.git', 'node_modules', '.mofang', '.cache', '.turbo', '.next', '.venv', 'venv', '__pycache__',
   '.pytest_cache', 'coverage',
@@ -43,45 +42,6 @@ interface IgnoreRule {
   regex: RegExp
   directoryOnly: boolean
   anchored: boolean
-}
-
-function failure(code: WorkspaceFailureCode): never {
-  throw Object.assign(new Error(code), { code })
-}
-
-function checkSegment(value: string, label: string) {
-  if (typeof value !== 'string' || !safeSegment.test(value) || value === '.' || value === '..' || reservedName.test(value)) {
-    failure('WORKSPACE_PROVISION_FAILED')
-  }
-  if (label.length === 0) failure('WORKSPACE_PROVISION_FAILED')
-}
-
-function assertSafeRelative(relPath: string) {
-  if (!relPath || relPath.includes('\0') || relPath.includes('/') || relPath.includes('\\') ||
-      relPath === '.' || relPath === '..') {
-    failure('WORKSPACE_PATH_REJECTED')
-  }
-}
-
-function isUnder(root: string, candidate: string) {
-  const offset = relative(root, candidate)
-  return offset === '' || (!isAbsolute(offset) && offset !== '..' && !offset.startsWith('..' + sep))
-}
-
-function assertDirectory(path: string) {
-  try {
-    const info = lstatSync(path)
-    if (!info.isDirectory() || info.isSymbolicLink()) failure('WORKSPACE_PROVISION_FAILED')
-  } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'WORKSPACE_PROVISION_FAILED') {
-      throw error
-    }
-    failure('WORKSPACE_PROVISION_FAILED')
-  }
-}
-
-function sha256(data: Uint8Array | string) {
-  return createHash('sha256').update(data).digest('hex')
 }
 
 function globToRegex(pattern: string) {
@@ -151,11 +111,6 @@ function defaultIgnored(name: string, isDirectory: boolean) {
   if (name === '.env' || name.startsWith('.env.')) return true
   if (name.endsWith('.pem') || name.endsWith('.key')) return true
   return false
-}
-
-function ensurePrivateDir(path: string) {
-  mkdirSync(path, { recursive: true, mode: 0o700 })
-  try { chmodSync(path, 0o700) } catch { /* Windows ACLs are applied by the host directory adapter. */ }
 }
 
 // Copies only approved regular files and directories. Links, junctions and special entries are rejected,
@@ -254,30 +209,8 @@ function walkFiles(root: string): Map<string, { sha256: string; size: number }> 
 }
 
 function readMarker(taskDir: string): { version: number; taskId: string; directoryVersionId: string; mode: string } | undefined {
-  try {
-    const markerPath = join(taskDir, '.copy.json')
-    const info = lstatSync(markerPath)
-    if (!info.isFile() || info.isSymbolicLink()) return undefined
-    const parsed: unknown = JSON.parse(readFileSync(markerPath, 'utf8'))
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
-    const record = parsed as Record<string, unknown>
-    if (record.version !== 1 || typeof record.taskId !== 'string' ||
-        typeof record.directoryVersionId !== 'string' || record.mode !== 'staging') return undefined
-    return record as { version: number; taskId: string; directoryVersionId: string; mode: string }
-  } catch {
-    return undefined
-  }
-}
-
-function writePrivateFile(destination: string, body: Uint8Array | string) {
-  const temporary = join(dirname(destination), randomUUID() + '.partial')
-  try {
-    writeFileSync(temporary, body, { mode: 0o600, flag: 'wx' })
-    renameSync(temporary, destination)
-  } catch {
-    try { rmSync(temporary, { force: true }) } catch { /* Ignore cleanup failure. */ }
-    throw new Error('workspace_write_failed')
-  }
+  const marker = readWorkspaceMarker(taskDir)
+  return marker && marker.mode === 'staging' ? marker : undefined
 }
 
 export function createNodeWorkspaceStagingProvider(options: NodeWorkspaceStagingOptions): ExecutionWorkspaceProvider {
@@ -357,8 +290,7 @@ export function createNodeWorkspaceStagingProvider(options: NodeWorkspaceStaging
   async function rebuild(input: ProvisionWorkspaceInput): Promise<TaskWorkspaceLocation> {
     checkSegment(input.taskId, 'taskId')
     const root = rootReal()
-    const taskDir = join(root, 'tasks', input.taskId)
-    if (lstatSync(taskDir, { throwIfNoEntry: false })) rmSync(taskDir, { recursive: true, force: true })
+    removeTreeQuietly(join(root, 'tasks', input.taskId))
     return provision(input)
   }
 
@@ -378,7 +310,7 @@ export function createNodeWorkspaceStagingProvider(options: NodeWorkspaceStaging
     const baselineRef = 'bl-' + input.executionId
     ensurePrivateDir(paths.baselines)
     const baselinePath = join(paths.baselines, baselineRef)
-    if (lstatSync(baselinePath, { throwIfNoEntry: false })) rmSync(baselinePath, { recursive: true, force: true })
+    removeTreeQuietly(baselinePath)
     const baselineTemp = join(paths.baselines, baselineRef + '.tmp-' + randomUUID())
     try {
       copyTreeSafe(paths.copy, baselineTemp, effectiveLimits, null)
@@ -388,41 +320,8 @@ export function createNodeWorkspaceStagingProvider(options: NodeWorkspaceStaging
       throw error
     }
 
-    ensurePrivateDir(paths.turns)
-    const turnDir = join(paths.turns, input.executionId)
-    if (lstatSync(turnDir, { throwIfNoEntry: false })) rmSync(turnDir, { recursive: true, force: true })
-    const executionRoot = join(turnDir, 'execution')
-    const inputsRoot = join(turnDir, 'inputs')
-    const outputRoot = join(turnDir, 'output')
-    for (const directory of [executionRoot, inputsRoot, outputRoot]) ensurePrivateDir(directory)
-    for (const name of ['home', 'temp', 'config']) ensurePrivateDir(join(executionRoot, name))
-
-    const usedNames = new Set<string>()
-    for (const [index, file] of input.inputs.entries()) {
-      let name = file.name
-      try {
-        assertSafeRelative(name)
-        if (reservedName.test(name)) failure('WORKSPACE_PATH_REJECTED')
-      } catch (error) {
-        if (error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'WORKSPACE_PATH_REJECTED') {
-          throw error
-        }
-        failure('WORKSPACE_PATH_REJECTED')
-      }
-      if (usedNames.has(name.toLowerCase())) name = index + '-' + name
-      usedNames.add(name.toLowerCase())
-      let bytes: Uint8Array
-      try {
-        bytes = options.readInput(file.objectRef, file.sha256, file.sizeBytes)
-      } catch {
-        failure('WORKSPACE_PROVISION_FAILED')
-      }
-      if (bytes.length !== file.sizeBytes || sha256(bytes) !== file.sha256) failure('WORKSPACE_PROVISION_FAILED')
-      const destination = join(inputsRoot, name)
-      writeFileSync(destination, bytes, { mode: 0o400, flag: 'wx' })
-      // Read-only inputs stay immutable for the executing process.
-      try { chmodSync(destination, 0o400) } catch { /* Windows read-only bit may be unavailable on some volumes. */ }
-    }
+    const { executionRoot, inputsRoot, outputRoot } = ensureTurnRoots(paths.turns, input.executionId)
+    materializeTurnInputs(inputsRoot, input.inputs, options.readInput)
 
     const plan: WorkspacePlan = {
       mode: 'staging', work_root: paths.copy, execution_root: executionRoot,

@@ -43,6 +43,8 @@ export interface PrepareTurnWorkspaceInput {
   taskId: string
   executionId: string
   turnId: string
+  /** Turn number used for Git worktree turn references; staging ignores it. */
+  turnNo?: number
   accessMode: WorkspaceAccessMode
   inputs: readonly WorkspaceInputFile[]
   limits?: Partial<WorkspaceLimits>

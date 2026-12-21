@@ -69,6 +69,12 @@ export type {
 } from './dependencies.js'
 export { isWorkspaceFailureCode, workspaceErrorCode, workspaceFailureCodes } from './execution/workspace-provider.js'
 export type {
+  CreateWorktreeInput, DeleteTaskRefsInput, GitWorktreeProbe, GitWorkspaceHost, RecordTurnRefsInput,
+  ReadWorktreeBlobInput, RemoveWorktreeInput, ResetWorktreeInput, SnapshotWorktreeInput,
+  WorktreeDiffEntry, WorktreeDiffInput, WorktreeProbeStatus, WorktreeUnavailableReason,
+} from './dependencies.js'
+export { isCommitSha, taskRefNamespace, worktreeCurrentRef, worktreeRefNamespace, worktreeTurnRef } from './execution/git-worktree.js'
+export type {
   WorkspaceApplyAction, WorkspaceApplyOperationRecord, WorkspaceApplyRepo, WorkspaceApplyStepRecord,
   WorkspaceApplyStepStatus, WorkspaceApplyStatus,
 } from './dependencies.js'

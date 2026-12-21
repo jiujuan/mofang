@@ -43,6 +43,11 @@ export type {
   WorkspacePlan,
 } from './execution/workspace-provider.js'
 export type {
+  CreateWorktreeInput, DeleteTaskRefsInput, GitWorktreeProbe, GitWorkspaceHost, RecordTurnRefsInput,
+  ReadWorktreeBlobInput, RemoveWorktreeInput, ResetWorktreeInput, SnapshotWorktreeInput,
+  WorktreeDiffEntry, WorktreeDiffInput, WorktreeProbeStatus, WorktreeUnavailableReason,
+} from './execution/git-worktree.js'
+export type {
   WorkspaceChangesRepo, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
 } from './execution/workspace-changes-repo.js'
 export type {

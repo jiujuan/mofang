@@ -1,8 +1,8 @@
 // Worker-side workspace plan validation: verifies the trusted roots, containment and access mode
 // before an engine starts. The Worker never creates task copies; it only consumes the host plan.
-import { lstat, realpath } from 'node:fs/promises'
-import { isAbsolute, relative, sep } from 'node:path'
 import type { RuntimeKind, WorkerCommand } from '@mofang/contracts/internal'
+import { canonicalDirectory, isUnder, validPath, workspaceWriteSupported } from './shared.js'
+import { checkWorktreePlan } from './git-worktree.js'
 
 export type WorkspacePlan = NonNullable<Extract<WorkerCommand, { command: 'start' }>['plan']['workspace']>
 export type WorkspaceFailure = 'workspace_path_rejected' | 'workspace_edit_unsupported'
@@ -10,39 +10,12 @@ export type WorkspaceCheck =
   | { ok: true; plan: WorkspacePlan }
   | { ok: false; code: WorkspaceFailure }
 
-const maxPathLength = 4096
-
-// Controlled workspace writes stay disabled until an engine/OS combination is verified with real
-// engines; read-only plans remain available for both adapters.
-export function workspaceWriteSupported(_runtime: RuntimeKind): boolean {
-  return false
-}
-
-function isUnder(parent: string, candidate: string) {
-  const rel = relative(parent, candidate)
-  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep))
-}
-
-function validPath(path: unknown): path is string {
-  return typeof path === 'string' && path.length > 0 && path.length <= maxPathLength &&
-    !path.includes('\0') && isAbsolute(path)
-}
-
-async function canonicalDirectory(path: string): Promise<string | undefined> {
-  try {
-    const info = await lstat(path)
-    if (!info.isDirectory() || info.isSymbolicLink()) return undefined
-    const resolved = await realpath(path)
-    const canonical = await lstat(resolved)
-    return canonical.isDirectory() ? resolved : undefined
-  } catch {
-    return undefined
-  }
-}
+export { workspaceWriteSupported }
 
 export async function checkWorkspacePlan(
   runtime: RuntimeKind, workspace: WorkspacePlan,
 ): Promise<WorkspaceCheck> {
+  if (workspace.mode === 'worktree') return checkWorktreePlan(runtime, workspace)
   if (workspace.mode !== 'staging') return { ok: false, code: 'workspace_path_rejected' }
   const raw = [workspace.work_root, workspace.execution_root, workspace.inputs_root, workspace.output_root]
   if (!raw.every(validPath)) return { ok: false, code: 'workspace_path_rejected' }

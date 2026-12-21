@@ -44,6 +44,7 @@ interface PinnedWorkspace {
   taskId: string
   executionId: string
   turnId: string
+  turnNo: number
   directoryVersionId: string
   pinnedStatus: TaskWorkspaceStatus
   sourcePath: string
@@ -209,6 +210,7 @@ export function createScheduler({
               }
               workspace = {
                 taskId: row.task.id, executionId: row.execution.id, turnId: row.turn.id,
+                turnNo: row.turn.turnNo,
                 directoryVersionId: pinned.directoryVersionId, pinnedStatus: pinned.status,
                 sourcePath: binding.sourcePath, inputs,
               }
@@ -272,7 +274,7 @@ export function createScheduler({
           try {
             const preparation = await workspaceProvider.prepareTurn({
               taskId: pin.taskId, executionId: pin.executionId, turnId: pin.turnId,
-              accessMode: preflight.accessMode, inputs: pin.inputs,
+              turnNo: pin.turnNo, accessMode: preflight.accessMode, inputs: pin.inputs,
               ...(workspaceLimits ? { limits: workspaceLimits } : {}),
             })
             workspacePlan = preparation.plan

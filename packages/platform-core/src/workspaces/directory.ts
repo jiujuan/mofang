@@ -30,7 +30,8 @@ export function publicDirectoryTrust(
   return authorization.trustState === 'trusted' ? 'trusted' : 'untrusted'
 }
 
-// Pointers and contract policies currently resolve to staging; worktree mode is enabled by T06 validation.
+// The declared view resolves to staging as the guaranteed baseline; Git worktree copies are
+// selected per task at provision time (T06) and recorded in task_workspaces.mode.
 export function resolveWorkspaceMode(_policy: IsolationPolicy): ResolvedMode {
   return 'staging'
 }

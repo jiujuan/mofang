@@ -7,13 +7,13 @@ import {
   createApprovalOperations, createArtifactTickets, createDirectoryGrants, createExecutionControl, createInputOperations,
   createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
   createToolCatalogOperations, createWorkspaceBindingCheck, createWorkspaceChangeSealing,
-  type ArtifactTicketEntry, type DirectoryHostPort, type ExecutionWorkspaceProvider, type LocalProof,
-  type ResultFileStore, type SlotLimits, type WorkspaceChangeFiles, type WorkspaceLimits,
+  type ArtifactTicketEntry, type DirectoryHostPort, type ExecutionWorkspaceProvider, type GitWorkspaceHost,
+  type LocalProof, type ResultFileStore, type SlotLimits, type WorkspaceChangeFiles, type WorkspaceLimits,
 } from '@mofang/platform-core'
 import { localProofPayload } from '@mofang/contracts/internal'
 import {
-  createArtifactTicketStore, createInputObjects, createNodeWorkspaceChangeFiles, createNodeWorkspaceStagingProvider,
-  createResultFiles, stageCandidate,
+  createArtifactTicketStore, createInputObjects, createNodeGitWorkspaceHost, createNodeWorkspaceChangeFiles,
+  createNodeWorkspaceProvider, createResultFiles, stageCandidate,
 } from '@mofang/storage/files'
 import { openStorage } from '@mofang/storage/sqlite'
 import { createDesktopDispatch } from './desktop-dispatch.js'
@@ -44,6 +44,8 @@ export interface HostComposeOptions {
   deviceId?: () => string
   /** Replace the task copy provider (e.g. a fault-injecting test double). */
   workspaceProvider?: ExecutionWorkspaceProvider
+  /** Restricted Git host for worktree task copies; defaults to the Node adapter, disabled in tests by omission. */
+  gitWorkspaceHost?: GitWorkspaceHost
   /** Enables controlled workspace writes only for verified engine/OS combinations; defaults to off. */
   workspaceWriteEnabled?: boolean
   /** Retention window for settled task copies and platform-owned runtime directories. */
@@ -135,9 +137,12 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   }, workspaceServices)
   const catalog = createPiCatalog({ ...services, probe: () => worker.probe() })
   const objects = createInputObjects(join(dataRoot, 'inputs'))
-  const workspaceProvider = options.workspaceProvider ?? createNodeWorkspaceStagingProvider({
+  const workspaceProvider = options.workspaceProvider ?? createNodeWorkspaceProvider({
     root: join(dataRoot, 'workspaces'),
     readInput: (objectRef, sha256, sizeBytes) => objects.read(objectRef, sha256, sizeBytes),
+    git: options.gitWorkspaceHost ?? createNodeGitWorkspaceHost({
+      hooksDir: join(dataRoot, 'git', 'empty-hooks'),
+    }),
     ...(options.workspaceLimits ? { limits: options.workspaceLimits } : {}),
   })
   const workspaceBinding = createWorkspaceBindingCheck(workspaceServices)
