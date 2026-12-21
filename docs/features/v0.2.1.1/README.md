@@ -25,7 +25,7 @@ v0.2.1.1 按 R2 分阶段交付本地目录能力。Desktop 先完成版本化�
 | V211-T03 | P1 | [宿主目录选择能力与工作空间界面](./tasks/03-directory-host-and-ui.md) | T02 | 已实施（2026-12-21） |
 | V211-T04 | P2 | [任务副本与 staging 执行隔离](./tasks/04-execution-workspace-staging.md) | T01、T02 | 已实施（2026-12-21） |
 | V211-T05 | P2 | [每轮变更集、确认回写与中断恢复](./tasks/05-changeset-and-apply.md) | T04 | 已实施（2026-12-21） |
-| V211-T06 | P3 | [Git worktree 任务副本](./tasks/06-git-worktree-isolation.md) | T04、T05 | 待实施 |
+| V211-T06 | P3 | [Git worktree 任务副本](./tasks/06-git-worktree-isolation.md) | T04、T05 | 已实施（2026-12-21） |
 | V211-T07 | P4 | [serial 串行副本策略](./tasks/07-serial-workspace-scheduling.md) | T02、T04、T05 | 待实施 |
 | V211-T08 | P5 | [本地 Web 目录选择与信任接口](./tasks/08-local-web-directory-host.md) | T02、T03 | 待实施 |
 | V211-T09 | 发布门禁 | [端到端验收与文档同步](./tasks/09-acceptance-and-docs.md) | T01–T08 | 待实施 |

@@ -1,6 +1,6 @@
 # V211-T06 Git worktree 任务副本
 
-> 计划日期 2026-12-19 · 2026-12-21 重构后校准 · P3 · 状态 待实施 · [v0.2.1.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-19 · 2026-12-21 重构后校准 · P3 · 状态 已实施（2026-12-21） · [v0.2.1.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置 V211-T04、V211-T05。方案依据：[R2 §6.2、§6.5–§6.6](../../../architecture/09-Workspace-Directory-and-Execution-Isolation.md)。
 
@@ -40,8 +40,8 @@
 
 ## 7. 完成标准（DoD）
 
-- [ ] 真仓库端到端证据覆盖启用、回退、只写文件和清理。
-- [ ] 已启用组合验证了仓库管理数据隔离。
+- [x] 真仓库端到端证据覆盖启用、回退、只写文件和清理。
+- [x] 已启用组合验证了仓库管理数据隔离。
 
 ## 8. 验收方式
 
@@ -54,8 +54,9 @@ pnpm test:e2e:desktop
 
 | 记录项 | 实施结果 |
 |---|---|
-| 实施日期、分支和提交 | 待实施。 |
-| 实际修改与关键决策 | 待实施。 |
-| Provider 与 git 行为 | 待实施（含宿主 Git 端口与实现落点）。 |
-| 验证命令、结果与证据 | 待实施。 |
-| 偏差、未验证项及后续处理 | 待实施。 |
+| 实施日期、分支和提交 | 2026-12-21，分支 `feat/workspace-directory`，实现提交 `2fda551`（基线 `dbef645`）；本记录随文档提交同步。 |
+| 实际修改与关键决策 | ① 端口：`packages/platform-core/src/execution/git-worktree.ts` 声明 `GitWorkspaceHost`（`probeRepository`/`createDetachedWorktree`/`snapshotWorkingTree`/`diffCommits`/`readBlob`/`recordTurnRefs`/`resetWorktree`/`removeWorktree`/`deleteTaskRefs`）、`GitWorktreeProbe`、`WorktreeUnavailableReason`（`git_unavailable`/`not_repository_root`/`no_commits`/`repository_dirty`/`filters_unconstrained`/`worktree_creation_failed`）与 `refs/mofang/tasks/<task_id>/current`、`turn-<n>-<execution_id>` 引用命名纯规则，经 `dependencies.ts`/`index.ts` 导出；`PrepareTurnWorkspaceInput` 增加可选 `turnNo`，scheduler 预检事务把 `row.turn.turnNo` 带入 `prepareTurn`。② 宿主适配与路由：`packages/storage/src/files/workspace-layout.ts` 抽出两模式共享布局助手（安全段校验、私有目录/文件、归属 marker、每轮根与只读输入），`workspace-staging.ts` 复用；`git-worktree-host.ts` 实现受限 Git 调用——`GIT_CONFIG_NOSYSTEM=1`、`GIT_CONFIG_GLOBAL=NUL`、`GIT_TERMINAL_PROMPT=0`、`GIT_ATTR_NOSYSTEM=1`、`core.hooksPath` 指向空平台目录强制禁用 hooks、committer 固定为平台身份、`maxBuffer` 512MiB；`workspace-worktree.ts` 的 `createNodeWorkspaceProvider` 组合路由：probe 合格（Git 可用、绑定目录即仓库根、有首提交、`status --porcelain` 为空、无外部 filter/diff 驱动配置）建 detached worktree 并写 worktree marker（含起始提交与 `repositoryRoot`），其余情况回退 staging。③ Worker 与装配：`runtime/workspace/shared.ts` 抽出共享路径校验，`staging.ts` 的 `checkWorkspacePlan` 按 `mode` 分派；`git-worktree.ts` 的 `checkWorktreePlan` 校验 worktree 元数据——`.git` 必须为普通文件、`gitdir:` 目标（支持相对）经 realpath 后必须存在于全部四个引擎可达根之外（双向包含均拒绝）、根互不相交、写访问沿用 `workspaceWriteSupported=false`；`apps/worker` 无需改动（两个适配器本就经 `checkWorkspacePlan` 泛化消费计划，Codex 保持 `sandbox: read-only`、Pi 保持 `--no-tools`）；`apps/platform-host/src/compose.ts` 默认装配 `createNodeWorkspaceProvider` + Node Git 宿主（`hooksDir=dataRoot/git/empty-hooks`），新增 `gitWorkspaceHost` 覆盖入口。关键决策：未提交改动按安全默认自动回退 staging（staging 本就复制获准本地文件），三选一交互留待工作空间级偏好通道；目录视图 `resolved_mode` 维持声明的 staging 基线，每任务实际模式记录在 `task_workspaces.mode`。 |
+| 数据库与迁移 | 无新迁移：`task_workspaces.mode` 的 CHECK 已含 `'worktree'`（0014），`turn_workspaces.baseline_ref` 为 TEXT（存 40 位提交 SHA），迁移序保持 0016–0018。 |
+| Provider 与 git 行为 | worktree 布局为平台私有根 `tasks/<taskId>/{worktree, turns/<executionId>/{execution/{home,temp,config}, inputs, output}, sealed/<executionId>/{manifest.json, blobs}}`，与 staging 共用 sealed 布局使 T05 回写零改动；`prepareTurn` 快照当前工作树为基线提交（`baselineRef` = SHA，干净树复用 HEAD 不产空提交），并写 `.turn.json` 边车记录 `turn_no` 与基线；`sealTurn` 先查不可变清单（重复封存幂等），再快照封存提交、`git diff --name-status -z --no-renames` 计算变更，blob 内容取封存提交、基线内容取基线提交（均为字节原文），生成与 staging 同 schema 的 `manifest.json` 并更新 `refs/mofang/tasks/<taskId>/current` 与 `turn-<n>-<executionId>`；`restoreTurn` = `reset --hard <baseline>` + `clean -fd`（幂等）；`cleanup`/`rebuild`/`pruneOrphans` 先 `worktree remove --force`+`prune`+按命名空间删引用，再幂等删除平台目录；原目录不可达时仅清理平台侧，Git 管理数据残留等待单独授权清理。 |
+| 验证命令、结果与证据 | `pnpm check` 全绿：engines、lint、boundaries（0 豁免）、typecheck、构建，单元 164、契约 70、集成 303。新增：`tests/unit/git-worktree.test.mjs`（6 项，替身证据）——隔离 gitdir 通过、相对 gitdir 解析、缺 `.git`/`.git` 为目录拒绝、gitdir 与可达根双向包含拒绝、重叠根/缺失根/断链拒绝、相对根与 junction 拒绝；`tests/integration/git-worktree.test.mjs`（12 项，真实仓库证据）——合格根建 detached worktree 且绑定仓库 HEAD/分支/状态不变、封存产出 manifest+blobs+双引用、二次轮引用共存（current/turn-1/turn-2）且 manifest 仅含本轮增量、restoreTurn 幂等恢复基线、cleanup 清 worktree/引用/管理数据且幂等、T05 回写（目标含未提交改动）后分支/HEAD/索引不变、CRLF 字节保留、脏仓库/子目录/空仓库/外部 filter 属性回退 staging、Git 宿主替身（`git_unavailable`）零 Git 调用、双任务共享仓库引用隔离、cleanup 后 rebuild 于新 HEAD；`tests/integration/execution-workspace-worktree.test.mjs`（3 项，`createHostFixture` 全链路）——Git 目录派发 `mode:'worktree'` 计划并经正常轮封存引用、失败轮恢复基线提交且重试复用同一 worktree、脏仓库派发期回退 staging 且副本含未提交内容。真实环境：Windows 10.0.26300.9974、Node v22.23.4、git 2.55.0.windows.3。 |
+| 偏差、未验证项及后续处理 | ① `pnpm test:e2e:desktop` 在本机 shell 失败：smoke 进程非零退出（与 T03/T04/T05 记录的无头环境限制同类），T06 未改 Desktop 主进程/Preload/渲染层，需干净桌面环境或 CI 复跑。② 任务卡 §5.1 的「命令参数构造」按 T04 先例落在 `packages/storage/src/files/`（边界规则限制 storage 仅可类型导入 platform-core），`packages/runtime/src/workspace/git-worktree.ts` 承接 Worker 侧计划校验；两侧以单元/集成测试钉住同一契约。③ 未提交改动的三选一交互未实现：安全默认自动回退 staging，展示未跟踪/忽略差异与用户选择需工作空间级偏好通道，列入后续。④ 目录视图 `resolved_mode` 仍为声明的 staging 基线（实际模式在 `task_workspaces.mode`），UI 暂无副本模式展示位。⑤ hooks 以 `core.hooksPath` 指向空目录强制禁用（始终可控），探测仅拦截外部 filter/diff 驱动；hook 实际执行路径未做真实仓库验证。⑥ worktree 缺未跟踪/忽略文件（node_modules、.env 等）的差异提示未加 UI（R2 §6.2 界面说明项）。⑦ 撤权后原目录 Git 管理数据的单独授权清理未实现（cleanup 保留残留并注释说明）。⑧ 引擎写入仍全局关闭（`workspaceWriteSupported=false`），worktree 模式当前只读，写入组合支持矩阵归后续任务。 |
