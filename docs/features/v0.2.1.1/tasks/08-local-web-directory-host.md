@@ -37,8 +37,8 @@
 
 ## 7. 完成标准（DoD）
 
-- [ ] 真实 Web 入口和 HTTP 集成证据齐备，启用清单与 OpenAPI 一致。
-- [ ] 未通过门禁的入口继续关闭，并记录原因。
+- [x] 真实 Web 入口和 HTTP 集成证据齐备，启用清单与 OpenAPI 一致。
+- [x] 未通过门禁的入口继续关闭，并记录原因。
 
 ## 8. 验收方式
 
@@ -53,8 +53,8 @@ pnpm api:export
 
 | 记录项 | 实施结果 |
 |---|---|
-| 实施日期、分支和提交 | 待实施。 |
-| 实际修改与关键决策 | 待实施。 |
-| 路由与契约 | 待实施（处理器表登记、启用清单、`openapi.v1.json` 差异）。 |
-| 验证命令、结果与证据 | 待实施。 |
-| 偏差、未验证项及后续处理 | 待实施。 |
+| 实施日期、分支和提交 | 2026-12-22，分支 `feat/workspace-directory`；实现提交 `03c3dce`，文档随下一提交归档。 |
+| 实际修改与关键决策 | 新增 `directories.browse` / `directories.select` 公共契约与 HTTP 映射；Platform Core 在内存保存 5 分钟短期不透明句柄，绑定 Cookie 会话、设备、批准根、目录规范路径及 `dev/ino` 指纹，跨会话尝试不撤销合法持有者句柄，选择先同步删除句柄再签发 T02 一次性凭据。Node 目录宿主仅遍历批准根内的真实目录，拒绝符号链接/junction、文件与越界路径，单次最多 256 项。HTTP 工厂仅在回环监听，精确校验 `Host` / `Origin` / `Sec-Fetch-Site`，写请求校验 SameSite=Strict Cookie 与 `x-csrf-token`；SSE 只作会话变更提示，权威事件仍轮询。`packages/client/src/http/` 提供浏览器传输、`DirectoryHost` 与上传适配；`apps/web/` 复用共享 React 界面与离线 Worker。 |
+| 路由与契约 | `handlers.ts` 静态表启用 `GET /api/v1/directories`、`POST /api/v1/directories/select` 及工作空间、输入、任务、会话、交付、身份、工具、审批、审计等公共映射；`pnpm api:export` 生成 37 个路径，包含目录两项且不包含变更集 API（`/executions/:execution_id/changes*` 未启用）。v1 样本补充目录浏览、选择、授权与 HTTP 映射正反例，路由断言改为从静态处理器表推导并去重。查询字符串按契约数值/布尔类型解码，路径参数与命令体重复时仍执行冲突校验。 |
+| 验证命令、结果与证据 | `pnpm check` 通过：eslint、依赖边界（310 源文件）、类型检查、构建；单元 164/164、契约 71/71、集成 313/313。`node --test tests/integration/local-web-directory.test.mjs` 覆盖未认证、错误 Host/Origin、跨站、CSRF、跨 Cookie 会话句柄、过期、重放、同路径替换、越权/符号链接、绑定与信任、响应与数据库/审计/事件脱敏及启用路由。`pnpm api:export` 成功。`node apps/web/smoke.mjs` 在真实 Electron Chromium 中完成取消、批准根逐级进入、选择、新建空间、绑定和确认信任，并核对数据库为 `trusted`；页面未出现宿主根路径。`pnpm smoke:web` 为可复跑入口。 |
+| 偏差、未验证项及后续处理 | 当前机器 Node 为 `v22.23.4`，低于仓库要求 `>=24.15.0 <25`，pnpm 给出引擎警告但全部命令退出码为 0；发布前需在 Node 24 复跑。Web 入口使用离线 Worker，不承担真实任务执行；浏览器仅实现文件上传，产物预览/另存/复制保持 `CAPABILITY_REQUIRED`，变更集 API 按任务边界保持关闭。 |
