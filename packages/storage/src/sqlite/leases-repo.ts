@@ -7,6 +7,8 @@ import { leases, slotHolds } from './schema/execution.js'
 
 const SYSTEM_SCOPE_ID = 'local'
 const APPLY_WORKER_PREFIX = 'workspace-apply:'
+const DIRECTORY_EXCLUSIVE_SLOT_NO = 1
+const DIRECTORY_SHARED_SLOT_MIN = 2
 
 function leaseRecord(row: typeof leases.$inferSelect): LeaseRecord {
   return {
@@ -34,6 +36,13 @@ export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesR
     return undefined
   }
 
+  function activeDirectorySlots(db: BetterSQLite3Database, scopeId: string): number[] {
+    return db.select({ slotNo: slotHolds.slotNo }).from(slotHolds)
+      .innerJoin(leases, eq(leases.id, slotHolds.leaseId))
+      .where(and(eq(slotHolds.scopeKind, 'directory'), eq(slotHolds.scopeId, scopeId),
+        isNull(slotHolds.releasedAt), isNull(leases.releasedAt))).all().map(row => row.slotNo)
+  }
+
   return {
     acquire(request: LeaseRequest) {
       const db = database()
@@ -50,6 +59,18 @@ export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesR
         const slotNo = freeSlot(db, scope.scopeKind, scope.scopeId, scope.limit)
         if (slotNo === undefined) return undefined
         slots.push({ scopeKind: scope.scopeKind, scopeId: scope.scopeId, slotNo })
+      }
+      if (request.directory) {
+        const occupied = new Set(activeDirectorySlots(db, request.directory.scopeId))
+        let slotNo: number | undefined
+        if (request.directory.exclusive) {
+          slotNo = occupied.size === 0 ? DIRECTORY_EXCLUSIVE_SLOT_NO : undefined
+        } else if (!occupied.has(DIRECTORY_EXCLUSIVE_SLOT_NO)) {
+          slotNo = DIRECTORY_SHARED_SLOT_MIN
+          while (occupied.has(slotNo)) slotNo += 1
+        }
+        if (slotNo === undefined) return undefined
+        slots.push({ scopeKind: 'directory', scopeId: request.directory.scopeId, slotNo })
       }
       const prior = db.select({ epoch: sql<number>`coalesce(max(${leases.epoch}), 0)` }).from(leases)
         .where(eq(leases.executionId, request.executionId)).get()
@@ -71,6 +92,9 @@ export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesR
       const saved = db.select().from(leases).where(eq(leases.id, request.id)).get()
       if (!saved) throw new Error('Lease allocation lost')
       return leaseRecord(saved)
+    },
+    directorySlots(scopeId) {
+      return activeDirectorySlots(database(), scopeId)
     },
     acquireDirectoryHold(request: DirectoryHoldRequest) {
       const db = database()

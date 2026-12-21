@@ -66,7 +66,8 @@ export type {
   ApprovalRecord, ApprovalRepo, AuditRecord, AuditRepo, AuditRole, NewApproval,
 } from './governance/approval-repo.js'
 export type {
-  DirectoryHoldRequest, LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits, SlotScopeKind,
+  DirectoryHoldRequest, DirectorySlotRequest, LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits,
+  SlotScopeKind,
 } from './execution/lease-repo.js'
 export type {
   ContextExecutionRecord, ContextRepo, ContextSnapshotRecord, RuntimeSessionBindingInput,

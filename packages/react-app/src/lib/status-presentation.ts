@@ -2,7 +2,7 @@
 // value through satisfies records; tone/classification reads only contract predicates, never ad-hoc state arrays.
 import {
   isCancelledTaskResult, isDeliveredTaskResult, isFailedTaskResult, isProblemExecutionState,
-  isStopConfirmedExecutionState, type DeliveryList, type ExecutionState, type FailurePhase, type TaskResult,
+  isStopConfirmedExecutionState, type DeliveryList, type ExecutionState, type FailurePhase, type QueueWait, type TaskResult,
   type WorkspaceChangesetStatus,
   type WorkspaceDirectory, type WorkspaceDirectoryKind, type WorkspaceDirectoryTrust, type WorkspaceIsolationPolicy,
 } from '@mofang/contracts/public'
@@ -78,6 +78,23 @@ export const directoryKindLabels: Record<WorkspaceDirectoryKind, string> = {
 
 export const isolationPolicyLabels: Record<WorkspaceIsolationPolicy, string> = {
   parallel: '并行（独立副本）', serial: '串行',
+}
+
+export const isolationPolicyNotices: Record<WorkspaceIsolationPolicy, string> = {
+  parallel: '并行：同一工作空间最多同时执行两个任务，每个任务使用独立副本。',
+  serial: '串行：同一物理目录一次只执行一轮任务；其他空间绑定该目录时也一起排队（directory_busy）。任务变更仍需确认后才回写。',
+}
+
+// Queue wait wording shared by list rows and detail panels; directory waits have no cooldown deadline.
+export function queueWaitLabel(wait: QueueWait): string {
+  if (wait.reason === 'directory_busy') return '同目录任务执行中，等待空闲'
+  return wait.reason === 'rate_limited' ? '请求受限，等待模型冷却' : '额度用尽，等待恢复'
+}
+
+export function queueWaitNotice(wait: QueueWait): string {
+  if (wait.reason === 'directory_busy') return '该目录正在执行另一轮任务，本轮排队等待；可取消排队。'
+  const reason = wait.reason === 'rate_limited' ? '模型请求受限' : '模型额度用尽'
+  return `${reason}，预计恢复于 ${new Date(wait.cooldown_until).toLocaleString()}。`
 }
 
 export function directoryTrustTone(trust: WorkspaceDirectoryTrust): TaskStatusTone {

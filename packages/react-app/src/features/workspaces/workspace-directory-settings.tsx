@@ -3,13 +3,14 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  bindDirectoryOperation, trustDirectoryOperation,
+  bindDirectoryOperation, setIsolationPolicyOperation, trustDirectoryOperation,
   type DirectoryGrantView, type WorkspaceDirectoryState, type WorkspaceDirectoryStatus, type WorkspaceDirectoryTrust,
+  type WorkspaceIsolationPolicy,
 } from '@mofang/contracts/public'
 import { useCommandFlow } from '../../hooks/use-command-flow.js'
 import { describeDirectoryCommandFailure, formatDirectoryError } from '../../lib/command-error.js'
 import {
-  directoryKindLabels, directoryTrustLabels, directoryTrustNotice, isolationPolicyLabels,
+  directoryKindLabels, directoryTrustLabels, directoryTrustNotice, isolationPolicyLabels, isolationPolicyNotices,
 } from '../../lib/status-presentation.js'
 import { cn } from '../../lib/utils.js'
 import type { CommandIntent } from '../../state/command-flow.js'
@@ -31,6 +32,12 @@ type DirectoryIntent = CommandIntent & (
     expectedRevision: number
     directoryId: string
     decision: 'trusted' | 'rejected' | 'revoked'
+  }
+  | {
+    operation: typeof setIsolationPolicyOperation.name
+    workspaceId: string
+    expectedRevision: number
+    isolationPolicy: WorkspaceIsolationPolicy
   }
 )
 
@@ -79,14 +86,23 @@ export function WorkspaceDirectorySettings({
         result: { workspace_id: status.workspace_id, revision: status.directory.revision, directory: status.directory },
       }
     },
-    send: (intent, metadata) => intent.operation === bindDirectoryOperation.name
-      ? client.bindDirectory({
+    send: (intent, metadata) => {
+      if (intent.operation === bindDirectoryOperation.name) {
+        return client.bindDirectory({
           workspace_id: intent.workspaceId, expected_revision: intent.expectedRevision, grant_id: intent.grantId,
         }, metadata)
-      : client.trustDirectory({
-          workspace_id: intent.workspaceId, directory_id: intent.directoryId,
-          expected_revision: intent.expectedRevision, decision: intent.decision,
-        }, metadata),
+      }
+      if (intent.operation === setIsolationPolicyOperation.name) {
+        return client.setIsolationPolicy({
+          workspace_id: intent.workspaceId, expected_revision: intent.expectedRevision,
+          isolation_policy: intent.isolationPolicy,
+        }, metadata)
+      }
+      return client.trustDirectory({
+        workspace_id: intent.workspaceId, directory_id: intent.directoryId,
+        expected_revision: intent.expectedRevision, decision: intent.decision,
+      }, metadata)
+    },
     describeFailure: failure => describeDirectoryCommandFailure(failure),
     onAccepted: (_resource, intent, result) => {
       if (result) {
@@ -100,6 +116,10 @@ export function WorkspaceDirectorySettings({
       if (intent.operation === bindDirectoryOperation.name) {
         setPendingGrant(undefined)
         setNotice('目录已绑定，请核对当前修订并确认信任。')
+      } else if (intent.operation === setIsolationPolicyOperation.name) {
+        setNotice(intent.isolationPolicy === 'serial'
+          ? '已切换为串行：同一物理目录一次只执行一轮任务，后续任务排队等待；变更仍需确认后回写。'
+          : '已切换为并行：同一工作空间最多同时执行两个任务。')
       } else if (intent.decision === 'revoked') {
         setNotice('已撤销信任。历史任务仍可查看，后续任务与回写需重新确认信任或选择目录。')
       } else if (intent.decision === 'trusted') {
@@ -176,6 +196,16 @@ export function WorkspaceDirectorySettings({
     })
   }
 
+  function setPolicy(isolationPolicy: WorkspaceIsolationPolicy) {
+    if (!directory || revision === undefined || locked || pendingGrant) return
+    if (directory.isolation_policy === isolationPolicy) return
+    setNotice('')
+    void flow.execute(workspaceId, {
+      operation: setIsolationPolicyOperation.name, key: crypto.randomUUID(), requestId: crypto.randomUUID(),
+      workspaceId, expectedRevision: revision, isolationPolicy,
+    })
+  }
+
   if (!directories) {
     return <p className="text-xs text-muted-foreground">当前平台未启用目录能力，继续使用原有工作空间流程。</p>
   }
@@ -212,6 +242,26 @@ export function WorkspaceDirectorySettings({
             </div>
           ) : (
             <p data-directory-guidance>当前设备尚未绑定目录，请选择本机目录后确认信任。</p>
+          )}
+          {directory && (
+            <div data-isolation-policy className="space-y-1 rounded-md bg-muted/50 p-2">
+              <p className="font-medium">目录执行策略</p>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="目录执行策略">
+                {(['parallel', 'serial'] as const).map(policy => (
+                  <Button type="button" key={policy} data-isolation-policy-option={policy}
+                    aria-pressed={directory.isolation_policy === policy}
+                    disabled={locked || pendingGrant !== undefined}
+                    onClick={() => setPolicy(policy)}
+                    className={cn('px-2 py-1 text-xs',
+                      directory.isolation_policy === policy ? 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover' : '')}>
+                    {isolationPolicyLabels[policy]}
+                  </Button>
+                ))}
+              </div>
+              <p data-isolation-policy-notice className="text-muted-foreground">
+                {isolationPolicyNotices[directory.isolation_policy]}
+              </p>
+            </div>
           )}
           <p data-directory-warning className="text-muted-foreground">
             Mofang 会读取此目录内容；回写时可能新增、覆盖或删除目录中的条目。

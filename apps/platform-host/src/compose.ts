@@ -149,6 +149,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   const queue = createTaskQueue({
     ...services, catalog,
     workspaceBinding, workspaceProvider,
+    ...(options.deviceId ? { deviceId: options.deviceId } : {}),
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.workspaceWriteEnabled ? { workspaceWriteEnabled: true } : {}),
     ...(options.workspaceLimits ? { workspaceLimits: options.workspaceLimits } : {}),

@@ -10,7 +10,9 @@ import { PlatformError } from '../kernel/errors.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import { activeQueueWait } from '../tasks/task-view.js'
 import type { BindingProbe, PinnedBindingProbe, StartBinding } from './binding-port.js'
+import { taskDirectoryAdmission } from './directory-admission.js'
 import { acquireSlots, defaultLeaseTtlMs, type SlotLimits } from './lease.js'
+import { LOCAL_DEVICE_ID } from '../workspaces/workspaces-repo.js'
 import { transitionExecution } from './transition.js'
 import {
   workspaceErrorCode, type ExecutionWorkspaceProvider, type WorkspaceAccessMode, type WorkspaceBindingCheck,
@@ -38,6 +40,8 @@ export interface SchedulerDeps extends ServiceDependencies {
   /** Enables controlled workspace writes only for verified engine/OS combinations. */
   workspaceWriteEnabled?: boolean
   workspaceLimits?: Partial<WorkspaceLimits>
+  /** Device scope used to resolve physical directory admission for bound workspaces. */
+  deviceId?: () => string
 }
 
 interface PinnedWorkspace {
@@ -89,8 +93,9 @@ function requiresWorkspaceWrite(binding: StartBinding): boolean {
 export function createScheduler({
   transaction, clock, newId, hash, catalog, limits, leaseTtlMs = defaultLeaseTtlMs,
   approvalDeadlineMs = defaultApprovalDeadlineMs, workspaceBinding, workspaceProvider,
-  workspaceWriteEnabled = false, workspaceLimits,
+  workspaceWriteEnabled = false, workspaceLimits, deviceId,
 }: SchedulerDeps) {
+  const currentDevice = deviceId ?? (() => LOCAL_DEVICE_ID)
   // A previous turn must seal or restore its task copy before the same task can start another turn.
   function hasUnsettledTurnWorkspace(tx: LocalTransaction, taskId: string): boolean {
     const latest = tx.turnWorkspaces.listByTask(taskId).at(-1)
@@ -135,10 +140,12 @@ export function createScheduler({
               cursor = row
               continue
             }
+            const directory = taskDirectoryAdmission(tx, row.task, currentDevice())
             const lease = acquireSlots(tx, {
               id: newId(), executionId: row.execution.id, workerId: receiver.generation,
               workspaceId: row.task.workspaceId, engine: engineOf(row), now, expiresAt: now + leaseTtlMs,
               ...(limits ? { limits } : {}),
+              ...(directory ? { directory } : {}),
             })
             if (!lease) {
               // FIFO scan skips saturated scopes; later candidates in other workspaces may still fit.

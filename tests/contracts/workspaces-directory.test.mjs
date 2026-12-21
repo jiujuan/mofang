@@ -271,8 +271,11 @@ test('new directory errors, workspace events and failure phase stay additive', (
   for (const code of [
     'DIRECTORY_UNTRUSTED', 'DIRECTORY_UNAVAILABLE', 'DIRECTORY_GRANT_INVALID', 'DIRECTORY_BUSY',
     'WORKSPACE_CONFLICT', 'WORKSPACE_RECOVERY_REQUIRED', 'GIT_UNAVAILABLE',
-  ]) assert.ok(api.operationErrorCodes.includes(code), code)
+  ])   assert.ok(api.operationErrorCodes.includes(code), code)
   assert.equal(api.operationHttpStatus.WORKSPACE_RECOVERY_REQUIRED, 409)
+  assert.equal(api.operationHttpStatus.DIRECTORY_BUSY, 409)
+  assert.match(api.operationErrorMessage('DIRECTORY_BUSY'), /目录.*占用/)
+  assert.equal(api.operationErrorMessage('DIRECTORY_BUSY_UNKNOWN'), undefined)
   assert.deepEqual(api.failurePhaseSchema.options, ['preparation', 'execution', 'delivery'])
   assert.equal(api.failurePhaseSchema.safeParse('workspace').success, false)
   assert.equal(api.failurePhaseSchema.parse('preparation'), 'preparation')

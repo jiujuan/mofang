@@ -32,6 +32,7 @@ export {
 export {
   submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, retryTaskSchema, retryTaskReceiptSchema,
   turnSummarySchema, taskReceiptSchema, taskViewSchema, taskActionBlockersSchema, queueWaitSchema,
+  modelQueueWaitSchema, directoryQueueWaitSchema,
   taskQuerySchema, taskListPageSchema,
   listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,

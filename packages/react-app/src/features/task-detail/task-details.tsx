@@ -3,7 +3,7 @@ import { Activity, ChevronRight, CircleX, ListTree } from 'lucide-react'
 import type { TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { isFailedTaskResult } from '@mofang/contracts/public'
-import { failurePhaseLabels, taskStatus } from '../../lib/status-presentation.js'
+import { failurePhaseLabels, queueWaitNotice, taskStatus } from '../../lib/status-presentation.js'
 import {
   eventTitle, failureHint, failureMessage, mergeTurnProgress, progressTitle, turnStatusLabel, turnStatusTone,
 } from './task-progress.js'
@@ -118,9 +118,7 @@ export function ExecutionSummary({ task, failureCode, children }: {
             <div><dt className="inline font-medium">诊断编号 </dt><dd className="inline font-mono">{task.diagnostic_id}</dd></div>
           </dl>
           <p className="text-muted-foreground">{connectionLabels[task.connection_state]}</p>
-          {task.queue_wait && <p className="text-muted-foreground">
-            {task.queue_wait.reason === 'rate_limited' ? '模型请求受限' : '模型额度用尽'}，预计恢复于 {new Date(task.queue_wait.cooldown_until).toLocaleString()}。
-          </p>}
+          {task.queue_wait && <p className="text-muted-foreground">{queueWaitNotice(task.queue_wait)}</p>}
           {task.failure_phase && <p className="text-muted-foreground">失败阶段 {failurePhaseLabels[task.failure_phase]}</p>}
           {task.review_summary && <p className="text-muted-foreground">
             {task.review_summary === 'request_failed' ? '模型请求失败，具体原因未确认。请刷新模型目录后核对。' : task.review_summary}

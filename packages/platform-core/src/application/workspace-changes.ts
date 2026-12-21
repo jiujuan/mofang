@@ -17,6 +17,7 @@ import type {
 import { createDirectoryBindings, type DirectoryBindingDeps } from './directory-binding.js'
 import { createMemberAccess } from './member-access.js'
 import { acceptCommand } from './accept-command.js'
+import { directoryScopeId } from '../execution/lease.js'
 
 export interface WorkspaceChangeDeps extends DirectoryBindingDeps {
   workspaceChangeFiles?: WorkspaceChangeFiles
@@ -409,7 +410,7 @@ export function createWorkspaceChangeOperations(deps: WorkspaceChangeDeps) {
         if (!operationId || !planRef || !prepared) throw new PlatformError('MALFORMED_REQUEST')
         const lease = tx.leases.acquireDirectoryHold({
           id: `apply-lease:${operationId}`, executionId: changeset.executionId,
-          workerId: `workspace-apply:${writerId()}`, scopeId: `${bindings.currentDevice()}:${context.directoryIdentity}`,
+          workerId: `workspace-apply:${writerId()}`, scopeId: directoryScopeId(bindings.currentDevice(), context.directoryIdentity),
           now, expiresAt: now + 60_000,
         })
         if (!lease) throw new PlatformError('DIRECTORY_BUSY')

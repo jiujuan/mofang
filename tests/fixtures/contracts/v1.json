@@ -1857,5 +1857,9 @@
         "access_mode": "read_only"
       }
     }
+  },
+  "directoryBusyQueueWait": {
+    "reason": "directory_busy",
+    "scope": "directory"
   }
 }

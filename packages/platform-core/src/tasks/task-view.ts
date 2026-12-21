@@ -5,6 +5,7 @@ import {
   type QueueWait, type TaskReceipt, type TaskView, type TurnSummary,
 } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
+import { directoryAdmissionBlocked, taskDirectoryAdmission } from '../execution/directory-admission.js'
 import type { TaskListItem, TaskRecord } from './task-repo.js'
 import type { TurnRecord } from './turn-repo.js'
 import { taskOf } from './task.js'
@@ -22,21 +23,36 @@ export function taskDeliveries(tx: LocalTransaction, taskId: string): TaskReceip
   }))
 }
 
-// Active cooldown wait for a queued task, derived from the latest environment snapshot.
+// Active cooldown wait for a queued task, derived from the latest environment snapshot. Directory
+// admission waits are projected from live slot holds instead of being persisted here.
 export function activeQueueWait(row: TaskRecord, now: number): QueueWait | undefined {
   if (row.execution.state !== 'Queued') return undefined
   try {
     const wait = queueWaitSchema.safeParse(JSON.parse(row.environmentJson).queue_wait)
-    return wait.success && Date.parse(wait.data.cooldown_until) > now ? wait.data : undefined
+    if (!wait.success || wait.data.reason === 'directory_busy') return undefined
+    return Date.parse(wait.data.cooldown_until) > now ? wait.data : undefined
   } catch {
     return undefined
   }
 }
 
-export function taskListItem(row: TaskRecord, now: number, turns: TurnSummary[] = []): TaskListItem {
+export function taskQueueWait(
+  tx: LocalTransaction, row: TaskRecord, now: number, deviceId: string,
+): QueueWait | undefined {
+  const cooldown = activeQueueWait(row, now)
+  if (cooldown) return cooldown
+  if (row.execution.state !== 'Queued') return undefined
+  const admission = taskDirectoryAdmission(tx, row.task, deviceId)
+  if (!admission || !directoryAdmissionBlocked(tx, admission)) return undefined
+  return { reason: 'directory_busy', scope: 'directory' }
+}
+
+export function taskListItem(
+  row: TaskRecord, now: number, turns: TurnSummary[] = [], queueWait?: QueueWait,
+): TaskListItem {
   const task = taskOf(row)
   const { binding, selection } = piTaskSpecSchema.parse(JSON.parse(row.specJson))
-  const wait = activeQueueWait(row, now)
+  const wait = queueWait === undefined ? activeQueueWait(row, now) : queueWait
   return {
     task_id: task.id, workspace_id: task.workspaceId, session_id: task.sessionId, execution_id: task.executionId,
     agent_version_id: task.agentVersionId, revision: task.revision, goal: task.goal,
@@ -61,11 +77,12 @@ export function turnSummaries(turns: TurnRecord[]): TurnSummary[] {
 
 export function taskView(
   row: TaskRecord, deliveries: TaskReceipt['delivery_items'], now: number, turns: TurnSummary[] = [],
+  queueWait?: QueueWait,
 ): TaskView {
   const { execution } = row
   const { binding } = piTaskSpecSchema.parse(JSON.parse(row.specJson))
   return {
-    ...taskReceipt(row, deliveries), ...taskListItem(row, now),
+    ...taskReceipt(row, deliveries), ...taskListItem(row, now, turns, queueWait),
     agent_id: binding.agent_id,
     turn_summaries: turns,
     run_summary: 'Pi RPC',

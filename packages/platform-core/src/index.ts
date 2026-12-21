@@ -146,10 +146,15 @@ export {
 } from './execution/transition.js'
 export { createTaskQueue } from './execution/task-queue.js'
 export {
-  acquireSlots, defaultLeaseTtlMs, defaultSlotLimits, holdsSlots, reclaimOrphanedSlots, releaseSlots, renewSlots,
+  acquireSlots, defaultLeaseTtlMs, defaultSlotLimits, DIRECTORY_EXCLUSIVE_SLOT_NO, DIRECTORY_SHARED_SLOT_MIN,
+  directoryScopeId, directorySlotBusy, holdsSlots, reclaimOrphanedSlots, releaseSlots, renewSlots,
   slotHoldingStates, SYSTEM_SCOPE_ID,
-  type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits, type SlotScopeKind,
+  type DirectorySlotRequest, type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits,
+  type SlotScopeKind,
 } from './execution/lease.js'
+export {
+  directoryAdmissionBlocked, taskDirectoryAdmission, type DirectoryAdmission,
+} from './execution/directory-admission.js'
 export { createExecutionControl } from './execution/execution-control.js'
 export { createResultDelivery, type ArtifactContent, type ResultDelivery } from './delivery/result-delivery.js'
 export {

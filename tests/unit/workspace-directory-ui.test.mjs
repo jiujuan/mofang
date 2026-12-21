@@ -8,7 +8,7 @@ import { queryKeys } from '@mofang/react-app/state/query-keys'
 import { isRetainedRoleCacheKey } from '@mofang/react-app/state/role-cache'
 import {
   directoryKindLabels, directoryTrustLabels, directoryTrustNotice, directoryTrustTone, isolationPolicyLabels,
-  workspaceDirectoryHint,
+  isolationPolicyNotices, queueWaitLabel, queueWaitNotice, workspaceDirectoryHint,
 } from '@mofang/react-app/lib/status-presentation'
 import { describeDirectoryCommandFailure, formatDirectoryError } from '@mofang/react-app/lib/command-error'
 import {
@@ -37,6 +37,16 @@ test('directory presentation labels and task hints cover every trust, kind and p
   assert.deepEqual(Object.keys(directoryTrustLabels).sort(), ['missing', 'trusted', 'unavailable', 'untrusted'])
   assert.deepEqual(Object.keys(directoryKindLabels).sort(), ['default', 'selected'])
   assert.deepEqual(Object.keys(isolationPolicyLabels).sort(), ['parallel', 'serial'])
+  assert.deepEqual(Object.keys(isolationPolicyNotices).sort(), ['parallel', 'serial'])
+  assert.match(isolationPolicyNotices.serial, /同一物理目录/)
+  assert.match(isolationPolicyNotices.serial, /确认后才回写/)
+  assert.match(isolationPolicyNotices.parallel, /两个任务/)
+  assert.match(queueWaitLabel({ reason: 'directory_busy', scope: 'directory' }), /同目录/)
+  assert.match(queueWaitNotice({ reason: 'directory_busy', scope: 'directory' }), /排队.*取消/)
+  assert.match(queueWaitLabel({ reason: 'rate_limited', scope: 'route', cooldown_until: '2026-12-21T02:01:00.000Z' }),
+    /冷却/)
+  assert.match(queueWaitNotice({ reason: 'quota_exhausted', scope: 'account', cooldown_until: '2026-12-21T02:01:00.000Z' }),
+    /预计恢复于/)
   assert.equal(directoryTrustTone('trusted'), 'success')
   assert.equal(directoryTrustTone('untrusted'), 'running')
   assert.equal(directoryTrustTone('missing'), 'danger')
@@ -59,6 +69,7 @@ test('directory errors use shared diagnostics and map platform codes to actionab
   assert.match(formatDirectoryError(apiError('WORKSPACE_CONFLICT')), /不能互相包含/)
   assert.match(formatDirectoryError(apiError('REVISION_CONFLICT')), /请刷新后重试/)
   assert.match(formatDirectoryError(apiError('DIRECTORY_UNAVAILABLE')), /目录当前不可用/)
+  assert.match(formatDirectoryError(apiError('DIRECTORY_BUSY')), /目录当前正被其他执行占用/)
   assert.equal(formatDirectoryError(new Error('socket closed'), '备用文案。'), '备用文案。')
   assert.match(formatDirectoryError(apiError('INTERNAL_ERROR')), /平台拒绝了请求/)
 
