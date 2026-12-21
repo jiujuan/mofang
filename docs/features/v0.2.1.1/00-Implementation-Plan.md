@@ -20,15 +20,15 @@
 
 | 编号 | R2 阶段 | 任务与交付 | 直接前置 | 状态 |
 |---|---|---|---|---|
-| V211-T01 | P1 | [目录绑定契约、迁移与兼容读取](tasks/01-contracts-and-migration.md) | 无 | 已完成（待 §9.1 口径校准；桌面冒烟由 T03 验证） |
+| V211-T01 | P1 | [目录绑定契约、迁移与兼容读取](tasks/01-contracts-and-migration.md) | 无 | 已完成（§9.1 口径校准已随 T02/T05 关闭；桌面冒烟由 T03/T09 验证） |
 | V211-T02 | P1 | [工作空间目录领域与用例](tasks/02-workspace-directory-domain.md) | T01 | 已实施（2026-12-21） |
 | V211-T03 | P1 | [宿主目录选择能力与工作空间界面](tasks/03-directory-host-and-ui.md) | T02 | 已实施（2026-12-21） |
 | V211-T04 | P2 | [任务副本与 staging 执行隔离](tasks/04-execution-workspace-staging.md) | T01、T02 | 已实施（2026-12-21） |
 | V211-T05 | P2 | [每轮变更集、确认回写与中断恢复](tasks/05-changeset-and-apply.md) | T04 | 已实施（2026-12-21） |
-| V211-T06 | P3 | [Git worktree 任务副本](tasks/06-git-worktree-isolation.md) | T04、T05 | 待实施 |
-| V211-T07 | P4 | [serial 串行副本策略](tasks/07-serial-workspace-scheduling.md) | T02、T04、T05 | 待实施 |
-| V211-T08 | P5 | [本地 Web 目录选择与信任接口](tasks/08-local-web-directory-host.md) | T02、T03 | 待实施 |
-| V211-T09 | 发布门禁 | [端到端验收与文档同步](tasks/09-acceptance-and-docs.md) | T01–T08 | 待实施 |
+| V211-T06 | P3 | [Git worktree 任务副本](tasks/06-git-worktree-isolation.md) | T04、T05 | 已实施（2026-12-21；T09 复验桌面冒烟通过） |
+| V211-T07 | P4 | [serial 串行副本策略](tasks/07-serial-workspace-scheduling.md) | T02、T04、T05 | 已实施（2026-12-22；T09 复验桌面冒烟通过） |
+| V211-T08 | P5 | [本地 Web 目录选择与信任接口](tasks/08-local-web-directory-host.md) | T02、T03 | 已实施（2026-12-22；T09 复验回环与 37 路径 OpenAPI） |
+| V211-T09 | 发布门禁 | [端到端验收与文档同步](tasks/09-acceptance-and-docs.md) | T01–T08 | 已实施（2026-12-22，发布门禁通过） |
 
 ## 3. 依赖关系与执行顺序
 

@@ -1,6 +1,6 @@
 # V211-T08 本地 Web 目录选择与信任接口
 
-> 计划日期 2026-12-19 · 2026-12-21 重构后校准 · P5 · 状态 待实施 · [v0.2.1.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-19 · 2026-12-21 重构后校准 · P5 · 状态 已实施（2026-12-22） · [v0.2.1.1 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置 V211-T02、V211-T03。方案依据：[R2 §2.4、§4.1、§6.5](../../../architecture/09-Workspace-Directory-and-Execution-Isolation.md)。
 
@@ -58,3 +58,5 @@ pnpm api:export
 | 路由与契约 | `handlers.ts` 静态表启用 `GET /api/v1/directories`、`POST /api/v1/directories/select` 及工作空间、输入、任务、会话、交付、身份、工具、审批、审计等公共映射；`pnpm api:export` 生成 37 个路径，包含目录两项且不包含变更集 API（`/executions/:execution_id/changes*` 未启用）。v1 样本补充目录浏览、选择、授权与 HTTP 映射正反例，路由断言改为从静态处理器表推导并去重。查询字符串按契约数值/布尔类型解码，路径参数与命令体重复时仍执行冲突校验。 |
 | 验证命令、结果与证据 | `pnpm check` 通过：eslint、依赖边界（310 源文件）、类型检查、构建；单元 164/164、契约 71/71、集成 313/313。`node --test tests/integration/local-web-directory.test.mjs` 覆盖未认证、错误 Host/Origin、跨站、CSRF、跨 Cookie 会话句柄、过期、重放、同路径替换、越权/符号链接、绑定与信任、响应与数据库/审计/事件脱敏及启用路由。`pnpm api:export` 成功。`node apps/web/smoke.mjs` 在真实 Electron Chromium 中完成取消、批准根逐级进入、选择、新建空间、绑定和确认信任，并核对数据库为 `trusted`；页面未出现宿主根路径。`pnpm smoke:web` 为可复跑入口。 |
 | 偏差、未验证项及后续处理 | 当前机器 Node 为 `v22.23.4`，低于仓库要求 `>=24.15.0 <25`，pnpm 给出引擎警告但全部命令退出码为 0；发布前需在 Node 24 复跑。Web 入口使用离线 Worker，不承担真实任务执行；浏览器仅实现文件上传，产物预览/另存/复制保持 `CAPABILITY_REQUIRED`，变更集 API 按任务边界保持关闭。 |
+
+> T09 复核（2026-12-22）：`local-web-directory.test.mjs` 5/5、`workspaces-directory.test.mjs` 契约 8/8 通过；`pnpm smoke:web` 输出 `WEB_SMOKE_OK`；`pnpm api:export` 导出稳定为 37 路径 / 39 操作，目录两项在列、变更集路由不在列，详见 [版本验收证据](../evidence/release-acceptance.md)。

@@ -13,7 +13,8 @@
 | §2 | identity、workspaces | `users`、`platform_state`、`auth_sessions`、`user_roles`、`grants`、`workspaces`、`input_refs` 负责初始化、登录、权限与输入 |
 | §3 | catalog、agents | `catalog_entries`、`catalog_versions`、`runtime_probes`、`agents`、`drafts`、`agent_versions`、`agent_bindings` 负责受控能力与不可变版本 |
 | §4 | tasks、agents、execution | `requests`、`tasks`、`turn_inputs`、`sessions`、`turns`、`messages`、`executions`、`snapshots` 记录受理及固定配置 |
-| §5 | execution、runtime | `commands`、`leases`、`slot_holds`、`instances`、`runtime_session_bindings`、`receipts` 维护投递与证据 |
+| §5 | execution、runtime | `commands`、`leases`、`slot_holds`、`instances`、`runtime_session_bindings`、`receipts` 维护投递与证据；§5.1 补充 `task_workspaces`、`turn_workspaces`、`workspace_changesets`、`workspace_apply_operations`、`workspace_apply_steps` |
+| §2.1 | workspaces | `workspace_directory_versions`、`workspace_directory_authorizations`、`workspace_directories`、`directory_grants` 负责 v0.2.1.1 的目录绑定版本、授权与一次性凭据 |
 | §6 | governance、events | `operations`、`approval_requests`、`events`、`outbox` 维护授权、外部效果、事件和可靠通知 |
 | §7 | delivery | `delivery_items`、`delivery_attempts`、`artifacts`、`download_tickets` 记录清单、重传和授权取流 |
 | §8 | operations | `policies`、`reviews`、`diagnostics`、`audit_log` 维护限制、核查、诊断与审计 |
@@ -137,6 +138,83 @@ CREATE INDEX input_expiry ON input_refs(expires_at) WHERE purged_at IS NULL;
 ```
 
 `grant_current` 只约束未撤销记录的数量。鉴权还要检查期限。重新授权前，事务内先关闭已经到期的旧行。账号停用、角色或授权变更提升 `auth_version`，写审计和失效通知。首次登录并发创建默认空间时，冲突方读取已有记录。
+
+### 2.1 工作空间目录绑定（v0.2.1.1，迁移 0014/0016）
+
+目录绑定拆为不可变版本、当前指针、独立授权与一次性凭据四张表。宿主路径与 `directory_identity` 只存本机表，公共契约只暴露 `directory_id`、显示名与脱敏状态。指针每设备、每工作空间一条；授权与探测结果分开，`trust_revision` 随信任决定递增；凭据只存 64 位令牌哈希并绑定会话、设备、用途与目标空间。
+
+```sql
+CREATE TABLE workspace_directory_versions (
+  id TEXT PRIMARY KEY,                          -- 目录版本 ID
+  workspace_id TEXT NOT NULL,                   -- 归属空间
+  owner_id TEXT NOT NULL,                       -- 归属人
+  device_id TEXT NOT NULL,                      -- 绑定设备
+  kind TEXT NOT NULL CHECK(kind IN ('default','selected')), -- 平台默认目录或用户选择
+  canonical_path TEXT NOT NULL,                 -- 宿主规范路径（仅本机）
+  display_name TEXT NOT NULL,                   -- 展示名
+  directory_identity TEXT NOT NULL,             -- 卷标识 + 目录对象标识，用于发现同路径替换
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY(workspace_id,owner_id) REFERENCES workspaces(id,owner_id),
+  UNIQUE(id,workspace_id,owner_id,device_id),
+  CHECK(length(trim(device_id)) BETWEEN 1 AND 512
+    AND length(trim(canonical_path)) BETWEEN 1 AND 4096
+    AND length(trim(display_name)) BETWEEN 1 AND 255
+    AND length(trim(directory_identity)) BETWEEN 1 AND 1024)
+) STRICT;
+CREATE INDEX workspace_directory_versions_by_identity
+  ON workspace_directory_versions(device_id,directory_identity);
+CREATE TABLE workspace_directories (
+  workspace_id TEXT NOT NULL,                   -- 当前绑定指针
+  owner_id TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  current_directory_version_id TEXT NOT NULL,   -- 当前版本，改绑后指向新版本
+  isolation_policy TEXT NOT NULL DEFAULT 'parallel' CHECK(isolation_policy IN ('parallel','serial')),
+  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0), -- 改绑、信任与策略变更的比较版本
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(workspace_id,device_id),
+  FOREIGN KEY(workspace_id,owner_id) REFERENCES workspaces(id,owner_id),
+  FOREIGN KEY(current_directory_version_id,workspace_id,owner_id,device_id)
+    REFERENCES workspace_directory_versions(id,workspace_id,owner_id,device_id),
+  CHECK(updated_at>=created_at)
+) STRICT;
+CREATE INDEX workspace_directories_by_owner ON workspace_directories(owner_id,device_id);
+CREATE TABLE workspace_directory_authorizations (
+  directory_version_id TEXT PRIMARY KEY REFERENCES workspace_directory_versions(id),
+  trust_state TEXT NOT NULL CHECK(trust_state IN ('untrusted','trusted','revoked')), -- 信任决定
+  trust_revision INTEGER NOT NULL DEFAULT 1 CHECK(trust_revision > 0), -- 任务与变更集固定的授权代际
+  availability TEXT NOT NULL DEFAULT 'available'
+    CHECK(availability IN ('available','missing','unavailable')), -- 探测结果，不改变信任决定
+  updated_at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE directory_grants (
+  token_hash TEXT PRIMARY KEY,                  -- 令牌 SHA-256，不存明文
+  owner_id TEXT NOT NULL REFERENCES users(id),
+  device_id TEXT NOT NULL,
+  session_ref TEXT NOT NULL,                    -- 签发会话引用
+  purpose TEXT NOT NULL CHECK(purpose IN ('create','bind')), -- 创建新空间或绑定既有空间
+  target_workspace_id TEXT REFERENCES workspaces(id), -- bind 必填，create 为空
+  canonical_path TEXT NOT NULL,
+  directory_identity TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,                  -- 默认 5 分钟
+  consumed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  CHECK(length(token_hash)=64),
+  CHECK(expires_at>created_at),
+  CHECK(consumed_at IS NULL OR consumed_at>=created_at),
+  CHECK((purpose='create' AND target_workspace_id IS NULL)
+    OR (purpose='bind' AND target_workspace_id IS NOT NULL)),
+  CHECK(length(trim(device_id)) BETWEEN 1 AND 512
+    AND length(trim(session_ref)) BETWEEN 1 AND 1024
+    AND length(trim(canonical_path)) BETWEEN 1 AND 4096
+    AND length(trim(display_name)) BETWEEN 1 AND 255
+    AND length(trim(directory_identity)) BETWEEN 1 AND 1024)
+) STRICT;
+CREATE INDEX directory_grants_by_owner ON directory_grants(owner_id,device_id);
+```
+
+迁移 0016 把 0014 的 `workspace_directories` 行转为版本与授权行：旧 `fingerprint` 写入 `directory_identity`（不会匹配实际探查，投影为 `untrusted`，需重新授信或重绑），`isolation_policy='direct'` 并入 `parallel`；0014 的旧一次性凭据无会话/用途作用域而直接丢弃。查询旧数据不触发目录写入，旧工作空间在首次提交任务时惰性补默认绑定。
 
 ## 3. 能力目录与 Agent 发布
 
@@ -368,10 +446,10 @@ CREATE TABLE leases (
 CREATE UNIQUE INDEX one_live_lease ON leases(execution_id) WHERE released_at IS NULL;
 CREATE INDEX stale_leases ON leases(expires_at) WHERE released_at IS NULL;
 CREATE TABLE slot_holds (
-  lease_id TEXT NOT NULL REFERENCES leases(id), -- 同一租约持有三类名额
-  scope_kind TEXT NOT NULL CHECK(scope_kind IN ('system','workspace','engine')), -- 限额维度
-  scope_id TEXT NOT NULL,                      -- 全局常量、空间 ID 或引擎类别
-  slot_no INTEGER NOT NULL CHECK(slot_no>=1),  -- 当前策略范围内的编号
+  lease_id TEXT NOT NULL REFERENCES leases(id), -- 同一租约持有四类名额
+  scope_kind TEXT NOT NULL CHECK(scope_kind IN ('system','workspace','engine','directory')), -- 限额维度；directory 按设备与物理目录身份
+  scope_id TEXT NOT NULL,                      -- 全局常量、空间 ID、引擎类别或目录作用域 ID
+  slot_no INTEGER NOT NULL CHECK(slot_no>=1),  -- 当前策略范围内的编号；directory 槽 1 为独占
   released_at INTEGER,                         -- 未释放为空
   PRIMARY KEY(lease_id,scope_kind)
 ) STRICT;
@@ -434,6 +512,89 @@ CREATE TABLE receipts (
 ```
 
 一条 `start` 在受理阶段没有运行实例。领取后才登记租约，发送前绑定实例并复核当前执行修订。`sent_at` 表示已跨过可靠取消边界。重复停止关联原 `interrupt`，后续原因追加事件。回执先按命令和来源键去重，再核验执行、实例及代际。迟到记录可作为核查依据，不能覆盖更新的终态。
+
+### 5.1 任务副本、每轮工作区与变更集（v0.2.1.1，迁移 0014/0016/0017/0018）
+
+任务受理时固定目录版本与信任修订，首轮确定副本模式并持有 `work_root` 与基线；每轮记录隔离执行根与封存摘要。正常结算轮次最多生成一份不可变变更集，回写操作独立持目录锁并逐项记录证据。`executions.failure_phase` 自 0016 起只允许 `preparation`、`execution`、`delivery`，旧 `workspace` 值在升级时映射为 `preparation`。
+
+```sql
+CREATE TABLE task_workspaces (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id), -- 每任务一份复用副本
+  directory_version_id TEXT NOT NULL REFERENCES workspace_directory_versions(id),
+  trust_revision INTEGER NOT NULL DEFAULT 1 CHECK(trust_revision > 0), -- 受理时固定的授权代际
+  mode TEXT CHECK(mode IS NULL OR mode IN ('worktree','staging')), -- 首轮准备后确定；空表示尚未决定
+  work_root TEXT,                              -- 任务副本根（仅本机）
+  base_ref TEXT,                               -- 最新可恢复基线引用
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','provisioning','ready','failed','cleaned')),
+  error_code TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  cleaned_at INTEGER,
+  CHECK(updated_at>=created_at AND (cleaned_at IS NULL OR cleaned_at>=created_at))
+) STRICT;
+CREATE INDEX task_workspaces_by_directory ON task_workspaces(directory_version_id,status);
+CREATE TABLE turn_workspaces (
+  execution_id TEXT PRIMARY KEY REFERENCES executions(id), -- 每轮私有运行根与封存证据
+  task_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  baseline_ref TEXT NOT NULL,                  -- 轮前基线引用或提交
+  work_root TEXT NOT NULL,
+  execution_root TEXT NOT NULL,                -- 本轮私有 HOME/TEMP/配置根
+  inputs_root TEXT NOT NULL,
+  output_root TEXT NOT NULL,                   -- 本轮候选输出
+  access_mode TEXT NOT NULL CHECK(access_mode IN ('read_only','workspace_write')),
+  status TEXT NOT NULL DEFAULT 'preparing'
+    CHECK(status IN ('preparing','prepared','sealed','restored','failed','unknown','cleaned')),
+  sealed_ref TEXT,                             -- 封存清单引用
+  sealed_digest TEXT,                          -- 清单摘要，64 位十六进制
+  error_code TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  settled_at INTEGER,
+  FOREIGN KEY(execution_id,task_id) REFERENCES executions(id,task_id),
+  FOREIGN KEY(execution_id,turn_id) REFERENCES executions(id,turn_id),
+  FOREIGN KEY(task_id) REFERENCES task_workspaces(task_id),
+  FOREIGN KEY(turn_id,task_id) REFERENCES turns(id,task_id),
+  CHECK(updated_at>=created_at AND (settled_at IS NULL OR settled_at>=created_at))
+) STRICT;
+CREATE INDEX turn_workspaces_by_task ON turn_workspaces(task_id,created_at);
+CREATE TABLE workspace_changesets (
+  id TEXT PRIMARY KEY,
+  execution_id TEXT NOT NULL UNIQUE,           -- 每执行最多一份变更集
+  task_id TEXT NOT NULL REFERENCES task_workspaces(task_id),
+  turn_id TEXT NOT NULL,
+  predecessor_id TEXT,                         -- 前序变更集；依赖失效时标 superseded
+  manifest_ref TEXT,                           -- 封存清单引用；旧 0014 行为空
+  manifest_digest TEXT,
+  baseline_ref TEXT,
+  directory_version_id TEXT REFERENCES workspace_directory_versions(id), -- 回写目标版本
+  trust_revision INTEGER CHECK(trust_revision IS NULL OR trust_revision>0),
+  status TEXT NOT NULL CHECK(status IN ('pending','conflicted','applying','recovery_required',
+    'applied','discarded','superseded','expired','failed')),
+  summary_json TEXT NOT NULL CHECK(json_valid(summary_json)), -- 新增/修改/删除计数
+  conflicts_json TEXT CHECK(conflicts_json IS NULL OR json_valid(conflicts_json)),
+  reason_code TEXT,                            -- superseded/failed 等原因
+  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
+  applied_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY(execution_id,task_id) REFERENCES executions(id,task_id),
+  FOREIGN KEY(execution_id,turn_id) REFERENCES executions(id,turn_id),
+  FOREIGN KEY(turn_id,task_id) REFERENCES turns(id,task_id),
+  UNIQUE(id,task_id),
+  CHECK(predecessor_id IS NULL OR predecessor_id<>id)
+) STRICT;
+CREATE UNIQUE INDEX workspace_changesets_execution_id_unique ON workspace_changesets(execution_id);
+CREATE INDEX workspace_changesets_by_task ON workspace_changesets(task_id,created_at);
+CREATE INDEX workspace_changesets_by_predecessor ON workspace_changesets(predecessor_id);
+```
+
+0014 的旧变更集在 0018 以可空新列（清单、基线、目标版本、授权代际与原因码为空）保留；0016 把 `task_workspaces.mode='direct'` 置空，并将 `task_workspaces.workspace_dir_id` 迁为 `directory_version_id`、补默认 `trust_revision=1`。
+
+| 表 | 用途与约束 |
+|---|---|
+| `workspace_apply_operations` | 一次确认回写；独立持有 `slot_holds.scope_kind='directory'` 的槽 1 目录锁。字段含 `changeset_id`、`lease_id`、`confirmed_revision`、`preview_digest`（64 位十六进制）、`plan_ref`、`status`（`queued`、`applying`、`recovery_required`、`completed`、`closed`）、`writer_id`、`writer_released_at`、`error_code`、时间戳。`workspace_apply_one_active` 唯一索引保证每变更集至多一个活动操作。 |
+| `workspace_apply_steps` | 逐文件计划与证据；主键 `(operation_id, step_no)`。字段含 `path`、`action`（`create`、`overwrite`、`delete`、`keep_both`、`skip`）、`target_path`、`expected_before`、`expected_after`、`actual_digest`、`status`（`ready`、`writing`、`applied`、`skipped`、`unknown`、`failed`）、`error_code`。 |
 
 ## 6. 工具调用、审批与事件
 
@@ -717,6 +878,6 @@ ORDER BY e.sequence LIMIT :page_size;
 1. 建议按身份与空间、目录与发布、受理与执行、治理与事件、交付和运维分批维护迁移。应用版本、迁移序号及 SQL 摘要进入迁移清单。原生驱动配置、建表与升级验证在平台启动阶段完成。已发布迁移通过新版本修正。
 2. 备份记录数据库一致性恢复点、对象清单和摘要。恢复时暂停调度和授权消费，核对当前授权并使旧登录、下载凭据和旧 Worker 代际失效。确认外部效果和文件可读性后逐步开放安全范围。核查中、收集中和待重传的数据禁止提前回收。
 3. 服务侧切换 PostgreSQL 时保留逻辑键和事务行为，另行映射时间、JSON、布尔值及锁策略。移除单次执行限制须与 EX-011、目录隔离和唯一有效尝试约束同时迁移。多 Agent 生命周期、组织及预算表按产品路线图立项。
-4. 验证空库建表、旧库升级、外键完整性、重复受理、并发占用、审批竞争、跨空间输入、跨执行来源、重复重传及备份恢复。静态 DDL 无法替代驱动、事务并发、授权和文件系统集成测试。验收依据见[测试方案](../product/05-Test-and-Acceptance.md)与[架构评审 J01–J08](../architecture/01-Architecture-Review.md)。
+4. 验证空库建表、旧库升级、外键完整性、重复受理、并发占用、审批竞争、跨空间输入、跨执行来源、重复重传及备份恢复。静态 DDL 无法替代驱动、事务并发、授权和文件系统集成测试。v0.2.1.1 交付后迁移序列为 `0000`–`0018` 共 19 个、业务表 43 张，测试由 `tests/support/migration-schema.mjs` 从迁移 SQL 推导表数与迁移数，并覆盖从 0015 升级的目录行转运、旧凭据丢弃与历史数据保留。验收依据见[测试方案](../product/05-Test-and-Acceptance.md)、[架构评审 J01–J08](../architecture/01-Architecture-Review.md) 与 [v0.2.1.1 发布验收](../features/v0.2.1.1/evidence/release-acceptance.md)。
 
 SQLite 语法参考 [外键约束](https://www.sqlite.org/foreignkeys.html)、[局部索引](https://www.sqlite.org/partialindex.html) 和 [STRICT 表](https://www.sqlite.org/stricttables.html)。
