@@ -126,7 +126,7 @@ export function WorkbenchLayout({
   const contextCloseButton = useRef<HTMLButtonElement>(null)
   const railWorkspaceButton = useRef<HTMLButtonElement>(null)
   const sidebarCollapseButton = useRef<HTMLButtonElement>(null)
-  const skipSidebarFocus = useRef(true)
+  const previousSidebarCollapsed = useRef(sidebarCollapsed)
   const sidebarTitle = useId()
   const contextTitleId = useId()
   const showSidebar = !sidebarCompact && !sidebarCollapsed
@@ -175,11 +175,11 @@ export function WorkbenchLayout({
   }, [sidebarCollapsed])
 
   // 折叠后两个按钮分别只在对应状态渲染，必须等 state 提交、ref 就位后再移动焦点。
+  // 以下一次提交的状态为准，避免 StrictMode 重放 effect 时把首次挂载误判成折叠状态变化，
+  // 导致启动后折叠按钮无故获得焦点并显示 focus-visible 蓝框。
   useEffect(() => {
-    if (skipSidebarFocus.current) {
-      skipSidebarFocus.current = false
-      return
-    }
+    if (previousSidebarCollapsed.current === sidebarCollapsed) return
+    previousSidebarCollapsed.current = sidebarCollapsed
     const target = sidebarCollapsed ? railWorkspaceButton.current : sidebarCollapseButton.current
     target?.focus()
   }, [sidebarCollapsed])
@@ -286,17 +286,14 @@ export function WorkbenchLayout({
           onClick={() => onWorkspaceDrawer(true)}>
           <Boxes size={20} aria-hidden />
         </button>
-      ) : sidebarCollapsed ? (
-        <button ref={railWorkspaceButton} type="button" className="grid size-9 place-items-center rounded-lg bg-selected text-primary focus-visible:outline-2 focus-visible:outline-primary"
-          aria-label="工作空间" title="展开工作空间栏" aria-expanded={false} aria-controls="workbench-sidebar-panel"
-          onClick={expandSidebar}>
+      ) : (
+        // 工作空间入口在展开与折叠态都可点击，再次点击即切换；选中色表示当前处于该区域。
+        <button ref={railWorkspaceButton} type="button" className="grid size-9 place-items-center rounded-lg bg-selected text-primary hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="工作空间" title={sidebarCollapsed ? '展开工作空间栏' : '折叠工作空间栏'}
+          aria-expanded={!sidebarCollapsed} aria-controls="workbench-sidebar-panel"
+          onClick={sidebarCollapsed ? expandSidebar : collapseSidebar}>
           <Boxes size={20} aria-hidden />
         </button>
-      ) : (
-        // 展开时工作空间栏处于激活态，导航入口保持选中色以指示当前所在区域。
-        <span className="grid size-9 place-items-center rounded-lg bg-selected text-primary" title="工作空间" aria-current="true">
-          <Boxes size={20} aria-hidden /><span className="sr-only">工作空间</span>
-        </span>
       )}
     </>
   )
