@@ -6,8 +6,7 @@ import { createDesktopDispatch, createHandlerTable } from '@mofang/platform-host
 import {
   apiErrorSchema, identityCurrentHttp, retryTaskHttp, retryTaskReceiptSchema, runtimeDiagnosticsHttp,
   runtimeDiagnosticsResultSchema, submitTaskHttp, submitTaskRequestSchema, submitTaskResponseSchema,
-  switchRoleHttp, taskContextHttp, taskContextResultSchema, toolsListHttp,
-  approvalsListHttp, approvalGetHttp, approvalDecideHttp, auditListHttp,
+  submitTaskOperation, switchRoleHttp, taskContextHttp, taskContextResultSchema, toolsListHttp,
 } from '@mofang/contracts/public'
 import { PlatformError } from '@mofang/platform-core'
 import fixtures from '../fixtures/contracts/v1.json' with { type: 'json' }
@@ -18,20 +17,19 @@ test('the default OpenAPI document includes only enabled routes', async t => {
   // OpenAPI renders path parameters with braces while the contract keeps the Fastify :param form.
   const retryOpenApiPath = retryTaskHttp.path.replace(':task_id', '{task_id}').replace(':turn_id', '{turn_id}')
   const contextOpenApiPath = taskContextHttp.path.replace(':task_id', '{task_id}')
-  const approvalOpenApiPath = approvalGetHttp.path.replace(':approval_id', '{approval_id}')
-  const decideOpenApiPath = approvalDecideHttp.path.replace(':approval_id', '{approval_id}')
-  assert.deepEqual(Object.keys(app.swagger().paths), [
-    '/health', retryOpenApiPath, contextOpenApiPath, runtimeDiagnosticsHttp.path,
-    identityCurrentHttp.path, switchRoleHttp.path, toolsListHttp.path,
-    approvalsListHttp.path, approvalOpenApiPath, decideOpenApiPath, auditListHttp.path,
-  ])
+  const enabledPaths = [...new Set(createHandlerTable().flatMap(entry => entry.http
+    ? [entry.http.path.replace(/:([a-z_]+)/g, '{$1}')] : []))]
+  assert.deepEqual(Object.keys(app.swagger().paths), ['/health', ...enabledPaths])
+  assert.equal(Object.keys(app.swagger().paths).includes('/api/v1/executions/:execution_id/changes'), false)
+  assert.equal(Object.keys(app.swagger().paths).includes('/api/v1/executions/:execution_id/changes/preview'), false)
   assert.equal(app.swagger().paths[retryOpenApiPath].post.operationId, retryTaskHttp.operation.name)
   assert.equal(app.swagger().paths[contextOpenApiPath].get.operationId, taskContextHttp.operation.name)
   assert.equal(app.swagger().paths[runtimeDiagnosticsHttp.path].get.operationId, runtimeDiagnosticsHttp.operation.name)
   assert.equal(app.swagger().paths[identityCurrentHttp.path].get.operationId, identityCurrentHttp.operation.name)
   assert.equal(app.swagger().paths[switchRoleHttp.path].post.operationId, switchRoleHttp.operation.name)
   assert.equal(app.swagger().paths[toolsListHttp.path].get.operationId, toolsListHttp.operation.name)
-  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/tasks' })).statusCode, 404)
+  const unconfiguredSubmit = await app.inject({ method: 'POST', url: '/api/v1/tasks' })
+  assert.equal(unconfiguredSubmit.statusCode, 400)
   // Without a wired task service the registered retry route fails closed with a typed error.
   const unconfigured = await app.inject({
     method: retryTaskHttp.method, url: retryRouteUrl(fixtures.taskRetry.input),
@@ -290,7 +288,8 @@ test('an isolated HTTP route and IPC envelopes agree on v1 acceptance and errors
   const { method, path, operation, headers, successStatus } = submitTaskHttp
   let expectedInput = ipc.input
   let result = { status: successStatus, body: fixtures.receipt }
-  const app = await createHttpApp({ routes: async routes => {
+  const table = createHandlerTable().filter(entry => entry.operation.name !== submitTaskOperation.name)
+  const app = await createHttpApp({ table, routes: async routes => {
     routes.route({
       method,
       url: path,

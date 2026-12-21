@@ -18,7 +18,7 @@ export default defineConfig([
   },
   {
     // React 与 hooks 规则只针对渲染进程里的组件代码。
-    files: ['packages/react-app/src/**/*.{ts,tsx,jsx}', 'apps/desktop/src/renderer/**/*.{ts,tsx,jsx}'],
+    files: ['packages/react-app/src/**/*.{ts,tsx,jsx}', 'apps/desktop/src/renderer/**/*.{ts,tsx,jsx}', 'apps/web/src/renderer/**/*.{ts,tsx,jsx}'],
     ...reactHooks.configs.flat.recommended,
   },
 ])

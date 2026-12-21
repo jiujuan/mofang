@@ -28,8 +28,17 @@
     "@types/ws": "8.18.2"
   },
   "exports": {
-    "./compose": "./dist/compose.mjs",
-    "./desktop-dispatch": "./dist/desktop-dispatch.mjs",
-    "./http": "./dist/transports/http/index.mjs"
+    "./compose": {
+      "types": "./dist/compose.d.ts",
+      "import": "./dist/compose.mjs"
+    },
+    "./desktop-dispatch": {
+      "types": "./dist/desktop-dispatch.d.ts",
+      "import": "./dist/desktop-dispatch.mjs"
+    },
+    "./http": {
+      "types": "./dist/transports/http/index.d.ts",
+      "import": "./dist/transports/http/index.mjs"
+    }
   }
 }

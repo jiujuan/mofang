@@ -4,6 +4,18 @@ export {
   getCapabilitiesOperation, getStatusOperation, platformCapabilitiesSchema, supportsModelBinding,
   type PlatformCapabilities, type PlatformStatus,
 } from './platform.js'
+export {
+  directoryHandleViewSchema, directoryBrowseResultSchema, browseDirectoriesOperation, selectDirectoryOperation,
+  browseDirectoriesHttp, selectDirectoryHeadersSchema, selectDirectoryHttp,
+  type DirectoryHandleView, type DirectoryBrowseResult,
+} from './directory-browser.js'
+export {
+  commandHeadersSchema, getStatusHttp, getCapabilitiesHttp, listWorkspacesHttp, createWorkspaceHttp,
+  renameWorkspaceHttp, bindDirectoryHttp, trustDirectoryHttp, setIsolationPolicyHttp, directoryStatusHttp,
+  uploadInputsHttp, listAgentsHttp, agentRunSummaryHttp, listTasksHttp, recentTasksHttp, getTaskHttp,
+  cancelTaskHttp, inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp,
+  listDeliveriesHttp, retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp,
+} from './http.js'
 export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export {

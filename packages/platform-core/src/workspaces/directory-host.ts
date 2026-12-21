@@ -13,4 +13,9 @@ export interface DirectoryHostPort {
   // Idempotently prepare the platform-managed default directory for a workspace and return its identity.
   // Existing directories without the platform ownership marker cannot be verified and report unavailable.
   ensureDefault(workspaceId: string, ownerId: string, displayName: string): DirectoryInspection
+  // Optional local-web browsing capability. Implementations enforce approved roots and safe child entries.
+  roots?(): readonly DirectoryIdentity[]
+  listDirectories?(canonicalPath: string): readonly DirectoryIdentity[]
+  parentDirectory?(canonicalPath: string, rootCanonicalPath: string): DirectoryIdentity | undefined
+  contains?(rootCanonicalPath: string, canonicalPath: string): boolean
 }

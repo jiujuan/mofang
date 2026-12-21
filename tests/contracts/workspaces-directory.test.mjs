@@ -141,6 +141,53 @@ test('directory commands validate revisions, decisions, policies and reject path
   ]) assert.equal(status.output.safeParse(bad).success, false, JSON.stringify(bad))
 })
 
+test('local-web directory browsing exposes opaque handles and enforces selection scope', () => {
+  const { directoryBrowseRoots, directoryBrowseChild, directorySelectBind, directoryGrant,
+    directoryBrowseHttp, directorySelectHttp } = fixtures
+  assert.equal(api.browseDirectoriesOperation.name, 'directories.browse')
+  assert.equal(api.browseDirectoriesOperation.kind, 'query')
+  assert.equal(api.browseDirectoriesOperation.idempotency, 'none')
+  assert.deepEqual(api.browseDirectoriesOperation.input.parse({}), {})
+  assert.deepEqual(api.browseDirectoriesOperation.output.parse(directoryBrowseRoots), directoryBrowseRoots)
+  assert.deepEqual(api.browseDirectoriesOperation.output.parse(directoryBrowseChild), directoryBrowseChild)
+  assert.equal(api.browseDirectoriesHttp.operation, api.browseDirectoriesOperation)
+  assert.equal(api.browseDirectoriesHttp.method, directoryBrowseHttp.method)
+  assert.equal(api.browseDirectoriesHttp.path, directoryBrowseHttp.path)
+  assert.equal(api.browseDirectoriesHttp.successStatus, directoryBrowseHttp.successStatus)
+
+  assert.equal(api.selectDirectoryOperation.name, 'directories.select')
+  assert.equal(api.selectDirectoryOperation.kind, 'command')
+  assert.equal(api.selectDirectoryOperation.idempotency, 'none')
+  assert.deepEqual(api.selectDirectoryOperation.input.parse(directorySelectBind), directorySelectBind)
+  assert.deepEqual(api.selectDirectoryOperation.input.parse({ handle_id: 'h-1', purpose: 'create' }),
+    { handle_id: 'h-1', purpose: 'create' })
+  assert.deepEqual(api.selectDirectoryOperation.output.parse(directoryGrant), directoryGrant)
+  assert.equal(api.selectDirectoryHttp.operation, api.selectDirectoryOperation)
+  assert.equal(api.selectDirectoryHttp.method, directorySelectHttp.method)
+  assert.equal(api.selectDirectoryHttp.path, directorySelectHttp.path)
+  assert.equal(api.selectDirectoryHttp.successStatus, directorySelectHttp.successStatus)
+  assert.deepEqual(api.selectDirectoryHttp.headers.parse(directorySelectHttp.headers), directorySelectHttp.headers)
+
+  for (const bad of [
+    { handle_id: 'h-1', purpose: 'bind' },
+    { handle_id: 'h-1', purpose: 'create', workspace_id: 'W-3' },
+    { handle_id: 'h-1', purpose: 'create', path: 'C:/host/private' },
+    { handle_id: 'h-1', purpose: 'create', canonical_path: 'C:/host/private' },
+    { handle_id: '', purpose: 'create' },
+    { handle_id: 'h 1', purpose: 'create' },
+  ]) assert.equal(api.selectDirectoryOperation.input.safeParse(bad).success, false, JSON.stringify(bad))
+  assert.equal(api.browseDirectoriesOperation.input.safeParse({ path: 'C:/host/private' }).success, false)
+  assert.equal(api.browseDirectoriesOperation.input.safeParse({ handle_id: '' }).success, false)
+
+  for (const bad of [
+    { ...directoryBrowseChild, current: { ...directoryBrowseChild.current, canonical_path: 'C:/host/private' } },
+    { ...directoryBrowseChild, entries: [{ ...directoryBrowseChild.entries[0], path: 'C:/host/private' }] },
+    { ...directoryBrowseChild, entries: Array.from({ length: 257 }, () => directoryBrowseChild.entries[0]) },
+    { ...directoryGrant, canonical_path: 'C:/host/private' },
+  ]) assert.equal(api.selectDirectoryOperation.output.safeParse(bad).success ||
+    api.browseDirectoriesOperation.output.safeParse(bad).success, false)
+})
+
 test('workspace changesets expose summaries and relative conflicts without host paths', () => {
   const changes = api.workspaceChangesOperation
   assert.equal(changes.name, 'executions.workspaceChanges')

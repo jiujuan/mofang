@@ -4,7 +4,7 @@ import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  createApprovalOperations, createArtifactTickets, createDirectoryGrants, createExecutionControl, createInputOperations,
+  createApprovalOperations, createArtifactTickets, createDirectoryGrants, createDirectorySelection, createExecutionControl, createInputOperations,
   createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
   createToolCatalogOperations, createWorkspaceBindingCheck, createWorkspaceChangeSealing,
   type ArtifactTicketEntry, type DirectoryHostPort, type ExecutionWorkspaceProvider, type GitWorkspaceHost,
@@ -40,6 +40,8 @@ export interface HostComposeOptions {
   worker?: (hooks: WorkerLinkHooks) => WorkerLink
   /** Host-side directory probe and default ensure; the desktop process installs the real implementation. */
   directoryHost?: DirectoryHostPort
+  /** Short-lived opaque browser directory handle lifetime; defaults to five minutes. */
+  directoryHandleTtlMs?: number
   /** Current device identity for per-device directory bindings; defaults to the local device id. */
   deviceId?: () => string
   /** Replace the task copy provider (e.g. a fault-injecting test double). */
@@ -89,6 +91,7 @@ export interface ComposedHost {
   inputs: ReturnType<typeof createInputOperations>
   objects: ReturnType<typeof createInputObjects>
   grants: ReturnType<typeof createDirectoryGrants>
+  directorySelection: ReturnType<typeof createDirectorySelection>
   tools: ReturnType<typeof createToolCatalogOperations>
   approvals: ReturnType<typeof createApprovalOperations>
   tickets: ReturnType<typeof createArtifactTickets>
@@ -172,6 +175,10 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     ...services, files: options.files ?? createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')),
   })
   const grants = createDirectoryGrants(workspaceServices)
+  const directorySelection = createDirectorySelection({
+    ...workspaceServices,
+    ...(options.directoryHandleTtlMs === undefined ? {} : { handleTtlMs: options.directoryHandleTtlMs }),
+  })
   const inputs = createInputOperations({
     ...services,
     objects,
@@ -187,7 +194,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   })
   const dispatch = createDesktopDispatch({
     platform, authorize: identity.authorize, newId,
-    catalog, tasks, artifacts: { delivery, tickets }, inputs, grants, tools, approvals,
+    catalog, tasks, artifacts: { delivery, tickets }, inputs, grants, directories: directorySelection, tools, approvals,
   })
   const installation = identity.prepare()
 
@@ -208,6 +215,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     inputs,
     objects,
     grants,
+    directorySelection,
     tools,
     approvals,
     tickets,

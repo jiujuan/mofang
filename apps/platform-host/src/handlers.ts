@@ -14,12 +14,18 @@ import {
   sessionMessagesOperation, submitTaskOperation, switchRoleHttp, switchRoleOperation, taskContextHttp,
   taskContextOperation, taskTimelineOperation, toolsListHttp, toolsListOperation, trustDirectoryOperation,
   uploadInputsOperation, workspaceChangesOperation,
+  browseDirectoriesHttp, browseDirectoriesOperation, selectDirectoryHttp, selectDirectoryOperation,
+  getStatusHttp, getCapabilitiesHttp, listWorkspacesHttp, createWorkspaceHttp, renameWorkspaceHttp,
+  bindDirectoryHttp, trustDirectoryHttp, setIsolationPolicyHttp, directoryStatusHttp, uploadInputsHttp,
+  listAgentsHttp, agentRunSummaryHttp, listTasksHttp, recentTasksHttp, getTaskHttp, cancelTaskHttp,
+  inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp, listDeliveriesHttp,
+  retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp, continueTaskHttp, submitTaskHttp,
   type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
 import { desktopConsumeArtifactTicket, desktopIssueArtifactTicket, desktopIssueDirectoryGrant } from '@mofang/contracts/internal'
 import {
   operationCapabilities, PlatformError,
-  type ApprovalOperations, type Capability, type DirectoryGrants, type InputOperations, type LocalSession, type PiCatalog,
+  type ApprovalOperations, type Capability, type DirectoryGrants, type DirectorySelection, type InputOperations, type LocalSession, type PiCatalog,
   type ResultDelivery, type TaskOperations, type ToolCatalogOperations, type WorkspacePlatform, type ArtifactTickets,
 } from '@mofang/platform-core'
 
@@ -64,6 +70,7 @@ export interface HandlerServices {
   }
   inputs?: Partial<InputOperations>
   grants?: Partial<Pick<DirectoryGrants, 'issueGrant'>>
+  directories?: Partial<DirectorySelection>
   tools?: Partial<Pick<ToolCatalogOperations, 'listTools'>>
   approvals?: Partial<Pick<ApprovalOperations, 'listApprovals' | 'getApproval' | 'decideApproval' | 'listAudit'>>
 }
@@ -89,7 +96,7 @@ function isTaskLookup(operation: string) {
 
 // The composition root calls this once and hands the same table to every transport.
 export function createHandlerTable(services: HandlerServices = {}): HandlerTable {
-  const { platform, catalog, tasks, artifacts, inputs, grants, tools, approvals } = services
+  const { platform, catalog, tasks, artifacts, inputs, grants, directories, tools, approvals } = services
   const delivery = artifacts?.delivery
   const tickets = artifacts?.tickets
   const lookupWorkspace = platform?.lookupRequest
@@ -133,6 +140,34 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
 
   // HTTP-mapped entries come first in contract path order so OpenAPI output stays stable.
   return [
+    entry(getStatusOperation, null, getStatus && (() => getStatus()), getStatusHttp),
+    entry(getCapabilitiesOperation, null, getCapabilities, getCapabilitiesHttp),
+    entry(browseDirectoriesOperation, operationCapabilities['directories.browse'], directories?.browse, browseDirectoriesHttp),
+    entry(selectDirectoryOperation, operationCapabilities['directories.select'], directories?.select, selectDirectoryHttp),
+    entry(listWorkspacesOperation, operationCapabilities['workspaces.list'], platform?.listWorkspaces, listWorkspacesHttp),
+    entry(createWorkspaceOperation, operationCapabilities['workspaces.create'], platform?.createWorkspace, createWorkspaceHttp),
+    entry(renameWorkspaceOperation, operationCapabilities['workspaces.rename'], platform?.renameWorkspace, renameWorkspaceHttp),
+    entry(bindDirectoryOperation, operationCapabilities['workspaces.bindDirectory'], platform?.bindDirectory, bindDirectoryHttp),
+    entry(trustDirectoryOperation, operationCapabilities['workspaces.trustDirectory'], platform?.trustDirectory, trustDirectoryHttp),
+    entry(setIsolationPolicyOperation, operationCapabilities['workspaces.setIsolationPolicy'], platform?.setIsolationPolicy, setIsolationPolicyHttp),
+    entry(directoryStatusOperation, operationCapabilities['workspaces.directoryStatus'], platform?.directoryStatus, directoryStatusHttp),
+    entry(uploadInputsOperation, operationCapabilities['inputs.upload'], inputs?.uploadInputs, uploadInputsHttp),
+    entry(listAgentsOperation, operationCapabilities['agents.list'], catalog?.listAgents, listAgentsHttp),
+    entry(agentRunSummaryOperation, operationCapabilities['agents.runSummary'], catalog?.getAgentRunSummary, agentRunSummaryHttp),
+    entry(submitTaskOperation, operationCapabilities['tasks.submit'], tasks?.submitTask, submitTaskHttp),
+    entry(continueTaskOperation, operationCapabilities['tasks.continue'], tasks?.continueTask, continueTaskHttp),
+    entry(listTasksOperation, operationCapabilities['tasks.list'], tasks?.listTasks, listTasksHttp),
+    entry(recentTasksOperation, operationCapabilities['tasks.recent'], tasks?.listRecentTasks, recentTasksHttp),
+    entry(getTaskOperation, operationCapabilities['tasks.get'], tasks?.getTask, getTaskHttp),
+    entry(cancelTaskOperation, operationCapabilities['tasks.cancel'], tasks?.cancelTask, cancelTaskHttp),
+    entry(inspectTaskOperation, operationCapabilities['tasks.inspect'], tasks?.inspectTask, inspectTaskHttp),
+    entry(sessionEventsOperation, operationCapabilities['sessions.events'], tasks?.listSessionEvents, sessionEventsHttp),
+    entry(sessionMessagesOperation, operationCapabilities['sessions.messages'], tasks?.listSessionMessages, sessionMessagesHttp),
+    entry(taskTimelineOperation, operationCapabilities['tasks.timeline'], tasks?.taskTimeline, taskTimelineHttp),
+    entry(listDeliveriesOperation, operationCapabilities['deliveries.list'], delivery?.listDeliveries, listDeliveriesHttp),
+    entry(retryDeliveryOperation, operationCapabilities['deliveries.retry'], delivery?.retryDelivery, retryDeliveryHttp),
+    entry(artifactProvenanceOperation, operationCapabilities['deliveries.provenance'], delivery?.provenance, artifactProvenanceHttp),
+    entry(lookupRequestOperation, operationCapabilities['requests.lookup'], lookupRequest, lookupRequestHttp),
     entry(retryTaskOperation, operationCapabilities['tasks.retry'], tasks?.retryTask, retryTaskHttp),
     entry(taskContextOperation, operationCapabilities['tasks.context'], tasks?.taskContext, taskContextHttp),
     entry(runtimeDiagnosticsOperation, operationCapabilities['runtime.diagnostics'], tasks?.runtimeDiagnostics,
@@ -144,15 +179,6 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     entry(approvalGetOperation, operationCapabilities['approvals.get'], approvals?.getApproval, approvalGetHttp),
     entry(approvalDecideOperation, operationCapabilities['approvals.decide'], approvals?.decideApproval, approvalDecideHttp),
     entry(auditListOperation, operationCapabilities['audit.list'], approvals?.listAudit, auditListHttp),
-    entry(getStatusOperation, null, getStatus && (() => getStatus())),
-    entry(getCapabilitiesOperation, null, getCapabilities),
-    entry(listWorkspacesOperation, operationCapabilities['workspaces.list'], platform?.listWorkspaces),
-    entry(createWorkspaceOperation, operationCapabilities['workspaces.create'], platform?.createWorkspace),
-    entry(renameWorkspaceOperation, operationCapabilities['workspaces.rename'], platform?.renameWorkspace),
-    entry(bindDirectoryOperation, operationCapabilities['workspaces.bindDirectory'], platform?.bindDirectory),
-    entry(trustDirectoryOperation, operationCapabilities['workspaces.trustDirectory'], platform?.trustDirectory),
-    entry(setIsolationPolicyOperation, operationCapabilities['workspaces.setIsolationPolicy'], platform?.setIsolationPolicy),
-    entry(directoryStatusOperation, operationCapabilities['workspaces.directoryStatus'], platform?.directoryStatus),
     entry(workspaceChangesOperation, operationCapabilities['executions.workspaceChanges'], platform?.workspaceChanges),
     entry(previewWorkspaceChangesOperation, operationCapabilities['executions.previewWorkspaceChanges'],
       platform?.previewWorkspaceChanges),
@@ -161,28 +187,11 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     entry(closeWorkspaceChangesRecoveryOperation, operationCapabilities['executions.closeWorkspaceChangesRecovery'],
       platform?.closeWorkspaceChangesRecovery),
     entry(desktopIssueDirectoryGrant, operationCapabilities['directories.issueGrant'], issueDirectoryGrant),
-    entry(lookupRequestOperation, operationCapabilities['requests.lookup'], lookupRequest),
-    entry(uploadInputsOperation, operationCapabilities['inputs.upload'], inputs?.uploadInputs),
-    entry(listAgentsOperation, operationCapabilities['agents.list'], catalog?.listAgents),
-    entry(agentRunSummaryOperation, operationCapabilities['agents.runSummary'], catalog?.getAgentRunSummary),
     entry(publishAgentOperation, operationCapabilities['agents.publish'], catalog?.publishAgent),
     entry(getAgentOperation, operationCapabilities['agents.get'], catalog?.getAgent),
     entry(listAgentVersionsOperation, operationCapabilities['agents.versions'], catalog?.listAgentVersions),
-    entry(listDeliveriesOperation, operationCapabilities['deliveries.list'], delivery?.listDeliveries),
-    entry(retryDeliveryOperation, operationCapabilities['deliveries.retry'], delivery?.retryDelivery),
-    entry(artifactProvenanceOperation, operationCapabilities['deliveries.provenance'], delivery?.provenance),
     entry(desktopIssueArtifactTicket, operationCapabilities['artifacts.issueTicket'], tickets?.issue),
     entry(desktopConsumeArtifactTicket, operationCapabilities['artifacts.consumeTicket'], tickets?.consume),
-    entry(submitTaskOperation, operationCapabilities['tasks.submit'], tasks?.submitTask),
-    entry(continueTaskOperation, operationCapabilities['tasks.continue'], tasks?.continueTask),
-    entry(listTasksOperation, operationCapabilities['tasks.list'], tasks?.listTasks),
-    entry(recentTasksOperation, operationCapabilities['tasks.recent'], tasks?.listRecentTasks),
-    entry(getTaskOperation, operationCapabilities['tasks.get'], tasks?.getTask),
-    entry(cancelTaskOperation, operationCapabilities['tasks.cancel'], tasks?.cancelTask),
     entry(createReviewOperation, operationCapabilities['reviews.create'], tasks?.createReview),
-    entry(sessionMessagesOperation, operationCapabilities['sessions.messages'], tasks?.listSessionMessages),
-    entry(taskTimelineOperation, operationCapabilities['tasks.timeline'], tasks?.taskTimeline),
-    entry(inspectTaskOperation, operationCapabilities['tasks.inspect'], tasks?.inspectTask),
-    entry(sessionEventsOperation, operationCapabilities['sessions.events'], tasks?.listSessionEvents),
   ]
 }

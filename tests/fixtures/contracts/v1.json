@@ -1597,6 +1597,55 @@
     "expected_revision": 2,
     "isolation_policy": "serial"
   },
+  "directoryBrowseRoots": {
+    "current": null,
+    "parent_handle_id": null,
+    "entries": [
+      {
+        "handle_id": "dir-handle-17",
+        "display_name": "产品资料",
+        "selectable": true
+      }
+    ]
+  },
+  "directoryBrowseChild": {
+    "current": {
+      "handle_id": "dir-handle-17",
+      "display_name": "产品资料",
+      "selectable": true
+    },
+    "parent_handle_id": "dir-handle-root",
+    "entries": [
+      {
+        "handle_id": "dir-handle-18",
+        "display_name": "2026",
+        "selectable": true
+      }
+    ]
+  },
+  "directorySelectBind": {
+    "handle_id": "dir-handle-17",
+    "purpose": "bind",
+    "workspace_id": "W-3"
+  },
+  "directoryGrant": {
+    "grant_id": "grant-17",
+    "display_name": "产品资料",
+    "expires_at": "2026-12-20T00:05:00.000Z"
+  },
+  "directoryBrowseHttp": {
+    "method": "GET",
+    "path": "/api/v1/directories",
+    "successStatus": 200
+  },
+  "directorySelectHttp": {
+    "method": "POST",
+    "path": "/api/v1/directories/select",
+    "headers": {
+      "x-request-id": "req-dir-select"
+    },
+    "successStatus": 200
+  },
   "directoryStatus": {
     "workspace_id": "W-3",
     "pending_binding": false,

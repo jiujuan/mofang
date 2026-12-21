@@ -63,3 +63,7 @@ export interface PlatformClient {
 export type { HostFiles } from './host-files.js'
 export type { DirectoryHost } from './directory-host.js'
 export { createSessionWatcher, type SessionChangeSubscribe } from './subscriptions/session-events.js'
+export { HttpTransport, type HttpTransportOptions } from './http/transport.js'
+export { createHttpPlatformClient } from './http/client.js'
+export { createHttpDirectoryHost } from './http/directory-host.js'
+export { createBrowserHostFiles } from './http/host-files.js'

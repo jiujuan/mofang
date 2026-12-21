@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import Fastify, { type FastifyPluginAsync, type FastifyReply, type FastifyRequest } from 'fastify'
+import { z } from 'zod/v4'
 import cookie from '@fastify/cookie'
 import rateLimit from '@fastify/rate-limit'
 import multipart from '@fastify/multipart'
@@ -27,10 +28,24 @@ const clientErrorCodes = new Map([
 
 export type SessionResolver = (request: FastifyRequest) => LocalSession | undefined | Promise<LocalSession | undefined>
 
+export interface HttpSecurityOptions {
+  allowedHosts: readonly string[]
+  allowedOrigins: readonly string[]
+  sessionCookie?: string
+  csrfCookie?: string
+  csrfHeader?: string
+}
+
+export interface SessionChangeSource {
+  subscribe(listener: (sessionId: string) => void): () => void
+}
+
 export interface HttpAppOptions extends HandlerServices {
   routes?: FastifyPluginAsync
   table?: HandlerTable
   resolveSession?: SessionResolver
+  security?: HttpSecurityOptions
+  sessionChanges?: SessionChangeSource
 }
 
 const errorResponse = {
@@ -50,9 +65,58 @@ function sendError(reply: FastifyReply, requestId: string, code: OperationErrorC
   return reply.code(500).send(failure)
 }
 
+function requestGuard(request: FastifyRequest, security: HttpSecurityOptions) {
+  const host = request.headers.host
+  if (typeof host !== 'string' || !security.allowedHosts.some(allowed => allowed.toLowerCase() === host.toLowerCase())) {
+    return false
+  }
+  const origin = request.headers.origin
+  const fetchSite = request.headers['sec-fetch-site']
+  if (fetchSite === 'cross-site') return false
+  if (origin !== undefined && (typeof origin !== 'string' ||
+      !security.allowedOrigins.some(allowed => allowed === origin))) return false
+  if (request.method === 'POST') {
+    if (typeof origin !== 'string' || !security.allowedOrigins.some(allowed => allowed === origin)) return false
+    const cookieName = security.csrfCookie ?? 'mofang_csrf'
+    const headerName = security.csrfHeader ?? 'x-csrf-token'
+    const cookies = request.cookies as Record<string, string | undefined>
+    const expected = cookies[cookieName]
+    const supplied = request.headers[headerName]
+    if (!expected || typeof supplied !== 'string' || supplied !== expected) return false
+  }
+  return true
+}
+
+function querySchema(schema?: z.ZodType) {
+  if (!(schema instanceof z.ZodObject)) return schema
+  const shape = Object.fromEntries(Object.entries(schema.shape).map(([key, field]) => {
+    const inner = field instanceof z.ZodOptional ? field.unwrap() : field
+    if (inner instanceof z.ZodNumber) {
+      return [key, z.preprocess(value => typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))
+        ? Number(value) : value, field)]
+    }
+    if (inner instanceof z.ZodBoolean) {
+      return [key, z.preprocess(value => value === 'true' ? true : value === 'false' ? false : value, field)]
+    }
+    return [key, field]
+  }))
+  return schema.safeExtend(shape)
+}
+
+function commandBodySchema(operation: HandlerEntry['operation'], params?: z.ZodType) {
+  const input = operation.input
+  if (!(input instanceof z.ZodObject) || !(params instanceof z.ZodObject)) return input
+  // Path selectors satisfy these fields; when repeated in the body the handler still rejects mismatches.
+  const optional = Object.fromEntries(Object.keys(params.shape)
+    .filter(key => key in input.shape)
+    .map(key => [key, input.shape[key]!.optional()]))
+  return input.safeExtend(optional)
+}
+
 function registerRoute(app: ReturnType<typeof Fastify>, entry: HandlerEntry, mapping: HttpRouteMapping,
-  resolveSession?: SessionResolver) {
+  resolveSession: SessionResolver | undefined, security: HttpSecurityOptions | undefined) {
   const { operation } = entry
+  const query = querySchema(mapping.query)
   app.route({
     method: mapping.method,
     url: mapping.path,
@@ -60,8 +124,8 @@ function registerRoute(app: ReturnType<typeof Fastify>, entry: HandlerEntry, map
       operationId: operation.name,
       ...(mapping.params ? { params: mapping.params } : {}),
       ...(mapping.headers ? { headers: mapping.headers } : {}),
-      ...(mapping.query ? { querystring: mapping.query } : {}),
-      ...(operation.kind === 'command' ? { body: operation.input } : {}),
+      ...(query ? { querystring: query } : {}),
+      ...(operation.kind === 'command' ? { body: commandBodySchema(operation, mapping.params) } : {}),
       response: { [mapping.successStatus]: operation.output, ...errorResponse },
     },
     async handler(request: FastifyRequest, reply: FastifyReply) {
@@ -72,8 +136,8 @@ function registerRoute(app: ReturnType<typeof Fastify>, entry: HandlerEntry, map
         if (typeof value === 'string') requestId = value
       }
       const params = mapping.params?.safeParse(request.params)
-      const query = mapping.query?.safeParse(request.query)
-      if ((headers && !headers.success) || (params && !params.success) || (query && !query.success)) {
+      const parsedQuery = query?.safeParse(request.query)
+      if ((headers && !headers.success) || (params && !params.success) || (parsedQuery && !parsedQuery.success)) {
         return sendError(reply, requestId, 'MALFORMED_REQUEST')
       }
       const body = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {}
@@ -89,12 +153,12 @@ function registerRoute(app: ReturnType<typeof Fastify>, entry: HandlerEntry, map
         } else {
           payload = request.body
         }
-      } else if (params && query) {
-        payload = { ...(params.data as Record<string, unknown>), ...(query.data as Record<string, unknown>) }
+      } else if (params && parsedQuery) {
+        payload = { ...(params.data as Record<string, unknown>), ...(parsedQuery.data as Record<string, unknown>) }
       } else if (params) {
         payload = params.data
-      } else if (query) {
-        payload = query.data
+      } else if (parsedQuery) {
+        payload = parsedQuery.data
       } else {
         payload = request.query
       }
@@ -109,7 +173,13 @@ function registerRoute(app: ReturnType<typeof Fastify>, entry: HandlerEntry, map
           const value = (headers.data as Record<string, unknown>)['idempotency-key']
           if (typeof value === 'string') idempotencyKey = value
         }
-        const result = await entry.handle(session, input.data, { request_id: requestId, idempotency_key: idempotencyKey })
+        const sessionCookie = security?.sessionCookie ?? 'mofang_session'
+        const cookies = request.cookies as Record<string, string | undefined> | undefined
+        const sessionRef = cookies?.[sessionCookie]
+        const result = await entry.handle(session, input.data, {
+          request_id: requestId, idempotency_key: idempotencyKey,
+          ...(sessionRef ? { session_ref: sessionRef } : {}),
+        })
         return reply.code(mapping.successStatus).send(operation.output.parse(result))
       } catch (error) {
         const failure = asPlatformError(error)
@@ -123,7 +193,7 @@ function registerRoute(app: ReturnType<typeof Fastify>, entry: HandlerEntry, map
 // This factory can be injected in tests or exported to OpenAPI without binding a port.
 // Routes are generated from the same static handler table the desktop dispatcher uses.
 export async function createHttpApp(options: HttpAppOptions = {}) {
-  const { routes, resolveSession, table = createHandlerTable(options) } = options
+  const { routes, resolveSession, table = createHandlerTable(options), security, sessionChanges } = options
   const app = Fastify()
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
@@ -147,6 +217,13 @@ export async function createHttpApp(options: HttpAppOptions = {}) {
     transformObject: jsonSchemaTransformObject,
   })
   await app.register(cookie)
+  if (security) {
+    // Cookie parsing is registered first so CSRF checks can read the signed-in browser session cookies.
+    app.addHook('onRequest', async (request, reply) => {
+      if (requestGuard(request, security)) return
+      return sendError(reply, requestIdOf(request), 'ACCESS_DENIED')
+    })
+  }
   await app.register(rateLimit, { max: 100, timeWindow: '1 minute' })
   await app.register(multipart)
   await app.register(websocket)
@@ -158,9 +235,64 @@ export async function createHttpApp(options: HttpAppOptions = {}) {
     },
   }, async () => ({ ok: true as const }))
   for (const entry of table) {
-    if (entry.http) registerRoute(app, entry, entry.http, resolveSession)
+    if (entry.http) registerRoute(app, entry, entry.http, resolveSession, security)
+  }
+  const events = table.find(entry => entry.operation.name === 'sessions.events')
+  if (sessionChanges) {
+    app.get('/api/v1/events/stream', async (request, reply) => {
+      const session = await resolveSession?.(request)
+      if (!session) return sendError(reply, requestIdOf(request), 'SESSION_EXPIRED')
+      reply.hijack()
+      reply.raw.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      })
+      reply.raw.write(': connected\n\n')
+      const unsubscribe = sessionChanges.subscribe(sessionId => {
+        reply.raw.write(`data: ${JSON.stringify({ session_id: sessionId })}\n\n`)
+      })
+      const heartbeat = setInterval(() => reply.raw.write(': heartbeat\n\n'), 15_000)
+      request.raw.once('close', () => {
+        clearInterval(heartbeat)
+        unsubscribe()
+      })
+    })
+  }
+  if (events?.handle) {
+    app.get('/api/v1/sessions/:session_id/events/stream', async (request, reply) => {
+      const sessionId = (request.params as { session_id?: unknown }).session_id
+      if (typeof sessionId !== 'string' || !/^\S+$/.test(sessionId)) return sendError(reply, requestIdOf(request), 'MALFORMED_REQUEST')
+      const session = await resolveSession?.(request)
+      if (!session) return sendError(reply, requestIdOf(request), 'SESSION_EXPIRED')
+      reply.hijack()
+      reply.raw.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      })
+      reply.raw.write(': connected\n\n')
+      const unsubscribe = sessionChanges?.subscribe(changed => {
+        if (changed === sessionId) reply.raw.write(`data: ${JSON.stringify({ session_id: sessionId })}\n\n`)
+      })
+      const heartbeat = setInterval(() => reply.raw.write(': heartbeat\n\n'), 15_000)
+      request.raw.once('close', () => {
+        clearInterval(heartbeat)
+        unsubscribe?.()
+      })
+    })
   }
   if (routes) await app.register(routes)
   await app.ready()
   return app
+}
+
+// Local Web entrypoints may bind only to loopback. Keeping this next to the HTTP factory prevents
+// accidental exposure of cookie-authenticated directory APIs on external interfaces.
+export async function listenLocal(app: ReturnType<typeof Fastify>, options: { port: number; host?: string } = { port: 0 }) {
+  const host = options.host ?? '127.0.0.1'
+  if (!['127.0.0.1', '::1', 'localhost'].includes(host)) throw new Error('Local Web must listen on a loopback address')
+  return app.listen({ host, port: options.port })
 }

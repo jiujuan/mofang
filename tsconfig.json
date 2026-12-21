@@ -29,6 +29,9 @@
       "path": "apps/desktop"
     },
     {
+      "path": "apps/web"
+    },
+    {
       "path": "packages/storage/tsconfig.config.json"
     }
   ]

@@ -52,6 +52,9 @@ export {
   type DirectoryDependencies, type DirectoryGrants, type DirectoryOperations, type IssueDirectoryGrantInput,
 } from './application/workspace-directory.js'
 export {
+  createDirectorySelection, type DirectorySelection, type DirectorySelectionDeps,
+} from './application/directory-selection.js'
+export {
   createDirectoryBindings, type DirectoryBindingDeps, type DirectoryBindings,
 } from './application/directory-binding.js'
 export { createWorkspaceBindingCheck } from './application/workspace-dispatch.js'
@@ -87,6 +90,7 @@ export type {
   WorkspaceChangesRepo, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
 } from './dependencies.js'
 export type { DirectoryHostPort, DirectoryInspection } from './workspaces/directory-host.js'
+export type { DirectoryIdentity } from './workspaces/directory.js'
 export {
   checkContent, decodeBase64Strict, defaultInputRefTtlMs, defaultInputUploadLimits, inputNameKey,
   issuesToPlatformError, normalizeInputName, supportedInputMediaTypes, validateUploadBatch,

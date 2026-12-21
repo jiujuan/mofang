@@ -2,10 +2,10 @@
 // File-system identity and permission calls stay in the host process; platform-core only sees reported identities.
 import { execFileSync } from 'node:child_process'
 import {
-  chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+  chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 
 const markerFileName = '.mofang-workspace.json'
 const markerVersion = 1
@@ -26,6 +26,8 @@ export type NodeDirectoryInspection =
 export interface NodeDirectoryHostOptions {
   /** Overrides the platform-managed root; defaults to ~/.mofang-ai/workspaces. */
   root?: string
+  /** Approved roots for local-web browsing. Empty means browsing is disabled. */
+  browseRoots?: readonly string[]
 }
 
 function unavailable(): NodeDirectoryInspection {
@@ -105,6 +107,7 @@ function markerMatches(marker: string, workspaceId: string, ownerId: string) {
 
 export function createNodeDirectoryHost(options: NodeDirectoryHostOptions = {}) {
   const root = options.root ?? join(homedir(), '.mofang-ai', 'workspaces')
+  const browseRoots = options.browseRoots ?? []
 
   function inspect(path: string): NodeDirectoryInspection {
     if (typeof path !== 'string' || path.length === 0 || path.length > maxPathLength || !isAbsolute(path)) {
@@ -192,5 +195,54 @@ export function createNodeDirectoryHost(options: NodeDirectoryHostOptions = {}) 
     }
   }
 
-  return { inspect, ensureDefault }
+  function contains(rootPath: string, candidatePath: string) {
+    try {
+      const rootReal = realpathSync.native(rootPath)
+      const candidateReal = realpathSync.native(candidatePath)
+      return isUnder(candidateReal, rootReal)
+    } catch {
+      return false
+    }
+  }
+
+  function roots(): NodeDirectoryIdentity[] {
+    return browseRoots.flatMap(candidate => {
+      const inspection = inspect(candidate)
+      return inspection.status === 'available' ? [inspection.identity] : []
+    })
+  }
+
+  function listDirectories(canonicalPath: string): NodeDirectoryIdentity[] {
+    const approved = browseRoots.some(candidate => contains(candidate, canonicalPath))
+    if (!approved) return []
+    try {
+      const entries = readdirSync(canonicalPath, { withFileTypes: true })
+      return entries.flatMap(entry => {
+        if (!entry.isDirectory() || entry.isSymbolicLink()) return []
+        const child = join(canonicalPath, entry.name)
+        try {
+          const info = lstatSync(child)
+          if (!info.isDirectory() || info.isSymbolicLink()) return []
+          const real = realpathSync.native(child)
+          if (!samePath(real, child) || !contains(canonicalPath, real)) return []
+          const inspection = inspect(real)
+          return inspection.status === 'available' ? [inspection.identity] : []
+        } catch {
+          return []
+        }
+      }).slice(0, 256)
+    } catch {
+      return []
+    }
+  }
+
+  function parentDirectory(canonicalPath: string, rootCanonicalPath: string): NodeDirectoryIdentity | undefined {
+    if (samePath(canonicalPath, rootCanonicalPath)) return undefined
+    const parent = dirname(canonicalPath)
+    if (!contains(rootCanonicalPath, parent)) return undefined
+    const inspection = inspect(parent)
+    return inspection.status === 'available' ? inspection.identity : undefined
+  }
+
+  return { inspect, ensureDefault, roots, listDirectories, parentDirectory, contains }
 }
