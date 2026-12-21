@@ -277,6 +277,21 @@ test('an interrupted write records step evidence and only closes recovery after 
   assert.equal(interrupted.data.changeset.operation_id, operationId)
   assert.equal(await readFile(join(source, 'notes.md'), 'utf8'), 'v1\n')
 
+  // While recovery is pending, new previews are refused and the recovery event stays addressable.
+  const recoveryRevision = env.sql(db => db.prepare('SELECT revision FROM workspace_changesets WHERE id = ?')
+    .get(changeset.changeset_id).revision)
+  const blockedPreview = await host.call('executions.previewWorkspaceChanges', {
+    changeset_id: changeset.changeset_id, expected_revision: recoveryRevision,
+  })
+  assert.equal(blockedPreview.ok, false)
+  assert.equal(blockedPreview.error.code, 'WORKSPACE_RECOVERY_REQUIRED')
+  const recoveryEvents = env.sql(db => db.prepare(`SELECT payload_json FROM events
+    WHERE event_type = 'execution.changes_recovery_required'`).all())
+  assert.equal(recoveryEvents.length, 1)
+  assert.deepEqual(JSON.parse(recoveryEvents[0].payload_json), {
+    changeset_id: changeset.changeset_id, operation_id: operationId, revision: recoveryRevision,
+  })
+
   const tooEarly = await host.call('executions.closeWorkspaceChangesRecovery', {
     changeset_id: changeset.changeset_id, operation_id: operationId, expected_revision: changeset.revision + 1,
   }, metadata('close-early-' + randomUUID()))
@@ -302,4 +317,86 @@ test('an interrupted write records step evidence and only closes recovery after 
   const hold = env.sql(db => db.prepare('SELECT released_at FROM slot_holds WHERE lease_id = (SELECT lease_id FROM workspace_apply_operations WHERE id = ?)')
     .get(operationId))
   assert.ok(hold.released_at !== null)
+})
+
+test('deletions confirm explicitly and external deletion conflicts need skip or overwrite choices', async t => {
+  const { env, defaultRoot } = await fixture(t)
+  const host = env.open()
+  const workspaceId = await createWorkspace(host)
+  const source = join(defaultRoot, workspaceId)
+  await mkdir(source, { recursive: true })
+  await writeFile(join(source, 'notes.md'), 'v1\n')
+  await writeFile(join(source, 'drop.txt'), 'drop')
+  await writeFile(join(source, 'old.txt'), 'old')
+  await submit(host, workspaceId, '删除确认')
+  await host.advance()
+  const target = await settle(host, env)
+  report(host, env, target, { state: 'running' })
+  await writeFile(join(target.plan.workspace.work_root, 'notes.md'), 'v2\n')
+  await rm(join(target.plan.workspace.work_root, 'drop.txt'))
+  await rm(join(target.plan.workspace.work_root, 'old.txt'))
+  report(host, env, target, normalRun('完成'))
+  await host.advance()
+  host.delivery.finishPending()
+  await host.advance()
+  const changesetResult = await host.call('executions.workspaceChanges', { execution_id: target.execution_id })
+  assert.equal(changesetResult.ok, true, JSON.stringify(changesetResult.error))
+  const changeset = changesetResult.data.changeset
+  assert.deepEqual(changeset.summary, { added: 0, modified: 1, deleted: 2, total: 3 })
+
+  // User deletes the file the agent edited and edits the file the agent deleted.
+  await rm(join(source, 'notes.md'))
+  await writeFile(join(source, 'drop.txt'), 'user-edit')
+  const stale = await preview(host, changeset)
+  const kinds = Object.fromEntries(stale.conflicts.map(item => [item.path, item.kind]))
+  assert.deepEqual(kinds, { 'drop.txt': 'modified', 'notes.md': 'deleted' })
+  const rejected = await apply(host, changeset, stale)
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.error.code, 'WORKSPACE_CONFLICT')
+
+  const choices = [
+    { path: 'drop.txt', choice: 'overwrite' },
+    { path: 'notes.md', choice: 'skip' },
+  ]
+  const refreshed = await preview(host, changeset, choices)
+  const actions = Object.fromEntries(refreshed.items.map(item => [item.path, item.action]))
+  assert.deepEqual(actions, { 'drop.txt': 'delete', 'notes.md': 'skip', 'old.txt': 'delete' })
+  const accepted = await apply(host, changeset, refreshed, choices)
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.error))
+  await waitFor(() => env.sql(db => db.prepare('SELECT status FROM workspace_changesets WHERE id = ?')
+    .get(changeset.changeset_id)?.status), status => status === 'applied')
+
+  await assert.rejects(readFile(join(source, 'notes.md')), /ENOENT/)
+  await assert.rejects(readFile(join(source, 'drop.txt')), /ENOENT/)
+  await assert.rejects(readFile(join(source, 'old.txt')), /ENOENT/)
+  const steps = env.sql(db => db.prepare(`SELECT path, status FROM workspace_apply_steps
+    WHERE operation_id = ? ORDER BY step_no`).all(accepted.data.operation_id))
+  assert.deepEqual(Object.fromEntries(steps.map(step => [step.path, step.status])),
+    { 'drop.txt': 'applied', 'notes.md': 'skipped', 'old.txt': 'applied' })
+})
+
+test('revoking directory trust after confirmation blocks write-back without side effects', async t => {
+  const { env, defaultRoot } = await fixture(t)
+  const host = env.open()
+  const workspaceId = await createWorkspace(host)
+  const source = await seed(defaultRoot, workspaceId)
+  await submit(host, workspaceId, '旧授权')
+  await host.advance()
+  const target = await settle(host, env)
+  const changeset = await seal(host, env, target, { 'notes.md': 'v2\n' })
+  const previewData = await preview(host, changeset)
+
+  const pointer = env.sql(db => db.prepare('SELECT revision FROM workspace_directories WHERE workspace_id = ?').get(workspaceId))
+  const revoked = await host.call('workspaces.trustDirectory', {
+    workspace_id: workspaceId, expected_revision: pointer.revision, decision: 'revoked',
+  }, metadata('revoke-before-apply-' + randomUUID()))
+  assert.equal(revoked.ok, true, JSON.stringify(revoked.error))
+
+  const blocked = await apply(host, changeset, previewData)
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.error.code, 'DIRECTORY_UNTRUSTED')
+  assert.equal(await readFile(join(source, 'notes.md'), 'utf8'), 'v1\n')
+  assert.equal(env.sql(db => db.prepare('SELECT status FROM workspace_changesets WHERE id = ?')
+    .get(changeset.changeset_id)).status, 'pending')
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM workspace_apply_operations').get().n), 0)
 })
