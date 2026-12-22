@@ -307,7 +307,7 @@ directory: z.object({
 - 内部 `startPlanSchema` 增加工作区计划 `workspace: { mode, work_root, execution_root, inputs_root, output_root, access_mode }`。Host 只在可信通道传递这些路径。轮前基线由平台保存，Worker 核验目录和访问模式后启动；旧计划仍使用原来的每轮独立目录。
 - `cwd` 指向任务副本，`HOME`、`TEMP` 和配置目录指向本轮私有目录。Worker 对允许读写的根、输入只读属性和链接边界逐项实施约束，并约束子进程；结束时确认写入进程均已退出，平台才封存变更。仅切换目录、环境变量或调整 `allowed_roots` 不能提供这项控制。
 - **Codex**。现行适配器按 `read-only` 启动。启用文件编辑前，须在支持的系统和引擎版本上验证沙箱只允许写入任务副本及本轮获准位置，并保留现有审批与网络策略。[Codex 启动实现](../../packages/runtime/src/adapters/codex/codex-execution.ts)
-- **Pi**。现行适配器保留 `--no-tools`。文件写入仅通过能在执行前校验授权、并在实际 I/O 时实施目录约束的受控能力开放。用真实 Pi 验证前，保持原生工具禁用。[Pi 启动实现](../../packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.ts)
+- **Pi**。现行适配器以 `--tools read,bash` 声明显式白名单，并注入 `tool-guard.mjs` 扩展：Pi 的 `tool_call` 事件在原生工具执行前经 RPC `extension_ui_request/response` 向宿主申请裁决，拒绝即阻断；启动前须收到闸门就绪通知，否则失败关闭。白名单只映射 `fs.read` 与 `shell.exec`（严格参数形状），文件写入仍未开放。[Pi 启动实现](../../packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.ts)
 - 引擎、平台或版本无法实施所需权限时，文件编辑明确标为不可用；要求文件写入的执行在准备阶段拒绝启动。Worker 报告脱敏的工作区准备错误。
 
 ### 4.3 兼容性

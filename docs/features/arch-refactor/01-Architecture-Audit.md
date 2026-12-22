@@ -407,8 +407,8 @@ HTTP 应用没有被组合根挂载，只被 OpenAPI 导出脚本和 4 个集成
 
 这一节超出结构问题，记录审核中看到的设计现状。除标注外均为 ◐。
 
-- **目前没有任何工具由 Worker 真正执行。** Pi 以 `--no-tools` 启动（`pi-probe-rpc.mjs:20`），Codex 以 `approvalPolicy: 'never'` 与只读沙箱启动（`codex-execution.ts:394`）。✅ 工具目录、策略与审批这一整套栈门控的是一个被关掉的能力。
-- **Pi 的拦截无法在工具开始后阻断。** 拦截钩子发出请求后即返回，宿主的拒绝只是一条时间线记录。
+- **Pi 已放开受控工具，Codex 仍无工具执行。** Pi 以 `--tools read,bash` 启动并注入前置闸门（`pi-probe-rpc.ts`、`pi-tool-guard-source.ts`），真实 Pi 1.10 用例验证宿主拒绝时工具未执行；Codex 仍以 `approvalPolicy: 'never'` 与只读沙箱启动（`codex-execution.ts:394`）。✅ 工具目录、策略与审批栈现由 Pi 原生工具真实驱动。
+- **Pi 的拦截已前移到工具执行前。** 通过 `tool_call` 扩展 + RPC `extension_ui_request/response` 同步等待宿主裁决；`tool_execution_*` 仅承担已放行调用的生命周期上报。
 - **Codex 中不触发审批请求的工具项不产生平台记录。** 在 `approvalPolicy: 'never'` 下真实 Codex 是否还会发出审批请求，以及审批请求的真实载荷形状，都没有仓库内的证据；适配器对载荷的解析只对着测试替身验证过。
 - **符号链接事实由 Worker 自证。** 宿主的策略信任 Worker 报告的符号链接列表，宿主自己只检查控制字符，看不到执行根目录。
 - **一次性只在审批记录上有保证。** 同一 `request_id` 重传会重放缓存的 `allow`，领取记录不在发送前复核；`tool_decision` 是发后不管的，没有回执。
