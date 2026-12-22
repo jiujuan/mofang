@@ -1,6 +1,6 @@
 # P1 实施方案计划：流式粒度、打字机渲染与同会话自动续写
 
-> 2026-12-22 · 实施计划 · 尚未改动代码。依赖 [P0 实施方案计划](./03-p0-implementation-plan.md) 先落地。行号对应分析时的工作区，定位以符号名为准。
+> 2026-12-22 · 实施计划 · 已按门禁 → A → B → C 落地（验收见 §7）。依赖 [P0 实施方案计划](./03-p0-implementation-plan.md)。行号对应分析时的工作区，定位以符号名为准。
 > 上游依据：[01 · 回答界面三问题诊断与改进方案](./01-answer-streaming-diagnosis-and-plan.md) §3.3 第二层、§4.2、§6；传输层不改动理由见 [02 · ADR-0003 重新评估](./02-adr-0003-reassessment.md)。
 
 ## 1. 范围与结论
@@ -113,3 +113,28 @@ P1 解决 P0 之后剩下的体验与彻底性问题：把流式从「高频分�
 2. **网关不按请求重置输出配额**：续写可能反复撞同一上限；此时需靠多轮累积或显式提示用户分段追问，不能假报成功。
 3. **粒度放大四倍后的存储与回放压力**：以 16K tokens 实测为准，必要时回退中间参数而非继续放大字节上限。
 4. **续写提示词与重复内容**：续写提示作为原生会话消息追加，可能影响后续同进程推理；重复前缀检测必须覆盖「模型复述上一段」的情况，并由集成测试与冒烟共同守住。
+
+## 7. 实施记录与验收读数
+
+### 前置门禁结果（已通过）
+
+用本机真实 Pi 1.10.0 + 本地回环模拟网关跑最小 RPC 脚本：第 1 次 `prompt` 返回 `length`，`agent_settled` 后第 2 次 `prompt` 在同一 sessionId 内完整产生 `agent_start` / `message_update` / `message_end` / `agent_end` / `agent_settled`，返回 `stop`；两次请求各自发出独立 HTTP 请求，消息数由 2 增至 4。真实 magpie 网关 CLI 被当前沙箱拦截，未直接实测其上游配额策略；结构上续写是新 HTTP 请求，不依赖网关维持会话级配额。
+
+### 落地内容
+
+| 项 | 结果 |
+|---|---|
+| A · 流式粒度 | `progressFlushMs` 40 / `maxProgressDeltaBytes` 512 / `progressWindowMs` 30 / `progressBufferLimit` 16；`createSessionWatcher` 增第四可选参数 `streaming`（默认 600 ms / 100 条），按 `assistant.answer` / `assistant.thinking` 进入流式态、终态或 gap 帧恢复常态；`loadHistory` 传 `limit: 100` |
+| B · 打字机渲染 | 新增 `streaming-markdown.ts`（纯函数，补齐未闭合围栏、行内代码、粗体/斜体、丢弃半截表格分隔行）与 `streaming-answer.tsx`（末尾 `[data-typing-cursor]` 光标，`motion-reduce:animate-none`）；`task-conversation.tsx` 仅运行中切换流式渲染 |
+| C · 同会话自动续写 | 新增 `pi-continuation.ts` 纯状态机（最多 2 次、受执行预算约束、末尾锚点、重复前缀去重）；`pi-execution.ts` 在 `agent_settled` 委托续写决策并循环发送 `prompt`，最终仍走 `settlePiAnswer` |
+
+### 相对 §3 的两处调整
+
+1. **分页上限用 100 而非 200**：`pageLimitSchema`（`packages/contracts/src/public/pagination.ts`）上限是 100，传 200 会被契约拒绝；流式与历史回放均取契约允许的最大值 100。
+2. **`StreamingAnswer` 放 `features/task-detail/` 而非 `ui/`**：包内边界规则 `react-app/ui-no-features` 禁止 `ui` 反向依赖 `features`，组件因此与 `streaming-markdown.ts` 同层，仍只组合 `ui/markdown.js`。
+
+### 验证读数
+
+- `pnpm check`：退出码 0，单元 184 / 契约 72 / 集成 323，全部通过。新增 `streaming-markdown`、`pi-continuation`、`session-events` 单测，以及 `worker-peer.mjs` 的 `continuation` 集成场景（断言 2 次 prompt、拼接文本无重复、进度增量连续）。
+- `pnpm test:e2e:desktop`：本次环境无法完成——沙箱拦截桌面端本地凭据文件 `workbuddy-desktop-ai.info` 读取，任务冒烟启动时报 `LocalCredentialError: Local credential is missing`。已同步 `smoke.mjs` 的 `agent_bindings` 断言（提交 `1f6cb32` 为 Pi 预设新增 `fs.read` 绑定，5 !== 4），并给 `length` 冒烟网关补上续写收尾、`[data-typing-cursor]` 与无重复断言，但均未能在本机跑通，需在有凭据权限的环境复跑。
+- 未验证：真实 magpie 网关下超过 16K tokens 回答的事件数、回放耗时、续写次数与重复段落数。
