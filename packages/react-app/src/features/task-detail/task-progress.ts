@@ -113,6 +113,8 @@ export function progressTitle(event: SessionEvent) {
     case 'delivery.updated': return event.payload.item.status === 'verified' ? '成果已通过核验' : '成果交付状态已更新'
     case 'assistant.thinking': return 'AI 思考过程'
     case 'assistant.answer': return 'AI 回答'
+    case 'assistant.message.start': return event.payload.channel === 'thinking' ? 'AI 思考开始' : 'AI 回答开始'
+    case 'assistant.message.end': return event.payload.channel === 'thinking' ? 'AI 思考完成' : 'AI 回答完成'
     case 'tool.requested': return `工具请求 · ${event.payload.tool_name}`
     case 'tool.decided': return {
       allow: '已允许工具', deny: '已拒绝工具', require_approval: '工具等待确认',
@@ -145,21 +147,51 @@ export function mergeTurnProgress(persisted: SessionEvent[], events: EventFrame[
   return [...byId.values()].sort((left, right) => left.sequence - right.sequence)
 }
 
+export interface AssistantMessageBoundary {
+  messageId: string
+  channel: 'thinking' | 'answer'
+  text: string
+  started: boolean
+  ended: boolean
+}
+
 // Reassembles streamed assistant output in session order, optionally scoped to one turn. Content never changes the task revision.
+// Deltas carry an optional message_id: grouped when present, appended to the legacy aggregate when absent.
 export function assistantContent(events: EventFrame[], turnId?: string) {
   let thinking = ''
   let answer = ''
   const tools = new Map<string, AssistantToolCall>()
+  const messages = new Map<string, AssistantMessageBoundary>()
+  const group = (channel: 'thinking' | 'answer', messageId: string) => {
+    const key = `${channel}:${messageId}`
+    let current = messages.get(key)
+    if (!current) {
+      current = { messageId, channel, text: '', started: false, ended: false }
+      messages.set(key, current)
+    }
+    return current
+  }
   for (const { event } of events) {
     if (turnId !== undefined && event.turn_id !== turnId) continue
-    if (event.event_type === 'assistant.thinking') thinking += (event as EventOfType<'assistant.thinking'>).payload.delta
-    else if (event.event_type === 'assistant.answer') answer += (event as EventOfType<'assistant.answer'>).payload.delta
-    else {
-      const tool = readToolCall(event)
-      if (tool) tools.set(tool.tool_call_id, { ...tools.get(tool.tool_call_id), ...tool })
+    if (event.event_type === 'assistant.thinking' || event.event_type === 'assistant.answer') {
+      const channel = event.event_type === 'assistant.thinking' ? 'thinking' : 'answer'
+      const { delta, message_id: messageId } = (event as EventOfType<'assistant.thinking' | 'assistant.answer'>).payload
+      if (channel === 'thinking') thinking += delta
+      else answer += delta
+      if (messageId) group(channel, messageId).text += delta
+      continue
     }
+    if (event.event_type === 'assistant.message.start' || event.event_type === 'assistant.message.end') {
+      const { message_id: messageId, channel } = (event as EventOfType<'assistant.message.start' | 'assistant.message.end'>).payload
+      const current = group(channel, messageId)
+      if (event.event_type === 'assistant.message.start') current.started = true
+      else current.ended = true
+      continue
+    }
+    const tool = readToolCall(event)
+    if (tool) tools.set(tool.tool_call_id, { ...tools.get(tool.tool_call_id), ...tool })
   }
-  return { thinking, answer, tools: [...tools.values()] }
+  return { thinking, answer, tools: [...tools.values()], messages: [...messages.values()] }
 }
 
 export type AssistantToolCallStatus = 'running' | 'succeeded' | 'failed'

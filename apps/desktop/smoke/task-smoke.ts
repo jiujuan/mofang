@@ -4,7 +4,9 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserWindow } from 'electron'
-import { agentRunSummaryOperation, commandMetadataSchema, operationFailure } from '@mofang/contracts/public'
+import {
+  agentRunSummaryOperation, commandMetadataSchema, getTaskOperation, operationFailure, sessionEventsOperation,
+} from '@mofang/contracts/public'
 import type { ModelAccess, Operation } from '@mofang/contracts/public'
 import type { startServices } from '../src/main/processes.js'
 import { smokeMarkdown } from './task-smoke-gateway.js'
@@ -405,6 +407,7 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     const text = document.querySelector('[data-open-task]')?.textContent ?? ''
     return history && history.scrollHeight - history.clientHeight > 120 &&
       history.scrollHeight - history.clientHeight - history.scrollTop <= 48 &&
+      document.querySelector('[data-open-task] [data-answer-state="streaming"]') &&
       !!document.querySelector('[data-open-task] [data-typing-cursor]') &&
       text.includes('长回答第 2 段')
   })()`, 'streamed growth with follow-to-bottom')
@@ -412,11 +415,38 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
     return lines.length > 0 && lines[lines.length - 1].textContent.includes('已交付')
   })()`, 'length-capped answer delivered')
+  assert.equal(await ui.evaluate("!!document.querySelector('[data-open-task] [data-answer-state=\"settled\"]')"), true)
   const lengthText = String(await ui.evaluate("document.querySelector('[data-open-task]').textContent"))
   assert.equal(lengthText.includes('本轮执行失败'), false)
   assert.equal(lengthText.includes('续写收尾。'), true)
   assert.equal(lengthText.split('长回答第 1 段').length - 1, 1)
   assert.equal(await ui.evaluate("!!document.querySelector('[data-open-task] [data-typing-cursor]')"), false)
+  const taskId = String(await ui.evaluate("document.querySelector('[data-open-task]').getAttribute('data-open-task')"))
+  const signal = new AbortController().signal
+  const taskReply = await fixture.invoke(getTaskOperation, { task_id: taskId }, undefined, signal)
+  assert.equal(taskReply.ok, true)
+  const sessionId = getTaskOperation.output.parse(taskReply.data).session_id
+  const eventsReply = await fixture.invoke(sessionEventsOperation, { session_id: sessionId, limit: 100 }, undefined, signal)
+  assert.equal(eventsReply.ok, true)
+  const frames = sessionEventsOperation.output.parse(eventsReply.data).frames
+  const answerEvents = frames.flatMap(frame => frame.kind !== 'event' ? [] : [frame.event])
+    .filter(event => event.event_type === 'assistant.message.start' || event.event_type === 'assistant.message.end' ||
+      event.event_type === 'assistant.answer')
+    .filter(event => event.event_type === 'assistant.answer' ? true : event.payload.channel === 'answer')
+  const byMessage = new Map<string, string[]>()
+  for (const event of answerEvents) {
+    const messageId = event.payload.message_id
+    if (!messageId) continue
+    const phases = byMessage.get(messageId) ?? []
+    phases.push(event.event_type)
+    byMessage.set(messageId, phases)
+  }
+  assert.ok(byMessage.size >= 1)
+  for (const phases of byMessage.values()) {
+    assert.equal(phases[0], 'assistant.message.start')
+    assert.equal(phases[phases.length - 1], 'assistant.message.end')
+    assert.ok(phases.slice(1, -1).length >= 1 && phases.slice(1, -1).every(phase => phase === 'assistant.answer'))
+  }
   await ui.evaluate("document.querySelector('.workbench-history').scrollTop = 0")
   await ui.waitFor("!!document.querySelector('.workbench-follow-latest button')", 'return-to-latest control')
   await ui.click('.workbench-follow-latest button')

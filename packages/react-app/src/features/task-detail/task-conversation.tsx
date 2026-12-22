@@ -256,6 +256,11 @@ export function TaskConversation({
           clarification, assistantMessage, streamAnswer: stream.answer, documentText: latestDocumentText,
           isLatest, running,
         })
+        // With message boundaries, an `end` event marks the settled state even while the host is still finalizing.
+        // Legacy turns without boundaries keep the P1 running-based typing state.
+        const answerEnded = stream.messages.some(message => message.channel === 'answer' && message.ended)
+        const useStreamingAnswer = running && !!stream.answer && !(stream.messages.length > 0 && answerEnded)
+        const answerRenderState = !answer.trim() ? 'empty' : useStreamingAnswer ? 'streaming' : 'settled'
         // Thinking history is already scoped by turn id, so earlier turns can show it as well.
         const thinking = stream.thinking
         const thinkingOpen = thinkingOverrides[turn.turn_id] ?? false
@@ -288,7 +293,7 @@ export function TaskConversation({
               </p>
             </section>
 
-            <section aria-label={`第 ${turn.turn_no} 轮助手回复`} className="space-y-3">
+            <section aria-label={`第 ${turn.turn_no} 轮助手回复`} data-answer-state={answerRenderState} className="space-y-3">
               <AssistantHeader
                 phase={assistantPhase({ running, thinking, answer })}
                 expandable={hasThinking || hasProgress}
@@ -328,7 +333,7 @@ export function TaskConversation({
               )}
               {stream.tools.length > 0 && <ToolCallList tools={stream.tools} />}
 
-              {answer.trim() && (running && stream.answer
+              {answer.trim() && (useStreamingAnswer
                 ? <StreamingAnswer>{answer}</StreamingAnswer>
                 : <MarkdownContent>{answer}</MarkdownContent>)}
               {!answer.trim() && placeholder && <AnswerPlaceholder text={placeholder} />}
