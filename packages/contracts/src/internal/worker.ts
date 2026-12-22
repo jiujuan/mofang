@@ -11,6 +11,10 @@ import { turnStartContextSchema } from './task-snapshots.js'
 // longer safety net derived from the start plan. Both ends reference this default.
 export const defaultApprovalDeadlineMs = 120_000
 export const approvalFallbackGraceMs = 30_000
+// Output token budget carried by the start plan. Adapters use this value instead of a local cap,
+// and keep the model context window large enough to leave room for the prompt.
+export const defaultMaxOutputTokens = 32_768
+export const maxOutputTokensLimit = 65_536
 
 const correlation = {
   version: z.literal(1),
@@ -39,6 +43,8 @@ const startPlanSchema = z.strictObject({
   context: turnStartContextSchema.optional(),
   // Authoritative execution budget from the released profile; adapters must not clamp it locally.
   execution_timeout_ms: z.int().positive().max(86_400_000),
+  // Authoritative single-response output budget; absent means defaultMaxOutputTokens.
+  max_output_tokens: z.int().positive().max(maxOutputTokensLimit).optional(),
   // Host-side approval deadline duration; Worker keeps a longer fallback timer only as a safety net.
   approval_deadline_ms: z.int().positive().max(86_400_000),
   // Staged task copy and per-turn isolated roots; absent for legacy per-execution temp roots.

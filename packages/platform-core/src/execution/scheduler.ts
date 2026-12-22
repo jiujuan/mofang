@@ -1,5 +1,5 @@
 import {
-  defaultApprovalDeadlineMs, piTaskSpecSchema, workerCommandSchema, type WorkerCommand,
+  defaultApprovalDeadlineMs, defaultMaxOutputTokens, piTaskSpecSchema, workerCommandSchema, type WorkerCommand,
 } from '@mofang/contracts/internal'
 import type { QueueWait } from '@mofang/contracts/public'
 import { authorizeTaskContext } from '../context/context-authorization.js'
@@ -321,6 +321,7 @@ export function createScheduler({
                 ...(row.task.instructions === null ? {} : { instructions: row.task.instructions }),
                 ...(view ? { context: { messages: view.messages, current_message_id: view.current_message_id } } : {}),
                 execution_timeout_ms: timeoutMs,
+                max_output_tokens: defaultMaxOutputTokens,
                 approval_deadline_ms: approvalDeadlineMs,
                 ...(workspacePlan ? { workspace: workspacePlan } : {}),
               },

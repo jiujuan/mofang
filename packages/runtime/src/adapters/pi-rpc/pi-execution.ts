@@ -1,18 +1,18 @@
 // Pi RPC execution adapter: prompt/abort protocol, event mapping, answer extraction and tool interception.
-import { Buffer } from 'node:buffer'
-import type { RuntimeEvidence, WorkerCommand } from '@mofang/contracts/internal'
+import { defaultMaxOutputTokens, type RuntimeEvidence, type WorkerCommand } from '@mofang/contracts/internal'
 import type {
   ExecutionPhase, ProgressChannel, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput,
   ToolRequestResult,
 } from '../adapter.js'
 import {
   abortable, asRecord, createExecutionLifecycle, createProgressBuffer, defaultExitGraceMs, defaultSetupMs,
-  defaultStopMs, maxAnswerBytes, notStarted, openRuntimeAdapter, settledFailure, unknownEvidence,
+  defaultStopMs, notStarted, openRuntimeAdapter, unknownEvidence,
 } from '../contract.js'
 import { symlinkPrefixes } from '../tool-facts.js'
 import { piPromptForPlan } from '../context.js'
 import { checkWorkspacePlan } from '../../workspace/staging.js'
 import { locatePiGateway } from './magpie-probe.js'
+import { settlePiAnswer } from './pi-settlement.js'
 import { findPi, launchPi, piProvider, piVersionAllowed, routes } from './pi-probe-rpc.js'
 import { connectPiRpc } from './rpc-client.js'
 
@@ -219,7 +219,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
       origin: gateway.origin, route: plan.route, signal: setup, stderr: 'pipe',
       parent: workspace ? workspace.execution_root : parent,
       ...(workspace ? { cwd: workspace.work_root } : {}),
-      switchTo: undefined, localKey: 'mofang-local', maxTokens: 16_384,
+      switchTo: undefined, localKey: 'mofang-local', maxTokens: plan.max_output_tokens ?? defaultMaxOutputTokens,
       headers: { 'x-magpie-account': gateway.accountPin, 'x-magpie-session': 'mofang-' + execution_id },
     })
     cleanup = launched.cleanup
@@ -265,12 +265,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
       return unknownEvidence('missing_settled')
     }
     if (!nativeEnded) return unknownEvidence('missing_settled')
-    if (assistant?.reason === 'error') return settledFailure('request_failed')
-    if (assistant?.reason === 'length') return settledFailure('stream_incomplete')
-    if (assistant?.reason !== 'stop' || !assistant.text.trim() || Buffer.byteLength(assistant.text) > maxAnswerBytes) {
-      return settledFailure('invalid_answer')
-    }
-    return { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: assistant.text }
+    return settlePiAnswer({ reason: assistant?.reason, text: assistant?.text ?? '' })
   }
 
   return {

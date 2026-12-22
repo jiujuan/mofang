@@ -1120,6 +1120,28 @@ test('retried attempts survive restart while late old evidence, old stops and bi
     frame.event.event_type === 'task.retried' && frame.event.attempt_no === 2))
 })
 
+test('a length-limited answer is staged for delivery instead of failing the execution', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const task = await host.submit('写一份长报告')
+  await host.advance()
+  const start = env.outgoing.find(command => command.command === 'start' && command.execution_id === task.execution_id)
+  assert.ok(start)
+  host.report(start, { state: 'running' })
+  const text = '已达长度上限前生成的内容'
+  host.execution.receive({
+    kind: 'worker.progress', version: 1, generation: start.generation, command_id: start.command_id,
+    execution_id: task.execution_id, revision: start.revision, source_key: 'length-progress',
+    occurred_at: new Date(env.now()).toISOString(), channel: 'answer', delta: text,
+  })
+  host.report(start, { state: 'finished', evidence: {
+    outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: text,
+  } })
+  assert.equal(host.get(task).execution_state, 'Finalizing')
+  assert.equal(host.events(task).frames.filter(frame => frame.event.event_type === 'runtime.failed').length, 0)
+  assert.equal(await readFile(join(env.dir, 'candidates', task.execution_id + '-' + env.hash(text) + '.candidate'), 'utf8'), text)
+})
+
 test('unfinished terminal turns leave a resumable outcome notice that the next turn receives as context', async t => {
   const env = await setup(t)
   const host = env.open()
@@ -1135,7 +1157,7 @@ test('unfinished terminal turns leave a resumable outcome notice that the next t
     delta: '第一部分已经写完，凭证 sk-test-SECRET123456789 与路径 /Users/example/a.txt',
   })
   host.report(start1, { state: 'finished', evidence: {
-    outcome: 'failed', evidence: 'settled_with_failure', code: 'stream_incomplete',
+    outcome: 'failed', evidence: 'settled_with_failure', code: 'request_failed',
   } })
   assert.equal(host.get(task).execution_state, 'Failed')
 
@@ -1144,7 +1166,7 @@ test('unfinished terminal turns leave a resumable outcome notice that the next t
     ['user', 'answer', 1], ['assistant', 'outcome_notice', 2],
   ])
   assert.match(messages[1].content, /本轮执行未完成/)
-  assert.match(messages[1].content, /stream_incomplete/)
+  assert.match(messages[1].content, /request_failed/)
   assert.match(messages[1].content, /第一部分已经写完/)
   assert.equal(messages[1].content.includes('sk-test-SECRET123456789'), false)
   assert.equal(messages[1].content.includes('/Users/example/a.txt'), false)

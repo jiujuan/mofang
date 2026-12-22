@@ -32,6 +32,10 @@
       "types": "./dist/adapters/pi-rpc/magpie-discovery.d.ts",
       "import": "./dist/adapters/pi-rpc/magpie-discovery.js"
     },
+    "./adapters/pi-rpc/pi-settlement": {
+      "types": "./dist/adapters/pi-rpc/pi-settlement.d.ts",
+      "import": "./dist/adapters/pi-rpc/pi-settlement.js"
+    },
     "./adapters/codex/codex-app-server": {
       "types": "./dist/adapters/codex/codex-app-server.d.ts",
       "import": "./dist/adapters/codex/codex-app-server.js"

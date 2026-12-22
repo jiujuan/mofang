@@ -180,6 +180,8 @@ test('start deduplicates once per execution, resolves early events and uses a fr
     assert.equal(providers.length, 1)
     assert.equal(providers[0][0], 'mofang-magpie')
     assert.deepEqual(providers[0][1].models.map(model => model.id), [routes[index]])
+    assert.equal(providers[0][1].models[0].maxTokens, 32_768)
+    assert.equal(providers[0][1].models[0].contextWindow, 65_536)
     assert.deepEqual(providers[0][1].headers, {
       'x-magpie-account': 'agnes-cn/fixture', 'x-magpie-session': 'mofang-' + [a, b][index].execution_id,
     })
@@ -211,13 +213,13 @@ test('Pi identity and settings failures stop before prompt, and unverified route
   await f.clean()
 })
 
-test('settlement distinguishes completion, incomplete output, unexpected tools, exit and timeout', async t => {
+test('settlement distinguishes completion, length fallback, unexpected tools, exit and timeout', async t => {
   const evidence = {
     queued: { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '收到 😀' },
     queued_only: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'missing_settled' },
     empty: { outcome: 'failed', evidence: 'settled_with_failure', code: 'invalid_answer' },
     tool: { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '收到 😀' },
-    truncated: { outcome: 'failed', evidence: 'settled_with_failure', code: 'stream_incomplete' },
+    truncated: { outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '收到 😀' },
     error: { outcome: 'failed', evidence: 'settled_with_failure', code: 'request_failed' },
     end_only: { outcome: 'unknown', evidence: 'unconfirmed', reason: 'timeout' },
     exit: { outcome: 'failed', evidence: 'owned_process_exited', exit_code: 3, signal: null },
@@ -232,6 +234,19 @@ test('settlement distinguishes completion, incomplete output, unexpected tools, 
       await f.clean()
     })
   }
+})
+
+test('the start plan output budget drives models.json without a local cap', async t => {
+  const f = await fixture(t, 'normal')
+  const cmd = f.start({ max_output_tokens: 48_000 })
+  await f.worker.handle(cmd)
+  await f.waitReport(cmd)
+  const launches = (await f.observed()).filter(item => item.cwd)
+  assert.equal(launches.length, 1)
+  const model = launches[0].models.providers['mofang-magpie'].models[0]
+  assert.equal(model.maxTokens, 48_000)
+  assert.equal(model.contextWindow, 80_768)
+  await f.clean()
 })
 
 test('the start plan timeout drives the adapter budget without a local override', async t => {

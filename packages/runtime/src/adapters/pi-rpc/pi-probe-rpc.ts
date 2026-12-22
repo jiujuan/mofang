@@ -155,7 +155,7 @@ export async function launchPi(pi: PiInstall | null | undefined, {
       writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { [piProvider]: {
         baseUrl, api: 'openai-completions', apiKey: localKey, ...(headers ? { headers } : {}),
         models: [...new Set([route, switchTo].filter((id): id is string => Boolean(id)))]
-          .map(id => ({ id, name: id, input: ['text'], maxTokens, contextWindow: 65536 })),
+          .map(id => ({ id, name: id, input: ['text'], maxTokens, contextWindow: Math.max(65_536, maxTokens + 32_768) })),
       } } }), { mode: 0o600 }),
     ])
     if (files.some(file => file.status === 'rejected')) throw probeError('pi_configuration_failed')

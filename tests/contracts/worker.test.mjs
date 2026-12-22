@@ -128,6 +128,19 @@ test('start plans carry the authoritative execution and approval budgets', () =>
   }
 })
 
+test('start plans carry an optional bounded output token budget', () => {
+  const start = v1.workerStart
+  assert.equal(Object.hasOwn(start.plan, 'max_output_tokens'), false)
+  assert.equal(internal.defaultMaxOutputTokens, 32_768)
+  assert.equal(internal.maxOutputTokensLimit, 65_536)
+  const withBudget = { ...start, plan: { ...start.plan, max_output_tokens: 32_768 } }
+  assert.deepEqual(internal.workerCommandSchema.parse(withBudget), withBudget)
+  for (const max_output_tokens of [0, -1, 65_537, 1.5, '32768', null]) {
+    const candidate = { ...start, plan: { ...start.plan, max_output_tokens } }
+    assert.equal(internal.workerCommandSchema.safeParse(candidate).success, false, JSON.stringify(max_output_tokens))
+  }
+})
+
 test('staged start plans carry the trusted workspace layout and reject malformed roots or modes', () => {
   const start = v1.workerStartWorkspace
   assert.deepEqual(internal.workerCommandSchema.parse(start), start)
