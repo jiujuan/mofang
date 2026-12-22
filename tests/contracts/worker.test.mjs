@@ -202,6 +202,21 @@ test('Worker denial reports are strict and carry only a known reason code', () =
   }
 })
 
+test('Worker local tool denials are strict and carry only the tool name and reason code', () => {
+  const report = {
+    kind: 'worker.tool_denial', version: 1, generation: randomUUID(), command_id: randomUUID(),
+    execution_id: 'E-17', revision: 2, request_id: randomUUID(), tool_name: 'shell.exec',
+    reason_code: 'invalid_arguments', occurred_at: '2026-12-19T00:00:00.000Z',
+  }
+  assert.deepEqual(internal.workerToolDenialSchema.parse(report), report)
+  for (const patch of [
+    { tool_name: '' }, { tool_name: 'x'.repeat(129) }, { reason_code: 'unknown' },
+    { request_id: 'not-a-uuid' }, { arguments: { path: 'a' } }, { version: 2 },
+  ]) {
+    assert.equal(internal.workerToolDenialSchema.safeParse({ ...report, ...patch }).success, false, JSON.stringify(patch))
+  }
+})
+
 test('start plans carry only the transcript context and reject host-only metadata', () => {
   const start = v1.workerStart
   assert.deepEqual(internal.workerCommandSchema.parse(start), start)

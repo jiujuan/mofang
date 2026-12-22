@@ -1,6 +1,6 @@
 # V22-T06 工具调用与确认界面
 
-> 计划日期 2026-12-18 · 状态 待实施 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-18 · 状态 已完成 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置 V22-T02、V22-T05；基线为 v0.2.1。追踪需求 TS-004、AP-002。界面细节见 [UI 设计 §3.3 / §4.3 / §4.4](../ui-design.md#33-任务详情工具调用与确认v22-t06)。
 
@@ -47,9 +47,9 @@
 
 ## 7. 完成标准(DoD)
 
-- [ ] 工具调用卡片、确认卡片、授权与审批页、诊断与审计页可用。
-- [ ] 状态、禁用态、幂等与权限边界有测试覆盖。
-- [ ] `pnpm check` 通过；桌面冒烟在 T12 统一验证。
+- [x] 工具调用卡片、确认卡片、授权与审批页、诊断与审计页可用。
+- [x] 状态、禁用态、幂等与权限边界有测试覆盖。
+- [x] `pnpm check` 通过；桌面冒烟在 T12 统一验证。
 
 ## 8. 验收方式
 
@@ -64,9 +64,9 @@ pnpm check
 
 | 记录项 | 实施结果 |
 |---|---|
-| 实施日期、分支和提交 | 待实施。 |
-| 实际修改与关键决策 | 待实施。 |
-| 数据库与迁移 | 待实施。 |
-| 仓储与投影 | 待实施。 |
-| 验证命令、结果与证据 | 待实施。 |
-| 偏差、未验证项及后续处理 | 待实施。 |
+| 实施日期、分支和提交 | 2026-12-23，`main`，基线 `2b1be38`；实现与文档改动见工作区提交记录。 |
+| 实际修改与关键决策 | **共享展示与决策流**：新增 `lib/approval-presentation.ts`（状态 / 风险 / 原因码文案、工具影响、倒计时与失效判定）与 `lib/approval-level.ts`（三档选项与硬边界提示，选择器、确认卡片、管理页共用）；`state/approval-decision.ts` 复用统一命令流提交 `approvals.decide`，以同幂等键重放作为回查（服务端重放返回已存回执；结构化拒绝按确定失败处理并换新请求 ID 重送）；`components/approval-decision-dialog.tsx` 统一二次确认弹窗。<br>**任务详情**：新增 `tool-call-projection.ts` 用正式 `tool.*` 事件与审批视图投影工具调用（执行中 / 成功 / 失败 / 待确认 / 已拒绝 / 已过期 / 已失效），删除 `task-progress.ts` 对 `assistant.tool_call` 的宽松解析；`tool-call-card.tsx` 展示脱敏参数摘要、耗时、结果 / 错误与硬边界原因码，失败复用 `DiagnosticSummary`；`approval-card.tsx` 展示审批级别、风险、操作摘要、影响范围、参数摘要与倒计时，高风险本人请求不禁用，受理后只提示「已受理」，过期 / 失效不再提供入口；`use-task-approvals.ts` 在任务进行或存在待确认时轮询刷新。<br>**管理区**：新增 `features/admin/approvals/`（待我确认 / 已处理标签、受限摘要列表、右侧详情与决定流程、角标数量）与 `features/admin/audit/`（诊断编号查询复用 `DiagnosticSummary`、操作类型 / 日期筛选审计表、右侧脱敏详情）；`AdminLayout` 接入两页，`WorkbenchShell` 计算待确认角标并通过 `initialApprovalId` 预留 T10 深链选中条目。<br>**契约补充**：`approvalViewSchema` 增加 `arguments_hash`（决定必须绑定受审参数哈希）、`approval_level`（确认卡片展示任务所选级别）与 `task_title`（列表标题，服务端截断为单行 120 字），`application/approvals.ts` 从固定策略快照与任务记录投影；`audit.list` 等其余契约不变。 |
+| 数据库与迁移 | 无新增迁移；复用 T05 的 `approvals`、`approval_consumptions`、`audit_entries`。 |
+| 仓储与投影 | 无新仓储；`taskView` 与时间线事件保持原样，工具调用卡片由前端 `projectToolCalls` 从正式 `tool.*` 事件与 `approvals.list` 投影，审批按执行、工具与参数哈希匹配；审批 / 审计查询键加入 `state/query-keys.ts`，随角色切换按非保留根自动清理。 |
+| 验证命令、结果与证据 | `node --test tests/unit/*.test.mjs`：207 项通过（新增 `tool-call-projection.test.mjs`、`approval-ui.test.mjs`，覆盖状态映射、倒计时 / 失效、标签分区、审计筛选与无结果 / 无权限文案、审批级别选项与硬边界提示、同键回查与重送）；`node --test tests/integration/contracts.test.mjs`：7 项通过；`node --test tests/integration/approvals.test.mjs` 与 `tool-execution.test.mjs` 通过（补充 `arguments_hash` / `approval_level` / `task_title` 断言）；`pnpm --filter @mofang/react-app build` 退出 0；`pnpm check` 退出 0。另以临时 SSR 渲染校验确认卡片、工具卡片、审批页与审计页可渲染。 |
+| 偏差、未验证项及后续处理 | **桌面冒烟未运行**：按任务约定归 T12，本次未运行 `pnpm test:e2e:desktop`。**工作台总览联动**：仅提供 `App` / `WorkbenchShell` 的 `initialAdminSection` + `initialApprovalId` 深链入口与待确认角标轮询刷新，总览「需要你处理」卡片归 T10 接入。**确认卡片「影响范围」**：按工具标识给出通用影响说明，不读取或展示宿主路径与原始参数。 |

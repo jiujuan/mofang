@@ -28,7 +28,7 @@ const maxBytes = 2 * 1024 * 1024
 // --tools is an explicit allowlist; --no-extensions still loads the explicitly injected -e guard.
 // The guard must be active before any native tool can execute.
 const isolationFlags = [
-  '--mode', 'rpc', '--no-session', '--no-extensions', '--tools', 'read,bash', '--no-mcp', '--no-skills',
+  '--mode', 'rpc', '--no-session', '--no-extensions', '--tools', 'read,write,bash', '--no-mcp', '--no-skills',
   '--no-prompt-templates', '--no-themes', '--no-context-files', '--no-approve', '--offline',
 ]
 

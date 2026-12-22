@@ -1,5 +1,6 @@
 // Unified adapter contract shared by Pi RPC and Codex App Server executions.
 import type { RuntimeEvidence, RuntimeKind, WorkerCommand, WorkerReport } from '@mofang/contracts/internal'
+import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 
 export type StartCommand = Extract<WorkerCommand, { command: 'start' }>
 export type Diagnostics = NonNullable<WorkerReport['diagnostics']>
@@ -38,6 +39,12 @@ export interface ToolLifecycleEvent {
   duration_ms?: number | undefined
 }
 
+/** A tool call rejected inside the adapter before any Host request was sent. */
+export interface ToolDenialInput {
+  tool_name: string
+  reason_code: ToolPolicyReasonCode
+}
+
 export interface ExecutionHooks {
   onPhase(state: ExecutionPhase): void
   onProgress?: (emission: ProgressEmission) => void
@@ -57,6 +64,8 @@ export interface ExecutionHooks {
   requestTool?: (input: ToolRequestInput) => Promise<ToolRequestResult>
   /** Reports an allowed tool's lifecycle event to the Host for idempotent timeline persistence. */
   reportToolEvent?: (result: ToolRequestResult, event: ToolLifecycleEvent) => void
+  /** Reports a tool call denied locally before any Host request was sent. */
+  reportToolDenial?: (denial: ToolDenialInput) => void
 }
 
 export interface RuntimeExecution {

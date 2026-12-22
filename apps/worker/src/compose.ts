@@ -6,7 +6,7 @@ import {
 } from '@mofang/runtime/runner'
 import type { PiCatalogProbe, RuntimeKind } from '@mofang/contracts/internal'
 
-type WorkerHookKeys = 'onProgress' | 'onNativeSession' | 'requestTool' | 'reportToolEvent'
+type WorkerHookKeys = 'onProgress' | 'onNativeSession' | 'requestTool' | 'reportToolEvent' | 'reportToolDenial'
 
 export interface WorkerComposeOptions {
   /** Base directory for per-execution temp roots; an engine-specific `parent` wins over this value. */

@@ -120,6 +120,10 @@ lines.on('line', line => {
       requestTool('tc-1', 'bash', { command: 'curl' }, false)
       return
     }
+    if (scenario === 'tool_local_denial') {
+      requestTool('tc-1', 'bash', { command: 'mkdir -p out && cat > out/a.md' }, false)
+      return
+    }
     if (scenario === 'queued' || scenario === 'queued_only') finish()
     if (scenario === 'end_only') send({ type: 'agent_end' })
     if (scenario === 'exit') {

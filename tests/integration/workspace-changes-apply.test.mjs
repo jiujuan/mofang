@@ -23,6 +23,7 @@ async function fixture(t, options = {}) {
   const defaultRoot = join(base, 'defaults')
   const env = await createHostFixture(t, {
     prefix: 'mofang-changes-db-', start: Date.UTC(2026, 11, 21), probe: catalogReady,
+    workspaceWriteEnabled: true,
     directoryHost: createNodeDirectoryHost({ root: defaultRoot }), ...options,
   })
   return { env, base, defaultRoot }

@@ -31,6 +31,8 @@ export interface ProvisionWorkspaceInput {
   taskId: string
   directoryVersionId: string
   sourcePath: string
+  /** Requested access mode; write-capable tasks must use a copy mode that can seal changes. */
+  accessMode?: WorkspaceAccessMode | undefined
 }
 
 export interface TaskWorkspaceLocation {

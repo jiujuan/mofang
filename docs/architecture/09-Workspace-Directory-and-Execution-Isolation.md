@@ -307,7 +307,7 @@ directory: z.object({
 - 内部 `startPlanSchema` 增加工作区计划 `workspace: { mode, work_root, execution_root, inputs_root, output_root, access_mode }`。Host 只在可信通道传递这些路径。轮前基线由平台保存，Worker 核验目录和访问模式后启动；旧计划仍使用原来的每轮独立目录。
 - `cwd` 指向任务副本，`HOME`、`TEMP` 和配置目录指向本轮私有目录。Worker 对允许读写的根、输入只读属性和链接边界逐项实施约束，并约束子进程；结束时确认写入进程均已退出，平台才封存变更。仅切换目录、环境变量或调整 `allowed_roots` 不能提供这项控制。
 - **Codex**。现行适配器按 `read-only` 启动。启用文件编辑前，须在支持的系统和引擎版本上验证沙箱只允许写入任务副本及本轮获准位置，并保留现有审批与网络策略。[Codex 启动实现](../../packages/runtime/src/adapters/codex/codex-execution.ts)
-- **Pi**。现行适配器以 `--tools read,bash` 声明显式白名单，并注入 `tool-guard.mjs` 扩展：Pi 的 `tool_call` 事件在原生工具执行前经 RPC `extension_ui_request/response` 向宿主申请裁决，拒绝即阻断；启动前须收到闸门就绪通知，否则失败关闭。白名单只映射 `fs.read` 与 `shell.exec`（严格参数形状），文件写入仍未开放。[Pi 启动实现](../../packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.ts)
+- **Pi**。现行适配器以 `--tools read,write,bash` 声明显式白名单，并注入 `tool-guard.mjs` 扩展：Pi 的 `tool_call` 事件在原生工具执行前经 RPC `extension_ui_request/response` 向宿主申请裁决，拒绝即阻断；启动前须收到闸门就绪通知，否则失败关闭。白名单映射 `fs.read`、`fs.write` 与 `shell.exec`（严格参数形状）；适配器在映射前拒绝的调用（未声明工具或参数形状不符）以 `worker.tool_denial` 回报宿主，只写入 `tool.requested` / `tool.decided` 与审计，不创建审批。受控写入仅对 Pi + staging 任务副本开放：默认预设绑定 `fs.read` 与 `fs.write` 且 `approval_mode=required`，写入经宿主策略复核后进入单次确认；需要写入的任务在 Git 仓库目录上改走 staging 副本，worktree 与 Codex 保持只读。[Pi 启动实现](../../packages/runtime/src/adapters/pi-rpc/pi-probe-rpc.ts)
 - 引擎、平台或版本无法实施所需权限时，文件编辑明确标为不可用；要求文件写入的执行在准备阶段拒绝启动。Worker 报告脱敏的工作区准备错误。
 
 ### 4.3 兼容性
@@ -430,7 +430,7 @@ export interface ExecutionWorkspaceProvider {
 
 ## 8. 风险与待决问题
 
-1. **支持矩阵**。v0.2.1.1 已在 Windows 10.0.26300.9974 上以真实 Pi 1.10.0 与 Codex 0.171.0 验证只读隔离（Pi `--no-tools`、Codex `sandbox: read-only`，`cwd` 指向任务副本、`HOME/TEMP` 留在本轮私有目录）；文件编辑能力仍全局关闭（`workspaceWriteSupported=false`），要求写入的策略在准备阶段以 `WORKSPACE_EDIT_UNSUPPORTED` 拒绝，待各系统与引擎组合通过写沙箱验证后按组合开放。Git worktree 的元数据隔离与宿主 Git 调用已在真实仓库验证；POSIX 分支未在 POSIX 环境验证。
+1. **支持矩阵**。v0.2.1.1 已在 Windows 10.0.26300.9974 上以真实 Pi 1.10.0 与 Codex 0.171.0 验证只读隔离（Pi `--no-tools`、Codex `sandbox: read-only`，`cwd` 指向任务副本、`HOME/TEMP` 留在本轮私有目录）。现行受控写入仅对 Pi 1.10 + staging 任务副本开放（`workspaceWriteSupported('pi','staging')=true`）：Pi 以 `--tools read,write,bash` 启动，默认预设绑定 `fs.read` + `fs.write`（`approval_mode=required`），真实 Pi 写入用例验证 `write` 在任务副本内创建父目录并落盘；Codex 与 Git worktree 副本保持只读，要求写入的组合在准备阶段以 `WORKSPACE_EDIT_UNSUPPORTED` 拒绝，Git 仓库目录上的写入任务改走 staging 副本。桌面宿主默认启用受控写入（`MOFANG_WORKSPACE_WRITE=disabled` 可关闭）；POSIX 分支未在 POSIX 环境验证。
 2. **播种与保留成本**。实施时确定文件数、容量、轮次基线和变更集保留期限，并与正式交付物保留策略协调。恢复所需材料保留到状态核实结束。
 3. **目录识别交互**。公共契约使用显示名和脱敏状态。同名目录由可信宿主选择界面帮助辨认。本地 Web 已通过限定根目录与不透明句柄完成选择（P5），桌面端使用原生目录对话框。
 4. **文档同步**。[v0.2.1.1 实施任务](../features/v0.2.1.1/00-Implementation-Plan.md)已按 R2 拆解并全部实施；ADR-0004 已于 2026-12-20 同步到 R2（串行语义与 `workspace` 失败阶段两处矛盾已消除）。[数据库设计](../data/01-Database-Schema.md)、[产品验收方案](../product/05-Test-and-Acceptance.md)、本方案 §3.2/§4.1 与 [版本验收证据](../features/v0.2.1.1/evidence/release-acceptance.md)已随 V211-T09 按交付行为校准；未启用的组合与风险见该证据文档。

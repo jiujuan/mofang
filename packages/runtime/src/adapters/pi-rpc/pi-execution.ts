@@ -1,8 +1,8 @@
 // Pi RPC execution adapter: prompt/abort protocol, event mapping, answer extraction and tool lifecycle reporting.
 import { defaultMaxOutputTokens, type RuntimeEvidence, type WorkerCommand } from '@mofang/contracts/internal'
 import type {
-  ExecutionPhase, ProgressChannel, ProgressEmission, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent,
-  ToolRequestInput, ToolRequestResult,
+  ExecutionPhase, ProgressChannel, ProgressEmission, RuntimeAdapter, RuntimeExecution, ToolDenialInput,
+  ToolLifecycleEvent, ToolRequestInput, ToolRequestResult,
 } from '../adapter.js'
 import {
   abortable, asRecord, createExecutionLifecycle, createProgressBuffer, defaultExitGraceMs, defaultSetupMs,
@@ -35,6 +35,7 @@ export interface PiExecutionDependencies {
   onNativeSession?: (nativeSessionId: string) => void
   requestTool?: (input: ToolRequestInput) => Promise<ToolRequestResult>
   reportToolEvent?: (result: ToolRequestResult, event: ToolLifecycleEvent) => void
+  reportToolDenial?: (denial: ToolDenialInput) => void
   setupMs?: number
   executionMs?: number
   stopMs?: number
@@ -43,11 +44,11 @@ export interface PiExecutionDependencies {
 
 export function createPiExecution({ plan, execution_id }: StartCommand, onPhase: (state: ExecutionPhase) => void, {
   find = findPi, locateGateway = locatePiGateway, launch = launchPi, parent, onProgress, onNativeSession,
-  requestTool, reportToolEvent, setupMs = defaultSetupMs, executionMs, stopMs = defaultStopMs, exitGraceMs = defaultExitGraceMs,
+  requestTool, reportToolEvent, reportToolDenial, setupMs = defaultSetupMs, executionMs, stopMs = defaultStopMs, exitGraceMs = defaultExitGraceMs,
 }: PiExecutionDependencies = {}): RuntimeExecution {
   let rpc: ReturnType<typeof connectPiRpc> | undefined
   let cleanup: (() => Promise<void>) | undefined
-  let executionRoot: string | undefined
+  let workspaceRoot: string | undefined
   let promptSent = false
   let nativeStarted = false
   let nativeEnded = false
@@ -282,11 +283,14 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
       headers: { 'x-magpie-account': gateway.accountPin, 'x-magpie-session': 'mofang-' + execution_id },
     })
     cleanup = launched.cleanup
-    executionRoot = launched.root
+    // Relative tool paths resolve against the task copy when a workspace plan is present;
+    // without one Pi runs inside its private execution root.
+    workspaceRoot = workspace ? workspace.work_root : launched.root
     bridge = createPiToolBridge({
       requestTool,
-      executionRoot,
+      workspaceRoot,
       sendResponse: (id, response) => rpc?.sendExtensionUiResponse(id, response),
+      onDenied: reportToolDenial,
       onDecision: (toolCallId, result) => {
         const state = piTools.get(toolCallId)
         if (state) {

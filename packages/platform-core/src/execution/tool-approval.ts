@@ -1,7 +1,7 @@
 // Tool approval module: decides tool requests, persists decisions and owns the approval lifecycle.
 import {
   defaultApprovalDeadlineMs, workerCommandSchema,
-  type WorkerToolEvent, type WorkerToolRequest, type WorkerToolResult,
+  type WorkerToolDenial, type WorkerToolEvent, type WorkerToolRequest, type WorkerToolResult,
 } from '@mofang/contracts/internal'
 import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type { ApprovalRecord, LocalTransaction, ServiceDependencies } from '../dependencies.js'
@@ -341,6 +341,50 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     })
   }
 
+  // A local adapter rejection never became a Host request, so it has no policy decision or
+  // approval. Recording it as requested + denied keeps the call visible in the timeline.
+  /** Records an adapter-local tool rejection in the timeline and audit without opening an approval. */
+  function handleToolDenial(denial: WorkerToolDenial) {
+    const peer = connection()
+    if (!peer || denial.generation !== peer.generation) return
+    transaction(tx => {
+      if (tx.toolDecisions.get(denial.execution_id, denial.request_id)) return
+      const row = tx.tasks.execution(denial.execution_id)
+      if (!row || row.start.id !== denial.command_id || row.start.generation !== peer.generation ||
+          row.start.revision !== denial.revision || !isInspectableExecutionState(row.execution.state)) return
+      const now = clock()
+      const parsedAt = Date.parse(denial.occurred_at)
+      const occurredAt = Number.isFinite(parsedAt) ? parsedAt : now
+      const toolName = normalizeToolName(denial.tool_name)
+      const argumentsHash = hash(denial.request_id)
+      const argumentSummary = sanitizeToolSummary(toolName)
+      writeToolEvent(deps, tx, row, {
+        type: 'tool.requested', source: 'adapter', sourceKey: denial.request_id + '-requested',
+        occurredAt,
+        payload: { tool_name: toolName, arguments_hash: argumentsHash, argument_summary: argumentSummary },
+      })
+      writeToolEvent(deps, tx, row, {
+        type: 'tool.decided', source: 'adapter', sourceKey: denial.request_id + '-decided-local',
+        occurredAt,
+        payload: {
+          tool_name: toolName, arguments_hash: argumentsHash, decision: 'deny',
+          reason_code: denial.reason_code, argument_summary: argumentSummary,
+        },
+      })
+      tx.toolDecisions.save({
+        executionId: denial.execution_id, requestId: denial.request_id,
+        generation: denial.generation, commandId: denial.command_id, revision: denial.revision,
+        decision: 'deny', reasonCode: denial.reason_code, toolName,
+        argumentsHash, argumentSummary, approvalId: null, createdAt: occurredAt, updatedAt: now,
+      })
+      tx.audit.add({
+        id: newId(), actorId: row.task.ownerId, role: 'System', operation: 'tool.execution',
+        objectType: 'tool_request', objectId: denial.request_id, outcome: 'denied',
+        reasonCode: denial.reason_code, createdAt: now,
+      })
+    })
+  }
+
   /**
    * Settles a set of pending approvals in one transaction: each becomes a denied outcome, its
    * decision row and timeline event are updated, an audit entry is written and, when the Worker
@@ -423,7 +467,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
   }
 
   return {
-    handleToolRequest, handleToolEvent, handleWorkerResult,
+    handleToolRequest, handleToolEvent, handleWorkerResult, handleToolDenial,
     expireApprovals, denyPendingApprovalsFor, invalidatePendingOnDisconnect, resolveApproval,
   }
 }

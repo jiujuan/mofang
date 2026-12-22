@@ -285,7 +285,7 @@ export function createExecutionLifecycle<TRpc extends InterruptibleRpcConnection
 }
 
 /** Hooks the Worker forwards into every adapter's `open` call. */
-type RuntimeHookDeps = Pick<ExecutionHooks, 'onProgress' | 'onNativeSession' | 'requestTool' | 'reportToolEvent'>
+type RuntimeHookDeps = Pick<ExecutionHooks, 'onProgress' | 'onNativeSession' | 'requestTool' | 'reportToolEvent' | 'reportToolDenial'>
 
 /** Builds an adapter from an engine factory by layering the Worker's live hooks over static deps. */
 export function openRuntimeAdapter<TDeps extends RuntimeHookDeps>(
@@ -301,6 +301,7 @@ export function openRuntimeAdapter<TDeps extends RuntimeHookDeps>(
       if (hooks.onNativeSession) merged.onNativeSession = hooks.onNativeSession
       if (hooks.requestTool) merged.requestTool = hooks.requestTool
       if (hooks.reportToolEvent) merged.reportToolEvent = hooks.reportToolEvent
+      if (hooks.reportToolDenial) merged.reportToolDenial = hooks.reportToolDenial
       return create(command, hooks.onPhase, merged as TDeps)
     },
   }

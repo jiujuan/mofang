@@ -19,7 +19,7 @@ export async function checkWorkspacePlan(
   if (workspace.mode !== 'staging') return { ok: false, code: 'workspace_path_rejected' }
   const raw = [workspace.work_root, workspace.execution_root, workspace.inputs_root, workspace.output_root]
   if (!raw.every(validPath)) return { ok: false, code: 'workspace_path_rejected' }
-  if (workspace.access_mode === 'workspace_write' && !workspaceWriteSupported(runtime)) {
+  if (workspace.access_mode === 'workspace_write' && !workspaceWriteSupported(runtime, 'staging')) {
     return { ok: false, code: 'workspace_edit_unsupported' }
   }
   if (workspace.access_mode !== 'read_only' && workspace.access_mode !== 'workspace_write') {

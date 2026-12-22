@@ -10,6 +10,8 @@ import { Button } from '../../ui/button.js'
 import { Modal } from '../../ui/modal.js'
 import { canAccessAdmin, type AdminSectionId, type AdminViewResolution } from './admin-menu.js'
 import { AdminPlaceholder, AdminSectionIcon } from './admin-placeholder.js'
+import { ApprovalsPage } from './approvals/index.js'
+import { AuditPage } from './audit/index.js'
 import { NoPermission } from './no-permission.js'
 import { RolesAndPermissions } from './roles-and-permissions.js'
 
@@ -31,6 +33,7 @@ interface AdminLayoutProps {
   identity: IdentityCurrent
   resolved: AdminViewResolution
   switchingTo: LocalRole | undefined
+  initialApprovalId?: string | undefined
   onSelectSection(id: AdminSectionId): void
   onBack(): void
   onRequestRoleSwitch(role: LocalRole): void
@@ -39,7 +42,7 @@ interface AdminLayoutProps {
 }
 
 export function AdminLayout({
-  identity, resolved, switchingTo, onSelectSection, onBack, onRequestRoleSwitch, roleSwitcher, renderBadge,
+  identity, resolved, switchingTo, initialApprovalId, onSelectSection, onBack, onRequestRoleSwitch, roleSwitcher, renderBadge,
 }: AdminLayoutProps) {
   const compact = useCompactAdmin()
   const [drawer, setDrawer] = useState(false)
@@ -62,10 +65,18 @@ export function AdminLayout({
   let content: ReactNode
   let contentKey: string
   if (resolved.kind === 'section') {
-    contentKey = resolved.section.id
-    content = resolved.section.id === 'roles'
-      ? <RolesAndPermissions identity={identity} switchingTo={switchingTo} onRequestRoleSwitch={onRequestRoleSwitch} />
-      : <AdminPlaceholder item={resolved.section} />
+    contentKey = resolved.section.id === 'approvals'
+      ? `approvals:${initialApprovalId ?? ''}`
+      : resolved.section.id
+    if (resolved.section.id === 'roles') {
+      content = <RolesAndPermissions identity={identity} switchingTo={switchingTo} onRequestRoleSwitch={onRequestRoleSwitch} />
+    } else if (resolved.section.id === 'approvals') {
+      content = <ApprovalsPage initialApprovalId={initialApprovalId} />
+    } else if (resolved.section.id === 'audit') {
+      content = <AuditPage />
+    } else {
+      content = <AdminPlaceholder item={resolved.section} />
+    }
   } else if (resolved.kind === 'no-permission') {
     contentKey = `denied:${resolved.requested?.id ?? resolved.requestedLabel ?? ''}`
     content = (

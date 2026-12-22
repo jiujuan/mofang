@@ -237,6 +237,7 @@ export function createScheduler({
             try {
               const input = {
                 taskId: pin.taskId, directoryVersionId: pin.directoryVersionId, sourcePath: pin.sourcePath,
+                ...(preflight.accessMode === 'workspace_write' ? { accessMode: 'workspace_write' as const } : {}),
               }
               const location = pin.pinnedStatus === 'cleaned'
                 ? await workspaceProvider.rebuild(input)

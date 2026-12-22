@@ -22,12 +22,11 @@ export const defaultPresetPolicy = {
   ],
 }
 
-// scheduler.requiresWorkspaceWrite treats shell_command as needing workspace_write; binding shell.exec
-// here would fail every task while workspaceWriteEnabled is off. Keep the default preset read-only and
-// let the Pi tool guard fail closed on bash until controlled writes are enabled.
+// The default preset binds the read and write tools; writes always wait for the user's one-shot
+// confirmation (approval_mode: required), while shell.exec stays unbound and fails closed.
 const profile = piProfileSchema.parse({
   schema_version: 1, runtime: 'pi', gateway: 'magpie', supports_interrupt: true,
-  approval_mode: 'none', allowed_tools: ['fs.read'],
+  approval_mode: 'required', allowed_tools: ['fs.read', 'fs.write'],
   network: 'gateway_only', execution_timeout_ms: 300_000,
 })
 const deliveries = piDeliverySpecSchema.parse([{ key: 'result', name: 'result.md', required: true }])

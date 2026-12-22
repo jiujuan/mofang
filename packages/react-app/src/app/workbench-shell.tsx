@@ -4,8 +4,8 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LocalRole } from '@mofang/contracts/public'
 import {
-  AdminLayout, canAccessAdmin, hasCapability, resolveAdminView, roleSwitchTransition, RoleSwitchDialog,
-  RoleSwitcher, useIdentity, WorkbenchUnavailable,
+  AdminLayout, canAccessAdmin, hasCapability, pendingApprovalCount, resolveAdminView, roleSwitchTransition,
+  RoleSwitchDialog, RoleSwitcher, useApprovals, useIdentity, WorkbenchUnavailable,
 } from '../features/admin/index.js'
 import { formatApiError } from '../lib/command-error.js'
 import { createSessionStore, SessionProvider } from '../state/session-store.js'
@@ -15,9 +15,10 @@ import { Workbench } from './workbench.js'
 
 export interface WorkbenchShellProps {
   initialAdminSection?: string | undefined
+  initialApprovalId?: string | undefined
 }
 
-export function WorkbenchShell({ initialAdminSection }: WorkbenchShellProps) {
+export function WorkbenchShell({ initialAdminSection, initialApprovalId }: WorkbenchShellProps) {
   const identity = useIdentity()
   const activeIdentity = identity.identity
   const [view, setView] = useState<'workbench' | 'admin'>(() => initialAdminSection !== undefined ? 'admin' : 'workbench')
@@ -25,6 +26,9 @@ export function WorkbenchShell({ initialAdminSection }: WorkbenchShellProps) {
   const [switchIntent, setSwitchIntent] = useState<LocalRole>()
   const [notice, setNotice] = useState<string>()
   const canAdmin = !!activeIdentity && canAccessAdmin(activeIdentity.capabilities)
+  const canReview = !!activeIdentity && hasCapability(activeIdentity.capabilities, 'approval.review')
+  const approvals = useApprovals(canReview)
+  const pendingApprovals = approvals.data ? pendingApprovalCount(approvals.data.items) : 0
   const workbenchAllowed = view === 'workbench' && !!activeIdentity && hasCapability(activeIdentity.capabilities, 'workbench.use')
   const resolvedAdmin = activeIdentity ? resolveAdminView(activeIdentity.capabilities, adminSection) : undefined
   const roleSwitcher = activeIdentity
@@ -140,10 +144,22 @@ export function WorkbenchShell({ initialAdminSection }: WorkbenchShellProps) {
                 identity={activeIdentity}
                 resolved={resolvedAdmin}
                 switchingTo={identity.switchingTo}
+                initialApprovalId={initialApprovalId}
                 onSelectSection={selectAdminSection}
                 onBack={backToWorkbench}
                 onRequestRoleSwitch={requestRoleSwitch}
                 roleSwitcher={roleSwitcher}
+                renderBadge={section => section === 'approvals' && pendingApprovals > 0
+                  ? (
+                      <span
+                        data-admin-badge="approvals"
+                        aria-label={`${pendingApprovals} 条待确认`}
+                        className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none font-medium text-primary-foreground"
+                      >
+                        {pendingApprovals}
+                      </span>
+                    )
+                  : null}
               />
               {switchDialog}
             </>

@@ -135,6 +135,12 @@ export function createNodeWorkspaceProvider(options: NodeWorkspaceProviderOption
     if (typeof input.sourcePath !== 'string' || !isAbsolute(input.sourcePath)) failure('WORKSPACE_PROVISION_FAILED')
     const paths = taskPaths(input.taskId)
     let marker = markerOf(input.taskId)
+    // Git worktree copies stay read-only in this release; write-capable tasks use a staging copy
+    // so their turn changes can be sealed into a manifest like any other staged task.
+    if (input.accessMode === 'workspace_write') {
+      if (marker?.mode === 'worktree') discardWorktreeCopy(input.taskId, marker)
+      return staging.provision(input)
+    }
     if (marker?.mode === 'staging') {
       // Staging copies manage their own reuse and rebuild semantics.
       return staging.provision(input)

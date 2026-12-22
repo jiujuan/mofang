@@ -60,27 +60,27 @@ test('default Pi preset publishes bound tools and fixes them in the execution po
   const env = await fixture(t)
   const { host } = env
   const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
-  assert.deepEqual(summary.capabilities.allowed_tools, ['fs.read'])
-  assert.equal(summary.capabilities.approval_mode, 'none')
+  assert.deepEqual(summary.capabilities.allowed_tools, ['fs.read', 'fs.write'])
+  assert.equal(summary.capabilities.approval_mode, 'required')
   assert.equal(initializePiPreset(host.services, host.session), host.piVersion)
 
   const task = await env.submit()
   const policy = env.sql(db => JSON.parse(db.prepare(
     "SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'policy'",
   ).get(task.execution_id).content_json)).tool_policy
-  assert.deepEqual(policy.allowed_tools, ['fs.read'])
-  assert.equal(policy.approval_mode, 'none')
+  assert.deepEqual(policy.allowed_tools, ['fs.read', 'fs.write'])
+  assert.equal(policy.approval_mode, 'required')
   assert.equal(policy.approval_level, 'auto')
-  assert.deepEqual(policy.tools.map(tool => tool.tool_id), ['fs.read'])
+  assert.deepEqual(policy.tools.map(tool => tool.tool_id), ['fs.read', 'fs.write'])
   const bindings = env.sql(db => db.prepare(`SELECT catalog_entries.id FROM agent_bindings
     JOIN catalog_versions ON catalog_versions.id = agent_bindings.catalog_version_id
     JOIN catalog_entries ON catalog_entries.id = catalog_versions.entry_id
     WHERE agent_bindings.agent_version_id = ? AND agent_bindings.kind = 'tool'
     ORDER BY catalog_entries.id`).all(host.piVersion).map(row => row.id))
-  assert.deepEqual(bindings, ['fs.read'])
+  assert.deepEqual(bindings, ['fs.read', 'fs.write'])
 })
 
-test('default preset allows fs.read and fails closed on shell.exec while workspace writes are off', async t => {
+test('default preset allows fs.read, asks to confirm fs.write and fails closed on shell.exec', async t => {
   const env = await fixture(t)
   await env.submit()
   const start = await env.startTask()
@@ -88,10 +88,14 @@ test('default preset allows fs.read and fails closed on shell.exec while workspa
   assert.equal(read.decided.decision, 'allow')
   assert.equal(read.decided.reason_code, 'allowed_workspace_operation')
 
+  const write = env.toolRequest(start, 'fs.write', { path: 'out/note.md', content: '# 标题' })
+  assert.equal(write.decided.decision, 'pending_approval')
+  assert.equal(write.decided.reason_code, 'approval_required')
+
   const shell = env.toolRequest(start, 'shell.exec', { command: 'ls', args: [] })
   assert.equal(shell.decided.decision, 'deny')
   assert.equal(shell.decided.reason_code, 'tool_not_registered')
   const listed = await env.host.call('approvals.list', {})
   assert.equal(listed.ok, true, JSON.stringify(listed.error))
-  assert.equal(listed.data.items.length, 0)
+  assert.deepEqual(listed.data.items.map(item => [item.tool_name, item.status]), [['fs.write', 'Pending']])
 })

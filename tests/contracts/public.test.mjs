@@ -117,6 +117,10 @@ test('approval decisions bind the exact revision and hash without accepting raw 
   assert.equal(contracts.approvalDecideOperation.input.safeParse({ ...input, arguments: { path: 'x' } }).success, false)
   assert.equal(contracts.approvalViewSchema.safeParse({ ...fixtures.approvalView, argument_summary: 'token=secret' }).success, true)
   assert.equal(contracts.approvalViewSchema.safeParse({ ...fixtures.approvalView, arguments: { path: 'x' } }).success, false)
+  // Decision inputs need the reviewed argument hash and selected level; malformed values fail closed.
+  assert.equal(contracts.approvalViewSchema.safeParse({ ...fixtures.approvalView, arguments_hash: 'short' }).success, false)
+  assert.equal(contracts.approvalViewSchema.safeParse({ ...fixtures.approvalView, approval_level: 'sometimes' }).success, false)
+  assert.equal(contracts.approvalViewSchema.safeParse({ ...fixtures.approvalView, task_title: 'x'.repeat(201) }).success, false)
   assert.equal(contracts.auditEntrySchema.safeParse({ ...fixtures.auditEntry, content: 'body' }).success, false)
 })
 

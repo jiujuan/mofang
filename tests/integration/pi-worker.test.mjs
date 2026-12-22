@@ -178,7 +178,7 @@ test('start deduplicates once per execution, resolves early events and uses a fr
     assert.ok(['--no-session', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files']
       .every(flag => run.args.includes(flag)))
     assert.equal(run.args.includes('--no-tools'), false)
-    assert.deepEqual(run.args.slice(run.args.indexOf('--tools'), run.args.indexOf('--tools') + 2), ['--tools', 'read,bash'])
+    assert.deepEqual(run.args.slice(run.args.indexOf('--tools'), run.args.indexOf('--tools') + 2), ['--tools', 'read,write,bash'])
     assert.equal(run.args[run.args.indexOf('--extension') + 1], join(run.agentDir, 'tool-guard.mjs'))
     assert.match(run.guardSource, /tool_call|tool_denied_by_host/)
     assert.doesNotMatch(run.args.join(' '), /示例正文|不同正文|补充说明/)
@@ -315,6 +315,27 @@ test('Pi tool calls route through Host decisions and only allowed calls publish 
     assert.deepEqual(toolEventsOf(f.messages), [])
     const observed = await f.observed()
     assert.equal(observed.find(item => item.type === 'extension_ui_response').confirmed, false)
+    await f.clean()
+  })
+  await t.test('locally rejected tool', async t => {
+    const f = await fixture(t, 'tool_local_denial', { toolDecision: { decision: 'allow', reason_code: 'allowed_workspace_operation' } })
+    const start = f.start()
+    await f.worker.handle(start)
+    const final = await f.waitReport(start)
+    assert.equal(final.run.state, 'finished')
+    assert.equal(final.run.evidence.outcome, 'normal')
+    // The call never reaches the Host as a request; only the local denial is reported.
+    assert.equal(f.messages.some(message => message.kind === 'worker.tool_request'), false)
+    const denials = f.messages.filter(message => message.kind === 'worker.tool_denial')
+    assert.equal(denials.length, 1)
+    assert.equal(denials[0].tool_name, 'shell.exec')
+    assert.equal(denials[0].reason_code, 'invalid_arguments')
+    assert.equal(denials[0].command_id, start.command_id)
+    assert.equal(denials[0].execution_id, start.execution_id)
+    assert.equal(denials[0].revision, start.revision)
+    assert.match(denials[0].request_id, /^[0-9a-f-]{36}$/)
+    assert.deepEqual(toolEventsOf(f.messages), [])
+    assert.equal((await f.observed()).find(item => item.type === 'extension_ui_response').confirmed, false)
     await f.clean()
   })
   await t.test('failed tool', async t => {
@@ -484,7 +505,7 @@ test('installed Pi completes, fails on limit or stops through loopback with one 
         if (scenario === 'normal') assert.equal(result.run.evidence.candidate_text, 'MOFANG_OK')
         if (scenario === 'limited') assert.deepEqual(result.run.evidence,
           { evidence: 'settled_with_failure', outcome: 'failed', code: 'request_failed' })
-        assert.deepEqual(gateway.requests, [{ model: routes[1], stream: true, hasTools: true, tools: ['read', 'bash'] }])
+        assert.deepEqual(gateway.requests, [{ model: routes[1], stream: true, hasTools: true, tools: ['read', 'write', 'bash'] }])
         assert.deepEqual(gateway.accountPins, ['agnes-cn/fixture'])
         assert.deepEqual(nativeEvents.filter(event => event !== 'message_end'), [
           'prompt.response', 'agent_start', 'agent_end', 'agent_settled', ...(scenario === 'hold' ? ['abort.response'] : []),

@@ -12,15 +12,16 @@ export interface AppProps {
   files: HostFiles
   directories?: DirectoryHost | undefined
   initialAdminSection?: string | undefined
+  initialApprovalId?: string | undefined
 }
 
-export function App({ client, files, directories, initialAdminSection }: AppProps) {
+export function App({ client, files, directories, initialAdminSection, initialApprovalId }: AppProps) {
   const [queries] = useState(createQueryClient)
   return (
     <QueryClientProvider client={queries}>
       <PlatformProvider client={client} files={files} directories={directories}>
         <AppErrorBoundary>
-          <WorkbenchShell initialAdminSection={initialAdminSection} />
+          <WorkbenchShell initialAdminSection={initialAdminSection} initialApprovalId={initialApprovalId} />
         </AppErrorBoundary>
       </PlatformProvider>
     </QueryClientProvider>

@@ -28,6 +28,7 @@ async function fixture(t) {
     prefix: 'mofang-serial-db-',
     start: Date.UTC(2026, 11, 22),
     probe: catalogReady,
+    workspaceWriteEnabled: true,
     directoryHost: createNodeDirectoryHost({ root: defaultRoot }),
   })
   return { env, base, defaultRoot }

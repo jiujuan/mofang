@@ -17,15 +17,25 @@ export interface ApprovalOperationsDeps extends ServiceDependencies {
   resolveApproval?: (approvalId: string, decision: 'approve' | 'reject', reason?: ToolPolicyReasonCode) => boolean
 }
 
-function view(record: {
+// A redacted single-line label for approval lists; the task goal is never returned in full.
+function taskTitle(goal: string | undefined): string {
+  const line = (goal ?? '').split(/\r?\n/).map(part => part.trim()).find(Boolean) ?? ''
+  return line.length > 120 ? line.slice(0, 120) + '…' : line || '未命名任务'
+}
+
+function view(tx: LocalTransaction, record: {
   id: string; executionId: string; toolName: string; riskLevel: 'low' | 'high'; status: ApprovalView['status']
-  argumentSummary: string; requesterId: string; requestedAt: number; expiresAt: number
+  argumentSummary: string; argumentsHash: string; requesterId: string; requestedAt: number; expiresAt: number
   decidedAt: number | null; decisionReason: string | null; revision: number
 }): ApprovalView {
+  const policy = loadToolPolicySnapshot(tx, record.executionId)
+  const row = tx.tasks.execution(record.executionId)
   return {
     approval_id: record.id, execution_id: record.executionId, tool_name: record.toolName,
     risk_level: record.riskLevel, status: record.status, argument_summary: record.argumentSummary,
-    requester_id: record.requesterId, requested_at: record.requestedAt, expires_at: record.expiresAt,
+    arguments_hash: record.argumentsHash, approval_level: policy?.approval_level ?? 'auto',
+    task_title: taskTitle(row?.task.goal), requester_id: record.requesterId,
+    requested_at: record.requestedAt, expires_at: record.expiresAt,
     decided_at: record.decidedAt, decision_reason: record.decisionReason, revision: record.revision,
   }
 }
@@ -60,7 +70,7 @@ export function createApprovalOperations({
         const { actor, review } = readScope(tx, session)
         const items = tx.approvals.list()
           .filter(record => review || record.requesterId === actor.actorId)
-          .slice(0, 64).map(view)
+          .slice(0, 64).map(record => view(tx, record))
         return approvalsListOperation.output.parse({ items })
       })
     },
@@ -72,7 +82,7 @@ export function createApprovalOperations({
         if (!record || (!review && record.requesterId !== actor.actorId)) {
           throw new PlatformError('APPROVAL_NOT_ALLOWED')
         }
-        return approvalGetOperation.output.parse(view(record))
+        return approvalGetOperation.output.parse(view(tx, record))
       })
     },
     decideApproval(

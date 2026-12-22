@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { clearTimeout, setTimeout } from 'node:timers'
 import {
   approvalFallbackGraceMs, parseWorkerCommand, workerProgressSchema, workerReportSchema, workerResponseSchema,
-  workerToolEventSchema, workerToolRequestSchema, workerToolResultSchema,
+  workerToolDenialSchema, workerToolEventSchema, workerToolRequestSchema, workerToolResultSchema,
   type PiCatalogProbe, type RuntimeEvidence, type RuntimeKind, type WorkerCommand, type WorkerMessage,
   type WorkerProgress, type WorkerReport, type WorkerResponse, type WorkerRunState,
 } from '@mofang/contracts/internal'
@@ -217,6 +217,24 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
     }
   }
 
+  // Calls rejected inside the adapter never became Host requests, so they carry their own id and
+  // only the tool name and reason code for the timeline.
+  function reportToolDenialForRun(
+    startRef: { command_id: string; execution_id: string; revision: number },
+    denial: { tool_name: string; reason_code: ToolPolicyReasonCode },
+  ) {
+    try {
+      send(workerToolDenialSchema.parse({
+        kind: 'worker.tool_denial', version: 1, generation, command_id: startRef.command_id,
+        execution_id: startRef.execution_id, revision: startRef.revision,
+        request_id: randomUUID(), tool_name: denial.tool_name, reason_code: denial.reason_code,
+        occurred_at: new Date(clock()).toISOString(),
+      }))
+    } catch {
+      // Denial visibility is best-effort reporting and must never disturb the run.
+    }
+  }
+
   function deliverToolDecision(command: Extract<WorkerCommand, { command: 'tool_decision' }>) {
     const entry = pendingTools.get(toolRequestKey(command.execution_id, command.request_id))
     if (!entry || entry.generation !== command.generation) return
@@ -281,6 +299,10 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
         },
         reportToolEvent(result, event) {
           reportToolEventForRun(startRef, result, event)
+        },
+        reportToolDenial(denial) {
+          if (run.done || stopping) return
+          reportToolDenialForRun(startRef, denial)
         },
         ...(onProgress ? {
           onProgress(emission) {

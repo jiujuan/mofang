@@ -308,8 +308,8 @@ test('assistant streams and progress events stay scoped to their turn and dedupl
     event('a2', 'assistant.answer', 3, 'U-2', { delta: '新' }),
     event('a3', 'assistant.answer', 4, 'U-2', { delta: '回答' }),
   ]
-  assert.deepEqual(assistantContent(frames, 'U-2'), { thinking: '思考', answer: '新回答', tools: [], messages: [] })
-  assert.deepEqual(assistantContent(frames), { thinking: '思考', answer: '旧回答新回答', tools: [], messages: [] })
+  assert.deepEqual(assistantContent(frames, 'U-2'), { thinking: '思考', answer: '新回答', messages: [] })
+  assert.deepEqual(assistantContent(frames), { thinking: '思考', answer: '旧回答新回答', messages: [] })
   const persisted = [event('e2', 'execution.state_changed', 2, 'U-2', { execution_state: 'Running', task_result: 'pending' }).event]
   const merged = mergeTurnProgress(persisted, frames, 'U-2')
   assert.deepEqual(merged.map(item => item.event_id), ['e2'])
@@ -352,28 +352,19 @@ test('runtime failure codes map to user-facing reasons and keep unknown codes', 
   assert.equal(failureCodeFromTurns(turns, null), undefined)
 })
 
-test('reserved tool-call events assemble leniently without breaking assistant streams', () => {
-  const toolFrame = (id, type, sequence, payload) => ({
-    kind: 'event', task_revision: 1,
-    event: {
-      event_id: id, event_version: 1, session_id: 'S-1', task_id: 'T-1', turn_id: 'U-1',
-      execution_id: 'E-1', sequence, source: 'collector',
-      occurred_at: '2026-12-15T02:00:00Z', received_at: '2026-12-15T02:00:00Z', event_type: type, payload,
-    },
-  })
+test('formal tool events stay out of assistant deltas and are projected separately', () => {
   const frames = [
-    toolFrame('c1', 'assistant.tool_call', 1, { tool_call_id: 'C-1', tool_name: 'search', status: 'running', input_summary: '关键词' }),
-    toolFrame('c2', 'assistant.tool_call', 2, { tool_call_id: 'C-1', tool_name: 'search', status: 'succeeded', output_summary: '3 条结果' }),
-    toolFrame('c3', 'assistant.tool_call', 3, { tool_call_id: 'C-2', tool_name: 'fetch', status: 'failed', input_summary: 'url' }),
-    toolFrame('c4', 'assistant.tool_call', 4, { tool_call_id: 'C-3', tool_name: 'broken', status: 'unknown' }),
-    toolFrame('c5', 'assistant.answer', 5, { delta: '回答' }),
+    event('c1', 'tool.requested', 1, 'U-1', { tool_name: 'fs.read', arguments_hash: 'a'.repeat(64), argument_summary: 'fs.read path=out/note.md' }),
+    event('c2', 'tool.decided', 2, 'U-1', {
+      tool_name: 'fs.read', arguments_hash: 'a'.repeat(64), decision: 'allow',
+      reason_code: 'allowed_workspace_operation', argument_summary: 'fs.read path=out/note.md',
+    }),
+    event('c3', 'tool.finished', 3, 'U-1', { tool_name: 'fs.read', request_id: 'R-1', duration_ms: 12, result_summary: 'completed' }),
+    event('c4', 'assistant.answer', 4, 'U-1', { delta: '回答' }),
   ]
   const content = assistantContent(frames, 'U-1')
   assert.equal(content.answer, '回答')
-  assert.deepEqual(content.tools, [
-    { tool_call_id: 'C-1', tool_name: 'search', status: 'succeeded', input: '关键词', output: '3 条结果' },
-    { tool_call_id: 'C-2', tool_name: 'fetch', status: 'failed', input: 'url' },
-  ])
+  assert.equal('tools' in content, false)
 })
 
 test('continuation payloads trim messages, keep attachment refs and clear only the sent revision', () => {

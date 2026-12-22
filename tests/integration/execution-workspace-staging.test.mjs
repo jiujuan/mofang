@@ -81,7 +81,7 @@ function startsOf(env) {
 
 test('staged dispatch seeds a private copy, isolates per-turn inputs and seals a normal turn', async t => {
   const { env, defaultRoot } = await stagingFixture(t)
-  const host = env.open()
+  const host = env.open({ workspaceWriteEnabled: true })
   const workspaceId = await createWorkspace(host)
   const source = await seedWorkspace(defaultRoot, workspaceId)
   const attachment = Buffer.from('attachment-body')
@@ -98,7 +98,7 @@ test('staged dispatch seeds a private copy, isolates per-turn inputs and seals a
   const plan = start.plan.workspace
   assert.ok(plan, 'staged start plan carries the trusted workspace layout')
   assert.equal(plan.mode, 'staging')
-  assert.equal(plan.access_mode, 'read_only')
+  assert.equal(plan.access_mode, 'workspace_write')
 
   const pinned = env.sql(db => db.prepare(
     'SELECT status, mode, work_root FROM task_workspaces WHERE task_id = ?').get(task.task_id))
@@ -110,7 +110,7 @@ test('staged dispatch seeds a private copy, isolates per-turn inputs and seals a
     .get(task.execution_id))
   assert.equal(turn.status, 'prepared')
   assert.equal(turn.baseline_ref, 'bl-' + task.execution_id)
-  assert.equal(turn.access_mode, 'read_only')
+  assert.equal(turn.access_mode, 'workspace_write')
   assert.equal(turn.work_root, plan.work_root)
   assert.equal(turn.execution_root, plan.execution_root)
   assert.equal(turn.inputs_root, plan.inputs_root)
@@ -153,7 +153,7 @@ test('staged dispatch seeds a private copy, isolates per-turn inputs and seals a
 
 test('failed and interrupted turns restore the pre-turn baseline and retries reuse the task copy', async t => {
   const { env, defaultRoot } = await stagingFixture(t)
-  const host = env.open()
+  const host = env.open({ workspaceWriteEnabled: true })
   const workspaceId = await createWorkspace(host)
   await seedWorkspace(defaultRoot, workspaceId)
   const task = await submit(host, workspaceId, '失败恢复')
@@ -234,7 +234,7 @@ test('unknown workspace state keeps the copy and blocks continue, retry and rete
       return real.restoreTurn(input)
     },
   }
-  const host = env.open({ workspaceProvider: provider })
+  const host = env.open({ workspaceProvider: provider, workspaceWriteEnabled: true })
   hostRef = host
   const workspaceId = await createWorkspace(host)
   await seedWorkspace(defaultRoot, workspaceId)
@@ -295,7 +295,7 @@ test('unknown workspace state keeps the copy and blocks continue, retry and rete
 
 test('retention cleanup removes settled copies and a later retry rebuilds from the bound directory', async t => {
   const { env, defaultRoot } = await stagingFixture(t)
-  const host = env.open({ workspaceRetentionMs: 1_000 })
+  const host = env.open({ workspaceRetentionMs: 1_000, workspaceWriteEnabled: true })
   const workspaceId = await createWorkspace(host)
   const source = await seedWorkspace(defaultRoot, workspaceId)
   const task = await submit(host, workspaceId, '保留期清理')

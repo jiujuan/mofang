@@ -233,6 +233,17 @@ export const workerToolResultSchema = z.strictObject({
   occurred_at: timestampSchema,
 })
 
+// Worker -> Host report of a tool call denied locally before any request reached the Host
+// (unmapped tool name or rejected argument shape). It carries only the tool name and reason code.
+export const workerToolDenialSchema = z.strictObject({
+  kind: z.literal('worker.tool_denial'),
+  ...executionRef,
+  request_id: z.uuid(),
+  tool_name: z.string().trim().min(1).max(128),
+  reason_code: z.enum(toolPolicyReasonCodes),
+  occurred_at: timestampSchema,
+})
+
 // Worker -> Host tool lifecycle summary for an allowed request (idempotent by request_id + status on the host).
 export const workerToolEventSchema = z.strictObject({
   kind: z.literal('worker.tool_event'),
@@ -250,7 +261,8 @@ export type WorkerReport = z.output<typeof workerReportSchema>
 export type WorkerToolRequest = z.output<typeof workerToolRequestSchema>
 export type WorkerToolEvent = z.output<typeof workerToolEventSchema>
 export type WorkerToolResult = z.output<typeof workerToolResultSchema>
-export type WorkerMessage = WorkerReport | WorkerToolRequest | WorkerToolEvent | WorkerToolResult
+export type WorkerToolDenial = z.output<typeof workerToolDenialSchema>
+export type WorkerMessage = WorkerReport | WorkerToolRequest | WorkerToolEvent | WorkerToolResult | WorkerToolDenial
 export type RuntimeProbeContract = z.output<typeof runtimeProbeSchema>
 export type WorkerProgress = z.output<typeof workerProgressSchema>
 export type RuntimeEvidence = z.output<typeof runtimeEvidenceSchema>

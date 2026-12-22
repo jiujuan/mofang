@@ -1,6 +1,7 @@
-// Middle-column conversation: per-turn user messages, clarifications, progress, streamed answers and delivery cards.
+// Middle-column conversation: per-turn user messages, clarifications, progress, tool calls, approval cards,
+// streamed answers and delivery cards.
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, CircleCheck, CircleX, FileText, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleX, FileText } from 'lucide-react'
 import { isInProgressExecutionState, type ArtifactPreview, type TurnTimeline } from '@mofang/contracts/public'
 import { deliveryStatusLabels, queueWaitLabel } from '../../lib/status-presentation.js'
 import { cn } from '../../lib/utils.js'
@@ -13,10 +14,16 @@ import {
   assistantContent, assistantPhase, assistantPhaseHints, assistantPhaseLabels, failureMessage, mergeTurnProgress,
   progressTitle, taskStatus, turnStatusLabel, turnStatusTone,
 } from './task-progress.js'
-import type { AssistantPhase, AssistantToolCall, AssistantToolCallStatus, TaskStatusTone } from './task-progress.js'
+import type { AssistantPhase, TaskStatusTone } from './task-progress.js'
 import { resolveAnswerText } from './answer-text.js'
 import { RetryAction } from './retry-action.js'
 import { DiagnosticSummary } from './diagnostic-summary.js'
+import { ToolCallList } from './tool-call-card.js'
+import { ApprovalCard } from './approval-card.js'
+import { collapseAdjacentDenials, projectToolCalls } from './tool-call-projection.js'
+import { useTaskApprovals } from './use-task-approvals.js'
+import { useApprovalDecision } from '../../hooks/use-approval-decision.js'
+import { useNow } from '../../hooks/use-now.js'
 import { useTaskTimeline } from './use-task-timeline.js'
 import type { RetryTasks } from './use-retry-task.js'
 import type { useTaskDetail } from './use-tasks.js'
@@ -105,38 +112,6 @@ function ThinkingContent({ text }: { text: string }) {
   )
 }
 
-const toolStatusLabels: Record<AssistantToolCallStatus, string> = {
-  running: '调用中…', succeeded: '调用成功', failed: '调用失败',
-}
-
-function ToolCallList({ tools }: { tools: AssistantToolCall[] }) {
-  return (
-    <ul className="space-y-1.5" aria-label="工具调用">
-      {tools.map(tool => (
-        <li key={tool.tool_call_id}>
-          <details className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
-            <summary className="flex cursor-pointer items-center gap-1.5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
-              {tool.status === 'failed'
-                ? <CircleX size={14} className="shrink-0 text-red-500" aria-hidden />
-                : tool.status === 'running'
-                  ? <Loader2 size={14} className="shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
-                  : <CircleCheck size={14} className="shrink-0 text-emerald-500" aria-hidden />}
-              <span className="font-medium text-foreground">{tool.tool_name}</span>
-              <span>{toolStatusLabels[tool.status]}</span>
-            </summary>
-            {(tool.input || tool.output) && (
-              <div className="mt-1.5 space-y-1 border-t border-border pt-1.5 text-muted-foreground">
-                {tool.input && <p className="whitespace-pre-wrap wrap-anywhere">调用参数：{tool.input}</p>}
-                {tool.output && <p className="whitespace-pre-wrap wrap-anywhere">调用结果：{tool.output}</p>}
-              </div>
-            )}
-          </details>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 function MarkdownCard({ markdown, preview, selected, onOpen }: {
   markdown: MarkdownArtifact
   preview: ArtifactPreview | undefined
@@ -196,6 +171,10 @@ export function TaskConversation({
   const [thinkingOverrides, setThinkingOverrides] = useState<Record<string, boolean>>({})
   const { task, query, revoked } = detail
   const timeline = useTaskTimeline(task)
+  const approvals = useTaskApprovals(task)
+  const approvalDecision = useApprovalDecision()
+  const approvalItems = approvals.data?.items ?? []
+  const now = useNow(task?.task_result === 'pending' || approvalItems.some(item => item.status === 'Pending'))
 
   if (!task) {
     return (
@@ -240,6 +219,12 @@ export function TaskConversation({
       {timeline.isPending && !timelineTurns.length && turnNo > 1 && (
         <p role="status" className="text-sm text-muted-foreground">正在读取历史对话…</p>
       )}
+      {approvals.isError && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3 text-xs">
+          <p role="alert">无法读取确认请求，工具确认状态可能不完整。</p>
+          <Button type="button" className="px-2 py-1 text-xs" onClick={() => void approvals.refetch()}>重试读取确认</Button>
+        </div>
+      )}
 
       {turns.map(turn => {
         const isLatest = turn.turn_no === latestNo
@@ -267,6 +252,13 @@ export function TaskConversation({
         const hasThinking = !!thinking.trim()
         const progress = mergeTurnProgress(turn.progress, detail.events, turn.turn_id)
         const hasProgress = progress.length > 0
+        const toolCalls = collapseAdjacentDenials(projectToolCalls(progress, approvalItems))
+        const turnExecutionId = turn.execution_id ?? (isLatest ? task.execution_id : null)
+        const turnApprovals = turnExecutionId
+          ? approvalItems.filter(item => item.execution_id === turnExecutionId)
+            .sort((left, right) => left.requested_at - right.requested_at || left.approval_id.localeCompare(right.approval_id))
+          : []
+        const diagnosticId = turn.errors[0]?.diagnostic_id
         const placeholder = turnPlaceholder(turn, executionState, document, isLatest, !!clarification)
         const showDocumentCard = isLatest && !!document.markdown
         const statusLabel = turnStatusLabel({ status: turn.status, execution_state: executionState })
@@ -331,7 +323,14 @@ export function TaskConversation({
                   {hasThinking && <ThinkingContent text={thinking} />}
                 </div>
               )}
-              {stream.tools.length > 0 && <ToolCallList tools={stream.tools} />}
+              {toolCalls.length > 0 && <ToolCallList calls={toolCalls} diagnosticId={diagnosticId} />}
+              {turnApprovals.length > 0 && (
+                <div className="space-y-2" data-turn-approvals>
+                  {turnApprovals.map(approval => (
+                    <ApprovalCard key={approval.approval_id} approval={approval} now={now} decision={approvalDecision} />
+                  ))}
+                </div>
+              )}
 
               {answer.trim() && (useStreamingAnswer
                 ? <StreamingAnswer>{answer}</StreamingAnswer>

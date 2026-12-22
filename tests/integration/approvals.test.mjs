@@ -113,6 +113,10 @@ test('a low-risk write is confirmed once, reaches the worker and leaves a redact
   assert.equal(approval.status, 'Pending')
   assert.equal(approval.risk_level, 'low')
   assert.equal(approval.argument_summary.includes('secret-body'), false)
+  // The view carries the hash needed to bind a decision, the fixed approval level and a redacted task title.
+  assert.equal(approval.arguments_hash, approvalHash(args))
+  assert.equal(approval.approval_level, 'auto')
+  assert.equal(approval.task_title, '生成汇总文件')
   const fetched = await env.call('approvals.get', { approval_id: approval.approval_id })
   assert.equal(fetched.ok, true, JSON.stringify(fetched.error))
   assert.deepEqual(fetched.data, approval)
@@ -178,6 +182,7 @@ test('the submitted approval level is fixed in the snapshot and decides whether 
     assert.equal(JSON.parse(row.content_json).tool_policy.approval_level, 'read_only')
   })
   assert.equal(strict.approval.risk_level, 'low')
+  assert.equal(strict.approval.approval_level, 'read_only')
   const allowed = await strict.env.call('approvals.decide', decideInput(strict.approval, args), metadata('read-only-approve'))
   assert.equal(allowed.ok, true, JSON.stringify(allowed.error))
   assert.equal(allowed.data.status, 'Approved')

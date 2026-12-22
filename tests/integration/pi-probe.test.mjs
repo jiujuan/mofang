@@ -96,7 +96,7 @@ test('installed Pi accepts full IDs, never sends from read-only setup, and strea
     assert.equal(readOnly.autoRetryDisabled, true)
     assert.equal(gateway.requests.length, 0)
     const result = await runPi(pi, { origin: gateway.origin, route: routes[0], switchTo: routes[2], onRequest: true })
-    assert.deepEqual(gateway.requests, [{ model: routes[2], stream: true, hasTools: true, tools: ['read', 'bash'] }])
+    assert.deepEqual(gateway.requests, [{ model: routes[2], stream: true, hasTools: true, tools: ['read', 'write', 'bash'] }])
     assert.equal(result.outcome, 'normal')
     assert.equal(result.expectedAnswer, true)
     assert.deepEqual(result.events, lifecycle.normal)

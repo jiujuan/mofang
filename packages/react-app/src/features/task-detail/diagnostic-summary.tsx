@@ -1,5 +1,7 @@
 // Failure-hint entry to the read-only runtime.diagnostics projection; never infers an execution result.
+import { useState } from 'react'
 import type { RuntimeDiagnosticEntry } from '@mofang/contracts/public'
+import { formatApiError } from '../../lib/command-error.js'
 import { failurePhaseLabels } from '../../lib/status-presentation.js'
 import { Button } from '../../ui/button.js'
 import { useRuntimeDiagnostics } from './use-runtime-diagnostics.js'
@@ -35,11 +37,16 @@ function Entry({ entry }: { entry: RuntimeDiagnosticEntry }) {
   )
 }
 
-export function DiagnosticSummary({ diagnosticId }: { diagnosticId: string }) {
+export function DiagnosticSummary({ diagnosticId, defaultOpen = false }: {
+  diagnosticId: string
+  defaultOpen?: boolean
+}) {
   const query = useRuntimeDiagnostics(diagnosticId)
   const entries = query.data?.entries ?? []
+  const [open, setOpen] = useState(defaultOpen)
   return (
-    <details data-diagnostic-id={diagnosticId} className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs wrap-anywhere">
+    <details data-diagnostic-id={diagnosticId} open={open} onToggle={event => setOpen(event.currentTarget.open)}
+      className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs wrap-anywhere">
       <summary className="cursor-pointer text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary">
         查看诊断摘要 · {diagnosticId}
       </summary>
@@ -47,7 +54,7 @@ export function DiagnosticSummary({ diagnosticId }: { diagnosticId: string }) {
         {query.isPending && <p role="status" className="text-muted-foreground">正在读取诊断摘要…</p>}
         {query.isError && (
           <div className="space-y-1">
-            <p role="alert">无法读取诊断摘要。</p>
+            <p role="alert">{formatApiError(query.error, '无法读取诊断摘要。')}</p>
             <Button type="button" className="px-2 py-1 text-xs" onClick={() => void query.refetch()}>重试读取摘要</Button>
           </div>
         )}

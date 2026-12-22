@@ -265,6 +265,39 @@ test('a Worker-side denial reaches the timeline and audit without sending a deci
   assert.equal(host.get(task).execution_state, 'Running')
 })
 
+test('a locally rejected tool call is recorded without opening an approval', async t => {
+  const { env, host, task, start, events } = await runningTask(t, { approvalTtlMs: 60_000 })
+  const requestId = randomUUID()
+  const denial = {
+    kind: 'worker.tool_denial', version: 1, generation: start.generation, command_id: start.command_id,
+    execution_id: start.execution_id, revision: start.revision, request_id: requestId,
+    tool_name: 'shell.exec', reason_code: 'invalid_arguments',
+    occurred_at: new Date(env.now()).toISOString(),
+  }
+  host.execution.receive(denial)
+  assert.equal(decisions(env).length, 0, 'a local denial is never answered with a tool decision')
+  const recorded = toolEvents(events)
+  assert.deepEqual(recorded.map(event => [event.event_type, event.source, event.payload.decision ?? null, event.payload.reason_code ?? null]), [
+    ['tool.requested', 'adapter', null, null],
+    ['tool.decided', 'adapter', 'deny', 'invalid_arguments'],
+  ])
+  assert.equal(recorded[0].payload.tool_name, 'shell.exec')
+  assert.match(recorded[0].payload.arguments_hash, /^[a-f0-9]{64}$/)
+  assert.equal(recorded[1].payload.arguments_hash, recorded[0].payload.arguments_hash)
+  assert.equal(env.sql(db => db.prepare('SELECT count(*) AS count FROM approvals WHERE execution_id = ?')
+    .get(start.execution_id)).count, 0)
+  const audit = env.sql(db => db.prepare(
+    "SELECT outcome, reason_code, role, object_type FROM audit_entries WHERE operation = 'tool.execution' AND reason_code = 'invalid_arguments'").all())
+  assert.deepEqual(audit, [{ outcome: 'denied', reason_code: 'invalid_arguments', role: 'System', object_type: 'tool_request' }])
+
+  // Replays and stale references neither duplicate the call nor change execution state.
+  host.execution.receive(denial)
+  host.execution.receive({ ...denial, request_id: randomUUID(), generation: randomUUID() })
+  host.execution.receive({ ...denial, request_id: randomUUID(), revision: start.revision + 1 })
+  assert.equal(toolEvents(events).length, 2)
+  assert.equal(host.get(task).execution_state, 'Running')
+})
+
 test('Stopping an execution denies its waiting approval and never replays it', async t => {
   const { env, host, task, start, events } = await runningTask(t, { approvalTtlMs: 60_000 })
   const request = toolRequest(env, start, { tool: 'shell.exec', args: { command: 'node', args: ['build.mjs'] } })

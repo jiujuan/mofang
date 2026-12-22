@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createNodeDirectoryHost } from '@mofang/storage/files'
 import { createHostFixture } from '../support/host-fixture.mjs'
+import { publishPiProfile } from '../support/pi-release.mjs'
 
 const route = 'agnes-cn/agnes-2.5-flash'
 const metadata = key => ({ idempotency_key: key, request_id: randomUUID() })
@@ -63,6 +64,7 @@ async function createGitWorkspace(host, defaultRoot, name) {
 test('a bound Git repository dispatches a worktree copy and seals turn references', async t => {
   const { env, defaultRoot } = await worktreeFixture(t)
   const host = env.open()
+  publishPiProfile(env, host, { allowed_tools: ['fs.read'], approval_mode: 'none' })
   const { workspaceId, source } = await createGitWorkspace(host, defaultRoot, 'worktree-' + randomUUID().slice(0, 8))
 
   const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
@@ -129,6 +131,7 @@ test('a bound Git repository dispatches a worktree copy and seals turn reference
 test('a failed worktree turn restores the baseline commit and retries reuse the copy', async t => {
   const { env, defaultRoot } = await worktreeFixture(t)
   const host = env.open()
+  publishPiProfile(env, host, { allowed_tools: ['fs.read'], approval_mode: 'none' })
   const { workspaceId } = await createGitWorkspace(host, defaultRoot, 'worktree-retry-' + randomUUID().slice(0, 8))
 
   const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
@@ -177,6 +180,7 @@ test('a failed worktree turn restores the baseline commit and retries reuse the 
 test('a dirty bound repository falls back to staging at dispatch time', async t => {
   const { env, defaultRoot } = await worktreeFixture(t)
   const host = env.open()
+  publishPiProfile(env, host, { allowed_tools: ['fs.read'], approval_mode: 'none' })
   const { workspaceId, source } = await createGitWorkspace(host, defaultRoot, 'dirty-' + randomUUID().slice(0, 8))
   // Uncommitted local change after the commit: staging keeps approved local files.
   await writeFile(join(source, 'notes.md'), 'local-edit\n')
@@ -193,4 +197,28 @@ test('a dirty bound repository falls back to staging at dispatch time', async t 
   assert.equal(start.plan.workspace.mode, 'staging')
   // The staging copy carries the uncommitted content that the worktree cannot include.
   assert.equal(await readFile(join(start.plan.workspace.work_root, 'notes.md'), 'utf8'), 'local-edit\n')
+})
+
+test('a write-capable policy on a clean Git repository uses a staging copy with controlled writes', async t => {
+  const { env, defaultRoot } = await worktreeFixture(t)
+  const host = env.open({ workspaceWriteEnabled: true })
+  const { workspaceId, source } = await createGitWorkspace(host, defaultRoot, 'write-' + randomUUID().slice(0, 8))
+
+  const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
+  const task = await host.call('tasks.submit', {
+    workspace_id: workspaceId, agent_id: 'pi', expected_agent_version_id: summary.agent_version_id,
+    model_binding_id: summary.model_candidates.find(entry => entry.selection.route === route).model_binding_id,
+    goal: '受控写入回退副本', input_refs: [],
+  }, metadata('submit-' + randomUUID()))
+  assert.equal(task.ok, true, JSON.stringify(task.error))
+  await host.advance()
+  const [start] = env.outgoing.filter(item => item.command === 'start')
+  assert.equal(start.plan.workspace.mode, 'staging')
+  assert.equal(start.plan.workspace.access_mode, 'workspace_write')
+  const pinned = env.sql(db => db.prepare(
+    'SELECT status, mode FROM task_workspaces WHERE task_id = ?').get(task.data.task_id))
+  assert.deepEqual(pinned, { status: 'ready', mode: 'staging' })
+  // The bound repository is untouched and keeps no task refs or worktree metadata.
+  assert.equal(gitText(source, ['status', '--porcelain']), '')
+  assert.equal(gitText(source, ['for-each-ref', '--format=%(refname)', `refs/mofang/tasks/${task.data.task_id}/`]).trim(), '')
 })

@@ -30,15 +30,19 @@ async function stagedLayout(t, accessMode = 'read_only') {
 
 test('workspace plans accept disjoint absolute roots and reject unsupported modes and layouts', async t => {
   const { roots, plan } = await stagedLayout(t)
-  assert.equal(workspaceWriteSupported('pi'), false)
-  assert.equal(workspaceWriteSupported('codex'), false)
+  assert.equal(workspaceWriteSupported('pi', 'staging'), true)
+  assert.equal(workspaceWriteSupported('pi', 'worktree'), false)
+  assert.equal(workspaceWriteSupported('codex', 'staging'), false)
+  assert.equal(workspaceWriteSupported('codex', 'worktree'), false)
   const checked = await checkWorkspacePlan('pi', plan)
   assert.equal(checked.ok, true)
   assert.deepEqual(checked.plan, plan)
 
-  // Controlled writes stay unsupported for both engines until verified with real engines.
+  // Controlled writes are accepted only for Pi on a staging task copy.
   const write = await checkWorkspacePlan('pi', { ...plan, access_mode: 'workspace_write' })
-  assert.deepEqual(write, { ok: false, code: 'workspace_edit_unsupported' })
+  assert.deepEqual(write, { ok: true, plan: { ...plan, access_mode: 'workspace_write' } })
+  assert.deepEqual(await checkWorkspacePlan('codex', { ...plan, access_mode: 'workspace_write' }),
+    { ok: false, code: 'workspace_edit_unsupported' })
   const unknownMode = await checkWorkspacePlan('pi', { ...plan, access_mode: 'write_only' })
   assert.deepEqual(unknownMode, { ok: false, code: 'workspace_edit_unsupported' })
   const worktree = await checkWorkspacePlan('pi', { ...plan, mode: 'worktree' })
@@ -88,6 +92,7 @@ test('workspace plans accept disjoint absolute roots and reject unsupported mode
 
 test('worker rejects unusable workspace plans with synthetic not_started evidence before opening an adapter', async t => {
   const { plan } = await stagedLayout(t, 'workspace_write')
+  // Codex has no verified write sandbox, so its write plan is rejected before any adapter opens.
   const generation = randomUUID()
   const messages = []
   const opened = []
@@ -114,16 +119,16 @@ test('worker rejects unusable workspace plans with synthetic not_started evidenc
     adapters,
   })
   t.after(() => worker.close())
-  const start = (workspace) => ({
+  const start = (workspace, runtime = 'pi') => ({
     kind: 'worker.command', version: 1, generation, command_id: randomUUID(), command: 'start',
     execution_id: randomUUID(), revision: 1,
     plan: {
-      runtime: 'pi', route: 'agnes-cn/agnes-2.5-flash', goal: '验证工作区计划',
+      runtime, route: 'agnes-cn/agnes-2.5-flash', goal: '验证工作区计划',
       execution_timeout_ms: 300_000, approval_deadline_ms: 120_000, workspace,
     },
   })
 
-  const rejected = start(plan)
+  const rejected = start(plan, 'codex')
   const response = await worker.handle(rejected)
   assert.equal(response.ok, true)
   assert.equal(response.disposition, 'accepted')

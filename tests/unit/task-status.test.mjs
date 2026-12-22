@@ -24,8 +24,8 @@ test('assistant content reassembles thinking and answer deltas in session order'
     frame('assistant.answer', { delta: '# 标题\n\n' }),
     frame('assistant.answer', { delta: '正文' }),
   ]
-  assert.deepEqual(assistantContent(events), { thinking: '先分析问题。', answer: '# 标题\n\n正文', tools: [], messages: [] })
-  assert.deepEqual(assistantContent([]), { thinking: '', answer: '', tools: [], messages: [] })
+  assert.deepEqual(assistantContent(events), { thinking: '先分析问题。', answer: '# 标题\n\n正文', messages: [] })
+  assert.deepEqual(assistantContent([]), { thinking: '', answer: '', messages: [] })
 })
 
 test('assistant content groups deltas by message_id and records start/end boundaries', () => {

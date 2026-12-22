@@ -1,6 +1,6 @@
 // Pure Pi-to-platform tool mapping and Host-decision correlation for the injected tool guard.
 // This module owns neither process control nor RPC framing; it receives and emits plain records.
-import type { ToolRequestInput, ToolRequestResult } from '../adapter.js'
+import type { ToolDenialInput, ToolRequestInput, ToolRequestResult } from '../adapter.js'
 import { asRecord } from '../contract.js'
 import { symlinkPrefixes } from '../tool-facts.js'
 import { piToolGuardRequestPrefix } from './pi-tool-guard-source.js'
@@ -17,7 +17,10 @@ export interface PiToolBridgeOptions {
   requestTool?: ((input: ToolRequestInput) => Promise<ToolRequestResult>) | undefined
   sendResponse: (id: string, response: ExtensionUiResponse) => void
   onDecision?: ((toolCallId: string, result: ToolRequestResult) => void) | undefined
-  executionRoot?: string | undefined
+  /** Reports calls rejected locally, before any Host request exists, so they stay visible in the timeline. */
+  onDenied?: ((denial: ToolDenialInput) => void) | undefined
+  /** Root that relative tool paths resolve against (the task copy when staged). */
+  workspaceRoot?: string | undefined
   maxDecisions?: number | undefined
 }
 
@@ -56,13 +59,21 @@ function splitShellCommand(command: string): string[] | undefined {
 export function mapPiToolToPlatform(
   toolName: string,
   input: Record<string, unknown>,
-  executionRoot?: string,
+  workspaceRoot?: string,
 ): ToolRequestInput | undefined {
   if (toolName === 'read') {
     if (!exactKeys(input, ['path']) || typeof input.path !== 'string') return undefined
     return {
       tool_name: 'fs.read', args: { path: input.path },
-      symlinks: symlinkPrefixes(executionRoot, input.path),
+      symlinks: symlinkPrefixes(workspaceRoot, input.path),
+    }
+  }
+  if (toolName === 'write') {
+    if (!exactKeys(input, ['path', 'content']) || typeof input.path !== 'string' ||
+        typeof input.content !== 'string') return undefined
+    return {
+      tool_name: 'fs.write', args: { path: input.path, content: input.content },
+      symlinks: symlinkPrefixes(workspaceRoot, input.path),
     }
   }
   if (toolName === 'bash') {
@@ -78,13 +89,42 @@ function denyResult(reason_code: ToolRequestResult['reason_code']): ToolRequestR
   return { request_id: '', decision: 'deny', reason_code }
 }
 
+// Platform tool ids for the Pi tools the bridge knows how to map; used so a rejected call is
+// shown under the same tool name as a mapped request would be.
+const piToolPlatformNames: Record<string, string> = { read: 'fs.read', write: 'fs.write', bash: 'shell.exec' }
+
+function withoutControlCharacters(text: string): string {
+  let result = ''
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    result += code <= 0x1f || code === 0x7f ? ' ' : text[index]
+  }
+  return result
+}
+
+/** Distinguishes an unsupported Pi tool from a supported tool with an unusable argument shape. */
+export function describePiToolRejection(toolName: string): ToolDenialInput {
+  const platformName = piToolPlatformNames[toolName]
+  if (platformName) return { tool_name: platformName, reason_code: 'invalid_arguments' }
+  const bounded = withoutControlCharacters(toolName).trim().slice(0, 128) || 'unknown'
+  return { tool_name: bounded, reason_code: 'tool_not_registered' }
+}
+
 export function createPiToolBridge({
-  requestTool, sendResponse, onDecision, executionRoot, maxDecisions = 64,
+  requestTool, sendResponse, onDecision, onDenied, workspaceRoot, maxDecisions = 64,
 }: PiToolBridgeOptions): PiToolBridge {
   const decisions = new Map<string, ToolRequestResult>()
   const pending = new Map<string, string>()
   const pendingCalls = new Set<string>()
   let cancelled = false
+
+  function reportDenied(denial: ToolDenialInput) {
+    try {
+      onDenied?.(denial)
+    } catch {
+      // Visibility reporting must never block or alter the local deny decision.
+    }
+  }
 
   function remember(toolCallId: string, result: ToolRequestResult) {
     if (decisions.has(toolCallId)) decisions.delete(toolCallId)
@@ -137,15 +177,17 @@ export function createPiToolBridge({
       return true
     }
 
-    const mapped = mapPiToolToPlatform(toolName, input, executionRoot)
+    const mapped = mapPiToolToPlatform(toolName, input, workspaceRoot)
     if (!mapped) {
       remember(toolCallId, denyResult('tool_not_registered'))
+      reportDenied(describePiToolRejection(toolName))
       respond(id, { confirmed: false })
       return true
     }
 
     pending.set(id, toolCallId)
     pendingCalls.add(toolCallId)
+    if (!requestTool) reportDenied({ tool_name: mapped.tool_name, reason_code: 'default_deny' })
     const decision = requestTool
       ? Promise.resolve().then(() => requestTool!(mapped))
       : Promise.resolve(denyResult('default_deny'))
@@ -161,6 +203,7 @@ export function createPiToolBridge({
         pending.delete(id)
         pendingCalls.delete(toolCallId)
         if (cancelled) return
+        reportDenied({ tool_name: mapped.tool_name, reason_code: 'default_deny' })
         remember(toolCallId, denyResult('default_deny'))
         respond(id, { confirmed: false })
       },

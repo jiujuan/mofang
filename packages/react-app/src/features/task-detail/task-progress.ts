@@ -157,10 +157,10 @@ export interface AssistantMessageBoundary {
 
 // Reassembles streamed assistant output in session order, optionally scoped to one turn. Content never changes the task revision.
 // Deltas carry an optional message_id: grouped when present, appended to the legacy aggregate when absent.
+// Tool activity is projected from formal tool.* events by tool-call-projection, not from assistant deltas.
 export function assistantContent(events: EventFrame[], turnId?: string) {
   let thinking = ''
   let answer = ''
-  const tools = new Map<string, AssistantToolCall>()
   const messages = new Map<string, AssistantMessageBoundary>()
   const group = (channel: 'thinking' | 'answer', messageId: string) => {
     const key = `${channel}:${messageId}`
@@ -186,47 +186,9 @@ export function assistantContent(events: EventFrame[], turnId?: string) {
       const current = group(channel, messageId)
       if (event.event_type === 'assistant.message.start') current.started = true
       else current.ended = true
-      continue
     }
-    const tool = readToolCall(event)
-    if (tool) tools.set(tool.tool_call_id, { ...tools.get(tool.tool_call_id), ...tool })
   }
-  return { thinking, answer, tools: [...tools.values()], messages: [...messages.values()] }
-}
-
-export type AssistantToolCallStatus = 'running' | 'succeeded' | 'failed'
-
-export interface AssistantToolCall {
-  tool_call_id: string
-  tool_name: string
-  status: AssistantToolCallStatus
-  input?: string
-  output?: string
-}
-
-const toolCallStatuses = new Set<string>(['running', 'succeeded', 'failed'])
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
-}
-
-// The contract does not define tool-call events yet; read the reserved assistant.tool_call shape leniently so the UI
-// is ready once the event ships, while malformed or unknown events are ignored instead of breaking the stream.
-function readToolCall(event: SessionEvent): AssistantToolCall | undefined {
-  const record = asRecord(event)
-  if (!record || record.event_type !== 'assistant.tool_call') return undefined
-  const payload = asRecord(record.payload)
-  const id = payload?.tool_call_id
-  const name = payload?.tool_name
-  const status = payload?.status
-  if (typeof id !== 'string' || typeof name !== 'string' || typeof status !== 'string' || !toolCallStatuses.has(status)) {
-    return undefined
-  }
-  return {
-    tool_call_id: id, tool_name: name, status: status as AssistantToolCallStatus,
-    ...(typeof payload?.input_summary === 'string' ? { input: payload.input_summary } : {}),
-    ...(typeof payload?.output_summary === 'string' ? { output: payload.output_summary } : {}),
-  }
+  return { thinking, answer, messages: [...messages.values()] }
 }
 
 export type AssistantPhase = 'preparing' | 'thinking' | 'answering' | 'done'

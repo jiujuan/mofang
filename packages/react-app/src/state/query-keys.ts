@@ -27,6 +27,14 @@ export const queryKeys = {
   runtime: {
     diagnostics: (id: string | undefined) => ['runtime', 'diagnostics', id] as const,
   },
+  approvals: {
+    list: ['approvals', 'list'] as const,
+  },
+  audit: {
+    listBase: ['audit', 'list'] as const,
+    list: (filter: { operation?: string | undefined; since?: number | undefined; until?: number | undefined }) =>
+      ['audit', 'list', filter] as const,
+  },
   sessions: {
     history: (session: string | undefined) => ['sessions', 'history', session] as const,
   },

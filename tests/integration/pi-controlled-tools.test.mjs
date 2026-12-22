@@ -1,7 +1,7 @@
 // Real Pi 1.10 controlled-tool check: a Host-denied native tool call must never execute.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -106,8 +106,52 @@ test('installed Pi 1.10 does not execute a denied bash tool before the Host deci
     assert.equal(final.run.evidence.candidate_text, 'MOFANG_OK')
     // The command would have created marker.txt had Pi executed it before the denial.
     assert.deepEqual(await readdir(layout.workRoot), ['scratch.txt'])
-    assert.deepEqual(gateway.requests[0].tools, ['read', 'bash'])
+    assert.deepEqual(gateway.requests[0].tools, ['read', 'write', 'bash'])
     assert.ok(gateway.requests[1].messages.some(message => message.role === 'tool'))
+  })
+
+test('installed Pi 1.10 reports a locally rejected tool call without sending a Host request',
+  { skip: pi?.version !== '1.10.0' && 'Pi 1.10.0 required for the real controlled-tool check' }, async t => {
+    const layout = await stagedTask(t)
+    const { final, gateway, messages } = await runControlledTool(t, layout, {
+      gatewayOptions: { toolName: 'bash', args: { command: 'touch marker.txt && echo hi' } },
+      decision: { decision: 'allow', reason_code: 'allowed_workspace_operation' },
+    })
+
+    // Shell metacharacters fail the bridge's strict mapping, so no Host request is ever sent.
+    assert.equal(messages.some(message => message.kind === 'worker.tool_request'), false)
+    const denials = messages.filter(message => message.kind === 'worker.tool_denial')
+    assert.equal(denials.length, 1)
+    assert.equal(denials[0].tool_name, 'shell.exec')
+    assert.equal(denials[0].reason_code, 'invalid_arguments')
+    assert.equal(final.run.evidence.outcome, 'normal')
+    assert.equal(final.run.evidence.candidate_text, 'MOFANG_OK')
+    assert.deepEqual(await readdir(layout.workRoot), ['scratch.txt'])
+    assert.ok(gateway.requests[1].messages.some(message => message.role === 'tool'))
+  })
+
+test('installed Pi 1.10 executes an allowed write tool inside the task copy',
+  { skip: pi?.version !== '1.10.0' && 'Pi 1.10.0 required for the real controlled-tool check' }, async t => {
+    const layout = await stagedTask(t)
+    const content = '# Agent 应用\n\n受控写入内容。\n'
+    const { final, gateway, messages } = await runControlledTool(t, layout, {
+      gatewayOptions: { toolName: 'write', args: { path: 'workdir01/answer.md', content } },
+      decision: { decision: 'allow', reason_code: 'approval_granted' },
+    })
+
+    const request = messages.find(message => message.kind === 'worker.tool_request')
+    assert.ok(request)
+    assert.equal(request.tool_name, 'fs.write')
+    assert.deepEqual(request.arguments, { path: 'workdir01/answer.md', content })
+    assert.deepEqual(request.symlinks, [])
+    const events = messages.filter(message => message.kind === 'worker.tool_event')
+    assert.deepEqual(events.map(event => event.status), ['started', 'finished'])
+    assert.equal(final.run.evidence.outcome, 'normal')
+    assert.equal(final.run.evidence.candidate_text, 'MOFANG_OK')
+    // Pi's write tool creates parent directories inside the task copy only.
+    assert.equal(await readFile(join(layout.workRoot, 'workdir01', 'answer.md'), 'utf8'), content)
+    assert.deepEqual(await readdir(layout.workRoot), ['scratch.txt', 'workdir01'])
+    assert.deepEqual(gateway.requests[0].tools, ['read', 'write', 'bash'])
   })
 
 test('installed Pi 1.10 executes an allowed read tool and publishes its lifecycle events',

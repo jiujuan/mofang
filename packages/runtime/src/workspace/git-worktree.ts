@@ -43,7 +43,7 @@ export async function checkWorktreePlan(
   runtime: RuntimeKind, workspace: WorkspacePlan,
 ): Promise<WorkspaceCheck> {
   if (workspace.mode !== 'worktree') return { ok: false, code: 'workspace_path_rejected' }
-  if (workspace.access_mode === 'workspace_write' && !workspaceWriteSupported(runtime)) {
+  if (workspace.access_mode === 'workspace_write' && !workspaceWriteSupported(runtime, 'worktree')) {
     return { ok: false, code: 'workspace_edit_unsupported' }
   }
   if (workspace.access_mode !== 'read_only' && workspace.access_mode !== 'workspace_write') {

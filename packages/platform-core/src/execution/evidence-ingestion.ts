@@ -1,7 +1,7 @@
 // Evidence ingestion module: dispatches worker messages by kind, batches progress and applies run evidence.
 import {
   workerProgressSchema, workerReportSchema, workerResponseSchema,
-  workerToolEventSchema, workerToolRequestSchema, workerToolResultSchema,
+  workerToolDenialSchema, workerToolEventSchema, workerToolRequestSchema, workerToolResultSchema,
   type WorkerProgress, type WorkerRunState,
 } from '@mofang/contracts/internal'
 import { bindExecutionSession } from '../context/context-repo.js'
@@ -177,6 +177,11 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
       case 'worker.tool_result': {
         const parsed = workerToolResultSchema.safeParse(raw)
         if (parsed.success) toolApproval.handleWorkerResult(parsed.data)
+        return
+      }
+      case 'worker.tool_denial': {
+        const parsed = workerToolDenialSchema.safeParse(raw)
+        if (parsed.success) toolApproval.handleToolDenial(parsed.data)
         return
       }
       case 'worker.report': {

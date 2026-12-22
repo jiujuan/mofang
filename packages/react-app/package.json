@@ -69,6 +69,30 @@
       "types": "./dist/features/task-detail/task-search.d.ts",
       "import": "./dist/features/task-detail/task-search.js"
     },
+    "./features/task-detail/tool-call-projection": {
+      "types": "./dist/features/task-detail/tool-call-projection.d.ts",
+      "import": "./dist/features/task-detail/tool-call-projection.js"
+    },
+    "./features/admin/approvals/approval-list": {
+      "types": "./dist/features/admin/approvals/approval-list.d.ts",
+      "import": "./dist/features/admin/approvals/approval-list.js"
+    },
+    "./features/admin/audit/audit-presentation": {
+      "types": "./dist/features/admin/audit/audit-presentation.d.ts",
+      "import": "./dist/features/admin/audit/audit-presentation.js"
+    },
+    "./lib/approval-presentation": {
+      "types": "./dist/lib/approval-presentation.d.ts",
+      "import": "./dist/lib/approval-presentation.js"
+    },
+    "./lib/approval-level": {
+      "types": "./dist/lib/approval-level.d.ts",
+      "import": "./dist/lib/approval-level.js"
+    },
+    "./state/approval-decision": {
+      "types": "./dist/state/approval-decision.d.ts",
+      "import": "./dist/state/approval-decision.js"
+    },
     "./lib/command-error": {
       "types": "./dist/lib/command-error.d.ts",
       "import": "./dist/lib/command-error.js"

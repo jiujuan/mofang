@@ -3,6 +3,7 @@ import { z } from 'zod/v4'
 import { idSchema, revisionSchema, sha256Schema, textSchema } from '../shared/fields.js'
 import { apiErrorSchema } from './errors.js'
 import { commandRequestSchema, type Operation } from './operation.js'
+import { approvalLevelSchema } from './tools.js'
 
 export const approveSchema = z.strictObject({
   expected_revision: revisionSchema,
@@ -27,7 +28,8 @@ export const approvalDecisionSchema = approvalSummarySchema.extend({
   revision: revisionSchema,
 })
 
-// Summaries never carry raw arguments, file bodies, credentials or host paths.
+// Summaries never carry raw arguments, file bodies, credentials or host paths. The argument hash lets the UI
+// bind its decision to the exact reviewed arguments; task_title is a redacted single-line label for list views.
 export const approvalViewSchema = z.strictObject({
   approval_id: idSchema,
   execution_id: idSchema,
@@ -35,6 +37,9 @@ export const approvalViewSchema = z.strictObject({
   risk_level: approvalRiskSchema,
   status: approvalStatusSchema,
   argument_summary: z.string().max(1024),
+  arguments_hash: sha256Schema,
+  approval_level: approvalLevelSchema,
+  task_title: z.string().max(200),
   requester_id: idSchema,
   requested_at: z.int().nonnegative(),
   expires_at: z.int().positive(),

@@ -123,8 +123,8 @@ test('T04 migration upgrades, preset is idempotent and a policy change retains p
   assert.equal(pin.provider, 'agnes-cn')
   assert.equal(pin.model, 'agnes-2.5-flash')
   assert.deepEqual(summary.required_deliveries, [{ key: 'result', name: 'result.md' }])
-  assert.deepEqual(summary.capabilities.allowed_tools, ['fs.read'])
-  assert.equal(summary.capabilities.approval_mode, 'none')
+  assert.deepEqual(summary.capabilities.allowed_tools, ['fs.read', 'fs.write'])
+  assert.equal(summary.capabilities.approval_mode, 'required')
   const saved = inspect(db => {
     const owner = first.session.actorId
     const workspace = db.prepare('SELECT id FROM workspaces').get().id
@@ -163,7 +163,7 @@ test('T04 migration upgrades, preset is idempotent and a policy change retains p
       [{ kind: 'model', n: 2 }, { kind: 'profile', n: 1 }, { kind: 'tool', n: 3 }])
     assert.equal(db.prepare("SELECT count(*) AS n FROM agent_bindings WHERE kind = 'model'").get().n, 2)
     assert.equal(db.prepare("SELECT count(*) AS n FROM agent_bindings WHERE kind = 'tool' AND agent_version_id = ?")
-      .get(first.version).n, 1)
+      .get(first.version).n, 2)
     assert.deepEqual(db.pragma('foreign_key_check'), [])
   })
   assert.equal(open(policy).version, revised.version)

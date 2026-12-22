@@ -30,6 +30,8 @@ function start() {
     dataRoot,
     migrationsDir: join(__dirname, 'migrations'),
     dispatchEnabled: process.env.MOFANG_PLATFORM_DISPATCH !== 'disabled',
+    // Pi staged copies support controlled writes; set MOFANG_WORKSPACE_WRITE=disabled to turn them off.
+    workspaceWriteEnabled: process.env.MOFANG_WORKSPACE_WRITE !== 'disabled',
     directoryHost: createNodeDirectoryHost(directoryRoot ? { root: directoryRoot } : {}),
     onSessionChanged(sessionId) {
       try {

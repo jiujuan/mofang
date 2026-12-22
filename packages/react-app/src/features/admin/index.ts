@@ -7,3 +7,4 @@ export {
 export { describeRoleSwitchFailure, roleSwitchTransition } from './role-switch.js'
 export { RoleSwitchDialog, RoleSwitcher } from './role-switcher.js'
 export { useIdentity, identityQueryKey } from './use-identity.js'
+export { pendingApprovalCount, useApprovals } from './approvals/index.js'

@@ -6,10 +6,11 @@ import type { RuntimeKind } from '@mofang/contracts/internal'
 
 export const maxPathLength = 4096
 
-// Controlled workspace writes stay disabled until an engine/OS combination is verified with real
-// engines; read-only plans remain available for both adapters and both copy modes.
-export function workspaceWriteSupported(_runtime: RuntimeKind): boolean {
-  return false
+// Controlled workspace writes are verified only for Pi on a staging task copy: Pi's native tools
+// stay behind the injected guard and Host policy, while worktree copies and other engines remain
+// read-only until their write paths are verified.
+export function workspaceWriteSupported(runtime: RuntimeKind, mode: 'staging' | 'worktree'): boolean {
+  return runtime === 'pi' && mode === 'staging'
 }
 
 export function isUnder(parent: string, candidate: string) {

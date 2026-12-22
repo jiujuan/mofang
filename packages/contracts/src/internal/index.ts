@@ -29,11 +29,11 @@ export {
   approvalFallbackGraceMs, defaultApprovalDeadlineMs, defaultMaxOutputTokens, maxOutputTokensLimit,
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
   runtimeEnginesProbeSchema, runtimeEvidenceSchema, runtimeProbeSchema, workerCommandSchema, workerProgressSchema,
-  workerReportSchema, workerResponseSchema, workerRunStateSchema, workerToolEventSchema, workerToolRequestSchema,
-  workerToolResultSchema,
+  workerReportSchema, workerResponseSchema, workerRunStateSchema, workerToolDenialSchema, workerToolEventSchema,
+  workerToolRequestSchema, workerToolResultSchema,
   type PiCatalogProbe, type RuntimeCatalogProbe, type RuntimeEvidence, type RuntimeProbeContract, type WorkerCommand,
   type WorkerMessage, type WorkerProgress, type WorkerReport, type WorkerResponse, type WorkerRunState,
-  type WorkerToolEvent, type WorkerToolRequest, type WorkerToolResult,
+  type WorkerToolDenial, type WorkerToolEvent, type WorkerToolRequest, type WorkerToolResult,
 } from './worker.js'
 export {
   TOOL_POLICY_RULES_VERSION, toolIdSchema, toolRulesSchema, toolCatalogSpecSchema,
