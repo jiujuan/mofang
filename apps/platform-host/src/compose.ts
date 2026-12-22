@@ -17,6 +17,7 @@ import {
 } from '@mofang/storage/files'
 import { openStorage } from '@mofang/storage/sqlite'
 import { createDesktopDispatch } from './desktop-dispatch.js'
+import { createDispatchWakeup } from './lifecycle/dispatch-wakeup.js'
 import { createWorkerLink, type WorkerLink, type WorkerLinkHooks } from './transports/worker/index.js'
 
 export interface HostComposeOptions {
@@ -96,6 +97,7 @@ export interface ComposedHost {
   approvals: ReturnType<typeof createApprovalOperations>
   tickets: ReturnType<typeof createArtifactTickets>
   dispatch: ReturnType<typeof createDesktopDispatch>
+  wakeup: ReturnType<typeof createDispatchWakeup>
   workspaceProvider: ExecutionWorkspaceProvider
   workspaceChangeFiles: WorkspaceChangeFiles
 }
@@ -106,8 +108,10 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   const clock = options.clock ?? Date.now
   const newId = options.newId ?? randomUUID
   const hash = options.hash ?? ((content: string) => createHash('sha256').update(content).digest('hex'))
+  const wakeup = createDispatchWakeup(() => console.error('Platform execution tick failed'))
   const storage = openStorage(join(dataRoot, 'mofang.sqlite'), migrationsDir, {
     ...(options.onSessionChanged ? { onSessionChanged: options.onSessionChanged } : {}),
+    onDispatchWake: wakeup.wake,
   })
   const services = { transaction: storage.transaction, clock, newId, hash }
   const workspaceChangeFiles = options.workspaceChangeFiles ?? createNodeWorkspaceChangeFiles({
@@ -220,6 +224,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     approvals,
     tickets,
     dispatch,
+    wakeup,
     workspaceProvider,
     workspaceChangeFiles,
   }

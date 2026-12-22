@@ -36,6 +36,10 @@
       "types": "./dist/desktop-dispatch.d.ts",
       "import": "./dist/desktop-dispatch.mjs"
     },
+    "./lifecycle/dispatch-wakeup": {
+      "types": "./dist/lifecycle/dispatch-wakeup.d.ts",
+      "import": "./dist/lifecycle/dispatch-wakeup.mjs"
+    },
     "./http": {
       "types": "./dist/transports/http/index.d.ts",
       "import": "./dist/transports/http/index.mjs"

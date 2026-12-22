@@ -35,6 +35,7 @@ interface LocalStorage {
 
 export function openStorage(filename: string, migrationsFolder: string, hooks?: {
   onSessionChanged?: (sessionId: string) => void
+  onDispatchWake?: () => void
 }): LocalStorage {
   const connection = openConnection(filename)
   try {
@@ -56,6 +57,7 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
     const readWorkspaces = createWorkspacesRepo(() => db)
     const transaction: RunTransaction = work => {
       const changedSessions = new Set<string>()
+      let dispatchDirty = false
       const result = connection.transaction(() => {
         let active = true
         const activeDatabase = () => {
@@ -63,6 +65,7 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
           return db
         }
         const markSessionEvent = (sessionId: string) => changedSessions.add(sessionId)
+        const markDispatchWake = () => { dispatchDirty = true }
         try {
           const value = work({
             identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
@@ -76,14 +79,14 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
             approvals: createApprovalsRepo(activeDatabase), toolDecisions: createToolDecisionsRepo(activeDatabase),
             audit: createAuditRepo(activeDatabase),
             modelRestrictions: createModelRestrictionsRepo(activeDatabase),
-            tasks: createTasksRepo(activeDatabase, markSessionEvent),
-            executions: createExecutionsRepo(activeDatabase, markSessionEvent),
+            tasks: createTasksRepo(activeDatabase, markSessionEvent, markDispatchWake),
+            executions: createExecutionsRepo(activeDatabase, markSessionEvent, markDispatchWake),
             turns: createTurnsRepo(activeDatabase, markSessionEvent),
             events: createEventsRepo(activeDatabase, markSessionEvent),
             deliveries: createDeliveriesRepo(activeDatabase, markSessionEvent),
             reviews: createReviewsRepo(activeDatabase),
             context: createContextRepo(activeDatabase),
-            leases: createLeasesRepo(activeDatabase),
+            leases: createLeasesRepo(activeDatabase, markDispatchWake),
           })
           if (isThenable(value)) {
             // A mistakenly async callback may still finish later. Its repositories have expired.
@@ -103,6 +106,13 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
           } catch {
             // Push hints are best effort; clients keep a fallback poll.
           }
+        }
+      }
+      if (dispatchDirty && hooks?.onDispatchWake) {
+        try {
+          hooks.onDispatchWake()
+        } catch {
+          // Wake hints are best effort; the host keeps a fallback poll.
         }
       }
       return result

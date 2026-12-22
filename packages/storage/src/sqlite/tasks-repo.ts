@@ -37,7 +37,11 @@ function matchesQuery(query: string | undefined) {
   )
 }
 
-export function createTasksRepo(database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void): LocalTransaction['tasks'] {
+export function createTasksRepo(
+  database: () => BetterSQLite3Database,
+  markSessionEvent?: (sessionId: string) => void,
+  markDispatchWake?: () => void,
+): LocalTransaction['tasks'] {
   function query(anyAttempt = false) {
     return database().select({
       task: tasks, session: sessions, turn: turns, execution: executions, start: commands, eventId: events.id,
@@ -102,6 +106,8 @@ export function createTasksRepo(database: () => BetterSQLite3Database, markSessi
         id: commandId, executionId, kind: 'start', dedupeKey: 'initial', payloadJson: '{}', createdAt: now,
       }).run()
       markSessionEvent?.(sessionId)
+      // A newly accepted execution starts Queued and needs immediate scheduler attention.
+      markDispatchWake?.()
     },
     findOwned(ownerId, taskId, turnId) {
       return query().where(and(

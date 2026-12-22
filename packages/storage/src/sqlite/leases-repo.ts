@@ -24,7 +24,10 @@ function holdRecord(row: typeof slotHolds.$inferSelect): SlotHoldRecord {
   }
 }
 
-export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesRepo {
+export function createLeasesRepo(
+  database: () => BetterSQLite3Database,
+  markDispatchWake?: () => void,
+): LeasesRepo {
   function freeSlot(db: BetterSQLite3Database, scopeKind: SlotScopeKind, scopeId: string, limit: number): number | undefined {
     if (limit < 1) return undefined
     const used = db.select({ slotNo: slotHolds.slotNo }).from(slotHolds)
@@ -91,6 +94,7 @@ export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesR
       }
       const saved = db.select().from(leases).where(eq(leases.id, request.id)).get()
       if (!saved) throw new Error('Lease allocation lost')
+      markDispatchWake?.()
       return leaseRecord(saved)
     },
     directorySlots(scopeId) {
@@ -117,7 +121,9 @@ export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesR
         return undefined
       }
       const saved = db.select().from(leases).where(eq(leases.id, request.id)).get()
-      return saved ? leaseRecord(saved) : undefined
+      if (!saved) return undefined
+      markDispatchWake?.()
+      return leaseRecord(saved)
     },
     releaseDirectoryHold(leaseId, now) {
       const db = database()
@@ -126,6 +132,7 @@ export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesR
       db.update(leases).set({ releasedAt: now }).where(eq(leases.id, leaseId)).run()
       db.update(slotHolds).set({ releasedAt: now })
         .where(and(eq(slotHolds.leaseId, leaseId), isNull(slotHolds.releasedAt))).run()
+      markDispatchWake?.()
       return true
     },
     find(leaseId) {
@@ -165,6 +172,7 @@ export function createLeasesRepo(database: () => BetterSQLite3Database): LeasesR
       db.update(leases).set({ releasedAt: now }).where(eq(leases.id, live.id)).run()
       db.update(slotHolds).set({ releasedAt: now })
         .where(and(eq(slotHolds.leaseId, live.id), isNull(slotHolds.releasedAt))).run()
+      markDispatchWake?.()
       return true
     },
   }

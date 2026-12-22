@@ -13,7 +13,7 @@ export interface HostLifecycleTransport {
 }
 
 export function createHostLifecycle(host: ComposedHost, transport: HostLifecycleTransport) {
-  const { services, identity, installation, worker, execution, dispatch, delivery, inputs, storage, dispatchEnabled } = host
+  const { services, identity, installation, worker, execution, dispatch, delivery, inputs, storage, dispatchEnabled, wakeup } = host
   const { clock } = services
   const generation = services.newId()
   let challengeId: string | undefined = generation
@@ -26,6 +26,7 @@ export function createHostLifecycle(host: ComposedHost, transport: HostLifecycle
   function stopResources() {
     if (timer) clearInterval(timer)
     timer = undefined
+    wakeup.dispose()
     worker.close()
     storage.close()
   }
@@ -44,10 +45,15 @@ export function createHostLifecycle(host: ComposedHost, transport: HostLifecycle
         nextInputCleanup = clock() + 60_000
         try { inputs.cleanupInputs() } catch { console.error('Platform could not purge expired inputs') }
       }
-      if (dispatchEnabled) void execution.tick(session).catch(() => console.error('Platform execution tick failed'))
+      // Fallback poll: wakes the coalescer for cooldown expiry and any missed notification.
+      wakeup.wake()
     }
     if (shutdownDeadline !== undefined && (!execution.hasActiveRun || clock() >= shutdownDeadline)) finishShutdown()
   }, 250)
+
+  wakeup.bind(() => {
+    if (session && dispatchEnabled) return execution.tick(session)
+  })
 
   function receive(data: unknown, ports: WorkerPort[]) {
     if (closed) {

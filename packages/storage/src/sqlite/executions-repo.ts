@@ -8,7 +8,11 @@ import { commands, executions, receipts, sessions, snapshots, turns } from './sc
 import { tasks } from './schema/tasks.js'
 import { createLeasesRepo } from './leases-repo.js'
 
-export function createExecutionsRepo(database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void): LocalTransaction['executions'] {
+export function createExecutionsRepo(
+  database: () => BetterSQLite3Database,
+  markSessionEvent?: (sessionId: string) => void,
+  markDispatchWake?: () => void,
+): LocalTransaction['executions'] {
   return {
     change(plan) {
       const db = database()
@@ -40,12 +44,14 @@ export function createExecutionsRepo(database: () => BetterSQLite3Database, mark
       if ([changed, projection, turnProjection, cursor].some(write => write.changes !== 1)) {
         throw new Error('Stale task transition')
       }
-      if (plan.releaseLease) createLeasesRepo(database).release(plan.executionId, plan.now)
+      if (plan.releaseLease) createLeasesRepo(database, markDispatchWake).release(plan.executionId, plan.now)
       if (plan.environmentSnapshot) {
         db.insert(snapshots).values(plan.environmentSnapshot).run()
       }
       db.insert(events).values(plan.event).run()
       markSessionEvent?.(plan.sessionId)
+      // State changes and released leases can unblock queued executions.
+      markDispatchWake?.()
     },
     interrupt(executionId) {
       return database().select().from(commands).where(and(eq(commands.executionId, executionId), eq(commands.kind, 'interrupt'))).get()
