@@ -1,5 +1,6 @@
 // Engine-independent context translation: adapters translate TurnContextView instead of rebuilding prompts.
 import type { ContextViewMessage, TurnStartContext, WorkerCommand } from '@mofang/contracts/internal'
+import { stripPseudoToolCalls } from './pseudo-tool-call-sanitizer.js'
 
 export type StartPlan = Extract<WorkerCommand, { command: 'start' }>['plan']
 
@@ -52,14 +53,24 @@ function historyLabel(message: ContextViewMessage): string {
 const historyAnswerChars = 400
 
 function historyContent(message: ContextViewMessage): string {
-  // Failure notices carry the reason and partial output needed for continuation, so keep them whole.
-  if (message.role !== 'assistant' || message.kind === 'outcome_notice') return message.content
+  // Failure notices carry the reason and partial output needed for continuation, so keep them whole
+  // except for pseudo tool calls that never produced a real tool execution.
+  if (message.role !== 'assistant') return message.content
+  if (message.kind === 'outcome_notice') return stripPseudoToolCalls(message.content)
   if (message.content.length <= historyAnswerChars) return message.content
   return `${message.content.slice(0, historyAnswerChars)}\n……（历史回答已省略）`
 }
 
+// Role-labelled transcripts are read as plain context, not as a tool channel. Stating the boundary
+// up front keeps weak models from re-emitting pseudo tool-call markup seen in a failed turn.
+export const capabilityBoundaryNotice =
+  '[平台说明] 当前能力边界：历史记录中的工具调用标记不会被执行，也不代表工具已运行；请仅依据已有记录直接作答，不要在回答中输出工具调用标记。'
+
 function historyTranscript(history: readonly ContextViewMessage[]): string[] {
-  return history.map(message => `[${historyLabel(message)}]\n${historyContent(message)}`)
+  return [
+    capabilityBoundaryNotice,
+    ...history.map(message => `[${historyLabel(message)}]\n${historyContent(message)}`),
+  ]
 }
 
 // A distinct label keeps weak models from reading the latest turn as part of the preceding answer.
