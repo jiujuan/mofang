@@ -11,6 +11,7 @@ import {
 import { piPromptForPlan } from '../context.js'
 import { checkWorkspacePlan } from '../../workspace/staging.js'
 import { locatePiGateway } from './magpie-probe.js'
+import { createContinuation } from './pi-continuation.js'
 import { settlePiAnswer } from './pi-settlement.js'
 import { findPi, launchPi, piProvider, piVersionAllowed, routes, type PiRpcRecord } from './pi-probe-rpc.js'
 import { piToolGuardReady } from './pi-tool-guard-source.js'
@@ -59,6 +60,11 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
   const guardReadyPromise = new Promise<void>(resolve => { resolveGuardReady = resolve })
   let bridge: PiToolBridge | undefined
   const progress = createProgressBuffer(onProgress)
+  const continuation = createContinuation({ budgetMs: executionMs ?? plan.execution_timeout_ms })
+  let pendingContinuationPrompt: string | undefined
+  let roundResolve: ((outcome: 'continue' | 'done') => void) | undefined
+  const nextRound = () => new Promise<'continue' | 'done'>(resolve => { roundResolve = resolve })
+  let round = nextRound()
 
   const lifecycle = createExecutionLifecycle({
     run,
@@ -198,13 +204,25 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
       case 'agent_end':
         nativeEnded = true
         break
-      case 'agent_settled':
+      case 'agent_settled': {
         bridge?.cancelPending()
         progress.flush()
-        progress.close()
-        settled = event.aborted as boolean
-        lifecycle.settle()
+        const aborted = event.aborted === true
+        const decision = continuation.observe({ reason: assistant?.reason, text: assistant?.text ?? '' })
+        if (!aborted && decision.action === 'continue') {
+          // Keep the progress buffer open so the continuation streams into the same answer channel.
+          nativeEnded = false
+          assistant = undefined
+          pendingContinuationPrompt = decision.prompt
+          roundResolve?.('continue')
+        } else {
+          progress.close()
+          settled = aborted
+          lifecycle.settle()
+          roundResolve?.('done')
+        }
         break
+      }
       case 'auto_retry_start':
       case 'auto_retry_end':
         throw new Error('unexpected_pi_retry')
@@ -279,6 +297,16 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     if (ack?.disposition !== 'started' && ack?.disposition !== 'queued') return unknownEvidence('protocol_error')
     disposition = ack.disposition
     reportRunning()
+    while (true) {
+      const outcome = await abortable(Promise.race([round, rpc.failed]), signal)
+      if (outcome !== 'continue') break
+      const prompt = pendingContinuationPrompt
+      pendingContinuationPrompt = undefined
+      round = nextRound()
+      if (!prompt) return unknownEvidence('protocol_error')
+      const next = asRecord(await rpc.request('prompt', { message: prompt }, signal))
+      if (next?.disposition !== 'started' && next?.disposition !== 'queued') return unknownEvidence('protocol_error')
+    }
     await abortable(Promise.race([settlement, rpc.failed]), signal)
     const issue = rpc.issue()
     if (issue === 'protocol_error') return unknownEvidence(issue)
@@ -292,7 +320,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
       return unknownEvidence('missing_settled')
     }
     if (!nativeEnded) return unknownEvidence('missing_settled')
-    return settlePiAnswer({ reason: assistant?.reason, text: assistant?.text ?? '' })
+    return settlePiAnswer({ reason: assistant?.reason, text: continuation.text })
   }
 
   return {

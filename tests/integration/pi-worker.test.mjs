@@ -521,6 +521,26 @@ test('streams thinking and answer previews separately from run reports', async t
   assert.doesNotMatch(JSON.stringify(f.reports), /先分析问题/)
 })
 
+test('continues a length-limited answer in the same Pi session without repeating text', async t => {
+  const progress = []
+  const f = await fixture(t, 'continuation', {}, item => progress.push(item))
+  const a = f.start()
+  const response = await f.worker.handle(a)
+  assert.equal(parseWorkerResponse(response, a)?.ok, true)
+  const final = await f.waitReport(a)
+  assert.deepEqual(final.run, { state: 'finished', evidence: {
+    outcome: 'normal', evidence: 'settled_with_final_answer', actual_route: null, candidate_text: '前半段后半段',
+  } })
+  const joined = progress.filter(item => item.channel === 'answer').map(item => item.delta).join('')
+  assert.equal(joined, '前半段后半段')
+  const observed = await f.observed()
+  const prompts = observed.filter(item => item.type === 'prompt')
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[1].message, /不要重复已输出内容/)
+  assert.match(prompts[1].message, /前半段/)
+  await f.clean()
+})
+
 test('bounded run and receipt retention evicts finished history without breaking active ids', async t => {
   await t.test('finished runs are evicted oldest first', async t => {
     const f = await fixture(t, 'normal', { workerOptions: { retention: { runs: 1, receipts: 8 } } })

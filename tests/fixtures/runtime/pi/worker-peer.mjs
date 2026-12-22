@@ -13,6 +13,7 @@ const send = value => process.stdout.write(JSON.stringify(value) + '\n')
 const route = arg('--model')
 const lines = createInterface({ input: process.stdin })
 let pendingTool
+let promptCount = 0
 record({ cwd, pid: process.pid, args: process.argv.slice(2), env: Object.keys(process.env),
   envHome: process.env.HOME, envTemp: process.env.TEMP ?? process.env.TMP,
   privateEnvironment: ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'TMP'].every(key => process.env[key] === cwd) &&
@@ -74,6 +75,16 @@ lines.on('line', line => {
       send({ type: 'agent_start' })
       finish()
       respond({ disposition: 'started' })
+      return
+    }
+    if (scenario === 'continuation') {
+      promptCount += 1
+      respond({ disposition: 'started' })
+      send({ type: 'agent_start' })
+      send({ type: 'message_start', message: { role: 'assistant', content: [] } })
+      const text = promptCount === 1 ? '前半段' : '后半段'
+      send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } })
+      finish(promptCount === 1 ? 'length' : 'stop', text)
       return
     }
     if (scenario === 'stream') {
