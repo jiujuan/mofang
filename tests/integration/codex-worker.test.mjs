@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
 import { setTimeout } from 'node:timers'
+import { capabilityBoundaryNotice } from '@mofang/runtime/adapters/context'
 import { createRuntimeWorker } from '@mofang/runtime/runner'
 import { composeWorker } from '@mofang/worker/compose'
 import { parseWorkerReport, parseWorkerResponse, workerProgressSchema } from '@mofang/contracts/internal'
@@ -182,6 +183,7 @@ test('Codex completes a turn with context input, native thread binding and isola
   assert.deepEqual(thread.params, { cwd: launch.cwd, model: route, approvalPolicy: 'never', sandbox: 'read-only' })
   const turn = requests.find(item => item.method === 'turn/start')
   assert.deepEqual(turn.params.input, [
+    { type: 'text', text: capabilityBoundaryNotice },
     { type: 'text', text: '[user]\n第一轮问题' },
     { type: 'text', text: '[assistant]\n第一轮回答' },
     { type: 'text', text: '[user · 本轮问题]\n第二轮问题' },

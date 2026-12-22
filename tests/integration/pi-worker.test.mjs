@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { test } from 'node:test'
+import { capabilityBoundaryNotice } from '@mofang/runtime/adapters/context'
 import { createRuntimeWorker } from '@mofang/runtime/runner'
 import { createRpcDecoder } from '@mofang/runtime/adapters/pi-rpc/rpc-client'
 import { composeWorker } from '@mofang/worker/compose'
@@ -441,7 +442,9 @@ test('Pi consumes the engine-independent turn context view for multi-turn prompt
   const final = await f.waitReport(start)
   assert.equal(final.run.state, 'finished')
   const prompts = (await f.observed()).filter(item => item.type === 'prompt').map(item => item.message)
-  assert.deepEqual(prompts, ['[user]\n第一轮问题\n\n[assistant]\n第一轮回答\n\n[user · 本轮问题]\n第二轮问题'])
+  assert.deepEqual(prompts, [
+    [capabilityBoundaryNotice, '[user]\n第一轮问题', '[assistant]\n第一轮回答', '[user · 本轮问题]\n第二轮问题'].join('\n\n'),
+  ])
   await f.clean()
 })
 
