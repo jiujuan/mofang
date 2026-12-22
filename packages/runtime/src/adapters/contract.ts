@@ -17,10 +17,10 @@ export type RpcIssue = 'connection_lost' | 'protocol_error'
 // Answer and progress caps shared by both engines. They bound what the Worker buffers and
 // reports so a chatty engine cannot grow Worker memory without limit.
 export const maxAnswerBytes = 1024 * 1024
-export const maxProgressDeltaBytes = 2048
+export const maxProgressDeltaBytes = 512
 export const maxThinkingBytes = 64 * 1024
 export const maxStreamedAnswerBytes = 1024 * 1024
-export const progressFlushMs = 120
+export const progressFlushMs = 40
 export const defaultSetupMs = 15_000
 export const defaultStopMs = 5_000
 export const defaultExitGraceMs = 1500

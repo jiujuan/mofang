@@ -1,16 +1,40 @@
+// Transport-neutral session watcher: push hints wake reads immediately, while polling reconciles
+// missed hints. Streaming turns use a shorter fallback and a larger page without changing the
+// IPC/SSE hint channels or the session event contract.
 import { apiErrorSchema } from '@mofang/contracts/public'
 import type { ApiError, SessionFrame, SessionWatch } from '@mofang/contracts/public'
 import type { PlatformClient } from '../index.js'
 
 export type SessionChangeSubscribe = (listener: (sessionId: string) => void) => () => void
 
-// Transport-neutral session watcher. When the host supports push hints, a matching hint wakes the
-// watcher immediately; reads still go through sessions.events so authorization, cursors and gap
-// snapshots stay in one place. A slower poll reconciles any missed hint.
+export interface StreamingPollOptions {
+  fallbackMs: number
+  /** Bounded by pageLimitSchema (max 100). */
+  limit: number
+}
+
+const defaultStreamingPoll: StreamingPollOptions = { fallbackMs: 600, limit: 100 }
+const streamingEventTypes = new Set(['assistant.answer', 'assistant.thinking'])
+const terminalEventTypes = new Set(['runtime.finished', 'runtime.failed', 'delivery.updated', 'task.accepted', 'task.retried'])
+const terminalExecutionStates = new Set(['Delivered', 'Failed', 'Interrupted', 'Cancelled'])
+
+function isStreamingFrame(frame: SessionFrame): boolean | undefined {
+  if (frame.kind !== 'event') return false
+  const event = frame.event
+  if (streamingEventTypes.has(event.event_type)) return true
+  if (terminalEventTypes.has(event.event_type)) return false
+  if (event.event_type === 'execution.state_changed') {
+    const state = (event.payload as unknown as { execution_state?: unknown } | undefined)?.execution_state
+    if (typeof state === 'string' && terminalExecutionStates.has(state)) return false
+  }
+  return undefined
+}
+
 export function createSessionWatcher(
   read: PlatformClient['listSessionEvents'],
   subscribe?: SessionChangeSubscribe,
   fallbackMs = subscribe ? 2000 : 450,
+  streaming: StreamingPollOptions = defaultStreamingPoll,
 ): PlatformClient['watchSession'] {
   return (input: SessionWatch, onFrame: (frame: SessionFrame) => void) => {
     let closed = false
@@ -20,6 +44,7 @@ export function createSessionWatcher(
     let errorCode: string | undefined
     let running = false
     let queued = false
+    let inStream = false
     const cancelTimer = () => {
       if (timer !== undefined) {
         clearTimeout(timer)
@@ -43,13 +68,19 @@ export function createSessionWatcher(
       schedule(1000)
     }
     async function follow() {
-      const data = await read({ session_id: input.session_id, ...(cursor ? { after_event_id: cursor } : {}) })
+      const data = await read({
+        session_id: input.session_id,
+        ...(cursor ? { after_event_id: cursor } : {}),
+        ...(inStream ? { limit: streaming.limit } : {}),
+      })
       if (closed) return
       if (errorCode) onFrame({ kind: 'heartbeat' })
       errorCode = undefined
       let pendingGapCursor: { event_id: string; sequence: number } | undefined
       for (const frame of data.frames) {
         if (closed) return
+        const streamState = isStreamingFrame(frame)
+        if (streamState !== undefined) inStream = streamState
         if (frame.kind === 'event') {
           const next = { event_id: frame.event.event_id, sequence: frame.event.sequence }
           if (next.sequence <= sequence) continue
@@ -70,7 +101,7 @@ export function createSessionWatcher(
         cursor = pendingGapCursor.event_id
         sequence = Math.max(sequence, pendingGapCursor.sequence)
       }
-      schedule(data.next_cursor ? 0 : fallbackMs)
+      schedule(data.next_cursor ? 0 : inStream ? streaming.fallbackMs : fallbackMs)
     }
     function poll() {
       if (closed) return

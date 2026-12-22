@@ -57,7 +57,9 @@ async function loadHistory(client: PlatformClient, task: TaskView, signal: Abort
   let gap = false
   do {
     signal.throwIfAborted()
-    const data = await client.listSessionEvents({ session_id: task.session_id, ...(after ? { after_event_id: after } : {}) })
+    const data = await client.listSessionEvents({
+      session_id: task.session_id, ...(after ? { after_event_id: after } : {}), limit: 100,
+    })
     through ??= data.high_watermark.sequence
     for (const frame of data.frames) {
       if (frame.kind === 'gap') gap = true

@@ -16,8 +16,8 @@ import type { ToolApproval } from './tool-approval.js'
 import { transitionExecution, type TaskTransition } from './transition.js'
 import { workspaceErrorCode } from './workspace-provider.js'
 
-const progressWindowMs = 100
-const progressBufferLimit = 64
+const progressWindowMs = 30
+const progressBufferLimit = 16
 
 type EvidenceDeps = Pick<ExecutionControlDependencies,
   'transaction' | 'clock' | 'newId' | 'hash' | 'connection' | 'stage' | 'workspaceProvider' | 'workspaceChangeSealing'>
