@@ -169,8 +169,13 @@ export const workerProgressSchema = z.strictObject({
   source_key: stableIdSchema,
   occurred_at: timestampSchema,
   channel: z.enum(['thinking', 'answer']),
-  delta: z.string().min(1).max(4096),
-})
+  // Absent on legacy progress messages from older Workers; delta is the implied phase.
+  phase: z.enum(['start', 'delta', 'end']).optional(),
+  // Boundaries always carry a message id; deltas may omit it for legacy delta-only adapters.
+  message_id: stableIdSchema.optional(),
+  delta: z.string().max(4096),
+}).refine(progress => (progress.phase ?? 'delta') !== 'delta' || progress.delta.length > 0)
+  .refine(progress => (progress.phase ?? 'delta') === 'delta' || progress.message_id !== undefined)
 
 export const workerResponseSchema = z.union([
   failureWithoutRun,

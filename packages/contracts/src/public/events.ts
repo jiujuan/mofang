@@ -58,13 +58,23 @@ export const sessionEventSchema = z.discriminatedUnion('event_type', [
     payload: z.object({ item: deliverySummarySchema, artifact_ids: z.array(idSchema) }),
   }),
   // Live assistant output. These events advance the session cursor but never change the task revision.
+  // message_id is optional on deltas so historical events and delta-only adapters remain valid.
   eventBaseSchema.extend({
     event_type: z.literal('assistant.thinking'),
-    payload: z.object({ delta: z.string().min(1).max(4096) }),
+    payload: z.object({ delta: z.string().min(1).max(4096), message_id: idSchema.optional() }),
   }),
   eventBaseSchema.extend({
     event_type: z.literal('assistant.answer'),
-    payload: z.object({ delta: z.string().min(1).max(4096) }),
+    payload: z.object({ delta: z.string().min(1).max(4096), message_id: idSchema.optional() }),
+  }),
+  // Message boundaries emitted by the adapter: start -> N deltas with the same message_id -> end.
+  eventBaseSchema.extend({
+    event_type: z.literal('assistant.message.start'),
+    payload: z.strictObject({ message_id: idSchema, channel: z.enum(['thinking', 'answer']) }),
+  }),
+  eventBaseSchema.extend({
+    event_type: z.literal('assistant.message.end'),
+    payload: z.strictObject({ message_id: idSchema, channel: z.enum(['thinking', 'answer']) }),
   }),
   // Controlled tool lifecycle: host records requests/decisions, worker reports execution summaries.
   // Payloads carry only the tool id, argument hash, redacted summary, decision, duration and bounded result/error text.

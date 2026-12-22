@@ -36,6 +36,7 @@ export interface NewEventRecord {
 }
 
 export type ContentEventType = 'assistant.thinking' | 'assistant.answer' |
+  'assistant.message.start' | 'assistant.message.end' |
   'tool.requested' | 'tool.decided' | 'tool.started' | 'tool.finished' | 'tool.failed'
 
 export type LifecycleEventType = 'execution.changes_ready' | 'execution.conflict_detected' |

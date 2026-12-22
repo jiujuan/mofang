@@ -3,8 +3,8 @@
 import { Buffer } from 'node:buffer'
 import type { RuntimeEvidence, WorkerCommand } from '@mofang/contracts/internal'
 import type {
-  ExecutionPhase, ProgressChannel, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput,
-  ToolRequestResult,
+  ExecutionPhase, ProgressEmission, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent,
+  ToolRequestInput, ToolRequestResult,
 } from '../adapter.js'
 import {
   abortable, asRecord, createExecutionLifecycle, createProgressBuffer, defaultExitGraceMs, defaultSetupMs,
@@ -24,7 +24,7 @@ export interface CodexExecutionDependencies {
   find?: typeof findCodex
   launch?: typeof launchCodex
   parent?: string
-  onProgress?: (channel: ProgressChannel, delta: string) => void
+  onProgress?: (emission: ProgressEmission) => void
   onNativeSession?: (nativeSessionId: string) => void
   requestTool?: (input: ToolRequestInput) => Promise<ToolRequestResult>
   reportToolEvent?: (result: ToolRequestResult, event: ToolLifecycleEvent) => void
@@ -45,6 +45,9 @@ const approvalToolMethods = new Map<string, 'shell.exec' | 'fs.write'>([
 ])
 
 const textOf = (field: unknown): string | undefined => typeof field === 'string' ? field : undefined
+// Matches stableIdSchema used by worker.progress.message_id without widening the internal export surface.
+const stableIdOf = (value: string | undefined): string | undefined =>
+  value && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value) ? value : undefined
 
 function threadIdFrom(value: unknown): string | undefined {
   const record = asRecord(value)
@@ -89,6 +92,8 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ex
   let unsupportedRequest = false
   let finalText: string | undefined
   let reportedRunning = false
+  let answerMessageId: string | undefined
+  let answerBoundaryStarted = false
   const progress = createProgressBuffer(onProgress)
 
   const lifecycle = createExecutionLifecycle({
@@ -263,7 +268,14 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ex
         break
       case 'item/agentMessage/delta': {
         const delta = textOf(params?.delta)
-        if (delta) progress.push('answer', delta)
+        if (!delta) break
+        const itemId = stableIdOf(textOf(params?.itemId)) ?? answerMessageId
+        if (itemId && !answerBoundaryStarted) {
+          progress.begin('answer', itemId)
+          answerBoundaryStarted = true
+          answerMessageId = itemId
+        }
+        progress.push('answer', delta, itemId)
         break
       }
       case 'item/reasoning/summaryTextDelta':
@@ -276,6 +288,10 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ex
       case 'item/completed': {
         const item = asRecord(params?.item)
         const type = textOf(item?.type)
+        if (type === 'agentMessage' && event.method === 'item/started') {
+          answerMessageId = stableIdOf(textOf(item?.id))
+          answerBoundaryStarted = false
+        }
         if (type && toolItemTypes.has(type)) {
           const itemId = textOf(item?.id)
           if (itemId) {
@@ -294,8 +310,13 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ex
             // Fill any gap when the provider sent the final message without incremental deltas.
             const streamedAnswer = progress.streamed('answer')
             if (text.startsWith(streamedAnswer)) {
-              progress.push('answer', text.slice(streamedAnswer.length))
+              progress.push('answer', text.slice(streamedAnswer.length), answerMessageId)
             }
+          }
+          if (answerBoundaryStarted && answerMessageId) {
+            progress.end('answer', answerMessageId)
+            answerBoundaryStarted = false
+            answerMessageId = undefined
           }
         }
         break

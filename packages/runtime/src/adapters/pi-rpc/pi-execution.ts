@@ -1,8 +1,8 @@
 // Pi RPC execution adapter: prompt/abort protocol, event mapping, answer extraction and tool lifecycle reporting.
 import { defaultMaxOutputTokens, type RuntimeEvidence, type WorkerCommand } from '@mofang/contracts/internal'
 import type {
-  ExecutionPhase, ProgressChannel, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput,
-  ToolRequestResult,
+  ExecutionPhase, ProgressChannel, ProgressEmission, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent,
+  ToolRequestInput, ToolRequestResult,
 } from '../adapter.js'
 import {
   abortable, asRecord, createExecutionLifecycle, createProgressBuffer, defaultExitGraceMs, defaultSetupMs,
@@ -25,7 +25,7 @@ export interface PiExecutionDependencies {
   locateGateway?: typeof locatePiGateway
   launch?: typeof launchPi
   parent?: string
-  onProgress?: (channel: ProgressChannel, delta: string) => void
+  onProgress?: (emission: ProgressEmission) => void
   /**
    * Receives Pi's native `get_state.sessionId` (UUIDv7) once session setup is verified.
    * Pi 1.10.0 still creates and exposes this session id under `--no-session`; the session lives
@@ -59,7 +59,22 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
   let resolveGuardReady!: () => void
   const guardReadyPromise = new Promise<void>(resolve => { resolveGuardReady = resolve })
   let bridge: PiToolBridge | undefined
+  let messageSequence = 0
+  let activeMessageId: string | undefined
+  const activeChannels = new Set<ProgressChannel>()
   const progress = createProgressBuffer(onProgress)
+
+  function endActiveMessage() {
+    if (!activeMessageId) return
+    for (const channel of activeChannels) progress.end(channel, activeMessageId)
+    activeChannels.clear()
+    activeMessageId = undefined
+  }
+
+  function ensureMessage(): string {
+    if (!activeMessageId) activeMessageId = `${execution_id}-m${++messageSequence}`
+    return activeMessageId
+  }
   const continuation = createContinuation({ budgetMs: executionMs ?? plan.execution_timeout_ms })
   let pendingContinuationPrompt: string | undefined
   let roundResolve: ((outcome: 'continue' | 'done') => void) | undefined
@@ -162,27 +177,46 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         nativeStarted = true
         reportRunning()
         break
+      case 'message_start':
+        endActiveMessage()
+        ensureMessage()
+        break
       case 'message_update': {
         const update = asRecord(event.assistantMessageEvent)
         const delta = update?.delta
         if (typeof delta !== 'string') break
-        if (update?.type === 'thinking_delta') progress.push('thinking', delta)
-        else if (update?.type === 'text_delta') progress.push('answer', delta)
+        const channel = update?.type === 'thinking_delta' ? 'thinking'
+          : update?.type === 'text_delta' ? 'answer' : undefined
+        if (!channel) break
+        const messageId = ensureMessage()
+        if (!activeChannels.has(channel)) {
+          progress.begin(channel, messageId)
+          activeChannels.add(channel)
+        }
+        progress.push(channel, delta, messageId)
         break
       }
       case 'message_end': {
         const message = asRecord(event.message)
         if (message?.role === 'assistant') {
+          const messageId = ensureMessage()
           const parts = Array.isArray(message.content) ? message.content.map(asRecord) : []
           const thinking = parts.map(part => part?.type === 'thinking' && typeof part.thinking === 'string' ? part.thinking : '').join('')
           const text = parts.map(part => part?.type === 'text' && typeof part.text === 'string' ? part.text : '').join('')
           // Fill any gap when the provider sent final blocks without incremental deltas.
           const streamedThinking = progress.streamed('thinking')
-          if (thinking.startsWith(streamedThinking)) progress.push('thinking', thinking.slice(streamedThinking.length))
+          if (thinking.startsWith(streamedThinking)) {
+            const gap = thinking.slice(streamedThinking.length)
+            if (gap) progress.push('thinking', gap, messageId)
+          }
           const streamedAnswer = progress.streamed('answer')
-          if (text.startsWith(streamedAnswer)) progress.push('answer', text.slice(streamedAnswer.length))
+          if (text.startsWith(streamedAnswer)) {
+            const gap = text.slice(streamedAnswer.length)
+            if (gap) progress.push('answer', gap, messageId)
+          }
           assistant = { reason: message.stopReason, text }
         }
+        endActiveMessage()
         break
       }
       case 'tool_execution_start': {
@@ -206,6 +240,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         break
       case 'agent_settled': {
         bridge?.cancelPending()
+        endActiveMessage()
         progress.flush()
         const aborted = event.aborted === true
         const decision = continuation.observe({ reason: assistant?.reason, text: assistant?.text ?? '' })

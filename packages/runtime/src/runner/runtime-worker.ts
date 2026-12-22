@@ -283,13 +283,15 @@ export function createRuntimeWorker(generation: string, send: (message: WorkerMe
           reportToolEventForRun(startRef, result, event)
         },
         ...(onProgress ? {
-          onProgress(channel, delta) {
+          onProgress(emission) {
             try {
               onProgress(workerProgressSchema.parse({
                 kind: 'worker.progress', version: 1, generation, command_id: command.command_id,
                 execution_id: command.execution_id, revision: command.revision,
                 source_key: command.command_id + '-p' + ++progressSequence,
-                occurred_at: new Date(clock()).toISOString(), channel, delta,
+                occurred_at: new Date(clock()).toISOString(),
+                channel: emission.channel, phase: emission.phase, delta: emission.delta,
+                ...(emission.messageId ? { message_id: emission.messageId } : {}),
               }))
             } catch {
               // Progress is optional; malformed previews must not disturb the run.

@@ -139,15 +139,27 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
     if (progressBuffer.length > 0 && now - progressWindowStartedAt >= progressWindowMs) flushProgress()
     if (progressBuffer.length === 0) progressWindowStartedAt = now
     const occurredAt = Date.parse(progress.occurred_at)
-    progressBuffer.push({
+    const common = {
       generation: progress.generation, executionId: progress.execution_id,
       commandId: progress.command_id, revision: progress.revision,
-      event: {
-        id: newId(), type: progress.channel === 'thinking' ? 'assistant.thinking' : 'assistant.answer',
-        payloadJson: JSON.stringify({ delta: progress.delta }), sourceKey: progress.source_key,
+    }
+    // Boundaries advance the session sequence without changing task_revision, just like deltas.
+    const event: ContentEvent = progress.phase === 'start' || progress.phase === 'end'
+      ? {
+        id: newId(), type: progress.phase === 'start' ? 'assistant.message.start' : 'assistant.message.end',
+        payloadJson: JSON.stringify({ message_id: progress.message_id, channel: progress.channel }),
+        sourceKey: progress.source_key,
         occurredAt: Number.isFinite(occurredAt) ? occurredAt : now, now,
-      },
-    })
+      }
+      : {
+        id: newId(), type: progress.channel === 'thinking' ? 'assistant.thinking' : 'assistant.answer',
+        payloadJson: JSON.stringify({
+          delta: progress.delta, ...(progress.message_id ? { message_id: progress.message_id } : {}),
+        }),
+        sourceKey: progress.source_key,
+        occurredAt: Number.isFinite(occurredAt) ? occurredAt : now, now,
+      }
+    progressBuffer.push({ ...common, event })
     if (progressBuffer.length >= progressBufferLimit) flushProgress()
   }
 

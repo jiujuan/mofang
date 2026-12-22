@@ -5,7 +5,8 @@ import { Buffer } from 'node:buffer'
 import { clearTimeout, setTimeout } from 'node:timers'
 import type { RuntimeEvidence, RuntimeKind, WorkerReport } from '@mofang/contracts/internal'
 import type {
-  ExecutionHooks, ExecutionPhase, ExecutionResult, ProgressChannel, RuntimeAdapter, RuntimeExecution, StartCommand,
+  ExecutionHooks, ExecutionPhase, ExecutionResult, ProgressChannel, ProgressEmission, RuntimeAdapter,
+  RuntimeExecution, StartCommand,
 } from './adapter.js'
 
 type UnknownEvidence = Extract<RuntimeEvidence, { outcome: 'unknown' }>
@@ -60,7 +61,11 @@ export function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<
 
 export interface ProgressBuffer {
   /** Buffers a delta; flushes once the pending window is full or the flush timer elapses. */
-  push(channel: ProgressChannel, delta: string): void
+  push(channel: ProgressChannel, delta: string, messageId?: string): void
+  /** Emits a message start boundary after draining any pending delta from the previous message. */
+  begin(channel: ProgressChannel, messageId: string): void
+  /** Emits a message end boundary after draining pending deltas for the same message. */
+  end(channel: ProgressChannel, messageId: string): void
   flush(): void
   /** Stops accepting deltas once the engine has settled. */
   close(): void
@@ -69,13 +74,24 @@ export interface ProgressBuffer {
 }
 
 export function createProgressBuffer(
-  onProgress: ((channel: ProgressChannel, delta: string) => void) | undefined,
+  onProgress: ((emission: ProgressEmission) => void) | undefined,
 ): ProgressBuffer {
-  const pending: Record<ProgressChannel, string> = { thinking: '', answer: '' }
+  const pending: Record<ProgressChannel, { text: string; messageId?: string | undefined }> = {
+    thinking: { text: '' }, answer: { text: '' },
+  }
   const streamedText: Record<ProgressChannel, string> = { thinking: '', answer: '' }
   const streamedBytes: Record<ProgressChannel, number> = { thinking: 0, answer: 0 }
+  const messageIds: Record<ProgressChannel, string | undefined> = { thinking: undefined, answer: undefined }
   let progressTimer: ReturnType<typeof setTimeout> | undefined
   let closed = false
+
+  function emit(emission: ProgressEmission) {
+    try {
+      onProgress?.(emission)
+    } catch {
+      // Progress is a best-effort preview; delivery evidence never depends on it.
+    }
+  }
 
   function flush() {
     if (progressTimer !== undefined) {
@@ -83,30 +99,44 @@ export function createProgressBuffer(
       progressTimer = undefined
     }
     for (const channel of ['thinking', 'answer'] as const) {
-      while (pending[channel]) {
-        const [chunk, rest] = takeUtf8(pending[channel], maxProgressDeltaBytes)
+      while (pending[channel].text) {
+        const [chunk, rest] = takeUtf8(pending[channel].text, maxProgressDeltaBytes)
         if (!chunk) break
-        pending[channel] = rest
-        try {
-          onProgress?.(channel, chunk)
-        } catch {
-          // Progress is a best-effort preview; delivery evidence never depends on it.
-        }
+        pending[channel].text = rest
+        emit({ channel, phase: 'delta', delta: chunk, messageId: pending[channel].messageId })
       }
     }
   }
 
   return {
-    push(channel, delta) {
+    push(channel, delta, messageId) {
       if (!onProgress || !delta || closed) return
+      if (messageId && messageId !== messageIds[channel]) {
+        flush()
+        messageIds[channel] = messageId
+      }
       const limit = channel === 'thinking' ? maxThinkingBytes : maxStreamedAnswerBytes
       const [piece] = takeUtf8(delta, limit - streamedBytes[channel])
       if (!piece) return
       streamedBytes[channel] += Buffer.byteLength(piece)
       streamedText[channel] += piece
-      pending[channel] += piece
-      if (Buffer.byteLength(pending[channel]) >= maxProgressDeltaBytes) flush()
+      pending[channel].text += piece
+      pending[channel].messageId = messageIds[channel]
+      if (Buffer.byteLength(pending[channel].text) >= maxProgressDeltaBytes) flush()
       else progressTimer ??= setTimeout(flush, progressFlushMs)
+    },
+    begin(channel, messageId) {
+      if (!onProgress || closed) return
+      flush()
+      messageIds[channel] = messageId
+      emit({ channel, phase: 'start', delta: '', messageId })
+    },
+    end(channel, messageId) {
+      if (!onProgress || closed) return
+      flush()
+      if (messageIds[channel] !== messageId) return
+      emit({ channel, phase: 'end', delta: '', messageId })
+      messageIds[channel] = undefined
     },
     flush,
     close() {

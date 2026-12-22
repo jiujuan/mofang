@@ -4,6 +4,13 @@ import type { RuntimeEvidence, RuntimeKind, WorkerCommand, WorkerReport } from '
 export type StartCommand = Extract<WorkerCommand, { command: 'start' }>
 export type Diagnostics = NonNullable<WorkerReport['diagnostics']>
 export type ProgressChannel = 'thinking' | 'answer'
+export type ProgressPhase = 'start' | 'delta' | 'end'
+export interface ProgressEmission {
+  channel: ProgressChannel
+  phase: ProgressPhase
+  delta: string
+  messageId?: string | undefined
+}
 export type ExecutionPhase = 'starting' | 'running'
 
 export interface ExecutionResult {
@@ -33,7 +40,7 @@ export interface ToolLifecycleEvent {
 
 export interface ExecutionHooks {
   onPhase(state: ExecutionPhase): void
-  onProgress?: (channel: ProgressChannel, delta: string) => void
+  onProgress?: (emission: ProgressEmission) => void
   /**
    * Reports the runtime-native conversation identity once the adapter has observed it:
    * - Codex: `thread` id from `thread/start` or `thread/started` (may change mid-execution).
