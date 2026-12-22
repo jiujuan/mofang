@@ -89,12 +89,15 @@ async function checkPackagedApp(target) {
   }
 }
 
-const launch = (...extraArgs) => launchProfile(profile, process.env, ...extraArgs)
+const launch = (...extraArgs) => launchProfile(profile, {
+  ...process.env, MOFANG_DIRECTORY_ROOT: join(profile, 'workspaces'),
+}, ...extraArgs)
 
 async function checkWorkbench() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'path'))
   // Give the Worker a real, empty search path so neither Pi nor Magpie is discovered.
   env.PATH = workbenchProfile
+  env.MOFANG_DIRECTORY_ROOT = join(workbenchProfile, 'workspaces')
   if (env.MOFANG_WORKBENCH_EVIDENCE_DIR) {
     env.MOFANG_WORKBENCH_EVIDENCE_DIR = resolve(env.MOFANG_WORKBENCH_EVIDENCE_DIR)
     await mkdir(env.MOFANG_WORKBENCH_EVIDENCE_DIR, { recursive: true })
@@ -104,11 +107,19 @@ async function checkWorkbench() {
   let lastWorkspace
   try {
     const workspaces = db.prepare('SELECT id, name, is_default, revision FROM workspaces').all()
-    assert.equal(workspaces.length, 3)
+    assert.equal(workspaces.length, 4)
     assert.equal(workspaces.filter(workspace => workspace.is_default).length, 1)
     lastWorkspace = workspaces.find(workspace => workspace.name === '重启后保留的名称')
     assert.equal(lastWorkspace?.revision, 3)
-    assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'workspaces.create'").get().total, 2)
+    assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'workspaces.create'").get().total, 3)
+    const selected = db.prepare(`SELECT v.kind, v.display_name, a.trust_state, d.revision
+      FROM workspaces w
+      JOIN workspace_directories d ON d.workspace_id = w.id
+      JOIN workspace_directory_versions v ON v.id = d.current_directory_version_id
+      JOIN workspace_directory_authorizations a ON a.directory_version_id = v.id
+      WHERE w.name = '选定目录空间'`).get()
+    assert.deepEqual(selected, { kind: 'selected', display_name: 'selected-b', trust_state: 'trusted', revision: 6 })
+    assert.equal(db.prepare("SELECT count(*) AS total FROM directory_grants WHERE consumed_at IS NOT NULL").get().total >= 2, true)
   } finally {
     db.close()
   }
@@ -137,6 +148,7 @@ async function checkTaskWorkbench() {
     await writeFile(join(uploads, 'followup.txt'), '续聊补充资料')
     const env = {
       ...process.env, MOFANG_TASK_SMOKE_EXPORT_DIR: output, MOFANG_TASK_SMOKE_UPLOAD_DIR: uploads,
+      MOFANG_DIRECTORY_ROOT: join(data, 'workspaces'),
     }
     if (env.MOFANG_TASK_EVIDENCE_DIR) {
       env.MOFANG_TASK_EVIDENCE_DIR = resolve(env.MOFANG_TASK_EVIDENCE_DIR)

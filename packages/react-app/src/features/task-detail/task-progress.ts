@@ -127,6 +127,7 @@ export function progressTitle(event: SessionEvent) {
     case 'execution.changes_ready': return '文件变更集已生成'
     case 'execution.conflict_detected': return '文件回写存在冲突'
     case 'execution.changes_applied': return '文件变更已回写'
+    case 'execution.changes_recovery_required': return '文件回写中断，待核对恢复'
   }
 }
 

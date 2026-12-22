@@ -1,5 +1,6 @@
 // Continuation composer for the selected task: reuses the workbench bottom composer slot so a task shows a single input instead of a nested duplicate.
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
 import { isFailedTaskResult, type TaskView } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
@@ -10,6 +11,8 @@ import {
   shouldSendOnEnter, useAttachmentField, type AgentRunState,
 } from '../task-create/index.js'
 import { continuationGate, stopActionGate } from './task-progress.js'
+import { queryKeys } from '../../state/query-keys.js'
+import { usePlatformClient } from '../../state/platform-context.js'
 import type { ContinueSubmission } from './use-continue-submission.js'
 import type { TaskCommands } from './use-task-commands.js'
 
@@ -23,7 +26,20 @@ interface TaskContinueComposerProps {
 
 export function TaskContinueComposer({ workspaceId, task, agents, continueSubmission, commands }: TaskContinueComposerProps) {
   const continueInput = useRef<HTMLTextAreaElement>(null)
+  const client = usePlatformClient()
+  const cache = useQueryClient()
+  const [continueOnCopy, setContinueOnCopy] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
   const taskId = task.task_id
+  const changesQuery = useQuery({
+    queryKey: queryKeys.tasks.workspaceChanges(task.execution_id),
+    queryFn: () => client.workspaceChanges({ execution_id: task.execution_id }),
+    enabled: !!task.execution_id,
+    retry: false,
+  })
+  const pending = changesQuery.data?.changeset?.can_apply
+    ? changesQuery.data.changeset
+    : undefined
   const draft = continueSubmission.drafts[taskId] ?? emptyContinueDraft
   const submission = continueSubmission.submissions[taskId]
   const attachments = useAttachmentField(workspaceId, draft.inputRefs, refs => {
@@ -41,7 +57,11 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
   const sending = submission?.state === 'sending'
   const uncertain = submission?.state === 'uncertain'
   const uploading = attachments.uploading
-  const canSend = gate.canSend && !!prepared.input && !sending && !uncertain && !uploading
+  const pendingPair = pending && continueOnCopy
+    ? { pending_changeset_id: pending.changeset_id, pending_changeset_revision: pending.revision }
+    : undefined
+  const canSend = gate.canSend && !!prepared.input && !sending && !uncertain && !uploading &&
+    (!pending || !!pendingPair)
   const gateReason = gate.canSend ? undefined : gate.reason
   // Continuation keeps the task's bound agent and model, so show the same controls as the new-task composer in a read-only state.
   // Older hosts omit task.agent_id, so fall back to the version and binding that are already in the task view.
@@ -62,6 +82,21 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
     (draft.message.trim() ? ('reason' in prepared ? prepared.reason : undefined) : undefined) ??
     resumeHint
 
+  async function discardAndRebuild() {
+    if (!pending || discarding) return
+    setDiscarding(true)
+    try {
+      await client.resolveWorkspaceChanges({
+        changeset_id: pending.changeset_id, expected_revision: pending.revision, resolution: 'discard',
+      }, { request_id: crypto.randomUUID(), idempotency_key: crypto.randomUUID() })
+      setContinueOnCopy(false)
+      void cache.invalidateQueries({ queryKey: queryKeys.tasks.workspaceChanges(task.execution_id) })
+      void cache.invalidateQueries({ queryKey: queryKeys.tasks.detail(taskId) })
+    } finally {
+      setDiscarding(false)
+    }
+  }
+
   // Wrapper keeps the layout slot non-shrinking and preserves the continuation markers used by the UI tests.
   return (
     <div data-continue-composer className="shrink-0">
@@ -76,7 +111,7 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
         sending={sending}
         stop={stop}
         onValueChange={message => continueSubmission.edit(taskId, { message })}
-        onSubmit={() => continueSubmission.submit(task)}
+        onSubmit={() => continueSubmission.submit(task, pendingPair)}
         onKeyDown={event => {
           if (!shouldSendOnEnter(event.nativeEvent)) return
           event.preventDefault()
@@ -119,6 +154,22 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
             <p id="task-continue-hint" role={gateReason ? 'status' : undefined} className="text-xs text-muted-foreground wrap-anywhere">
               {hint ?? '输入将作为下一轮发送，可追加受控资料。'}
             </p>
+            {pending && (
+              <div data-pending-changes-choice className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-xs">
+                <span className="min-w-0 flex-1 wrap-anywhere">上一轮文件变更尚未回写：请先回写、在当前副本继续，或丢弃后从目标目录重建。</span>
+                <Button type="button" className="px-2 py-1 text-xs"
+                  onClick={() => document.querySelector('[data-workspace-changes]')?.scrollIntoView({ block: 'nearest' })}>
+                  先回写
+                </Button>
+                <Button type="button" disabled={discarding} className="px-2 py-1 text-xs" onClick={() => void discardAndRebuild()}>
+                  丢弃并重建
+                </Button>
+                <label className="flex items-center gap-1">
+                  <input type="checkbox" checked={continueOnCopy} onChange={event => setContinueOnCopy(event.target.checked)} />
+                  在当前副本继续
+                </label>
+              </div>
+            )}
             {uploading && <p role="status" className="text-xs text-muted-foreground">正在上传附件…</p>}
             {attachments.problem && <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">{attachments.problem.message}</p>}
             {submission?.state === 'error' && <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">{submission.message}</p>}

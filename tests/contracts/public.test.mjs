@@ -87,6 +87,7 @@ const samples = [
   [contracts.closeWorkspaceChangesRecoveryOperation.input, fixtures.closeWorkspaceChangesRecoveryInput],
   [contracts.sessionFrameSchema, fixtures.workspaceDirectoryBound],
   [contracts.sessionFrameSchema, fixtures.executionChangesReady],
+  [contracts.queueWaitSchema, fixtures.directoryBusyQueueWait],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {
@@ -247,6 +248,20 @@ test('queue wait in task details and list items is optional and has a reason, sc
     const task = { ...old, queue_wait: { ...wait, ...patch } }
     assert.equal(detail.safeParse(task).success, false)
     assert.equal(list.safeParse(page(task)).success, false)
+  }
+  // Directory admission waits are a separate additive variant with no cooldown deadline.
+  const directoryWait = { reason: 'directory_busy', scope: 'directory' }
+  assert.deepEqual(detail.parse({ ...old, queue_wait: directoryWait }).queue_wait, directoryWait)
+  assert.deepEqual(list.parse(page({ ...old, queue_wait: directoryWait })).items[0].queue_wait, directoryWait)
+  for (const bad of [
+    { reason: 'directory_busy' },
+    { reason: 'directory_busy', scope: 'route' },
+    { reason: 'directory_busy', scope: 'directory', cooldown_until: wait.cooldown_until },
+    { reason: 'rate_limited', scope: 'directory', cooldown_until: wait.cooldown_until },
+  ]) {
+    const task = { ...old, queue_wait: bad }
+    assert.equal(detail.safeParse(task).success, false, JSON.stringify(bad))
+    assert.equal(list.safeParse(page(task)).success, false, JSON.stringify(bad))
   }
 })
 

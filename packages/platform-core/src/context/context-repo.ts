@@ -62,6 +62,13 @@ export interface TurnContextRequest {
   now: number
 }
 
+export interface ContextInputObjectRecord {
+  id: string
+  objectRef: string
+  sha256: string
+  sizeBytes: number
+}
+
 export interface ContextRepo {
   snapshot(executionId: string): ContextSnapshotRecord | undefined
   // Raw fixed policy snapshot content for an execution; old snapshots may omit tool_policy.
@@ -70,6 +77,7 @@ export interface ContextRepo {
   messages(sessionId: string, ids: string[]): MessageRecord[]
   turnMessages(turnId: string): MessageRecord[]
   inputRefs(ids: string[]): ContextInputRefRecord[]
+  inputObjects(ids: string[]): ContextInputObjectRecord[]
   artifacts(taskId: string, ids: string[]): ContextArtifactRecord[]
   bindNativeSession(binding: RuntimeSessionBindingInput): RuntimeSessionBindingRecord
   currentBinding(executionId: string): RuntimeSessionBindingRecord | undefined

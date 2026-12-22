@@ -13,12 +13,20 @@ const allowed = {
   desktop: ['contracts/public', 'client', 'react-app'],
   'platform-host': ['contracts/public', 'contracts/internal', 'platform-core', 'storage/sqlite', 'storage/files'],
   worker: ['contracts/internal', 'runtime/runner'],
+  web: ['contracts/public', 'client', 'react-app', 'platform-host', 'platform-core', 'storage/files'],
   contracts: [],
   client: ['contracts/public'],
   'react-app': ['contracts/public', 'client'],
   'platform-core': ['contracts/public', 'contracts/internal'],
   storage: ['contracts/public', 'platform-core/dependencies'],
   runtime: ['contracts/public', 'contracts/internal'],
+}
+
+const allowedByArea = {
+  web: {
+    renderer: ['contracts/public', 'client', 'react-app'],
+    server: ['contracts/public', 'contracts/internal', 'client', 'platform-host', 'platform-host/compose', 'platform-host/http', 'platform-core', 'storage/files'],
+  },
 }
 
 // Every import and re-export stays within the allowed direction, including type-only edges.
@@ -71,6 +79,7 @@ function inspect(root, file) {
   const src = resolve(root, kind, name, 'src') + sep
   const browser = ['client', 'react-app', 'contracts', 'platform-core'].includes(name)
     || (name === 'desktop' && ['renderer', 'bridge'].includes(area))
+    || (name === 'web' && area === 'renderer')
   const source = ts.createSourceFile(file, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest,
     /\.(m|c)?jsx?$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS)
   const violations = []
@@ -99,7 +108,7 @@ function inspect(root, file) {
     const feature = relativePath && name === 'react-app' ? inside(target, 'features') : undefined
     const entry = feature?.length === 1 || (feature?.length === 2 && /^index(\.\w+)?$/.test(feature[1]))
     const failures = [
-      [internal && !hostProtocol && !allowed[name]?.includes(target.slice(8)), 'package-direction'],
+      [internal && !hostProtocol && !(allowedByArea[name]?.[area] ?? allowed[name])?.includes(target.slice(8)), 'package-direction'],
       [relativePath && !resolve(dirname(path), target).startsWith(src), 'relative-escape'],
       [relativePath && name === 'contracts' && !contractLayers[area]?.includes(inside(target)?.[0]), 'contract-layer'],
       [!relativePath && name === 'contracts' && target !== 'zod/v4', 'contract-layer'],

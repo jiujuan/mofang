@@ -23,7 +23,7 @@ const startedStates = new Set(['Running', 'Finalizing', 'Succeeded', 'Failed', '
 const restrictedCodes = new Set(['MODEL_ACCESS_RESTRICTED', 'CAPABILITY_REQUIRED', 'CONTEXT_LIMIT_EXCEEDED'])
 const retryableCodes = new Set([
   'PLATFORM_UNAVAILABLE', 'PLATFORM_TIMEOUT', 'MODEL_ACCESS_RESTRICTED', 'INTERNAL_ERROR',
-  'INPUT_REF_UNAVAILABLE', 'ARTIFACT_UNAVAILABLE', 'SOURCE_UNAVAILABLE',
+  'INPUT_REF_UNAVAILABLE', 'ARTIFACT_UNAVAILABLE', 'SOURCE_UNAVAILABLE', 'WORKSPACE_PROVISION_FAILED',
 ])
 
 function iso(value: number | null | undefined): string | null {

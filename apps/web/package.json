@@ -1,0 +1,35 @@
+{
+  "name": "@mofang/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.renderer.json && tsc -b tsconfig.server.json && vite build",
+    "dev": "node dist/server/main.js",
+    "start": "node dist/server/main.js"
+  },
+  "dependencies": {
+    "@mofang/client": "workspace:*",
+    "@mofang/contracts": "workspace:*",
+    "@mofang/platform-host": "workspace:*",
+    "@mofang/react-app": "workspace:*",
+    "@fastify/cookie": "11.1.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "fastify": "5.12.9",
+    "vite": "8.4.2"
+  }
+}

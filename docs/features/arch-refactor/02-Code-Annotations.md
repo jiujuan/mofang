@@ -4,6 +4,8 @@
 
 本文把审核中定位到行的结论集中列出。§1 是 15 条需要优先处理的批注，§2 是其他行级问题索引。行号对应基线提交，之后的改动可能使其偏移，定位时以符号名为准。
 
+> 现状回写（2026-12-22）：§3 中 `react-app/src/lib/role-cache.ts`（白名单式缓存重置）与 `features/admin/capability-matrix.ts`（`approval.review` 表述相反）两项已由 AR-T14 解决。缓存策略现位于 `react-app/src/state/role-cache.ts`（默认清空、仅保留 `identity`/`platform`），能力矩阵改为从契约 `roleCapabilities` 单一派生，并由 `tests/unit/admin-navigation.test.mjs` 断言与服务端能力表、单用户审批口径一致。
+
 ## 1. 批注索引
 
 优先级：P1 为已造成不一致或正在被在途工作放大，建议本轮处理；P2 为结构性债务，下一两个迭代内偿还。

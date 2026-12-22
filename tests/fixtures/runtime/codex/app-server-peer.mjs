@@ -14,6 +14,7 @@ const lines = createInterface({ input: process.stdin })
 record({
   type: 'launch', cwd, pid: process.pid, argv: process.argv.slice(2),
   env: Object.keys(process.env), codexHome: process.env.CODEX_HOME,
+  envHome: process.env.HOME, envTemp: process.env.TEMP ?? process.env.TMP,
   privateEnvironment: ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'TMP', 'CODEX_HOME']
     .every(key => process.env[key] === cwd || process.env[key] === join(cwd, 'codex-home')) &&
     (process.platform !== 'win32' || ['HOMEDRIVE', 'LOGONSERVER', 'USERDOMAIN', 'USERNAME'].every(key => process.env[key] === '')),

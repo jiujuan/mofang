@@ -84,11 +84,17 @@ export const taskActionBlockersSchema = z.object({
   retry: z.enum(['pending_confirmation', 'unsettled', 'delivered', 'not_retryable']).optional(),
 })
 
-export const queueWaitSchema = z.object({
+// Model cooldown waits carry their scope and deadline; directory admission waits have no deadline.
+export const modelQueueWaitSchema = z.strictObject({
   reason: z.enum(['rate_limited', 'quota_exhausted']),
   scope: z.enum(['route', 'provider', 'account', 'shared_quota', 'gateway']),
   cooldown_until: timestampSchema,
 })
+export const directoryQueueWaitSchema = z.strictObject({
+  reason: z.literal('directory_busy'),
+  scope: z.literal('directory'),
+})
+export const queueWaitSchema = z.union([modelQueueWaitSchema, directoryQueueWaitSchema])
 export const taskReceiptSchema = z.object({
   task_id: idSchema,
   session_id: idSchema,

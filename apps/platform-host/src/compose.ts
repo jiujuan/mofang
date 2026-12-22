@@ -4,12 +4,17 @@ import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  createApprovalOperations, createArtifactTickets, createExecutionControl, createInputOperations, createLocalIdentity,
-  createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue, createToolCatalogOperations,
-  type ArtifactTicketEntry, type LocalProof, type ResultFileStore, type SlotLimits,
+  createApprovalOperations, createArtifactTickets, createDirectoryGrants, createDirectorySelection, createExecutionControl, createInputOperations,
+  createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
+  createToolCatalogOperations, createWorkspaceBindingCheck, createWorkspaceChangeSealing,
+  type ArtifactTicketEntry, type DirectoryHostPort, type ExecutionWorkspaceProvider, type GitWorkspaceHost,
+  type LocalProof, type ResultFileStore, type SlotLimits, type WorkspaceChangeFiles, type WorkspaceLimits,
 } from '@mofang/platform-core'
 import { localProofPayload } from '@mofang/contracts/internal'
-import { createArtifactTicketStore, createInputObjects, createResultFiles, stageCandidate } from '@mofang/storage/files'
+import {
+  createArtifactTicketStore, createInputObjects, createNodeGitWorkspaceHost, createNodeWorkspaceChangeFiles,
+  createNodeWorkspaceProvider, createResultFiles, stageCandidate,
+} from '@mofang/storage/files'
 import { openStorage } from '@mofang/storage/sqlite'
 import { createDesktopDispatch } from './desktop-dispatch.js'
 import { createWorkerLink, type WorkerLink, type WorkerLinkHooks } from './transports/worker/index.js'
@@ -33,6 +38,24 @@ export interface HostComposeOptions {
   stage?: (id: string, body: string, digest: string) => void
   /** Override the worker link (e.g. deterministic tests); the override must consume the provided hooks. */
   worker?: (hooks: WorkerLinkHooks) => WorkerLink
+  /** Host-side directory probe and default ensure; the desktop process installs the real implementation. */
+  directoryHost?: DirectoryHostPort
+  /** Short-lived opaque browser directory handle lifetime; defaults to five minutes. */
+  directoryHandleTtlMs?: number
+  /** Current device identity for per-device directory bindings; defaults to the local device id. */
+  deviceId?: () => string
+  /** Replace the task copy provider (e.g. a fault-injecting test double). */
+  workspaceProvider?: ExecutionWorkspaceProvider
+  /** Restricted Git host for worktree task copies; defaults to the Node adapter, disabled in tests by omission. */
+  gitWorkspaceHost?: GitWorkspaceHost
+  /** Enables controlled workspace writes only for verified engine/OS combinations; defaults to off. */
+  workspaceWriteEnabled?: boolean
+  /** Retention window for settled task copies and platform-owned runtime directories. */
+  workspaceRetentionMs?: number
+  /** Copy limits applied when seeding task copies and turn baselines. */
+  workspaceLimits?: Partial<WorkspaceLimits>
+  /** Replace sealed-change file I/O (e.g. fault injection in tests). */
+  workspaceChangeFiles?: WorkspaceChangeFiles
 }
 
 function defaultVerifyProof(challengeId: string, proof: LocalProof) {
@@ -67,10 +90,14 @@ export interface ComposedHost {
   delivery: ReturnType<typeof createResultDelivery>
   inputs: ReturnType<typeof createInputOperations>
   objects: ReturnType<typeof createInputObjects>
+  grants: ReturnType<typeof createDirectoryGrants>
+  directorySelection: ReturnType<typeof createDirectorySelection>
   tools: ReturnType<typeof createToolCatalogOperations>
   approvals: ReturnType<typeof createApprovalOperations>
   tickets: ReturnType<typeof createArtifactTickets>
   dispatch: ReturnType<typeof createDesktopDispatch>
+  workspaceProvider: ExecutionWorkspaceProvider
+  workspaceChangeFiles: WorkspaceChangeFiles
 }
 
 export function composeHost(options: HostComposeOptions): ComposedHost {
@@ -83,6 +110,17 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     ...(options.onSessionChanged ? { onSessionChanged: options.onSessionChanged } : {}),
   })
   const services = { transaction: storage.transaction, clock, newId, hash }
+  const workspaceChangeFiles = options.workspaceChangeFiles ?? createNodeWorkspaceChangeFiles({
+    root: join(dataRoot, 'workspaces'),
+  })
+  const writerId = newId()
+  const workspaceServices = {
+    ...services,
+    workspaceChangeFiles,
+    writerId: () => writerId,
+    ...(options.directoryHost ? { directoryHost: options.directoryHost } : {}),
+    ...(options.deviceId ? { deviceId: options.deviceId } : {}),
+  }
   const identity = createLocalIdentity({
     ...services, read: storage.identity, verify: options.verifyProof ?? defaultVerifyProof,
   })
@@ -99,23 +137,48 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   })
   const platform = createPlatform({
     isInitialized: storage.isInitialized, workerState: () => worker.status(),
-  }, services)
+  }, workspaceServices)
   const catalog = createPiCatalog({ ...services, probe: () => worker.probe() })
-  const queue = createTaskQueue({ ...services, catalog, ...(options.limits ? { limits: options.limits } : {}) })
+  const objects = createInputObjects(join(dataRoot, 'inputs'))
+  const workspaceProvider = options.workspaceProvider ?? createNodeWorkspaceProvider({
+    root: join(dataRoot, 'workspaces'),
+    readInput: (objectRef, sha256, sizeBytes) => objects.read(objectRef, sha256, sizeBytes),
+    git: options.gitWorkspaceHost ?? createNodeGitWorkspaceHost({
+      hooksDir: join(dataRoot, 'git', 'empty-hooks'),
+    }),
+    ...(options.workspaceLimits ? { limits: options.workspaceLimits } : {}),
+  })
+  const workspaceBinding = createWorkspaceBindingCheck(workspaceServices)
+  const queue = createTaskQueue({
+    ...services, catalog,
+    workspaceBinding, workspaceProvider,
+    ...(options.deviceId ? { deviceId: options.deviceId } : {}),
+    ...(options.limits ? { limits: options.limits } : {}),
+    ...(options.workspaceWriteEnabled ? { workspaceWriteEnabled: true } : {}),
+    ...(options.workspaceLimits ? { workspaceLimits: options.workspaceLimits } : {}),
+  })
   const stage = options.stage ?? ((id: string, body: string, digest: string) => stageCandidate(dataRoot, id, body, digest))
+  const workspaceChangeSealing = createWorkspaceChangeSealing(workspaceServices)
   const execution = createExecutionControl({
     ...services,
     queue,
     connection: () => worker.connection(),
     stage,
+    workspaceProvider,
+    workspaceChangeSealing,
     ...(options.approvalTtlMs === undefined ? {} : { approvalTtlMs: options.approvalTtlMs }),
+    ...(options.workspaceRetentionMs === undefined ? {} : { workspaceRetentionMs: options.workspaceRetentionMs }),
   })
   runtime.execution = execution
-  const tasks = createTaskOperations({ ...services, catalog, execution })
+  const tasks = createTaskOperations({ ...workspaceServices, catalog, execution })
   const delivery = createResultDelivery({
     ...services, files: options.files ?? createResultFiles(dataRoot, join(dataRoot, '..', 'artifacts')),
   })
-  const objects = createInputObjects(join(dataRoot, 'inputs'))
+  const grants = createDirectoryGrants(workspaceServices)
+  const directorySelection = createDirectorySelection({
+    ...workspaceServices,
+    ...(options.directoryHandleTtlMs === undefined ? {} : { handleTtlMs: options.directoryHandleTtlMs }),
+  })
   const inputs = createInputOperations({
     ...services,
     objects,
@@ -131,7 +194,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   })
   const dispatch = createDesktopDispatch({
     platform, authorize: identity.authorize, newId,
-    catalog, tasks, artifacts: { delivery, tickets }, inputs, tools, approvals,
+    catalog, tasks, artifacts: { delivery, tickets }, inputs, grants, directories: directorySelection, tools, approvals,
   })
   const installation = identity.prepare()
 
@@ -151,9 +214,13 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     delivery,
     inputs,
     objects,
+    grants,
+    directorySelection,
     tools,
     approvals,
     tickets,
     dispatch,
+    workspaceProvider,
+    workspaceChangeFiles,
   }
 }

@@ -59,7 +59,7 @@ async function openWindow(
   gateway: Awaited<ReturnType<typeof startTaskSmokeGateway>> | undefined,
   control: HostControl | undefined,
 ) {
-  const fixture = workbenchSmoke ? workbenchSmokeFixture(services.invoke) : undefined
+  const fixture = workbenchSmoke ? workbenchSmokeFixture(services.invoke, profile) : undefined
   const taskFixture = gateway ? taskSmokeFixture(services.invoke, profile) : undefined
   const window = await createDesktopWindow({
     page, development: false, icon, profile,
@@ -68,6 +68,7 @@ async function openWindow(
     invoke: fixture?.invoke ?? taskFixture?.invoke ?? services.invoke,
     artifactInvoke: services.invoke,
     subscribeSessionChanges: services.subscribeSessionChanges,
+    ...(fixture ? { chooseDirectory: () => fixture.chooseDirectory() } : {}),
     ...(taskFixture ? {
       writeClipboard: taskFixture.writeClipboard,
       chooseDestination: () => taskFixture.chooseDestination(),
@@ -132,6 +133,17 @@ async function openWindow(
       await control.terminateHost()
       await checkHostReconnect(window)
       if (await checkTaskBridge(window, false) !== task) throw new Error('Desktop task changed after Host reconnect')
+      // Let the replacement Worker finish attaching before terminating it; an early kill can miss its exit event.
+      const workerReady = await contents.executeJavaScript(`(async () => {
+        const deadline = Date.now() + 10000
+        while (Date.now() < deadline) {
+          const status = await window.desktop.getStatus()
+          if (status.ok && status.data.worker === 'ready') return true
+          await new Promise(resolve => setTimeout(resolve, 100))
+        }
+        return false
+      })()`)
+      if (!workerReady) throw new Error('Desktop Worker did not become ready before reconnect check')
       await control.terminateWorker()
       await checkWorkerReconnect(window)
       if (await checkTaskBridge(window, false) !== task) throw new Error('Desktop task changed after Worker reconnect')

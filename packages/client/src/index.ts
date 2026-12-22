@@ -1,12 +1,15 @@
 import type {
-  agentRunSummaryOperation, cancelTaskOperation, CommandMetadata, continueTaskOperation, createWorkspaceOperation, getCapabilitiesOperation,
+  agentRunSummaryOperation, bindDirectoryOperation, cancelTaskOperation, closeWorkspaceChangesRecoveryOperation,
+  CommandMetadata, continueTaskOperation, createWorkspaceOperation,
+  directoryStatusOperation, getCapabilitiesOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
   identityCurrentOperation,
   retryTaskOperation,
   getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation, recentTasksOperation,
   listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
   renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch, switchRoleOperation,
+  setIsolationPolicyOperation, trustDirectoryOperation,
   artifactProvenanceOperation, retryDeliveryOperation, runtimeDiagnosticsOperation, submitTaskOperation,
-  taskContextOperation, taskTimelineOperation, toolsListOperation, uploadInputsOperation,
+  taskContextOperation, taskTimelineOperation, toolsListOperation, uploadInputsOperation, workspaceChangesOperation,
   approvalGetOperation, approvalsListOperation, approvalDecideOperation, auditListOperation,
 } from '@mofang/contracts/public'
 
@@ -21,6 +24,14 @@ export interface PlatformClient {
   listWorkspaces: Query<typeof listWorkspacesOperation>
   createWorkspace: Command<typeof createWorkspaceOperation>
   renameWorkspace: Command<typeof renameWorkspaceOperation>
+  bindDirectory: Command<typeof bindDirectoryOperation>
+  trustDirectory: Command<typeof trustDirectoryOperation>
+  setIsolationPolicy: Command<typeof setIsolationPolicyOperation>
+  directoryStatus: Query<typeof directoryStatusOperation>
+  workspaceChanges: Query<typeof workspaceChangesOperation>
+  previewWorkspaceChanges: Query<typeof previewWorkspaceChangesOperation>
+  resolveWorkspaceChanges: Command<typeof resolveWorkspaceChangesOperation>
+  closeWorkspaceChangesRecovery: Command<typeof closeWorkspaceChangesRecoveryOperation>
   uploadInputs: Command<typeof uploadInputsOperation>
   listAgents: Query<typeof listAgentsOperation>
   listTools: Query<typeof toolsListOperation>
@@ -50,4 +61,9 @@ export interface PlatformClient {
 }
 
 export type { HostFiles } from './host-files.js'
+export type { DirectoryHost } from './directory-host.js'
 export { createSessionWatcher, type SessionChangeSubscribe } from './subscriptions/session-events.js'
+export { HttpTransport, type HttpTransportOptions } from './http/transport.js'
+export { createHttpPlatformClient } from './http/client.js'
+export { createHttpDirectoryHost } from './http/directory-host.js'
+export { createBrowserHostFiles } from './http/host-files.js'

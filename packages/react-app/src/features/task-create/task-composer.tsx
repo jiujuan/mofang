@@ -2,6 +2,7 @@
 import type { RefObject } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
+import { workspaceDirectoryHint } from '../../lib/status-presentation.js'
 import { Button } from '../../ui/button.js'
 import { ApprovalLevelPicker } from '../../ui/approval-level-picker.js'
 import { Composer } from '../../ui/composer.js'
@@ -52,7 +53,9 @@ export function TaskComposer({
   const sending = submission?.state === 'sending'
   const uncertain = submission?.state === 'uncertain'
   const uploading = attachments.uploading
-  const canSend = !!command.input && !sending && !uncertain && !refreshing && !uploading
+  const directoryBlocked = !!workspace.directory && workspace.directory.trust !== 'trusted'
+  const directoryHint = workspaceDirectoryHint(workspace.directory)
+  const canSend = !!command.input && !sending && !uncertain && !refreshing && !uploading && !directoryBlocked
   const restriction = model && describeAccess(model.access)
   const limits = summary ? describeAgentLimits(summary) : []
   const deliveryNames = summary?.required_deliveries.map(item => item.name).join('、')
@@ -116,6 +119,9 @@ export function TaskComposer({
       footer={(
         <div className="mt-2 space-y-0.5 px-1">
           <AttachmentList refs={draft.inputRefs} disabled={sending} onRemove={attachments.remove} />
+          {directoryHint && (
+            <p data-directory-hint className="text-xs text-muted-foreground wrap-anywhere">{directoryHint}</p>
+          )}
           <p className="text-xs text-muted-foreground wrap-anywhere">
             {deliveryNames
               ? `问题将发送到所选外部模型；本轮必交：${deliveryNames}。`

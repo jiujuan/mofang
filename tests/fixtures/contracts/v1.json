@@ -1543,7 +1543,8 @@
     "kind": "selected",
     "trust": "trusted",
     "isolation_policy": "parallel",
-    "resolved_mode": "staging"
+    "resolved_mode": "staging",
+    "revision": 2
   },
   "workspaceWithDirectory": {
     "workspace_id": "W-3",
@@ -1557,7 +1558,8 @@
       "kind": "selected",
       "trust": "trusted",
       "isolation_policy": "parallel",
-      "resolved_mode": "staging"
+      "resolved_mode": "staging",
+      "revision": 2
     }
   },
   "createWorkspaceInput": {
@@ -1580,7 +1582,8 @@
       "kind": "selected",
       "trust": "trusted",
       "isolation_policy": "parallel",
-      "resolved_mode": "staging"
+      "resolved_mode": "staging",
+      "revision": 2
     }
   },
   "trustDirectoryInput": {
@@ -1594,6 +1597,55 @@
     "expected_revision": 2,
     "isolation_policy": "serial"
   },
+  "directoryBrowseRoots": {
+    "current": null,
+    "parent_handle_id": null,
+    "entries": [
+      {
+        "handle_id": "dir-handle-17",
+        "display_name": "产品资料",
+        "selectable": true
+      }
+    ]
+  },
+  "directoryBrowseChild": {
+    "current": {
+      "handle_id": "dir-handle-17",
+      "display_name": "产品资料",
+      "selectable": true
+    },
+    "parent_handle_id": "dir-handle-root",
+    "entries": [
+      {
+        "handle_id": "dir-handle-18",
+        "display_name": "2026",
+        "selectable": true
+      }
+    ]
+  },
+  "directorySelectBind": {
+    "handle_id": "dir-handle-17",
+    "purpose": "bind",
+    "workspace_id": "W-3"
+  },
+  "directoryGrant": {
+    "grant_id": "grant-17",
+    "display_name": "产品资料",
+    "expires_at": "2026-12-20T00:05:00.000Z"
+  },
+  "directoryBrowseHttp": {
+    "method": "GET",
+    "path": "/api/v1/directories",
+    "successStatus": 200
+  },
+  "directorySelectHttp": {
+    "method": "POST",
+    "path": "/api/v1/directories/select",
+    "headers": {
+      "x-request-id": "req-dir-select"
+    },
+    "successStatus": 200
+  },
   "directoryStatus": {
     "workspace_id": "W-3",
     "pending_binding": false,
@@ -1603,7 +1655,8 @@
       "kind": "selected",
       "trust": "trusted",
       "isolation_policy": "parallel",
-      "resolved_mode": "staging"
+      "resolved_mode": "staging",
+      "revision": 2
     },
     "occupied_workspaces": [
       {
@@ -1669,9 +1722,10 @@
     "execution_id": "E-17"
   },
   "resolveWorkspaceChangesInput": {
-    "execution_id": "E-17",
+    "changeset_id": "CS-17",
     "expected_revision": 3,
     "resolution": "apply",
+    "preview_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
     "conflicts": [
       {
         "path": "summary.csv",
@@ -1680,7 +1734,7 @@
     ]
   },
   "previewWorkspaceChangesInput": {
-    "execution_id": "E-17",
+    "changeset_id": "CS-17",
     "expected_revision": 3,
     "conflicts": [
       {
@@ -1703,6 +1757,12 @@
       {
         "path": "notes/old.md",
         "action": "skip"
+      }
+    ],
+    "conflicts": [
+      {
+        "path": "summary.csv",
+        "kind": "modified"
       }
     ]
   },
@@ -1762,5 +1822,93 @@
         }
       }
     }
+  },
+  "executionChangesRecoveryRequired": {
+    "kind": "event",
+    "task_revision": 13,
+    "event": {
+      "event_id": "EV-50",
+      "event_version": 1,
+      "event_type": "execution.changes_recovery_required",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "turn_id": "U-17",
+      "execution_id": "E-17",
+      "sequence": 50,
+      "source": "platform",
+      "occurred_at": "2026-12-15T00:32:00Z",
+      "received_at": "2026-12-15T00:32:01Z",
+      "payload": {
+        "changeset_id": "CS-17",
+        "operation_id": "OP-17",
+        "revision": 4
+      }
+    }
+  },
+  "changesetLookupInput": {
+    "operation": "executions.resolveWorkspaceChanges",
+    "idempotency_key": "apply-changes",
+    "changeset_id": "CS-17"
+  },
+  "changesetLookupResult": {
+    "status": "found",
+    "resource": {
+      "operation": "executions.resolveWorkspaceChanges",
+      "changeset_id": "CS-17",
+      "task_id": "T-17",
+      "status": "applying",
+      "operation_id": "OP-17"
+    }
+  },
+  "directoryBindLookupInput": {
+    "operation": "workspaces.bindDirectory",
+    "idempotency_key": "bind-dir"
+  },
+  "directoryBindLookupResult": {
+    "status": "found",
+    "resource": {
+      "operation": "workspaces.bindDirectory",
+      "workspace_id": "W-3"
+    }
+  },
+  "workerStartWorkspace": {
+    "kind": "worker.command",
+    "version": 1,
+    "command": "start",
+    "command_id": "1b6538c8-f612-4533-8673-2da11d24256e",
+    "generation": "0fa1fdb5-0a7d-4ead-a978-a6a919255405",
+    "execution_id": "E-17",
+    "revision": 2,
+    "plan": {
+      "runtime": "pi",
+      "route": "agnes-cn/agnes-3.0-flash",
+      "goal": "验证契约",
+      "context": {
+        "messages": [
+          {
+            "message_id": "M-1",
+            "turn_id": "T-1",
+            "role": "user",
+            "sequence": 1,
+            "content": "第一轮问题"
+          }
+        ],
+        "current_message_id": "M-1"
+      },
+      "execution_timeout_ms": 600000,
+      "approval_deadline_ms": 120000,
+      "workspace": {
+        "mode": "staging",
+        "work_root": "C:/mofang-data/workspaces/tasks/T-17/copy",
+        "execution_root": "C:/mofang-data/workspaces/tasks/T-17/turns/E-17/execution",
+        "inputs_root": "C:/mofang-data/workspaces/tasks/T-17/turns/E-17/inputs",
+        "output_root": "C:/mofang-data/workspaces/tasks/T-17/turns/E-17/output",
+        "access_mode": "read_only"
+      }
+    }
+  },
+  "directoryBusyQueueWait": {
+    "reason": "directory_busy",
+    "scope": "directory"
   }
 }

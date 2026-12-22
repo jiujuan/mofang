@@ -128,6 +128,31 @@ test('start plans carry the authoritative execution and approval budgets', () =>
   }
 })
 
+test('staged start plans carry the trusted workspace layout and reject malformed roots or modes', () => {
+  const start = v1.workerStartWorkspace
+  assert.deepEqual(internal.workerCommandSchema.parse(start), start)
+  const workspace = start.plan.workspace
+  assert.deepEqual(Object.keys(workspace).sort(),
+    ['access_mode', 'execution_root', 'inputs_root', 'mode', 'output_root', 'work_root'])
+  for (const patch of [
+    { mode: 'direct' }, { mode: 'copy' }, { access_mode: 'write' }, { access_mode: undefined },
+    { work_root: '' }, { work_root: 'x'.repeat(4097) }, { execution_root: 'bad\0path' },
+    { inputs_root: undefined }, { output_root: 42 }, { extra: true },
+  ]) {
+    const candidate = { ...start, plan: { ...start.plan, workspace: { ...workspace, ...patch } } }
+    assert.equal(internal.workerCommandSchema.safeParse(candidate).success, false, JSON.stringify(patch))
+  }
+  // Legacy plans omit the field and keep using a private per-turn temp root.
+  assert.equal(Object.hasOwn(v1.workerStart.plan, 'workspace'), false)
+  assert.deepEqual(internal.workerCommandSchema.parse(v1.workerStart), v1.workerStart)
+  for (const bad of [
+    { mode: 'staging', work_root: 'test-work-root' },
+    { ...workspace, work_root: undefined },
+  ]) {
+    assert.equal(internal.workerCommandSchema.safeParse({ ...start, plan: { ...start.plan, workspace: bad } }).success, false)
+  }
+})
+
 test('Worker denial reports are strict and carry only a known reason code', () => {
   const report = {
     kind: 'worker.tool_result', version: 1, generation: randomUUID(), command_id: randomUUID(),

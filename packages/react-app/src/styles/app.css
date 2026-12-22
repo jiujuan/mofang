@@ -169,7 +169,6 @@ select:disabled {
 .workbench-history,
 .workbench-context-scroll,
 .workbench-sidebar-scroll {
-  scrollbar-color: transparent transparent;
   scrollbar-gutter: stable;
 }
 
@@ -179,32 +178,48 @@ select:disabled {
   scrollbar-gutter: stable;
 }
 
-/* Chromium still honors the legacy width while scrollbar-color controls colors. */
+/* 细滚动条统一用 ::-webkit-scrollbar 实现，不要混用 scrollbar-color。
+   Chromium 一旦看到 scrollbar-color 就会忽略全部 ::-webkit-scrollbar 伪元素，
+   退回带箭头、约 15px 的系统滚动条——长回答撑出滚动条时格外显眼。
+   轨道与滑块默认全透明，只有指针悬停在栏内才显示滑块；内容未超出时浏览器
+   不渲染滑块，因此「hover 且内容超出」两个条件缺一不可。 */
+.workbench-history,
+.workbench-context-scroll,
+.workbench-sidebar-scroll {
+  --scrollbar-thumb-current: transparent;
+}
+
 .workbench-history::-webkit-scrollbar,
 .workbench-context-scroll::-webkit-scrollbar,
-.workbench-sidebar-scroll::-webkit-scrollbar {
+.workbench-sidebar-scroll::-webkit-scrollbar,
+.workbench-sidebar-header::-webkit-scrollbar {
   width: var(--scrollbar-size);
   height: var(--scrollbar-size);
+  background: transparent;
 }
 
-/* Reveal only while the pointer is over the pane; mouse clicks leave focus inside
-   the sidebar, so :focus-within would pin its scrollbar visible after selecting a task.
-   Keyboard focus (-visible) still reveals it for accessibility. */
+.workbench-history::-webkit-scrollbar-track,
+.workbench-context-scroll::-webkit-scrollbar-track,
+.workbench-sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.workbench-history::-webkit-scrollbar-thumb,
+.workbench-context-scroll::-webkit-scrollbar-thumb,
+.workbench-sidebar-scroll::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb-current);
+  border-radius: 999px;
+}
+
+/* 只认鼠标悬停：不用 :focus-within / :has(:focus-visible)，否则点选任务或键盘
+   移动焦点后滚动条会常驻；也不要 @media (hover: none)，那会让滑块一直可见。
+   Chromium 不支持把 :hover 直接写在 ::-webkit-scrollbar-thumb 的宿主选择器上
+   （.pane:hover::-webkit-scrollbar-thumb 永远不生效），改由宿主切换 CSS 变量，
+   再由 thumb 读取该变量，悬停显形、滑出即隐。 */
 .workbench-history:hover,
-.workbench-history:has(:focus-visible),
 .workbench-context-scroll:hover,
-.workbench-context-scroll:has(:focus-visible),
-.workbench-sidebar-scroll:hover,
-.workbench-sidebar-scroll:has(:focus-visible) {
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-}
-
-@media (hover: none) {
-  .workbench-history,
-  .workbench-context-scroll,
-  .workbench-sidebar-scroll {
-    scrollbar-color: var(--scrollbar-thumb) transparent;
-  }
+.workbench-sidebar-scroll:hover {
+  --scrollbar-thumb-current: var(--scrollbar-thumb);
 }
 
 .workbench-composer {

@@ -310,10 +310,10 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(`${continueSection}.textContent.includes('附件类型不支持')`, 'unsupported attachment error')
   fixture.queueUpload([join(uploadDirectory, 'dup-a', 'same.txt'), join(uploadDirectory, 'dup-b', 'same.txt')])
   await pickFiles()
-  await ui.waitFor(`${continueSection}.textContent.includes('附件重名')`, 'duplicate attachment error')
+  await ui.waitFor(`${continueSection}.textContent.includes('附件存在重名')`, 'duplicate attachment error')
   fixture.queueUpload([join(uploadDirectory, 'large.txt')])
   await pickFiles()
-  await ui.waitFor(`${continueSection}.textContent.includes('附件大小超限')`, 'oversized attachment error')
+  await ui.waitFor(`${continueSection}.textContent.includes('附件大小超过上限')`, 'oversized attachment error')
   assert.equal(await ui.evaluate(`document.querySelectorAll('${continueRoot} ul[aria-label="已添加附件"] li').length`), 0)
 
   fixture.queueUpload([join(uploadDirectory, 'notes.md')])

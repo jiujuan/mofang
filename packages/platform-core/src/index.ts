@@ -1,6 +1,10 @@
 import { getStatus } from './application/get-status.js'
 import { createIdentityOperations } from './application/identity.js'
-import { createWorkspaceOperations, type WorkspaceDependencies } from './application/workspaces.js'
+import { createWorkspaceOperations } from './application/workspaces.js'
+import { createDirectoryOperations } from './application/workspace-directory.js'
+import {
+  createWorkspaceChangeOperations, type WorkspaceChangeDeps,
+} from './application/workspace-changes.js'
 import type { PlatformDependencies } from './dependencies.js'
 export {
   createLocalIdentity, authorizeLocalSession, requireLocalActor, authorizeHeldRole,
@@ -43,6 +47,50 @@ export {
   createInputOperations, inputRefView,
   type InputObjectStore, type InputOperations, type InputOperationsDeps,
 } from './application/upload-input.js'
+export {
+  createDirectoryGrants, createDirectoryOperations,
+  type DirectoryDependencies, type DirectoryGrants, type DirectoryOperations, type IssueDirectoryGrantInput,
+} from './application/workspace-directory.js'
+export {
+  createDirectorySelection, type DirectorySelection, type DirectorySelectionDeps,
+} from './application/directory-selection.js'
+export {
+  createDirectoryBindings, type DirectoryBindingDeps, type DirectoryBindings,
+} from './application/directory-binding.js'
+export { createWorkspaceBindingCheck } from './application/workspace-dispatch.js'
+export {
+  createWorkspaceChangeOperations, createWorkspaceChangeSealing,
+  type WorkspaceChangeDeps, type WorkspaceChangeOperations,
+} from './application/workspace-changes.js'
+export type { WorkspaceChangeSealing } from './execution/workspace-change-sealing.js'
+export type {
+  CleanupWorkspaceInput, ExecutionWorkspaceProvider, PrepareTurnWorkspaceInput, ProvisionWorkspaceInput,
+  RestoreTurnWorkspaceInput, SealedChangeManifest, SealTurnWorkspaceInput, TaskWorkspaceLocation,
+  TurnWorkspacePreparation, TurnWorkspaceRecord, TurnWorkspaceRepo, TurnWorkspaceStatus, WorkspaceAccessMode,
+  WorkspaceBindingCheck, WorkspaceChangeSummary, WorkspaceFailureCode, WorkspaceInputFile, WorkspaceLimits,
+  WorkspaceMode, WorkspacePlan,
+} from './dependencies.js'
+export { isWorkspaceFailureCode, workspaceErrorCode, workspaceFailureCodes } from './execution/workspace-provider.js'
+export type {
+  CreateWorktreeInput, DeleteTaskRefsInput, GitWorktreeProbe, GitWorkspaceHost, RecordTurnRefsInput,
+  ReadWorktreeBlobInput, RemoveWorktreeInput, ResetWorktreeInput, SnapshotWorktreeInput,
+  WorktreeDiffEntry, WorktreeDiffInput, WorktreeProbeStatus, WorktreeUnavailableReason,
+} from './dependencies.js'
+export { isCommitSha, taskRefNamespace, worktreeCurrentRef, worktreeRefNamespace, worktreeTurnRef } from './execution/git-worktree.js'
+export type {
+  WorkspaceApplyAction, WorkspaceApplyOperationRecord, WorkspaceApplyRepo, WorkspaceApplyStepRecord,
+  WorkspaceApplyStepStatus, WorkspaceApplyStatus,
+} from './dependencies.js'
+export type {
+  WorkspaceChangeConflict, WorkspaceChangeConflictChoice, WorkspaceChangeFiles, WorkspaceChangeManifest,
+  WorkspaceChangeManifestItem, WorkspaceChangePlan, WorkspaceChangePlanItem, WorkspaceChangePreview,
+  WorkspaceChangePreviewItem, WorkspaceChangeStepResult,
+} from './execution/workspace-change-files.js'
+export type {
+  WorkspaceChangesRepo, WorkspaceChangesetPatch, WorkspaceChangesetRecord,
+} from './dependencies.js'
+export type { DirectoryHostPort, DirectoryInspection } from './workspaces/directory-host.js'
+export type { DirectoryIdentity } from './workspaces/directory.js'
 export {
   checkContent, decodeBase64Strict, defaultInputRefTtlMs, defaultInputUploadLimits, inputNameKey,
   issuesToPlatformError, normalizeInputName, supportedInputMediaTypes, validateUploadBatch,
@@ -102,10 +150,15 @@ export {
 } from './execution/transition.js'
 export { createTaskQueue } from './execution/task-queue.js'
 export {
-  acquireSlots, defaultLeaseTtlMs, defaultSlotLimits, holdsSlots, reclaimOrphanedSlots, releaseSlots, renewSlots,
+  acquireSlots, defaultLeaseTtlMs, defaultSlotLimits, DIRECTORY_EXCLUSIVE_SLOT_NO, DIRECTORY_SHARED_SLOT_MIN,
+  directoryScopeId, directorySlotBusy, holdsSlots, reclaimOrphanedSlots, releaseSlots, renewSlots,
   slotHoldingStates, SYSTEM_SCOPE_ID,
-  type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits, type SlotScopeKind,
+  type DirectorySlotRequest, type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits,
+  type SlotScopeKind,
 } from './execution/lease.js'
+export {
+  directoryAdmissionBlocked, taskDirectoryAdmission, type DirectoryAdmission,
+} from './execution/directory-admission.js'
 export { createExecutionControl } from './execution/execution-control.js'
 export { createResultDelivery, type ArtifactContent, type ResultDelivery } from './delivery/result-delivery.js'
 export {
@@ -129,15 +182,18 @@ export interface Platform {
   getStatus(): ReturnType<typeof getStatus>
 }
 
-export type WorkspacePlatform = Platform & ReturnType<typeof createWorkspaceOperations> & ReturnType<typeof createIdentityOperations>
+export type WorkspacePlatform = Platform & ReturnType<typeof createWorkspaceOperations> & ReturnType<typeof createIdentityOperations> &
+  ReturnType<typeof createDirectoryOperations> & ReturnType<typeof createWorkspaceChangeOperations>
 
-export function createPlatform(deps: PlatformDependencies, workspaceDeps: WorkspaceDependencies): WorkspacePlatform
+export function createPlatform(deps: PlatformDependencies, workspaceDeps: WorkspaceChangeDeps): WorkspacePlatform
 export function createPlatform(deps: PlatformDependencies): Platform
-export function createPlatform(deps: PlatformDependencies, workspaceDeps?: WorkspaceDependencies) {
+export function createPlatform(deps: PlatformDependencies, workspaceDeps?: WorkspaceChangeDeps) {
   return {
     getStatus: () => getStatus(deps),
     ...workspaceDeps && createWorkspaceOperations(workspaceDeps),
     ...workspaceDeps && createIdentityOperations(workspaceDeps),
+    ...workspaceDeps && createDirectoryOperations(workspaceDeps),
+    ...workspaceDeps && createWorkspaceChangeOperations(workspaceDeps),
   }
 }
 export {

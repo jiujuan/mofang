@@ -113,6 +113,27 @@
       "when": 1797717497178,
       "tag": "0015_execution_tool_decisions",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1797788164593,
+      "tag": "0016_workspace_directory_domain",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1797793631015,
+      "tag": "0017_execution_turn_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797797190993,
+      "tag": "0018_workspace_changeset_apply",
+      "breakpoints": true
     }
   ]
 }

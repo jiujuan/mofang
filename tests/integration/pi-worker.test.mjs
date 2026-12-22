@@ -407,7 +407,7 @@ test('Pi consumes the engine-independent turn context view for multi-turn prompt
   const final = await f.waitReport(start)
   assert.equal(final.run.state, 'finished')
   const prompts = (await f.observed()).filter(item => item.type === 'prompt').map(item => item.message)
-  assert.deepEqual(prompts, ['[user]\n第一轮问题\n\n[assistant]\n第一轮回答\n\n第二轮问题'])
+  assert.deepEqual(prompts, ['[user]\n第一轮问题\n\n[assistant]\n第一轮回答\n\n[user · 本轮问题]\n第二轮问题'])
   await f.clean()
 })
 

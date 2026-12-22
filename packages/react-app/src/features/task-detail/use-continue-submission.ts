@@ -67,13 +67,15 @@ export function useContinueSubmission(onAccepted: (taskId: string) => void) {
 
   return {
     drafts, submissions, edit,
-    submit(task: Pick<TaskView, 'task_id' | 'session_id' | 'turn_id'>) {
+    submit(task: Pick<TaskView, 'task_id' | 'session_id' | 'turn_id'>,
+      pending?: { pending_changeset_id: string; pending_changeset_revision: number }) {
       const draft = drafts[task.task_id] ?? emptyContinueDraft
       const prepared = prepareContinuation(task, draft)
       if (!prepared.input) return
+      const input = pending ? { ...prepared.input, ...pending } : prepared.input
       void flow.execute(task.task_id, {
         operation: 'tasks.continue', key: crypto.randomUUID(), requestId: crypto.randomUUID(),
-        taskId: task.task_id, input: prepared.input, revision: draft.revision,
+        taskId: task.task_id, input, revision: draft.revision,
       })
     },
     reconcile(taskId: string) { void flow.reconcile(taskId) },

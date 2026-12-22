@@ -4,9 +4,10 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { commandMetadataSchema, operationFailure } from '@mofang/contracts/public'
 import {
-  desktopFileOperations, desktopOperations, desktopUploadOperation, operationChannel, sessionChangedChannel,
+  desktopDirectoryOperation, desktopFileOperations, desktopOperations, desktopUploadOperation, operationChannel, sessionChangedChannel,
 } from '../bridge/public-api.js'
 import { createArtifactAccess } from './artifact-access.js'
+import { createDirectoryHostAccess } from './directory-host.js'
 import { createInputUploadAccess } from './input-upload.js'
 import type { startServices } from './processes.js'
 import { isTrustedFrame } from './trusted-frame.js'
@@ -25,6 +26,7 @@ export interface DesktopWindowOptions {
   writeClipboard?(text: string): void
   chooseDestination?(): Promise<string | undefined>
   chooseFiles?(): Promise<string[]>
+  chooseDirectory?(): Promise<string | undefined>
 }
 
 export async function createDesktopWindow(options: DesktopWindowOptions) {
@@ -90,6 +92,26 @@ export async function createDesktopWindow(options: DesktopWindowOptions) {
   ipcMain.handle(uploadChannel, (event, input: unknown) => {
     const windowId = documentId
     return uploadAccess(input, {
+      signal: windowLifetime.signal,
+      isCurrent: () => documentId === windowId && isTrustedFrame(event, contents, page),
+    })
+  })
+  const directoryAccess = createDirectoryHostAccess({
+    invoke,
+    async chooseDirectory() {
+      if (options.chooseDirectory) return options.chooseDirectory()
+      const selection = await dialog.showOpenDialog(window, {
+        title: '选择工作空间目录',
+        properties: ['openDirectory', 'dontAddToRecent'],
+      })
+      return selection.canceled ? undefined : selection.filePaths[0]
+    },
+  })
+  const directoryChannel = operationChannel(desktopDirectoryOperation.name)
+  channels.push(directoryChannel)
+  ipcMain.handle(directoryChannel, (event, input: unknown) => {
+    const windowId = documentId
+    return directoryAccess(input, {
       signal: windowLifetime.signal,
       isCurrent: () => documentId === windowId && isTrustedFrame(event, contents, page),
     })

@@ -15,9 +15,10 @@ import { isStopConfirmedExecutionState, isStopNotAppliedExecutionState } from '.
 import { transitionExecution } from '../execution/transition.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, cancelDecision } from '../tasks/task-policy.js'
-import { taskDeliveries, taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
+import { taskDeliveries, taskListItem, taskQueueWait, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { acceptCommand, acceptStagedCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
+import { createDirectoryBindings } from './directory-binding.js'
 import { createExecutionReview } from './execution-review.js'
 import { createRetryTask } from './retry-task.js'
 import { createTaskContext } from './task-context.js'
@@ -39,6 +40,7 @@ function confirmedStopped(state: string): boolean | null {
 export function createTaskOperations(deps: TaskOperationsDeps) {
   const { clock, newId, hash } = deps
   const acceptance = createTaskAcceptance(deps)
+  const directories = createDirectoryBindings(deps)
   const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
   const { continueTask } = createContinueTask(deps, acceptance)
   const { retryTask } = createRetryTask(deps, acceptance)
@@ -79,6 +81,8 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         if (!verified.ok) throw verified.error
         const { resolved, selection, profile, deliveries, environment, modelPolicy, toolPolicy } = verified.value
         const now = clock()
+        // The submission freezes the workspace's trusted directory version; later turns verify against it.
+        const binding = directories.requireTaskBinding(tx, actorId, input.workspace_id, now, role)
         const taskId = newId()
         const sessionId = newId()
         const turnId = newId()
@@ -125,6 +129,13 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           deliveries: deliveries.map(item => ({ id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item) })),
           inputs,
         })
+        if (binding) {
+          tx.taskWorkspaces.add({
+            taskId, directoryVersionId: binding.version.id, trustRevision: binding.authorization.trustRevision,
+            mode: null, workRoot: null, baseRef: null, status: 'pending', errorCode: null,
+            createdAt: now, updatedAt: now, cleanedAt: null,
+          })
+        }
         return receipt
       },
     })
@@ -141,7 +152,9 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
   const getTask = (session: LocalSession, input: OperationInput<typeof getTaskOperation>) =>
     forMember(session, (tx, actorId) => {
       const row = ownedTask(tx, actorId, input.task_id)
-      return taskView(row, taskDeliveries(tx, row.task.id), clock(), turnSummaries(tx.turns.list(row.task.id)))
+      const now = clock()
+      return taskView(row, taskDeliveries(tx, row.task.id), now, turnSummaries(tx.turns.list(row.task.id)),
+        taskQueueWait(tx, row, now, directories.currentDevice()))
     })
 
   return {
@@ -159,7 +172,8 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const rows = tx.tasks.listOwned(actorId, input.workspace_id, after, limit + 1, input.query)
         const total = tx.tasks.countOwned(actorId, input.workspace_id, input.query)
         const now = clock()
-        const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.turns.list(row.task.id))))
+        const items = rows.slice(0, limit).map(row => taskListItem(
+          row, now, turnSummaries(tx.turns.list(row.task.id)), taskQueueWait(tx, row, now, directories.currentDevice())))
         return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null, total }
       })
     },
@@ -171,7 +185,8 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         const rows = tx.tasks.listRecentOwned(actorId, after, limit + 1, input.query)
         const total = tx.tasks.countRecentOwned(actorId, input.query)
         const now = clock()
-        const items = rows.slice(0, limit).map(row => taskListItem(row, now, turnSummaries(tx.turns.list(row.task.id))))
+        const items = rows.slice(0, limit).map(row => taskListItem(
+          row, now, turnSummaries(tx.turns.list(row.task.id)), taskQueueWait(tx, row, now, directories.currentDevice())))
         return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null, total }
       })
     },
@@ -192,7 +207,8 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           ...(input.after_event_id !== undefined ? { after_event_id: input.after_event_id } : {}),
           ...(input.limit !== undefined ? { limit: input.limit } : {}),
           snapshot: () => taskView(row, taskDeliveries(tx, row.task.id), clock(),
-            turnSummaries(tx.turns.list(row.task.id))),
+            turnSummaries(tx.turns.list(row.task.id)),
+            taskQueueWait(tx, row, clock(), directories.currentDevice())),
         })
       })
     },

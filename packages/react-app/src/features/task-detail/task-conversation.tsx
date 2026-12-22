@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, CircleCheck, CircleX, FileText, Loader2 } from 'lucide-react'
 import { isInProgressExecutionState, type ArtifactPreview, type TurnTimeline } from '@mofang/contracts/public'
-import { deliveryStatusLabels } from '../../lib/status-presentation.js'
+import { deliveryStatusLabels, queueWaitLabel } from '../../lib/status-presentation.js'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
 import { MarkdownContent } from '../../ui/markdown.js'
@@ -264,7 +264,7 @@ export function TaskConversation({
         const statusLabel = turnStatusLabel({ status: turn.status, execution_state: executionState })
         const statusTone = turnStatusTone({ status: turn.status, execution_state: executionState })
         const waitReason = isLatest && executionState === 'Queued' && task.queue_wait
-          ? (task.queue_wait.reason === 'rate_limited' ? '请求受限，等待模型冷却' : '额度用尽，等待恢复')
+          ? queueWaitLabel(task.queue_wait)
           : undefined
         const partialNotice = answer.trim() && !running && turn.status !== 'delivered' && !clarification
           ? `本轮未交付完整回答（${statusLabel}），以上为已生成的内容。`

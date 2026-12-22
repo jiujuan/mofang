@@ -1,5 +1,6 @@
 // Role-switch cache policy: clear everything by default and retain only role-independent roots. A newly added query
 // root is therefore purged automatically instead of surviving a role change because a whitelist forgot it.
+// Workspace directory status queries use the `workspaces` root and are purged with the workspace cache.
 export const retainedRoleCacheRoots = ['identity', 'platform'] as const
 
 export function isRetainedRoleCacheKey(queryKey: readonly unknown[]): boolean {

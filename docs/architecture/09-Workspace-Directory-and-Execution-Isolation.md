@@ -92,7 +92,11 @@ CREATE TABLE workspace_directory_versions (
   directory_identity TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (workspace_id, owner_id) REFERENCES workspaces(id, owner_id),
-  UNIQUE (id, workspace_id, owner_id, device_id)
+  UNIQUE (id, workspace_id, owner_id, device_id),
+  CHECK (length(trim(device_id)) between 1 and 512
+    and length(trim(canonical_path)) between 1 and 4096
+    and length(trim(display_name)) between 1 and 255
+    and length(trim(directory_identity)) between 1 and 1024)
 );
 CREATE INDEX workspace_directory_versions_by_identity
   ON workspace_directory_versions(device_id, directory_identity);
@@ -103,24 +107,28 @@ CREATE TABLE workspace_directories (
   device_id TEXT NOT NULL,
   current_directory_version_id TEXT NOT NULL,
   isolation_policy TEXT NOT NULL DEFAULT 'parallel' CHECK(isolation_policy IN ('parallel','serial')),
-  revision INTEGER NOT NULL DEFAULT 1,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+  created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (workspace_id, device_id),
+  FOREIGN KEY (workspace_id, owner_id) REFERENCES workspaces(id, owner_id),
   FOREIGN KEY (current_directory_version_id, workspace_id, owner_id, device_id)
-    REFERENCES workspace_directory_versions(id, workspace_id, owner_id, device_id)
+    REFERENCES workspace_directory_versions(id, workspace_id, owner_id, device_id),
+  CHECK (updated_at >= created_at)
 );
+CREATE INDEX workspace_directories_by_owner ON workspace_directories(owner_id, device_id);
 
 CREATE TABLE workspace_directory_authorizations (
   directory_version_id TEXT PRIMARY KEY REFERENCES workspace_directory_versions(id),
   trust_state TEXT NOT NULL CHECK(trust_state IN ('untrusted','trusted','revoked')),
-  trust_revision INTEGER NOT NULL CHECK(trust_revision > 0),
-  availability TEXT NOT NULL CHECK(availability IN ('available','missing','unavailable')),
+  trust_revision INTEGER NOT NULL DEFAULT 1 CHECK(trust_revision > 0),
+  availability TEXT NOT NULL DEFAULT 'available' CHECK(availability IN ('available','missing','unavailable')),
   updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE directory_grants (
   token_hash TEXT PRIMARY KEY,
-  owner_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL REFERENCES users(id),
   device_id TEXT NOT NULL,
   session_ref TEXT NOT NULL,
   purpose TEXT NOT NULL CHECK(purpose IN ('create','bind')),
@@ -131,67 +139,129 @@ CREATE TABLE directory_grants (
   expires_at INTEGER NOT NULL,
   consumed_at INTEGER,
   created_at INTEGER NOT NULL,
+  CHECK (length(token_hash) = 64),
+  CHECK (expires_at > created_at),
+  CHECK (consumed_at IS NULL OR consumed_at >= created_at),
   CHECK ((purpose = 'create' AND target_workspace_id IS NULL) OR
-         (purpose = 'bind' AND target_workspace_id IS NOT NULL))
+         (purpose = 'bind' AND target_workspace_id IS NOT NULL)),
+  CHECK (length(trim(device_id)) between 1 and 512
+    and length(trim(session_ref)) between 1 and 1024
+    and length(trim(canonical_path)) between 1 and 4096
+    and length(trim(display_name)) between 1 and 255
+    and length(trim(directory_identity)) between 1 and 1024)
 );
+CREATE INDEX directory_grants_by_owner ON directory_grants(owner_id, device_id);
 
 CREATE TABLE task_workspaces (
   task_id TEXT PRIMARY KEY REFERENCES tasks(id),
   directory_version_id TEXT NOT NULL REFERENCES workspace_directory_versions(id),
-  trust_revision INTEGER NOT NULL,
-  mode TEXT CHECK(mode IN ('worktree','staging')),
+  trust_revision INTEGER NOT NULL DEFAULT 1 CHECK(trust_revision > 0),
+  mode TEXT CHECK(mode IS NULL OR mode IN ('worktree','staging')),
   work_root TEXT,
   base_ref TEXT,
-  checkpoint_ref TEXT,
-  status TEXT NOT NULL CHECK(status IN ('pending','provisioning','ready','failed','cleaned')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','provisioning','ready','failed','cleaned')),
   error_code TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  cleaned_at INTEGER
+  cleaned_at INTEGER,
+  CHECK (updated_at >= created_at AND (cleaned_at IS NULL OR cleaned_at >= created_at))
 );
+CREATE INDEX task_workspaces_by_directory ON task_workspaces(directory_version_id, status);
+
+CREATE TABLE turn_workspaces (
+  execution_id TEXT PRIMARY KEY REFERENCES executions(id),
+  task_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  baseline_ref TEXT NOT NULL,
+  work_root TEXT NOT NULL,
+  execution_root TEXT NOT NULL,
+  inputs_root TEXT NOT NULL,
+  output_root TEXT NOT NULL,
+  access_mode TEXT NOT NULL CHECK(access_mode IN ('read_only','workspace_write')),
+  status TEXT NOT NULL DEFAULT 'preparing' CHECK(status IN ('preparing','prepared','sealed','restored','failed','unknown','cleaned')),
+  sealed_ref TEXT,
+  sealed_digest TEXT,
+  error_code TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  settled_at INTEGER,
+  FOREIGN KEY (execution_id, task_id) REFERENCES executions(id, task_id),
+  FOREIGN KEY (execution_id, turn_id) REFERENCES executions(id, turn_id),
+  FOREIGN KEY (task_id) REFERENCES task_workspaces(task_id),
+  FOREIGN KEY (turn_id, task_id) REFERENCES turns(id, task_id),
+  CHECK (updated_at >= created_at AND (settled_at IS NULL OR settled_at >= created_at))
+);
+CREATE INDEX turn_workspaces_by_task ON turn_workspaces(task_id, created_at);
 
 CREATE TABLE workspace_changesets (
   id TEXT PRIMARY KEY,
-  execution_id TEXT NOT NULL UNIQUE REFERENCES executions(id),
-  task_id TEXT NOT NULL REFERENCES task_workspaces(task_id),
-  turn_id TEXT NOT NULL REFERENCES turns(id),
-  predecessor_id TEXT REFERENCES workspace_changesets(id),
-  manifest_ref TEXT NOT NULL,
-  manifest_digest TEXT NOT NULL,
+  execution_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  predecessor_id TEXT,
+  manifest_ref TEXT,                 -- 旧 0014 行为空；新封存的变更集必填
+  manifest_digest TEXT,
+  baseline_ref TEXT,
+  directory_version_id TEXT REFERENCES workspace_directory_versions(id),
+  trust_revision INTEGER CHECK(trust_revision IS NULL OR trust_revision > 0),
   status TEXT NOT NULL CHECK(status IN (
     'pending','conflicted','applying','recovery_required','applied',
     'discarded','superseded','expired','failed'
   )),
   summary_json TEXT NOT NULL,
   conflicts_json TEXT,
-  revision INTEGER NOT NULL DEFAULT 1,
+  reason_code TEXT,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
   applied_at INTEGER,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (execution_id, task_id) REFERENCES executions(id, task_id),
+  FOREIGN KEY (execution_id, turn_id) REFERENCES executions(id, turn_id),
+  FOREIGN KEY (task_id) REFERENCES task_workspaces(task_id),
+  FOREIGN KEY (turn_id, task_id) REFERENCES turns(id, task_id),
+  UNIQUE (id, task_id),
+  CHECK (json_valid(summary_json) AND (conflicts_json IS NULL OR json_valid(conflicts_json))),
+  CHECK (predecessor_id IS NULL OR predecessor_id <> id)
 );
+CREATE UNIQUE INDEX workspace_changesets_execution_id_unique ON workspace_changesets(execution_id);
+CREATE INDEX workspace_changesets_by_task ON workspace_changesets(task_id, created_at);
+CREATE INDEX workspace_changesets_by_predecessor ON workspace_changesets(predecessor_id);
 
 CREATE TABLE workspace_apply_operations (
   id TEXT PRIMARY KEY,
   changeset_id TEXT NOT NULL REFERENCES workspace_changesets(id),
-  confirmed_revision INTEGER NOT NULL,
-  preview_digest TEXT NOT NULL,
+  lease_id TEXT NOT NULL,
+  confirmed_revision INTEGER NOT NULL CHECK(confirmed_revision > 0),
+  preview_digest TEXT NOT NULL CHECK(length(preview_digest) = 64),
   plan_ref TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('queued','applying','recovery_required','completed','closed')),
+  writer_id TEXT NOT NULL,
+  writer_released_at INTEGER,
+  error_code TEXT,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  CHECK (writer_released_at IS NULL OR writer_released_at >= created_at)
 );
+CREATE INDEX workspace_apply_by_changeset ON workspace_apply_operations(changeset_id, created_at);
 CREATE UNIQUE INDEX workspace_apply_one_active
   ON workspace_apply_operations(changeset_id) WHERE status IN ('queued','applying','recovery_required');
 
 CREATE TABLE workspace_apply_steps (
   operation_id TEXT NOT NULL REFERENCES workspace_apply_operations(id),
   step_no INTEGER NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('ready','writing','applied','skipped')),
+  path TEXT NOT NULL,
+  action TEXT NOT NULL CHECK(action IN ('create','overwrite','delete','keep_both','skip')),
+  expected_before TEXT,
+  expected_after TEXT,
+  target_path TEXT,
+  actual_digest TEXT,
+  status TEXT NOT NULL CHECK(status IN ('ready','writing','applied','skipped','unknown','failed')),
+  error_code TEXT,
   PRIMARY KEY (operation_id, step_no)
 );
 ```
 
-回写计划中的前后摘要、冲突裁决、临时文件标识和操作顺序一并持久化。变更集继承任务的不可变绑定版本和授权修订。任务、执行、轮次及前序变更集的归属须由组合外键或事务校验保证。执行准入由调度槽位管理，回写加锁与恢复由独立操作管理，详见 §6.6。
+迁移 0014 建任务副本与初版变更集/回写表；0016 将旧目录行转为版本与授权行（旧指纹永不匹配实际探查，投影为 `untrusted`），`isolation_policy='direct'` 并入 `parallel`，`task_workspaces.mode='direct'` 置空，旧 5 分钟一次性凭据因缺少会话与用途作用域直接丢弃，并从 `executions.failure_phase` 移除 `workspace`（旧值映射为 `preparation`）；0017 新增 `turn_workspaces`；0018 为 `workspace_changesets` 补前序、清单与授权证据列（旧行为空）并新增回写操作与步骤表。`slot_holds.scope_kind` 增加 `directory`：串行轮与回写独占占用槽 1，并行共享轮从槽 2 起分配最小空槽。回写计划中的前后摘要、冲突裁决、临时文件标识和操作顺序一并持久化。变更集继承任务的不可变绑定版本和授权修订。任务、执行、轮次及前序变更集的归属由组合外键与事务校验保证。执行准入由调度槽位管理，回写加锁与恢复由独立操作管理，详见 §6.6。
 
 ### 3.3 目录信任与变更集状态机
 
@@ -214,21 +284,23 @@ directory: z.object({
   kind: z.enum(['default', 'selected']),
   trust: z.enum(['trusted', 'untrusted', 'missing', 'unavailable']),
   isolation_policy: z.enum(['parallel', 'serial']),
+  resolved_mode: z.enum(['worktree', 'staging']),
   revision: revisionSchema,
 }).optional()
 ```
 
 - `workspaces.create` 输入增加可选 `directory: { grant_id } | { mode: 'default' }`。先将 `workspaces.rename` 的输入与创建输入解耦，保持其原有严格字段集合。
-- `workspaces.bindDirectory` 接收 `{ workspace_id, expected_revision, grant_id }`，首次绑定使用约定的空修订 `0`。返回当前目录及修订。`workspaces.trustDirectory` 接收 `{ workspace_id, directory_id, expected_revision, decision: 'trusted' | 'rejected' | 'revoked' }`。`workspaces.setIsolationPolicy` 接收 `{ workspace_id, expected_revision, isolation_policy }`。
-- `workspaces.directoryStatus` 查询当前绑定、是否待绑定和调用者有权查看的占用信息。`executions.workspaceChanges` 按执行查询变更集、当前状态和是否允许回写。
-- `executions.previewWorkspaceChanges` 根据变更集及拟选的冲突处理方式返回目标预览、变更集修订号和 `preview_digest`。预览包含新增、覆盖、删除、保留两者的实际名称和跳过项。调用者调整选择后重新预览。
-- `executions.resolveWorkspaceChanges` 接收 `{ changeset_id, expected_revision, resolution: 'apply' | 'discard', preview_digest?, conflicts? }`。应用必须带预览摘要；冲突裁决中每项用变更条目 ID 和 `overwrite`、`keep_both` 或 `skip` 表达。`overwrite` 对删除条目表示确认删除变化后的目标。回写开始后的取消请求返回当前操作状态；确认前取消只关闭预览，显式丢弃才改变变更集状态。
+- `workspaces.bindDirectory` 接收 `{ workspace_id, expected_revision, grant_id }`，首次绑定使用约定的空修订 `0`。返回当前目录及修订。`workspaces.trustDirectory` 接收 `{ workspace_id, directory_id?, expected_revision, decision: 'trusted' | 'rejected' | 'revoked' }`（`directory_id` 可选，用于防止误操作其他版本）。`workspaces.setIsolationPolicy` 接收 `{ workspace_id, expected_revision, isolation_policy }`。
+- `workspaces.directoryStatus` 接收 `{ workspace_id }`，返回 `pending_binding`、可选 `directory` 与调用者有权查看的同路径占用空间 `occupied_workspaces`（最多 16 项）。`executions.workspaceChanges` 按 `execution_id` 查询变更集、当前状态、`operation_id?`、`can_apply`、`allowed_actions`，无变更集时 `changeset: null`。
+- `executions.previewWorkspaceChanges` 接收 `{ changeset_id, expected_revision, conflicts? }`，返回 `{ changeset_id, execution_id, revision, preview_digest, items, conflicts }`；`items` 为 `{ path, action: 'create' | 'overwrite' | 'delete' | 'keep_both' | 'skip', target_path? }`，`conflicts` 为 `{ path, kind: 'modified' | 'deleted' | 'type_changed' | 'case_collision' }`，`conflicts` 中每项以相对路径 `path` 与 `choice: 'overwrite' | 'keep_both' | 'skip'` 表达。预览包含新增、覆盖、删除、保留两者的实际名称和跳过项。调用者调整选择后重新预览；确认时冲突未清零或摘要不匹配即拒绝。
+- `executions.resolveWorkspaceChanges` 接收 `{ changeset_id, expected_revision, resolution: 'apply' | 'discard', preview_digest?, conflicts? }`。应用必须带预览摘要；`overwrite` 对删除冲突表示确认删除变化后的目标，对已改动目标表示按当前内容覆盖。`discard` 不需要预览摘要，仅允许 `pending` 或 `conflicted` 状态，并把依赖它的待决变更集标记 `superseded`、清理任务副本以便续聊重建。回写开始后的取消请求返回当前操作状态；确认前取消只关闭预览，显式丢弃才改变变更集状态。
 - `executions.closeWorkspaceChangesRecovery` 接收 `{ changeset_id, operation_id, expected_revision }`，仅在调用者有权管理该变更集、操作处于 `recovery_required`、原写入者已退出且平台已保全现有记录时结案。结案保留已应用项及无法核实的项，操作与依赖变更集按 §3.3 更新。
 - `tasks.continue` 发现有待决变更时提示用户选择。先回写或丢弃使用上面的变更集命令，再重新提交续聊。选择在当前副本继续时，续聊命令显式附带用户所见的最早待决变更集 ID 与修订号，服务端在受理事务中核对。
 - 写命令须携带幂等键，沿用 `acceptCommand` 的受理与查重规则。回写回执返回操作 ID，`202` 仅表示受理。响应丢失时查询原结果，重送同一意图沿用幂等键并更新请求 ID。平台通过变更集查询和事件报告最终结果。
 - 宿主能力 `DirectoryHost` 与 `HostFiles` 并列。`chooseDirectory` 接收绑定用途及适用的目标工作空间，成功时返回 `DirectoryGrantView`，包含 `grant_id`、`display_name`、`expires_at`。凭据及路径不得出现在事件、日志、诊断或样本。
 - 事件覆盖 `workspace.directory_bound`、`workspace.directory_trust_changed`、`workspace.directory_unavailable`、`task.workspace_ready`、`execution.changes_ready`、`execution.conflict_detected`、`execution.changes_applied` 和 `execution.changes_recovery_required`。事件携带资源标识与修订号，按现有版本及回放规则接入。
 - 目录操作错误包括 `DIRECTORY_UNTRUSTED`、`DIRECTORY_UNAVAILABLE`、`DIRECTORY_GRANT_INVALID`、`DIRECTORY_BUSY`、`WORKSPACE_CONFLICT` 和 `WORKSPACE_RECOVERY_REQUIRED`。目录准备失败在 v1 的 `failure_phase='preparation'` 下用诊断码区分，回写错误写入变更集。既有执行状态和执行结果保持原语义。
+- 本地 Web 在 P5 实测后启用 `GET /api/v1/directories`（`directories.browse`）与 `POST /api/v1/directories/select`（`directories.select`）及既有公共操作，共 37 个路径；回环 HTTP 仍不启用 `/executions/:execution_id/changes*` 变更集命令（沿用 Desktop 桥接）。两项目录路由只返回显示信息与短期不透明句柄，路径只在宿主侧。
 
 ### 4.2 内部契约与 Worker
 
@@ -358,7 +430,7 @@ export interface ExecutionWorkspaceProvider {
 
 ## 8. 风险与待决问题
 
-1. **支持矩阵**。P2 确认各操作系统与 Codex/Pi 组合能实施的读写权限。P3 增加 Git 管理元数据隔离及宿主 Git 调用验证。文件编辑与 worktree 按通过的组合启用。
+1. **支持矩阵**。v0.2.1.1 已在 Windows 10.0.26300.9974 上以真实 Pi 1.10.0 与 Codex 0.171.0 验证只读隔离（Pi `--no-tools`、Codex `sandbox: read-only`，`cwd` 指向任务副本、`HOME/TEMP` 留在本轮私有目录）；文件编辑能力仍全局关闭（`workspaceWriteSupported=false`），要求写入的策略在准备阶段以 `WORKSPACE_EDIT_UNSUPPORTED` 拒绝，待各系统与引擎组合通过写沙箱验证后按组合开放。Git worktree 的元数据隔离与宿主 Git 调用已在真实仓库验证；POSIX 分支未在 POSIX 环境验证。
 2. **播种与保留成本**。实施时确定文件数、容量、轮次基线和变更集保留期限，并与正式交付物保留策略协调。恢复所需材料保留到状态核实结束。
-3. **目录识别交互**。公共契约使用显示名和脱敏状态。同名目录由可信宿主选择界面帮助辨认。本地 Web 需要验证限定根目录和句柄足以完成选择。
-4. **文档同步**。[v0.2.1.1 实施任务](../features/v0.2.1.1/00-Implementation-Plan.md)已按 R2 拆解。ADR-0004 已于 2026-12-20 同步到 R2（串行语义与 `workspace` 失败阶段两处矛盾已消除）；其余产品验收与数据库设计按各任务卡推进。
+3. **目录识别交互**。公共契约使用显示名和脱敏状态。同名目录由可信宿主选择界面帮助辨认。本地 Web 已通过限定根目录与不透明句柄完成选择（P5），桌面端使用原生目录对话框。
+4. **文档同步**。[v0.2.1.1 实施任务](../features/v0.2.1.1/00-Implementation-Plan.md)已按 R2 拆解并全部实施；ADR-0004 已于 2026-12-20 同步到 R2（串行语义与 `workspace` 失败阶段两处矛盾已消除）。[数据库设计](../data/01-Database-Schema.md)、[产品验收方案](../product/05-Test-and-Acceptance.md)、本方案 §3.2/§4.1 与 [版本验收证据](../features/v0.2.1.1/evidence/release-acceptance.md)已随 V211-T09 按交付行为校准；未启用的组合与风险见该证据文档。

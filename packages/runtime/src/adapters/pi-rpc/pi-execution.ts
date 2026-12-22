@@ -11,6 +11,7 @@ import {
 } from '../contract.js'
 import { symlinkPrefixes } from '../tool-facts.js'
 import { piPromptForPlan } from '../context.js'
+import { checkWorkspacePlan } from '../../workspace/staging.js'
 import { locatePiGateway } from './magpie-probe.js'
 import { findPi, launchPi, piProvider, piVersionAllowed, routes } from './pi-probe-rpc.js'
 import { connectPiRpc } from './rpc-client.js'
@@ -206,13 +207,18 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
 
   async function run(): Promise<RuntimeEvidence> {
     if (!routes.includes(plan.route)) return notStarted('routing_unavailable')
+    const checkedWorkspace = plan.workspace ? await checkWorkspacePlan('pi', plan.workspace) : undefined
+    if (checkedWorkspace && !checkedWorkspace.ok) return notStarted(checkedWorkspace.code)
+    const workspace = checkedWorkspace?.ok ? checkedWorkspace.plan : undefined
     const setup = AbortSignal.any([cancel.signal, AbortSignal.timeout(setupMs)])
     const [pi, gateway] = await abortable(Promise.all([find(), locateGateway(plan.route, setup)]), setup)
     if (!pi || !piVersionAllowed(pi.version)) return notStarted('runtime_unavailable')
     if (!gateway) return notStarted('routing_unavailable')
     // launch owns its cleanup on a failed or cancelled setup.
     const launched = await launch(pi, {
-      origin: gateway.origin, route: plan.route, signal: setup, stderr: 'pipe', parent,
+      origin: gateway.origin, route: plan.route, signal: setup, stderr: 'pipe',
+      parent: workspace ? workspace.execution_root : parent,
+      ...(workspace ? { cwd: workspace.work_root } : {}),
       switchTo: undefined, localKey: 'mofang-local', maxTokens: 16_384,
       headers: { 'x-magpie-account': gateway.accountPin, 'x-magpie-session': 'mofang-' + execution_id },
     })

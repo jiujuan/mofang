@@ -4,6 +4,18 @@ export {
   getCapabilitiesOperation, getStatusOperation, platformCapabilitiesSchema, supportsModelBinding,
   type PlatformCapabilities, type PlatformStatus,
 } from './platform.js'
+export {
+  directoryHandleViewSchema, directoryBrowseResultSchema, browseDirectoriesOperation, selectDirectoryOperation,
+  browseDirectoriesHttp, selectDirectoryHeadersSchema, selectDirectoryHttp,
+  type DirectoryHandleView, type DirectoryBrowseResult,
+} from './directory-browser.js'
+export {
+  commandHeadersSchema, getStatusHttp, getCapabilitiesHttp, listWorkspacesHttp, createWorkspaceHttp,
+  renameWorkspaceHttp, bindDirectoryHttp, trustDirectoryHttp, setIsolationPolicyHttp, directoryStatusHttp,
+  uploadInputsHttp, listAgentsHttp, agentRunSummaryHttp, listTasksHttp, recentTasksHttp, getTaskHttp,
+  cancelTaskHttp, inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp,
+  listDeliveriesHttp, retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp,
+} from './http.js'
 export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
 export {
@@ -32,6 +44,7 @@ export {
 export {
   submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, retryTaskSchema, retryTaskReceiptSchema,
   turnSummarySchema, taskReceiptSchema, taskViewSchema, taskActionBlockersSchema, queueWaitSchema,
+  modelQueueWaitSchema, directoryQueueWaitSchema,
   taskQuerySchema, taskListPageSchema,
   listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
@@ -71,10 +84,11 @@ export {
   renameWorkspaceRequestSchema, workspaceNameSchema, workspaceSchema,
   workspaceDirectorySchema, workspaceDirectoryKindSchema, workspaceDirectoryTrustSchema,
   workspaceIsolationPolicySchema, workspaceResolvedModeSchema, workspaceTrustDecisionSchema,
+  directoryGrantPurposeSchema, directoryGrantViewSchema, chooseDirectoryInputSchema,
   workspaceDirectorySelectionSchema, workspaceDirectoryStateSchema, workspaceDirectoryStatusSchema,
   workspaceDirectoryOccupantSchema, workspaceRelativePathSchema, workspaceChangeSummarySchema,
   workspaceChangeConflictSchema, workspaceChangeConflictChoiceSchema, workspaceChangeConflictResolutionSchema,
-  workspaceChangesetStatusSchema, workspaceChangesSchema, workspaceChangesResultSchema,
+  workspaceChangesetStatusSchema, workspaceChangesSchema, workspaceChangesResolutionSchema, workspaceChangesResultSchema,
   workspaceChangePreviewItemSchema, workspaceChangePreviewSchema,
   bindDirectoryOperation, trustDirectoryOperation, setIsolationPolicyOperation, directoryStatusOperation,
   workspaceChangesOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
@@ -82,8 +96,10 @@ export {
   setIsolationPolicyRequestSchema, resolveWorkspaceChangesRequestSchema, closeWorkspaceChangesRecoveryRequestSchema,
   inputRefSchema, inputRefListSchema, inputUploadFileSchema, uploadInputsOperation,
   attachmentLimits, attachmentLimitsSchema,
-  type Workspace, type WorkspaceDirectory, type WorkspaceDirectoryStatus, type WorkspaceChanges,
-  type WorkspaceChangePreview, type InputRef, type UploadInputsInput, type UploadInputsResult,
+  type Workspace, type WorkspaceDirectory, type WorkspaceDirectoryKind, type WorkspaceDirectoryTrust,
+  type WorkspaceIsolationPolicy, type WorkspaceDirectoryState, type WorkspaceDirectoryStatus,
+  type DirectoryGrantView, type DirectoryChooseInput, type WorkspaceChanges, type WorkspaceChangesResolution,
+  type WorkspaceChangePreview, type WorkspaceChangesetStatus, type InputRef, type UploadInputsInput, type UploadInputsResult,
 } from './workspaces.js'
 export {
   agentRunSummaryOperation, agentRunSummarySchema, listAgentsOperation, modelAccessSchema,

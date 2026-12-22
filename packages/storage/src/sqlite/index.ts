@@ -5,6 +5,11 @@ import type { LocalTransaction, PlatformDependencies, RunTransaction } from '@mo
 import { createIdentityRepo } from './identity-repo.js'
 import { createRequestsRepo } from './requests-repo.js'
 import { createWorkspacesRepo } from './workspaces-repo.js'
+import { createWorkspaceDirectoryRepo } from './workspace-directory-repo.js'
+import { createTaskWorkspaceRepo } from './task-workspace-repo.js'
+import { createTurnWorkspaceRepo } from './turn-workspace-repo.js'
+import { createWorkspaceChangesRepo } from './workspace-changes-repo.js'
+import { createWorkspaceApplyRepo } from './workspace-apply-repo.js'
 import { createAgentsRepo } from './agents-repo.js'
 import { createToolsRepo } from './tools-repo.js'
 import { createApprovalsRepo, createAuditRepo } from './approvals-repo.js'
@@ -61,6 +66,11 @@ export function openStorage(filename: string, migrationsFolder: string, hooks?: 
         try {
           const value = work({
             identity: createIdentityRepo(activeDatabase), workspaces: createWorkspacesRepo(activeDatabase),
+            directories: createWorkspaceDirectoryRepo(activeDatabase),
+            taskWorkspaces: createTaskWorkspaceRepo(activeDatabase),
+            turnWorkspaces: createTurnWorkspaceRepo(activeDatabase),
+            workspaceChanges: createWorkspaceChangesRepo(activeDatabase),
+            workspaceApply: createWorkspaceApplyRepo(activeDatabase),
             requests: createRequestsRepo(activeDatabase),
             agents: createAgentsRepo(activeDatabase), tools: createToolsRepo(activeDatabase),
             approvals: createApprovalsRepo(activeDatabase), toolDecisions: createToolDecisionsRepo(activeDatabase),

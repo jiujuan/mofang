@@ -2,7 +2,9 @@
 // value through satisfies records; tone/classification reads only contract predicates, never ad-hoc state arrays.
 import {
   isCancelledTaskResult, isDeliveredTaskResult, isFailedTaskResult, isProblemExecutionState,
-  isStopConfirmedExecutionState, type DeliveryList, type ExecutionState, type FailurePhase, type TaskResult,
+  isStopConfirmedExecutionState, type DeliveryList, type ExecutionState, type FailurePhase, type QueueWait, type TaskResult,
+  type WorkspaceChangesetStatus,
+  type WorkspaceDirectory, type WorkspaceDirectoryKind, type WorkspaceDirectoryTrust, type WorkspaceIsolationPolicy,
 } from '@mofang/contracts/public'
 
 export const executionLabels: Record<ExecutionState, string> = {
@@ -18,7 +20,7 @@ export const taskResultLabels: Record<TaskResult, string> = {
 }
 
 export const failurePhaseLabels: Record<FailurePhase, string> = {
-  preparation: '准备', execution: '执行', delivery: '交付', workspace: '工作区',
+  preparation: '准备', execution: '执行', delivery: '交付',
 }
 
 export type TaskStatusTone = 'running' | 'success' | 'danger' | 'neutral'
@@ -64,4 +66,68 @@ export const deliveryStatusLabels: Record<DeliveryItemStatus, string> = {
 export const deliveryStatusTone: Record<DeliveryItemStatus, TaskStatusTone> = {
   pending: 'running', checking: 'running', missing: 'danger', invalid: 'danger',
   transferring: 'running', transfer_failed: 'danger', verified: 'success',
+}
+
+export const directoryTrustLabels: Record<WorkspaceDirectoryTrust, string> = {
+  trusted: '已信任', untrusted: '待确认信任', missing: '目录缺失', unavailable: '目录不可用',
+}
+
+export const directoryKindLabels: Record<WorkspaceDirectoryKind, string> = {
+  default: '默认目录', selected: '本机目录',
+}
+
+export const isolationPolicyLabels: Record<WorkspaceIsolationPolicy, string> = {
+  parallel: '并行（独立副本）', serial: '串行',
+}
+
+export const isolationPolicyNotices: Record<WorkspaceIsolationPolicy, string> = {
+  parallel: '并行：同一工作空间最多同时执行两个任务，每个任务使用独立副本。',
+  serial: '串行：同一物理目录一次只执行一轮任务；其他空间绑定该目录时也一起排队（directory_busy）。任务变更仍需确认后才回写。',
+}
+
+// Queue wait wording shared by list rows and detail panels; directory waits have no cooldown deadline.
+export function queueWaitLabel(wait: QueueWait): string {
+  if (wait.reason === 'directory_busy') return '同目录任务执行中，等待空闲'
+  return wait.reason === 'rate_limited' ? '请求受限，等待模型冷却' : '额度用尽，等待恢复'
+}
+
+export function queueWaitNotice(wait: QueueWait): string {
+  if (wait.reason === 'directory_busy') return '该目录正在执行另一轮任务，本轮排队等待；可取消排队。'
+  const reason = wait.reason === 'rate_limited' ? '模型请求受限' : '模型额度用尽'
+  return `${reason}，预计恢复于 ${new Date(wait.cooldown_until).toLocaleString()}。`
+}
+
+export function directoryTrustTone(trust: WorkspaceDirectoryTrust): TaskStatusTone {
+  if (trust === 'trusted') return 'success'
+  if (trust === 'untrusted') return 'running'
+  return 'danger'
+}
+
+export function directoryTrustNotice(trust: WorkspaceDirectoryTrust): string {
+  switch (trust) {
+    case 'trusted': return '已确认信任，可用于提交任务和回写。'
+    case 'untrusted': return '尚未确认信任，提交任务和回写会被阻止。'
+    case 'missing': return '目录暂时缺失，恢复后可重新检测；若目录已被替换，请重新选择。'
+    case 'unavailable': return '目录不可用或已被替换，请重新选择目录。'
+    default: return '目录状态待确认。'
+  }
+}
+
+// Single source for directory status wording shown in the workspace settings and task composer.
+export const workspaceChangesStatusLabels: Record<WorkspaceChangesetStatus, string> = {
+  pending: '待确认回写', conflicted: '存在冲突', applying: '正在回写', recovery_required: '回写中断待恢复',
+  applied: '已回写', discarded: '已丢弃', superseded: '已被前序变更取代', expired: '已过期', failed: '回写失败',
+}
+
+export const workspaceChangeActionLabels: Record<string, string> = {
+  create: '新增', overwrite: '覆盖', delete: '删除', keep_both: '保留两者', skip: '跳过',
+}
+
+export function workspaceDirectoryHint(directory: WorkspaceDirectory | undefined): string | undefined {
+  if (!directory) return undefined
+  const name = directory.display_name
+  if (directory.trust === 'trusted') return `目录：${name}（已信任）。`
+  if (directory.trust === 'untrusted') return `目录：${name}（待确认信任）。请先在工作空间设置中确认信任。`
+  if (directory.trust === 'missing') return `目录：${name}（缺失）。请恢复目录或重新选择。`
+  return `目录：${name}（不可用）。请重新选择目录。`
 }

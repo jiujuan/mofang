@@ -4,7 +4,8 @@ import {
   type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
 import {
-  desktopFileOperations, desktopOperations, desktopUploadOperation, operationChannel, sessionChangedChannel, type DesktopBridge, type DesktopResult,
+  desktopDirectoryOperation, desktopFileOperations, desktopOperations, desktopUploadOperation, operationChannel, sessionChangedChannel,
+  type DesktopBridge, type DesktopResult,
 } from '../bridge/public-api.js'
 
 async function invoke<T extends Operation>(operation: T, input: OperationInput<T>, metadata?: CommandMetadata): Promise<DesktopResult<OperationOutput<T>>> {
@@ -61,6 +62,16 @@ const desktop: DesktopBridge = {
   saveArtifactAs: input => invoke(desktopFileOperations.saveArtifactAs, input),
   createWorkspace: (input, metadata) => invoke(desktopOperations.createWorkspace, input, metadata),
   renameWorkspace: (input, metadata) => invoke(desktopOperations.renameWorkspace, input, metadata),
+  bindDirectory: (input, metadata) => invoke(desktopOperations.bindDirectory, input, metadata),
+  trustDirectory: (input, metadata) => invoke(desktopOperations.trustDirectory, input, metadata),
+  setIsolationPolicy: (input, metadata) => invoke(desktopOperations.setIsolationPolicy, input, metadata),
+  directoryStatus: input => invoke(desktopOperations.directoryStatus, input),
+  workspaceChanges: input => invoke(desktopOperations.workspaceChanges, input),
+  previewWorkspaceChanges: input => invoke(desktopOperations.previewWorkspaceChanges, input),
+  resolveWorkspaceChanges: (input, metadata) => invoke(desktopOperations.resolveWorkspaceChanges, input, metadata),
+  closeWorkspaceChangesRecovery: (input, metadata) =>
+    invoke(desktopOperations.closeWorkspaceChangesRecovery, input, metadata),
+  chooseDirectory: input => invoke(desktopDirectoryOperation, input),
   uploadInputs: (input, metadata) => invoke(desktopOperations.uploadInputs, input, metadata),
   lookupRequest: input => invoke(desktopOperations.lookupRequest, input),
   onSessionChanged(listener) {

@@ -14,6 +14,7 @@ const send = value => process.stdout.write(JSON.stringify(value) + '\n')
 const route = arg('--model')
 const lines = createInterface({ input: process.stdin })
 record({ cwd, pid: process.pid, args: process.argv.slice(2), env: Object.keys(process.env),
+  envHome: process.env.HOME, envTemp: process.env.TEMP ?? process.env.TMP,
   privateEnvironment: ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'TMP'].every(key => process.env[key] === cwd) &&
     (process.platform !== 'win32' || ['HOMEDRIVE', 'LOGONSERVER', 'USERDOMAIN', 'USERNAME'].every(key => process.env[key] === '')),
   agentDir: arg('--agent-dir'), settings: config('settings'), models: config('models') })

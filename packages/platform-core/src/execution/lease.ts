@@ -1,10 +1,14 @@
 import type { LocalTransaction } from '../dependencies.js'
-import { defaultLeaseTtlMs, defaultSlotLimits, type LeaseRecord, type SlotLimits } from './lease-repo.js'
+import {
+  defaultLeaseTtlMs, defaultSlotLimits, DIRECTORY_EXCLUSIVE_SLOT_NO,
+  type DirectorySlotRequest, type LeaseRecord, type SlotLimits,
+} from './lease-repo.js'
 import { holdsSlots } from './state-machine.js'
 
 export {
-  defaultLeaseTtlMs, defaultSlotLimits, SYSTEM_SCOPE_ID,
-  type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits, type SlotScopeKind,
+  defaultLeaseTtlMs, defaultSlotLimits, DIRECTORY_EXCLUSIVE_SLOT_NO, DIRECTORY_SHARED_SLOT_MIN, SYSTEM_SCOPE_ID,
+  type DirectorySlotRequest, type LeaseRecord, type LeaseRequest, type LeasesRepo, type SlotHoldRecord, type SlotLimits,
+  type SlotScopeKind,
 } from './lease-repo.js'
 export { holdsSlots, slotHoldingStates } from './state-machine.js'
 
@@ -17,6 +21,7 @@ export interface AcquireSlotsInput {
   now: number
   expiresAt?: number
   limits?: SlotLimits
+  directory?: DirectorySlotRequest
 }
 
 export function acquireSlots(tx: LocalTransaction, input: AcquireSlotsInput): LeaseRecord | undefined {
@@ -25,7 +30,19 @@ export function acquireSlots(tx: LocalTransaction, input: AcquireSlotsInput): Le
     workspaceId: input.workspaceId, engine: input.engine, now: input.now,
     expiresAt: input.expiresAt ?? input.now + defaultLeaseTtlMs,
     limits: input.limits ?? defaultSlotLimits,
+    ...(input.directory ? { directory: input.directory } : {}),
   })
+}
+
+// Physical directory scope shared by execution admission and write-back holds.
+export function directoryScopeId(deviceId: string, directoryIdentity: string) {
+  return `${deviceId}:${directoryIdentity}`
+}
+
+// Shared holders may coexist with each other; any holder blocks exclusive admission and slot 1
+// blocks shared admission.
+export function directorySlotBusy(slots: readonly number[], exclusive: boolean) {
+  return exclusive ? slots.length > 0 : slots.includes(DIRECTORY_EXCLUSIVE_SLOT_NO)
 }
 
 export function releaseSlots(tx: LocalTransaction, executionId: string, now: number): boolean {

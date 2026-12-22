@@ -8,11 +8,13 @@ import { actionBlockersForState, continuationBlocker } from '../tasks/task-polic
 import { taskDeliveries } from '../tasks/task-view.js'
 import { acceptTurn } from '../tasks/turn-transition.js'
 import { acceptStagedCommand } from './accept-command.js'
+import { createDirectoryBindings } from './directory-binding.js'
 import { PlatformError } from '../kernel/errors.js'
 import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 
 export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
+  const directories = createDirectoryBindings(deps)
   const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
 
   function target(tx: LocalTransaction, actorId: string, input: ContinueTaskInput) {
@@ -22,6 +24,18 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
     const blocker = continuationBlocker(row)
     if (blocker === 'pending_confirmation') throw new PlatformError('TURN_AWAITING_CONFIRMATION')
     if (blocker) throw new PlatformError('TURN_NOT_SETTLED')
+    // A turn whose workspace state is unknown keeps its copy and needs confirmation before continuing.
+    if (tx.turnWorkspaces.listByTask(row.task.id).at(-1)?.status === 'unknown') {
+      throw new PlatformError('TURN_AWAITING_CONFIRMATION')
+    }
+    const pending = tx.workspaceChanges.listByTask(row.task.id)
+      .find(changeset => changeset.status === 'pending' || changeset.status === 'conflicted')
+    const pair = input.pending_changeset_id !== undefined && input.pending_changeset_revision !== undefined
+      ? { id: input.pending_changeset_id, revision: input.pending_changeset_revision } : undefined
+    if (!pending && pair) throw new PlatformError('WORKSPACE_CONFLICT')
+    if (pending && (!pair || pair.id !== pending.id || pair.revision !== pending.revision)) {
+      throw new PlatformError('WORKSPACE_CONFLICT')
+    }
     const spec = taskSpec(row)
     if (spec.binding.agent_version_id !== row.task.agentVersionId) throw new PlatformError('VERSION_CHANGED')
     return { row, spec }
@@ -37,6 +51,7 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
       input.task_id, input.session_id, input.expected_turn_id, input.message,
       input.input_refs, input.artifact_refs ?? [],
       ...(input.approval_level === undefined ? [] : [input.approval_level]),
+      ...(input.pending_changeset_id === undefined ? [] : [input.pending_changeset_id, input.pending_changeset_revision]),
     ]))
 
     return acceptStagedCommand(forMember, session, {
@@ -77,6 +92,8 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
         }
 
         const now = clock()
+        // A pinned task may only continue against its frozen directory version and trust revision.
+        directories.requirePinnedTaskBinding(tx, actorId, row.task.id, row.task.workspaceId, now)
         const turnId = newId()
         const messageId = newId()
         const executionId = newId()

@@ -1,14 +1,16 @@
-import type { HostFiles, PlatformClient } from '@mofang/client'
+import type { DirectoryHost, HostFiles, PlatformClient } from '@mofang/client'
 import {
-  agentRunSummaryOperation, listAgentsOperation, createWorkspaceOperation, getCapabilitiesOperation, getStatusOperation,
-  identityCurrentOperation, switchRoleOperation,
-  listWorkspacesOperation, lookupRequestOperation,
+  agentRunSummaryOperation, bindDirectoryOperation, listAgentsOperation, createWorkspaceOperation, directoryStatusOperation,
+  getCapabilitiesOperation, getStatusOperation, identityCurrentOperation, switchRoleOperation,
+  closeWorkspaceChangesRecoveryOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
+  listWorkspacesOperation, lookupRequestOperation, setIsolationPolicyOperation, trustDirectoryOperation,
   cancelTaskOperation, continueTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, recentTasksOperation,
   retryTaskOperation,
   sessionEventsOperation, sessionMessagesOperation, submitTaskOperation, taskContextOperation, taskTimelineOperation,
   runtimeDiagnosticsOperation,
   artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
-  artifactProvenanceOperation, retryDeliveryOperation, inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation,
+  artifactProvenanceOperation, retryDeliveryOperation, chooseDirectoryInputSchema, directoryGrantViewSchema,
+  inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation, workspaceChangesOperation,
   toolsListOperation, approvalsListOperation, approvalGetOperation, approvalDecideOperation, auditListOperation,
   type ApiError, type Operation,
 } from '@mofang/contracts/public'
@@ -44,6 +46,14 @@ export const desktopOperations = {
   artifactProvenance: artifactProvenanceOperation,
   createWorkspace: createWorkspaceOperation,
   renameWorkspace: renameWorkspaceOperation,
+  bindDirectory: bindDirectoryOperation,
+  trustDirectory: trustDirectoryOperation,
+  setIsolationPolicy: setIsolationPolicyOperation,
+  directoryStatus: directoryStatusOperation,
+  workspaceChanges: workspaceChangesOperation,
+  previewWorkspaceChanges: previewWorkspaceChangesOperation,
+  resolveWorkspaceChanges: resolveWorkspaceChangesOperation,
+  closeWorkspaceChangesRecovery: closeWorkspaceChangesRecoveryOperation,
   uploadInputs: uploadInputsOperation,
   lookupRequest: lookupRequestOperation,
 } as const satisfies Record<string, Operation>
@@ -70,6 +80,13 @@ export const desktopUploadOperation = {
   error: apiErrorSchema,
 } as const
 
+export const desktopDirectoryOperation = {
+  name: 'directories.choose', kind: 'command', idempotency: 'none',
+  input: chooseDirectoryInputSchema,
+  output: directoryGrantViewSchema.nullable(),
+  error: apiErrorSchema,
+} as const
+
 export const operationChannel = (name: string) => 'mofang:' + name
 export const sessionChangedChannel = 'mofang:session-changed'
 export type SessionChangedListener = (sessionId: string) => void
@@ -78,10 +95,11 @@ export type DesktopResult<Data> = { request_id: string; trace_id: string } &
   ({ ok: true; data: Data } | { ok: false; error: ApiError })
 
 type DesktopOperations = Pick<PlatformClient, keyof typeof desktopOperations>
-export type DesktopClient = DesktopOperations & Pick<PlatformClient, 'watchSession'> & HostFiles
+type HostCapabilities = HostFiles & DirectoryHost
+export type DesktopClient = DesktopOperations & Pick<PlatformClient, 'watchSession'> & HostCapabilities
 export type DesktopBridge = {
-  [Key in keyof (DesktopOperations & HostFiles)]: (...input: Parameters<(DesktopOperations & HostFiles)[Key]>) =>
-    Promise<DesktopResult<Awaited<ReturnType<(DesktopOperations & HostFiles)[Key]>>>>
+  [Key in keyof (DesktopOperations & HostCapabilities)]: (...input: Parameters<(DesktopOperations & HostCapabilities)[Key]>) =>
+    Promise<DesktopResult<Awaited<ReturnType<(DesktopOperations & HostCapabilities)[Key]>>>>
 } & {
   onSessionChanged(listener: SessionChangedListener): () => void
 }

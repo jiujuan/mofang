@@ -38,6 +38,18 @@ export interface NewEventRecord {
 export type ContentEventType = 'assistant.thinking' | 'assistant.answer' |
   'tool.requested' | 'tool.decided' | 'tool.started' | 'tool.finished' | 'tool.failed'
 
+export type LifecycleEventType = 'execution.changes_ready' | 'execution.conflict_detected' |
+  'execution.changes_applied' | 'execution.changes_recovery_required'
+
+export interface LifecycleEvent {
+  id: string
+  type: LifecycleEventType
+  payloadJson: string
+  sourceKey: string
+  occurredAt: number
+  now: number
+}
+
 export interface ContentEvent {
   id: string
   type: ContentEventType
@@ -62,6 +74,7 @@ export interface EventRepo {
   eventRecords(sessionId: string, afterSequence: number, limit: number): StoredEventRecord[]
   allEventRecords(sessionId: string): StoredEventRecord[]
   appendContent(row: TaskRecord, event: ContentEvent): boolean
+  appendLifecycle(row: TaskRecord, event: LifecycleEvent): boolean
   diagnosticEvents(ownerId: string, diagnosticId: string): DiagnosticEventMatch[]
   // Raw payload JSON for assistant.answer deltas of one execution, ordered by session sequence.
   answerPayloads(executionId: string): string[]

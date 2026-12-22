@@ -12,6 +12,7 @@ import {
 } from '../contract.js'
 import { symlinkPrefixes } from '../tool-facts.js'
 import { codexInputForPlan } from '../context.js'
+import { checkWorkspacePlan } from '../../workspace/staging.js'
 import {
   adapterVersion, codexVersionAllowed, connectCodex, findCodex, launchCodex, supportedProtocolVersion,
   type CodexRpcRecord,
@@ -327,11 +328,15 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ex
 
   async function run(): Promise<RuntimeEvidence> {
     if (!/^[A-Za-z0-9._-]+\/[^/\r\n]+$/.test(plan.route)) return notStarted('routing_unavailable')
+    const checkedWorkspace = plan.workspace ? await checkWorkspacePlan('codex', plan.workspace) : undefined
+    if (checkedWorkspace && !checkedWorkspace.ok) return notStarted(checkedWorkspace.code)
+    const workspace = checkedWorkspace?.ok ? checkedWorkspace.plan : undefined
     const setup = AbortSignal.any([cancel.signal, AbortSignal.timeout(setupMs)])
     const codex = await abortable(Promise.resolve().then(find), setup)
     if (!codex || !codexVersionAllowed(codex.version)) return notStarted('runtime_unavailable')
+    const launchParent = workspace ? workspace.execution_root : parent
     const launched = await launch(codex, {
-      signal: setup, stderr: 'pipe', ...(parent !== undefined ? { parent } : {}),
+      signal: setup, stderr: 'pipe', ...(launchParent !== undefined ? { parent: launchParent } : {}),
     })
     cleanup = launched.cleanup
     executionRoot = launched.root
@@ -343,7 +348,7 @@ export function createCodexExecution({ plan }: StartCommand, onPhase: (state: Ex
         String(initialize.protocolVersion) !== supportedProtocolVersion) return notStarted('rpc_setup_failed')
     rpc.notify('initialized', {})
     const thread = await rpc.request('thread/start', {
-      cwd: launched.root, model: plan.route, approvalPolicy: 'never', sandbox: 'read-only',
+      cwd: workspace ? workspace.work_root : launched.root, model: plan.route, approvalPolicy: 'never', sandbox: 'read-only',
     }, setup)
     if (!threadId) bindThread(threadIdFrom(thread))
     if (!threadId) return notStarted('rpc_setup_failed')

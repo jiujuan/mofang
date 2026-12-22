@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -10,13 +11,34 @@ import type { startServices } from '../src/main/processes.js'
 
 type HostInvoke = ReturnType<typeof startServices>['invoke']
 
-export function workbenchSmokeFixture(hostInvoke: HostInvoke) {
+export function workbenchSmokeFixture(hostInvoke: HostInvoke, profile: string) {
   let statuses = 0
   let lists = 0
   let loseCreateReply = true
+  let loseBindReply = false
+  let expireNextGrant = false
+  let pickerCalls = 0
+  let nextDirectory: string | undefined
   let pauseNextList: Promise<void> | undefined
+  const selectedA = join(profile, 'selected-a')
+  const selectedB = join(profile, 'selected-b')
+  mkdirSync(selectedA, { recursive: true })
+  mkdirSync(selectedB, { recursive: true })
+  writeFileSync(join(selectedA, 'notes.txt'), 'selected directory A\n')
+  writeFileSync(join(selectedB, 'notes.txt'), 'selected directory B\n')
   return {
+    selectedA, selectedB,
     pauseListUntil(released: Promise<void>) { pauseNextList = released },
+    pickDirectory(path: string | undefined) { nextDirectory = path },
+    pickerCalls: () => pickerCalls,
+    async chooseDirectory() {
+      pickerCalls++
+      const value = nextDirectory
+      nextDirectory = undefined
+      return value
+    },
+    loseBindReplyOnce() { loseBindReply = true },
+    expireNextGrantOnce() { expireNextGrant = true },
     async invoke(operation: Operation, input: unknown, metadata: unknown, signal: AbortSignal) {
       const trace = randomUUID()
       if (operation.name === 'platform.getStatus') {
@@ -36,8 +58,18 @@ export function workbenchSmokeFixture(hostInvoke: HostInvoke) {
         return result
       }
       const result = await hostInvoke(operation, input, metadata, signal)
+      if (operation.name === 'directories.issueGrant' && result.ok && expireNextGrant) {
+        expireNextGrant = false
+        const data = typeof result.data === 'object' && result.data !== null ? result.data as Record<string, unknown> : {}
+        return { ...result, data: { ...data, expires_at: new Date(Date.now() - 1000).toISOString() } }
+      }
       if (operation.name === 'workspaces.create' && result.ok && loseCreateReply) {
         loseCreateReply = false
+        const request = commandMetadataSchema.parse(metadata)
+        return operationFailure(request.request_id, trace, 'PLATFORM_TIMEOUT', 'transport', true)
+      }
+      if (operation.name === 'workspaces.bindDirectory' && result.ok && loseBindReply) {
+        loseBindReply = false
         const request = commandMetadataSchema.parse(metadata)
         return operationFailure(request.request_id, trace, 'PLATFORM_TIMEOUT', 'transport', true)
       }
@@ -252,7 +284,8 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   assert.equal(collapsed.railFocused, true, 'focus moves to rail entry on collapse')
   await click(railWorkspace)
   await waitFor("document.querySelector('aside.workbench-sidebar')?.clientWidth === 220", 'sidebar restored from rail')
-  assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(railWorkspace)})?.getAttribute('aria-expanded') ?? 'expanded'`), 'expanded', 'rail entry absent when expanded')
+  // The rail entry stays rendered as a toggle in both states and reports the expanded sidebar.
+  assert.equal(await evaluate<string>(`document.querySelector(${JSON.stringify(railWorkspace)})?.getAttribute('aria-expanded') ?? 'missing'`), 'true', 'rail entry reports expanded state')
   assert.equal(await evaluate<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(collapseButton)})`), true, 'focus returns to collapse button on expand')
 
   const contextRange = await gripRange(contextGrip)
@@ -292,6 +325,128 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   await waitFor(active(spaces), 'workspace drawer focus restoration')
   assert.equal((await evaluate<{ ok: boolean }>(pinned)).ok, true)
   console.log('Mofang workbench default, compact and minimum Electron layouts checked')
+}
+
+async function checkDirectoryWorkflow(
+  ui: ReturnType<typeof renderer>,
+  fixture: ReturnType<typeof workbenchSmokeFixture>,
+  firstId: string,
+) {
+  const { evaluate, waitFor, button, click, clickText, text, field, active, type, key, current } = ui
+  const create = button('新建工作空间')
+  const openSettings = async (id: string) => {
+    await click(`[data-workspace-id="${id}"] ~ button[aria-label$="更多操作"]`)
+    await waitFor("document.querySelectorAll('[role=menuitem]').length > 0", 'workspace menu')
+    await evaluate("[...document.querySelectorAll('[role=menuitem]')].at(-1).click()")
+    await waitFor("document.querySelector('dialog[open] [data-directory-settings]')", 'workspace directory settings')
+  }
+  const dialogHas = (condition: string) => `(() => { const dialog = document.querySelector('dialog[open]'); return !!dialog && (${condition}) })()`
+
+  await click(create)
+  await waitFor(active(field), 'directory create name focus')
+  await key('Tab', 9)
+  await waitFor(active('[data-directory-mode="default"]'), 'Tab to default directory choice')
+  await key('Tab', 9)
+  await waitFor(active('[data-directory-mode="selected"]'), 'Tab to native directory choice')
+
+  // Cancelling the native picker keeps the previous default selection and creates no grant.
+  fixture.pickDirectory(undefined)
+  await click('[data-directory-mode="selected"]')
+  await waitFor("!document.querySelector('[data-directory-mode=\"selected\"]').textContent.includes('正在打开')", 'cancelled directory picker')
+  assert.equal(await evaluate("document.querySelector('[data-directory-mode=\"default\"]').getAttribute('aria-pressed')"), 'true')
+  assert.equal(await evaluate("document.querySelector('dialog[open] input').value"), '')
+  assert.equal(fixture.pickerCalls(), 1)
+
+  // An expired grant is rejected before binding and requires selecting again.
+  fixture.expireNextGrantOnce()
+  fixture.pickDirectory(fixture.selectedA)
+  await click('[data-directory-mode="selected"]')
+  await waitFor(text('目录授权已过期，请重新选择目录'), 'expired directory grant')
+  assert.equal(await evaluate("document.querySelector('[data-directory-mode=\"default\"]').getAttribute('aria-pressed')"), 'true')
+  assert.equal(await evaluate("document.querySelector('dialog[open] input').value"), '')
+
+  // A successful selection fills an empty name from the directory display name.
+  fixture.pickDirectory(fixture.selectedA)
+  await click('[data-directory-mode="selected"]')
+  await waitFor("document.querySelector('[data-directory-grant]')?.textContent.includes('selected-a')", 'selected directory grant')
+  await waitFor("document.querySelector('dialog[open] input').value === 'selected-a'", 'directory name autofill')
+  await waitFor(text('回写时可能新增、覆盖或删除'), 'directory overwrite warning')
+  await type(field, '选定目录空间')
+  await clickText('新建')
+  await waitFor(dialogHas("dialog.textContent.includes('确认目录信任') && dialog.querySelector('[data-directory-trust=\"untrusted\"]')"), 'trust confirmation step')
+  assert.equal(await evaluate("document.querySelector('dialog[open]').textContent.includes('修订 1')"), true)
+  assert.equal(await evaluate("document.activeElement === document.querySelector('dialog[open] [data-initial-focus]')"), true, 'confirm trust initial focus')
+  await click('[data-directory-trust-action="trusted"]')
+  await waitFor("!document.querySelector('dialog[open]')", 'trust confirmed closes editor')
+  await waitFor("document.querySelector('[data-directory-hint]')?.textContent.includes('selected-a') && document.querySelector('[data-directory-hint]')?.textContent.includes('已信任')", 'trusted directory composer hint')
+  const selectedId = await current()
+  assert.notEqual(selectedId, firstId)
+
+  // Revocation blocks new submissions while keeping the workspace readable.
+  await openSettings(selectedId)
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"trusted\"]') && dialog.textContent.includes('修订 2')"), 'trusted settings revision')
+  await click('[data-directory-trust-action="revoked"]')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"untrusted\"]') && dialog.textContent.includes('修订 3')"), 'revoked directory trust')
+  await waitFor(text('已撤销信任'), 'revoke notice')
+  await key('Escape', 27)
+  await waitFor("!document.querySelector('dialog[open]')", 'closed revoked settings')
+  await waitFor("document.querySelector('[data-directory-hint]')?.textContent.includes('待确认信任')", 'untrusted composer hint')
+  await type('#task-draft', '未信任目录不能提交')
+  assert.equal(await evaluate("document.querySelector('.workbench-composer button[type=submit]').disabled"), true, 'untrusted directory blocks submission')
+  await openSettings(selectedId)
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"untrusted\"]')"), 'reopened untrusted settings')
+  await click('[data-directory-trust-action="trusted"]')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"trusted\"]') && dialog.textContent.includes('修订 4')"), 're-trusted directory')
+
+  // A temporarily missing directory downgrades trust and recovers after the host sees it again.
+  const movedA = fixture.selectedA + '-moved'
+  renameSync(fixture.selectedA, movedA)
+  await clickText('重新检测')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"missing\"]') && dialog.textContent.includes('目录缺失')"), 'missing directory state')
+  renameSync(movedA, fixture.selectedA)
+  await clickText('重新检测')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"trusted\"]')"), 'restored directory state')
+
+  // Replacing the directory object at the same path invalidates trust; rebinding uses the shared flow.
+  rmSync(fixture.selectedA, { recursive: true, force: true })
+  mkdirSync(fixture.selectedA)
+  await clickText('重新检测')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"unavailable\"]') && dialog.textContent.includes('目录不可用')"), 'replaced directory state')
+  fixture.pickDirectory(fixture.selectedB)
+  await click('[data-directory-choose]')
+  await waitFor("document.querySelector('dialog[open] [data-directory-grant]')?.textContent.includes('selected-b')", 'rebind grant selected')
+  await waitFor(text('绑定后将撤销当前目录的写入授权'), 'rebind warning')
+  fixture.loseBindReplyOnce()
+  await click('[data-directory-bind]')
+  await waitFor(dialogHas("dialog.textContent.includes('核对并重试')"), 'lost bind reply reconciliation')
+  await clickText('核对并重试')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"untrusted\"]') && dialog.textContent.includes('selected-b') && dialog.textContent.includes('修订 5')"), 'reconciled bind receipt')
+  await click('[data-directory-trust-action="trusted"]')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"trusted\"]') && dialog.textContent.includes('修订 6')"), 'rebound directory trusted')
+  await key('Escape', 27)
+  await waitFor("!document.querySelector('dialog[open]')", 'closed rebound settings')
+
+  // Binding the same directory to another workspace exposes visible occupancy in both settings views.
+  await openSettings(firstId)
+  await waitFor("document.querySelector('dialog[open] [data-directory-choose]')", 'first workspace directory actions')
+  fixture.pickDirectory(fixture.selectedB)
+  await click('[data-directory-choose]')
+  await waitFor("document.querySelector('dialog[open] [data-directory-grant]')?.textContent.includes('selected-b')", 'second workspace grant selected')
+  await click('[data-directory-bind]')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"untrusted\"]')"), 'second workspace bound')
+  await click('[data-directory-trust-action="trusted"]')
+  await waitFor(dialogHas("dialog.querySelector('[data-directory-trust=\"trusted\"]') && dialog.querySelector('[data-directory-occupancy]')?.textContent.includes('选定目录空间')"), 'occupancy visible for shared directory')
+  await key('Escape', 27)
+  await waitFor("!document.querySelector('dialog[open]')", 'closed shared directory settings')
+  await openSettings(selectedId)
+  await waitFor("document.querySelector('dialog[open] [data-directory-occupancy]')?.textContent.includes('验收用样例')", 'shared directory occupancy list')
+  await key('Escape', 27)
+  await waitFor("!document.querySelector('dialog[open]')", 'closed final directory settings')
+
+  // Restore the renamed workspace selection expected by the restart smoke.
+  const renamedId = await evaluate<string>("[...document.querySelectorAll('[data-workspace-id]')].find(item => item.textContent.trim() === '重启后保留的名称').dataset.workspaceId")
+  await click(`[data-workspace-id="${renamedId}"]`)
+  console.log('Mofang workbench directory selection, trust, revoke, missing, replacement, rebind and occupancy checked')
 }
 
 export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<typeof workbenchSmokeFixture>) {
@@ -368,6 +523,7 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
   assert.equal(await current(), firstId)
   await click(second)
   assert.equal(await evaluate("document.querySelector('#task-draft').value"), '')
+  await checkDirectoryWorkflow(ui, fixture, firstId)
   await checkLayouts(window, ui)
   console.log('Mofang workbench workspace recovery, drafts, revision conflict and keyboard checked')
 }

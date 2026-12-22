@@ -717,7 +717,7 @@ test('retry schema allows later attempts while keeping one active attempt per tu
   db.close()
 })
 
-test('workspace repository persists bindings, one-time grants, task workspaces and changeset revisions', async t => {
+test('directory repositories persist versions, authorizations, pointers, grants, task pins and changeset revisions', async t => {
   const { setup, connect } = await profile(t)
   const { storage } = setup()
   const db = connect()
@@ -740,56 +740,73 @@ test('workspace repository persists bindings, one-time grants, task workspaces a
     INSERT INTO executions (id, task_id, session_id, turn_id, attempt_no, state, created_at)
       VALUES ('E', 'T', 'S', 'U1', 1, 'Queued', 1);
   `)
-  const directory = storage.transaction(tx => tx.workspaces.addDirectory({
-    id: 'D', workspaceId: 'W', ownerId: 'U', deviceId: 'local', kind: 'selected',
-    canonicalPath: 'test-host-path', displayName: '资料', fingerprint: 'fp-1', trustState: 'untrusted',
-    isolationPolicy: 'parallel', revision: 1, createdAt: 1000, updatedAt: 1000,
+  const pointer = storage.transaction(tx => {
+    tx.directories.addVersion({
+      id: 'D', workspaceId: 'W', ownerId: 'U', deviceId: 'local', kind: 'selected',
+      canonicalPath: 'test-host-path', displayName: '资料', directoryIdentity: 'v1:vol:obj', createdAt: 1000,
+    })
+    tx.directories.addAuthorization({
+      directoryVersionId: 'D', trustState: 'untrusted', trustRevision: 1, availability: 'available', updatedAt: 1000,
+    })
+    return tx.directories.addPointer({
+      workspaceId: 'W', ownerId: 'U', deviceId: 'local', currentDirectoryVersionId: 'D',
+      isolationPolicy: 'parallel', revision: 1, createdAt: 1000, updatedAt: 1000,
+    })
+  })
+  assert.equal(pointer.revision, 1)
+  assert.equal(storage.transaction(tx => tx.directories.findPointer('U', 'W', 'local'))?.currentDirectoryVersionId, 'D')
+  assert.equal(storage.transaction(tx => tx.directories.findVersion('U', 'D'))?.canonicalPath, 'test-host-path')
+  assert.equal(storage.transaction(tx => tx.directories.findAuthorization('D'))?.trustState, 'untrusted')
+  assert.equal(storage.transaction(tx => tx.directories.listPointersByDevice('local')).length, 1)
+  assert.equal(storage.transaction(tx => tx.directories.findPointerByWorkspace('U', 'W')).length, 1)
+  const trusted = storage.transaction(tx => tx.directories.updateAuthorization('D', 1, {
+    trustState: 'trusted', trustRevision: 2, updatedAt: 2000,
   }))
-  assert.equal(directory.revision, 1)
-  assert.equal(storage.transaction(tx => tx.workspaces.findDirectory('U', 'W', 'local'))?.id, 'D')
-  assert.equal(storage.transaction(tx => tx.workspaces.findDirectoryById('U', 'D'))?.canonicalPath, 'test-host-path')
-  assert.equal(storage.transaction(tx => tx.workspaces.listDirectoriesByPath('local', 'test-host-path')).length, 1)
-  const updated = storage.transaction(tx => tx.workspaces.updateDirectory('U', 'W', 'local', 1, {
-    trustState: 'trusted', isolationPolicy: 'serial', displayName: '资料库', updatedAt: 2000,
-  }))
-  assert.deepEqual([updated?.revision, updated?.trustState, updated?.isolationPolicy, updated?.displayName],
-    [2, 'trusted', 'serial', '资料库'])
-  assert.equal(storage.transaction(tx => tx.workspaces.updateDirectory('U', 'W', 'local', 1, {
+  assert.deepEqual([trusted?.trustState, trusted?.trustRevision], ['trusted', 2])
+  assert.equal(storage.transaction(tx => tx.directories.updateAuthorization('D', 1, {
     trustState: 'untrusted', updatedAt: 3000,
+  })), undefined)
+  const moved = storage.transaction(tx => tx.directories.updatePointer('U', 'W', 'local', 1, {
+    isolationPolicy: 'serial', updatedAt: 2000,
+  }))
+  assert.deepEqual([moved?.isolationPolicy, moved?.revision], ['serial', 2])
+  assert.equal(storage.transaction(tx => tx.directories.updatePointer('U', 'W', 'local', 1, {
+    updatedAt: 3000,
   })), undefined)
 
   const grant = {
-    tokenHash: 'a'.repeat(64), ownerId: 'U', deviceId: 'local', canonicalPath: 'test-host-path',
+    tokenHash: 'a'.repeat(64), ownerId: 'U', deviceId: 'local', sessionRef: 'instance:credential',
+    purpose: 'bind', targetWorkspaceId: 'W', canonicalPath: 'test-host-path', directoryIdentity: 'v1:vol:obj',
     displayName: '资料库', expiresAt: 2000, consumedAt: null, createdAt: 1000,
   }
-  storage.transaction(tx => tx.workspaces.addGrant(grant))
-  assert.equal(storage.transaction(tx => tx.workspaces.findGrant(grant.tokenHash))?.displayName, '资料库')
-  assert.equal(storage.transaction(tx => tx.workspaces.consumeGrant(grant.tokenHash, 1500)), true)
-  assert.equal(storage.transaction(tx => tx.workspaces.consumeGrant(grant.tokenHash, 1600)), false)
-  assert.equal(storage.transaction(tx => tx.workspaces.findGrant(grant.tokenHash))?.consumedAt, 1500)
+  storage.transaction(tx => tx.directories.addGrant(grant))
+  assert.equal(storage.transaction(tx => tx.directories.findGrant(grant.tokenHash))?.displayName, '资料库')
+  assert.equal(storage.transaction(tx => tx.directories.consumeGrant(grant.tokenHash, 1500)), true)
+  assert.equal(storage.transaction(tx => tx.directories.consumeGrant(grant.tokenHash, 1600)), false)
+  assert.equal(storage.transaction(tx => tx.directories.findGrant(grant.tokenHash))?.consumedAt, 1500)
 
-  storage.transaction(tx => tx.workspaces.addTaskWorkspace({
-    taskId: 'T', workspaceDirId: 'D', mode: 'staging', workRoot: 'test-work-root', baseRef: 'base-1',
-    status: 'pending', errorCode: null, createdAt: 1000, updatedAt: 1000, cleanedAt: null,
+  storage.transaction(tx => tx.taskWorkspaces.add({
+    taskId: 'T', directoryVersionId: 'D', trustRevision: 1, mode: 'staging', workRoot: 'test-work-root',
+    baseRef: 'base-1', status: 'pending', errorCode: null, createdAt: 1000, updatedAt: 1000, cleanedAt: null,
   }))
-  assert.equal(storage.transaction(tx => tx.workspaces.findTaskWorkspace('T'))?.status, 'pending')
-  const ready = storage.transaction(tx => tx.workspaces.updateTaskWorkspace('T', {
-    status: 'ready', mode: 'staging', updatedAt: 2000,
+  assert.equal(storage.transaction(tx => tx.taskWorkspaces.find('T'))?.status, 'pending')
+  const ready = storage.transaction(tx => tx.taskWorkspaces.update('T', {
+    status: 'ready', updatedAt: 2000,
   }))
   assert.deepEqual([ready?.status, ready?.mode, ready?.updatedAt], ['ready', 'staging', 2000])
 
-  storage.transaction(tx => tx.workspaces.addChangeset({
+  storage.transaction(tx => tx.workspaceChanges.add({
     id: 'CS', executionId: 'E', taskId: 'T', turnId: 'U1', status: 'pending',
     summaryJson: JSON.stringify({ added: 1, modified: 0, deleted: 0, total: 1 }), conflictsJson: null,
     revision: 1, appliedAt: null, createdAt: 1000, updatedAt: 1000,
   }))
-  assert.equal(storage.transaction(tx => tx.workspaces.findChangesetByExecution('E'))?.id, 'CS')
-  assert.equal(storage.transaction(tx => tx.workspaces.findChangeset('CS'))?.status, 'pending')
-  const applied = storage.transaction(tx => tx.workspaces.updateChangeset('CS', 1, {
+  assert.equal(storage.transaction(tx => tx.workspaceChanges.findByExecution('E'))?.id, 'CS')
+  assert.equal(storage.transaction(tx => tx.workspaceChanges.find('CS'))?.status, 'pending')
+  const applied = storage.transaction(tx => tx.workspaceChanges.update('CS', 1, {
     status: 'applied', appliedAt: 2000, updatedAt: 2000,
   }))
   assert.deepEqual([applied?.status, applied?.revision, applied?.appliedAt], ['applied', 2, 2000])
-  assert.equal(storage.transaction(tx => tx.workspaces.updateChangeset('CS', 1, { status: 'failed', updatedAt: 3000 })), undefined)
+  assert.equal(storage.transaction(tx => tx.workspaceChanges.update('CS', 1, { status: 'failed', updatedAt: 3000 })), undefined)
   assert.deepEqual(db.pragma('foreign_key_check'), [])
 })
 
