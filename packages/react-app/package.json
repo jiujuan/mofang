@@ -53,6 +53,10 @@
       "types": "./dist/features/task-detail/follow-output.d.ts",
       "import": "./dist/features/task-detail/follow-output.js"
     },
+    "./features/task-detail/streaming-markdown": {
+      "types": "./dist/features/task-detail/streaming-markdown.d.ts",
+      "import": "./dist/features/task-detail/streaming-markdown.js"
+    },
     "./features/task-detail/retry-flow": {
       "types": "./dist/features/task-detail/retry-flow.d.ts",
       "import": "./dist/features/task-detail/retry-flow.js"

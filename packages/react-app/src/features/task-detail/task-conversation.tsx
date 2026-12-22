@@ -6,6 +6,7 @@ import { deliveryStatusLabels, queueWaitLabel } from '../../lib/status-presentat
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
 import { MarkdownContent } from '../../ui/markdown.js'
+import { StreamingAnswer } from './streaming-answer.js'
 import { ThinkingIcon } from '../../ui/thinking-icon.js'
 import type { MarkdownArtifact, TaskDocument } from '../deliveries/index.js'
 import {
@@ -327,7 +328,9 @@ export function TaskConversation({
               )}
               {stream.tools.length > 0 && <ToolCallList tools={stream.tools} />}
 
-              {answer.trim() && <MarkdownContent>{answer}</MarkdownContent>}
+              {answer.trim() && (running && stream.answer
+                ? <StreamingAnswer>{answer}</StreamingAnswer>
+                : <MarkdownContent>{answer}</MarkdownContent>)}
               {!answer.trim() && placeholder && <AnswerPlaceholder text={placeholder} />}
 
               {turn.errors.map(error => (
