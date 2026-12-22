@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { followBottomThresholdPx, isNearBottom, nextFollowState } from '@mofang/react-app/features/task-detail/follow-output'
+import { followBottomThresholdPx, isFollowWrite, isNearBottom, nextFollowState } from '@mofang/react-app/features/task-detail/follow-output'
 
 const metrics = (scrollTop, scrollHeight, clientHeight) => ({ scrollTop, scrollHeight, clientHeight })
 
@@ -25,4 +25,12 @@ test('returning to the bottom or jumping to latest restores following', () => {
   assert.equal(nextFollowState('paused', metrics(870, 1000, 100)), 'paused')
   assert.equal(nextFollowState('following', metrics(870, 1000, 100)), 'following')
   assert.equal(nextFollowState('paused', metrics(876, 1000, 100)), 'following')
+})
+
+test('a follow write echo is recognized by its landed scrollTop baseline', () => {
+  assert.equal(isFollowWrite(6116.2, 6116.2), true)
+  assert.equal(isFollowWrite(6116, 6116.2), true)
+  assert.equal(isFollowWrite(6116.2, null), false)
+  // A user scroll-up moves well past the baseline and must be handled as an intent change.
+  assert.equal(isFollowWrite(5800, 6116.2), false)
 })
