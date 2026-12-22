@@ -118,6 +118,7 @@
 | 桥接映射 | `pi-tool-bridge.ts`（新增） | `read` → `fs.read {path}`（拒绝 `offset`/`limit`）、`bash` → `shell.exec {command, args}`（拒绝 shell 元字符与引号）；重复/畸形/未知请求一律 `cancelled: true` 或 `confirmed: false`；有界决策表与挂起请求取消 |
 | 传输与生命周期 | `rpc-client.ts`、`pi-execution.ts` | `extension_ui_request/response` 透传；启动前等待闸门就绪通知，否则 `notStarted('rpc_setup_failed')`；`tool_execution_*` 仅上报已放行调用，通过 `onDecision` 解决「`tool_execution_start` 早于宿主裁决」的时序 |
 | 平台策略与发布绑定（M2） | `governance/tool-catalog.ts`、`application/tool-catalog.ts`、`agents/pi-preset.ts` | 内置目录 seeding 下沉到 domain；Pi 预设 `allowed_tools: ['fs.read']`、`approval_mode: 'none'`（避开 `requiresWorkspaceWrite` 与只读隔离的冲突），发布时写入 `toolBindings` 并纳入 digest；`apps/desktop/smoke/checks.ts`、`pi-catalog.test.mjs`、`task-acceptance.test.mjs` 同步断言 |
+| 续聊上下文 | `adapters/context.ts`、`pseudo-tool-call-sanitizer.ts`（新增） | role 标签化历史转录前置能力边界说明；仅对 `outcome_notice` 就地剥离 DSML 伪工具调用块并留 `（已省略工具调用标记）`，当前问题与普通历史回答不改写 |
 
 **验证结果与证据**：
 
@@ -125,6 +126,7 @@
 - `pnpm check`（ESLint、依赖边界、类型检查、构建、单元/契约/集成 322/322）：通过。
 - `pnpm test:e2e:desktop`：在本次沙箱环境中未通过——`ELECTRON_RUN_AS_NODE=1` 继承导致 Electron 以纯 Node 启动，清除后推进到最后一个 `checkTaskWorkbench` 阶段被沙箱拦截（`wsl.exe` 与 WorkBuddy 凭证文件读取拒绝），属环境限制而非本改动引起；桌面端关键操作仍需在非沙箱环境复核。
 - `tests/unit/pi-tool-bridge.test.mjs`：映射正反例、重复与畸形请求、超时/取消 fail closed 全部通过。
+- `tests/unit/continuation-context.test.mjs`：Pi/Codex 转录前置能力边界说明，`outcome_notice` 中闭合/未闭合 DSML 调用块就地剥离，当前问题与普通历史回答不被改写。
 - `tests/integration/pi-controlled-tools.test.mjs`（真实 Pi 1.10 + 替身网关）：网关请求仅含 `read`/`bash`；`bash {command: 'touch marker.txt'}` 被宿主拒绝后，任务副本无 `marker.txt`、无 `worker.tool_event`，模型收到工具错误后正常回答；`read` 放行路径产生 `started`/`finished` 两条生命周期事件。
 - 更新 `pi-probe.test.mjs`、`workspace-engines.test.mjs`、`pi-worker.test.mjs` 与 `worker-peer.mjs` 的 `hasTools: true` 与前置握手断言。
 - `tests/integration/pi-preset-tools.test.mjs`（M2，2/2 通过）：默认预设发布幂等、固定快照与 `agent_bindings` 均只含 `fs.read`；`fs.read` 直接允许，`shell.exec` 在默认只读模式下按 `tool_not_registered` 前置拒绝且不产生审批。

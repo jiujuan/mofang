@@ -10,7 +10,7 @@
 2. **不是打印机流式**的根因不在传输层：流式事件通路已贯通，被「中栏不跟随滚动」「运行中整篇文档回填覆盖」「120 ms / 2 KB 合并窗口」三处抵消。
 3. **回答不自动向下滚动**是因为中栏滚动容器 `.workbench-history` 没有任何跟随逻辑。
 4. **ADR-0003 的核心判断仍成立，但两条前提已过期**：本地 Web 已回环监听并落地 SSE 提示流，多引擎与工具/审批契约已存在。不应为这三项问题引入 AG-UI，也不应把桌面端提示从 IPC 改成 SSE；应发 ADR 修订并补齐 `assistant.*` 的消息边界事件。
-5. **续聊中 DSML 工具标记原文外泄**：DeepSeek-V4.1-Flash 带原生工具调用习惯，但 Pi 曾以 `--no-tools` 启动且请求 `hasTools: false`，DSML 以普通文本回流并被 P0 的 `length` 兜底当正常回答交付。根治已按「放开受控工具」落地 M0+M1+M2+M3：`engines.toml` 声明 `tools = "native"`，`pi-probe-rpc.ts` 以 `--tools read,bash` + 注入前置闸门原子生效，默认 Pi 预设绑定 `fs.read` 并在前置闸门对 `bash` fail closed，见 [06 号文档](./06-controlled-pi-tools-implementation-plan.md) §4 M2 与 §8。
+5. **续聊中 DSML 工具标记原文外泄**：DeepSeek-V4.1-Flash 带原生工具调用习惯，但 Pi 曾以 `--no-tools` 启动且请求 `hasTools: false`，DSML 以普通文本回流并被 P0 的 `length` 兜底当正常回答交付。根治已按「放开受控工具」落地 M0+M1+M2+M3：`engines.toml` 声明 `tools = "native"`，`pi-probe-rpc.ts` 以 `--tools read,bash` + 注入前置闸门原子生效，默认 Pi 预设绑定 `fs.read` 并在前置闸门对 `bash` fail closed；续聊上下文同时前置能力边界说明并清洗 `outcome_notice` 残留的伪工具标记，见 [06 号文档](./06-controlled-pi-tools-implementation-plan.md) §4 M2 与 §8。
 
 ## 文档索引
 
