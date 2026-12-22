@@ -9,12 +9,21 @@ export const lengthChunks = Array.from({ length: 12 }, (_, index) =>
   `长回答第 ${index + 1} 段：` + '内容用于验证流式增长与贴底跟随。'.repeat(8))
 export const lengthAnswer = lengthChunks.join('')
 
+export interface SmokeGatewayRequest {
+  model: string
+  at: number
+  mode: 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' | 'length'
+  held: boolean
+  released: boolean
+}
+
 export async function startTaskSmokeGateway() {
   const requests: string[] = []
+  const trace: SmokeGatewayRequest[] = []
   const releases: (() => void)[] = []
   let routeForResponse: 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' | 'length' = 'success'
   let lengthAttempts = 0
-  function respond(response: ServerResponse, model: string, hold: boolean) {
+  function respond(response: ServerResponse, model: string, hold: boolean, entry?: SmokeGatewayRequest) {
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (delta: Record<string, string>, finish_reason: string | null) => response.write('data: ' + JSON.stringify({
       id: 'desktop-smoke', created: 1, model, object: 'chat.completion.chunk',
@@ -26,7 +35,7 @@ export async function startTaskSmokeGateway() {
       send({}, 'stop')
       response.end('data: [DONE]\n\n')
     }
-    if (hold) releases.push(finish)
+    if (hold) releases.push(() => { if (entry) entry.released = true; finish() })
     else finish()
   }
   async function respondLength(response: ServerResponse, model: string, first: boolean) {
@@ -65,13 +74,15 @@ export async function startTaskSmokeGateway() {
       assert.match(String(request.headers['x-magpie-session']), /^mofang-[0-9a-f-]{36}$/)
       requests.push(model)
       const mode = routeForResponse
+      const entry: SmokeGatewayRequest = { model, at: Date.now(), mode, held: mode === 'hold', released: mode !== 'hold' }
+      trace.push(entry)
       if (mode !== 'length') routeForResponse = 'success'
       if (mode === 'denied' || mode === 'limited') {
         response.writeHead(mode === 'denied' ? 403 : 429, { 'content-type': 'application/json', 'retry-after': '90' })
           .end(JSON.stringify({ error: { code: mode, message: mode } }))
       } else if (mode === 'disconnect') response.destroy()
       else if (mode === 'length') void respondLength(response, model, ++lengthAttempts === 1)
-      else respond(response, model, mode === 'hold')
+      else respond(response, model, mode === 'hold', entry)
     })
   })
   server.listen(0, '127.0.0.1')
@@ -81,6 +92,7 @@ export async function startTaskSmokeGateway() {
   return {
     origin: 'http://127.0.0.1:' + address.port,
     requests,
+    trace,
     holding() { return releases.length },
     next(mode: typeof routeForResponse) {
       routeForResponse = mode

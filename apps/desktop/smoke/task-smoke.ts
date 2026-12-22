@@ -5,7 +5,8 @@ import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { BrowserWindow } from 'electron'
 import {
-  agentRunSummaryOperation, commandMetadataSchema, getTaskOperation, operationFailure, sessionEventsOperation,
+  agentRunSummaryOperation, commandMetadataSchema, getTaskOperation, operationFailure, recentTasksOperation,
+  sessionEventsOperation,
 } from '@mofang/contracts/public'
 import type { ModelAccess, Operation } from '@mofang/contracts/public'
 import type { startServices } from '../src/main/processes.js'
@@ -122,8 +123,24 @@ async function openTurn(ui: Ui, attribute: string, turnNo: number) {
   })()`, 'expanded ' + attribute + ' ' + turnNo)
 }
 
+async function describeTaskSmokeFailure(fixture: ReturnType<typeof taskSmokeFixture>, gateway: Awaited<ReturnType<typeof startTaskSmokeGateway>>) {
+  const reply = await fixture.invoke(recentTasksOperation, {}, undefined, new AbortController().signal)
+  const tasks = reply.ok
+    ? recentTasksOperation.output.parse(reply.data).items.map(item => ({
+      goal: item.goal, execution_state: item.execution_state, task_result: item.task_result,
+      queue_wait: item.queue_wait,
+    }))
+    : { error: reply.error }
+  const firstAt = gateway.trace[0]?.at
+  return JSON.stringify({
+    gateway: gateway.trace.map(entry => ({ ...entry, ms: firstAt === undefined ? 0 : entry.at - firstAt })),
+    holding: gateway.holding(),
+    tasks,
+  })
+}
+
 export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnType<typeof taskSmokeFixture>, gateway: Awaited<ReturnType<typeof startTaskSmokeGateway>>) {
-  const ui = renderer(window)
+  const ui = renderer(window, () => describeTaskSmokeFailure(fixture, gateway))
   await ui.waitFor(ui.ready, 'task workbench')
   const initialSpace = await ui.current()
   const draft = '#task-draft'

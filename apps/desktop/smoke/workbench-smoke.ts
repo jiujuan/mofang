@@ -78,7 +78,7 @@ export function workbenchSmokeFixture(hostInvoke: HostInvoke, profile: string) {
   }
 }
 
-export function renderer(window: BrowserWindow) {
+export function renderer(window: BrowserWindow, describeFailure?: () => Promise<string> | string) {
   const { webContents } = window
   async function evaluate<T>(expression: string): Promise<T> {
     let reply: { value: T } | { error: string }
@@ -99,7 +99,8 @@ export function renderer(window: BrowserWindow) {
       await delay(40)
     }
     const snapshot = await evaluate<string>("document.body.innerText.slice(0, 1500)")
-    throw new Error(`Desktop workbench smoke timed out waiting for ${label}\n${snapshot}`)
+    const diagnostics = describeFailure ? await describeFailure() : ''
+    throw new Error(`Desktop workbench smoke timed out waiting for ${label}\n${snapshot}${diagnostics ? '\n[diagnostics] ' + diagnostics : ''}`)
   }
   const element = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`
   const button = (label: string) => `[aria-label="${label}"]`
