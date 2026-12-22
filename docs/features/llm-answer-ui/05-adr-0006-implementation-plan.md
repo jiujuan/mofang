@@ -1,6 +1,6 @@
 # ADR-0006 实施方案计划：ADR-0003 修订、消息边界事件与执行任务规划
 
-> 2026-12-22 · 实施计划 · 尚未改动代码。上游依据：[02 · ADR-0003 重新评估与改进建议](./02-adr-0003-reassessment.md)。
+> 2026-12-22 · 实施计划 · 已按 ADR6-T1..T5 落地（验收见 §8）。上游依据：[02 · ADR-0003 重新评估与改进建议](./02-adr-0003-reassessment.md)。
 > 体验修复的代码计划见 [03 · P0](./03-p0-implementation-plan.md) 与 [04 · P1](./04-p1-implementation-plan.md)，本文引用而不重复。
 > 行号对应分析时的工作区，定位以符号名为准。
 
@@ -123,3 +123,28 @@ ADR6-T1 与 P0/P1 无强依赖，建议先做，尽快消除「照过期 ADR 决
 2. **内部协议与公共契约分两步**：`workerProgressSchema` 与 `sessionEventSchema` 分属可信内部通道和公共契约，分开提交便于独立回滚；T2 上线后即使 T3 延后，适配器也不会破坏现有公共事件。
 3. **Codex 适配器边界映射需实测**：P1 的续写实测门禁之外，需确认 Codex `item/agentMessage` 的 start/delta/done 时序，无法确认时先只覆盖 Pi，Codex 保持 delta-only 兼容路径。
 4. **AG-UI 仅在触发条件下立项**：接第三方 Agent、对外暴露标准 Agent 事件流或复用 CopilotKit 组件三选一成立时才启动映射层，届时另立 ADR 与任务，不在本计划内扩展。
+
+## 8. 实施记录与验收读数
+
+### 任务落地
+
+| Task | 结果 |
+|---|---|
+| ADR6-T1 | 新增 [ADR-0006](../../ADR/ADR-0006-Assistant-Event-Boundaries-and-Transport-Clarification.md)：明确本地 Web 回环 SSE 提示与 Desktop IPC 并存、`SessionEvent` 唯一权威事实源、AG-UI 收紧后的三条立项条件；回写 [ADR-0005 §2](../../ADR/ADR-0005-Landed-Design-Deviations.md) 与[架构文档 09 §65、§303](../../architecture/09-Workspace-Directory-and-Execution-Isolation.md) 的已启用口径；ADR-0003 原文未改写，目录 README 增加 ADR-0006 链接 |
+| ADR6-T2 | `workerProgressSchema` 增可选 `phase` / `message_id`（边界必带 `message_id` 且 `delta` 为空，`delta` 阶段要求非空），`ProgressBuffer` 增 `begin` / `end` 并在 flush 前排空旧 delta 保证顺序；Pi 按原生 `message_start` / `message_update` / `message_end` 发边界，Codex 按 `agentMessage` 的 `item/started` / `delta` / `item/completed` 发 answer 边界 |
+| ADR6-T3 | `sessionEventSchema` 增 `assistant.message.start` / `assistant.message.end`，delta 增可选 `message_id`；`ContentEventType` 与 `enqueueProgress` 同步映射，仍复用 30 ms / 16 条合批窗口；`v1.json` 增 4 个样本并保留旧 delta 兼容用例 |
+| ADR6-T4 | `assistantContent` 按 `channel + message_id` 归组 delta 并记录 `started` / `ended`，`progressTitle` 增两个新事件文案；`TaskConversation` 以 `end` 边界判定完成态（老事件仍按 `running` 判定），助手回复区加 `data-answer-state` 供完成态切换验证 |
+| ADR6-T5 | 全量门禁与文档链接核对；桌面冒烟因环境凭据限制未能完成（见下） |
+
+### 相对 §4 的实现说明
+
+1. **内部协议的 `phase` / `message_id` 取可选**：旧 Worker 与 8 处既有测试夹具不携带这两个字段，仍按 `delta` 解析，避免滚动升级破坏可信内部通道；边界事件由 schema 的 `.refine()` 强制要求 `message_id` 且空 `delta`。
+2. **Codex 只覆盖 answer 通道**：`item/agentMessage` 的 start/delta/completed 时序在夹具中明确；reasoning 通道保持 delta-only 兼容路径，避免依赖未确认的原生时序。
+3. **桌面冒烟分层验证事件顺序**：在 `length` 长回答用例中经 `tasks.get` → `sessions.events` 读取真实公共事件，断言每个 `message_id` 的 `start → assistant.answer* → end` 顺序，并断言 `data-answer-state` 从 `streaming` 切到 `settled`。
+
+### 验证读数
+
+- `pnpm check`：退出码 0，单元 185 / 契约 73 / 集成 324，全部通过。新增契约正反例、Unit 归组与文案、Pi/Codex 适配器边界顺序、Host 写入与回放顺序（含结束后进度丢弃、task_revision 不变）用例。
+- `pnpm api:export`：退出码 0，`apps/platform-host/openapi.v1.json` 无变化，公共 HTTP 路径未受事件演进影响。
+- `pnpm test:e2e:desktop`：**未能跑通**。沙箱拦截桌面端本地凭据文件 `workbuddy-desktop-ai.info` 读取并禁用 `wsl.exe`，任务冒烟启动报 `LocalCredentialError: Local credential is missing`，导致前序任务超时。已在 `apps/desktop/smoke/task-smoke.ts` 补齐边界事件顺序与完成态切换断言，需在有凭据权限的环境复跑确认。
+- 相对链接核对：ADR-0006、ADR-0005、架构文档 09 与本目录全部文档的链接均有效；ADR-0003 原文与其他历史任务卡按决策保留。

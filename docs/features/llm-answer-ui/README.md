@@ -1,6 +1,6 @@
 # 大模型回答界面：问题诊断与架构评估
 
-> 2026-12-22 · 分析稿 · 诊断、方案与实施计划；P0 落地记录见 [03 号文档](./03-p0-implementation-plan.md) §7。
+> 2026-12-22 · 分析稿 · 诊断、方案与实施计划；P0 落地记录见 [03 号文档](./03-p0-implementation-plan.md) §7，P1 见 [04 号文档](./04-p1-implementation-plan.md) §7，ADR-0006 见 [05 号文档](./05-adr-0006-implementation-plan.md) §8。
 
 本目录记录对中栏回答界面三项体验问题的取证与改进方案，以及对 [ADR-0003 助手对话视图、文档面板与 Agent-UI 协议选型](../../ADR/ADR-0003-Assistant-Conversation-Panel-and-Agent-UI-Protocols.md) 的重新评估。
 
@@ -25,5 +25,6 @@
 
 - [ADR-0003 助手对话视图、文档面板与 Agent-UI 协议选型](../../ADR/ADR-0003-Assistant-Conversation-Panel-and-Agent-UI-Protocols.md)
 - [ADR-0005 已落地的设计偏离](../../ADR/ADR-0005-Landed-Design-Deviations.md)
+- [ADR-0006 助手事件边界与传输口径澄清](../../ADR/ADR-0006-Assistant-Event-Boundaries-and-Transport-Clarification.md)
 - [公共 API 契约与多传输](../../ADR/ADR-0001-Public-API-Contracts-and-Multi-Transport.md)
 - [开发与协作指南](../../../AGENTS.md)

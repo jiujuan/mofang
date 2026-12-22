@@ -62,7 +62,7 @@
 ### 2.4 Web 复用与云端（R4）
 
 - Desktop 和本地 Web 通过 `DirectoryHost` 接入共享的目录授权用例。执行环境由 `ExecutionWorkspaceProvider` 提供任务副本。
-- 本地 Web 在 P5 启用。浏览器通过本机 `platform-host` 的回环 HTTP 使用宿主目录选择。服务端只允许从批准的根目录浏览，并返回与当前会话、设备和根目录绑定的短期不透明目录句柄，由宿主重新校验并签发一次性授权凭据。路径和目录身份留在宿主侧。
+- 本地 Web 已启用。浏览器通过本机 `platform-host` 的回环 HTTP 使用宿主目录选择。服务端只允许从批准的根目录浏览，并返回与当前会话、设备和根目录绑定的短期不透明目录句柄，由宿主重新校验并签发一次性授权凭据。路径和目录身份留在宿主侧。
 - 路由启用前须落实回环监听、调用者会话验证、允许的 `Host` 与浏览器来源校验。使用 Cookie 的写入请求须具备 CSRF 防护。凭据签发、绑定和信任确认分别校验调用者权限。目录浏览及授权在真实 Web 入口可验证后开放，Desktop 的 P1 继续使用原生对话框。
 - 后续云端由托管存储提供按任务隔离的副本，默认采用 `parallel` 和 `staging`。托管目录的展示与公共契约扩展按云端版本另行评审。
 
@@ -300,7 +300,7 @@ directory: z.object({
 - 宿主能力 `DirectoryHost` 与 `HostFiles` 并列。`chooseDirectory` 接收绑定用途及适用的目标工作空间，成功时返回 `DirectoryGrantView`，包含 `grant_id`、`display_name`、`expires_at`。凭据及路径不得出现在事件、日志、诊断或样本。
 - 事件覆盖 `workspace.directory_bound`、`workspace.directory_trust_changed`、`workspace.directory_unavailable`、`task.workspace_ready`、`execution.changes_ready`、`execution.conflict_detected`、`execution.changes_applied` 和 `execution.changes_recovery_required`。事件携带资源标识与修订号，按现有版本及回放规则接入。
 - 目录操作错误包括 `DIRECTORY_UNTRUSTED`、`DIRECTORY_UNAVAILABLE`、`DIRECTORY_GRANT_INVALID`、`DIRECTORY_BUSY`、`WORKSPACE_CONFLICT` 和 `WORKSPACE_RECOVERY_REQUIRED`。目录准备失败在 v1 的 `failure_phase='preparation'` 下用诊断码区分，回写错误写入变更集。既有执行状态和执行结果保持原语义。
-- 本地 Web 在 P5 实测后启用 `GET /api/v1/directories`（`directories.browse`）与 `POST /api/v1/directories/select`（`directories.select`）及既有公共操作，共 37 个路径；回环 HTTP 仍不启用 `/executions/:execution_id/changes*` 变更集命令（沿用 Desktop 桥接）。两项目录路由只返回显示信息与短期不透明句柄，路径只在宿主侧。
+- 本地 Web 已启用 `GET /api/v1/directories`（`directories.browse`）与 `POST /api/v1/directories/select`（`directories.select`）及既有公共操作，具体启用路径以 `pnpm api:export` 导出为准；回环 HTTP 仍不启用 `/executions/:execution_id/changes*` 变更集命令（沿用 Desktop 桥接）。两项目录路由只返回显示信息与短期不透明句柄，路径只在宿主侧。SSE 提示流与 Desktop IPC 的传输口径见 [ADR-0006](../ADR/ADR-0006-Assistant-Event-Boundaries-and-Transport-Clarification.md)。
 
 ### 4.2 内部契约与 Worker
 

@@ -1,6 +1,6 @@
 # ADR-0003 重新评估与改进建议
 
-> 2026-12-22 · 评估稿 · 评估对象：[ADR-0003 助手对话视图、文档面板与 Agent-UI 协议选型](../../ADR/ADR-0003-Assistant-Conversation-Panel-and-Agent-UI-Protocols.md)（2026-12-15 已采用）
+> 2026-12-22 · 评估稿 · ADR-0006 已发布并按 [05 号实施方案](./05-adr-0006-implementation-plan.md) §8 落地 · 评估对象：[ADR-0003 助手对话视图、文档面板与 Agent-UI 协议选型](../../ADR/ADR-0003-Assistant-Conversation-Panel-and-Agent-UI-Protocols.md)（2026-12-15 已采用）
 
 ## 1. 结论
 
