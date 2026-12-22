@@ -45,6 +45,14 @@
       "types": "./dist/features/task-create/task-intent.d.ts",
       "import": "./dist/features/task-create/task-intent.js"
     },
+    "./features/task-detail/answer-text": {
+      "types": "./dist/features/task-detail/answer-text.d.ts",
+      "import": "./dist/features/task-detail/answer-text.js"
+    },
+    "./features/task-detail/follow-output": {
+      "types": "./dist/features/task-detail/follow-output.d.ts",
+      "import": "./dist/features/task-detail/follow-output.js"
+    },
     "./features/task-detail/retry-flow": {
       "types": "./dist/features/task-detail/retry-flow.d.ts",
       "import": "./dist/features/task-detail/retry-flow.js"

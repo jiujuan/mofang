@@ -13,6 +13,7 @@ import {
   progressTitle, taskStatus, turnStatusLabel, turnStatusTone,
 } from './task-progress.js'
 import type { AssistantPhase, AssistantToolCall, AssistantToolCallStatus, TaskStatusTone } from './task-progress.js'
+import { resolveAnswerText } from './answer-text.js'
 import { RetryAction } from './retry-action.js'
 import { DiagnosticSummary } from './diagnostic-summary.js'
 import { useTaskTimeline } from './use-task-timeline.js'
@@ -248,13 +249,14 @@ export function TaskConversation({
         // Outcome notices summarize unfinished turns for the next turn's context; they are not displayed as answers.
         const assistantMessage = turn.messages.find(message => message.role === 'assistant' && message.kind !== 'outcome_notice')?.text
         const clarification = turn.clarification?.awaiting_input ? turn.clarification : null
+        const running = executionState !== null && isInProgressExecutionState(executionState)
         const latestDocumentText = isLatest && document.markdown ? document.preview.data?.text : undefined
-        const answer = clarification
-          ? (assistantMessage && assistantMessage !== clarification.text ? assistantMessage : stream.answer)
-          : (assistantMessage ?? (isLatest ? (latestDocumentText ?? stream.answer) : stream.answer))
+        const answer = resolveAnswerText({
+          clarification, assistantMessage, streamAnswer: stream.answer, documentText: latestDocumentText,
+          isLatest, running,
+        })
         // Thinking history is already scoped by turn id, so earlier turns can show it as well.
         const thinking = stream.thinking
-        const running = executionState !== null && isInProgressExecutionState(executionState)
         const thinkingOpen = thinkingOverrides[turn.turn_id] ?? false
         const hasThinking = !!thinking.trim()
         const progress = mergeTurnProgress(turn.progress, detail.events, turn.turn_id)

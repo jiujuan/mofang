@@ -90,6 +90,18 @@ select:disabled {
   min-height: 0;
 }
 
+.workbench-main {
+  position: relative;
+}
+
+.workbench-follow-latest {
+  position: absolute;
+  right: 1rem;
+  bottom: 0.75rem;
+  z-index: 5;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+}
+
 .workbench-sidebar {
   background: var(--sidebar);
   border-inline-end: 1px solid var(--border);
