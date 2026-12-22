@@ -10,8 +10,10 @@ import { executionAnswerContent } from '../events/event-service.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import { recordAssistantMessage } from '../tasks/turn-transition.js'
 import { buildOutcomeNotice, type OutcomeNoticeState } from './outcome-notice.js'
-import { runtimeOf, type ExecutionControlDependencies } from './control-support.js'
+import type { ExecutionControlDependencies } from './execution-control-deps.js'
+import { markExecutionUnknown, markTurnWorkspaceUnknown } from './execution-unknown.js'
 import { isInspectableExecutionState, isLiveExecutionState } from './state-machine.js'
+import { runtimeOf } from './task-spec.js'
 import type { ToolApproval } from './tool-approval.js'
 import { transitionExecution, type TaskTransition } from './transition.js'
 import { workspaceErrorCode } from './workspace-provider.js'
@@ -22,8 +24,6 @@ const progressBufferLimit = 16
 type EvidenceDeps = Pick<ExecutionControlDependencies,
   'transaction' | 'clock' | 'newId' | 'hash' | 'connection' | 'stage' | 'workspaceProvider' | 'workspaceChangeSealing'>
 
-const settledTurnWorkspaceStatuses = new Set(['sealed', 'restored', 'cleaned'])
-
 interface BufferedProgress {
   generation: string
   executionId: string
@@ -32,6 +32,7 @@ interface BufferedProgress {
   event: ContentEvent
 }
 
+/** Creates the Worker evidence handler that routes messages, buffers progress and applies run results. */
 export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolApproval) {
   const { transaction, clock, newId, hash, connection, stage, workspaceProvider, workspaceChangeSealing } = deps
   let progressBuffer: BufferedProgress[] = []
@@ -103,16 +104,6 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
       }
     })()
     trackFinalization(promise)
-  }
-
-  function markTurnWorkspaceUnknown(executionId: string, code: string) {
-    transaction(tx => {
-      const current = tx.turnWorkspaces.find(executionId)
-      if (!current || settledTurnWorkspaceStatuses.has(current.status) || current.status === 'unknown') return
-      tx.turnWorkspaces.update(executionId, {
-        status: 'unknown', errorCode: code, updatedAt: clock(), settledAt: null,
-      })
-    })
   }
 
   // Progress is best-effort and windowed: several deltas share one write transaction, while every
@@ -246,19 +237,10 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
     })
   }
 
+  /** Marks an execution and its turn workspace unknown when a Worker reply is lost or unconfirmed. */
   function uncertain(row: TaskRecord, code: string) {
     transaction(tx => {
-      const current = tx.tasks.execution(row.execution.id)
-      if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
-        transitionExecution(tx, current, { state: 'Unknown', now: clock(), eventId: newId(), errorCode: code })
-      }
-      const turnWorkspace = tx.turnWorkspaces.find(row.execution.id)
-      if (turnWorkspace && !settledTurnWorkspaceStatuses.has(turnWorkspace.status) &&
-          turnWorkspace.status !== 'unknown') {
-        tx.turnWorkspaces.update(row.execution.id, {
-          status: 'unknown', errorCode: code, updatedAt: clock(), settledAt: null,
-        })
-      }
+      markExecutionUnknown(tx, row, { code, now: clock(), eventId: newId() })
     })
   }
 
@@ -355,7 +337,8 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
       } else if (appliedState === 'Failed' || appliedState === 'Interrupted' || appliedState === 'TimedOut') {
         finalizeTurn(execution.id, 'restore', turnWorkspace)
       } else if (appliedState === 'Unknown') {
-        markTurnWorkspaceUnknown(execution.id, transition?.state === 'Unknown' ? transition.errorCode : 'connection_lost')
+        const code = transition?.state === 'Unknown' ? transition.errorCode : 'connection_lost'
+        transaction(tx => markTurnWorkspaceUnknown(tx, execution.id, code, clock()))
       }
     }
     if (run.state === 'finished' || run.state === 'unknown') {

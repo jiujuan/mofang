@@ -32,6 +32,10 @@
       "types": "./dist/execution/outcome-notice.d.ts",
       "import": "./dist/execution/outcome-notice.js"
     },
+    "./execution/tool-decision-outcome": {
+      "types": "./dist/execution/tool-decision-outcome.d.ts",
+      "import": "./dist/execution/tool-decision-outcome.js"
+    },
     "./execution/state-machine": {
       "types": "./dist/execution/state-machine.d.ts",
       "import": "./dist/execution/state-machine.js"

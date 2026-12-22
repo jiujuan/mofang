@@ -3,14 +3,16 @@ import { parseWorkerResponse, type WorkerCommand } from '@mofang/contracts/inter
 import type { LocalSession } from '../identity/local-identity.js'
 import type { LocalTransaction } from '../dependencies.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
-import type { ExecutionControlDependencies } from './control-support.js'
+import type { ExecutionControlDependencies } from './execution-control-deps.js'
 import type { EvidenceIngestion } from './evidence-ingestion.js'
+import { markExecutionUnknown } from './execution-unknown.js'
 import { defaultLeaseTtlMs, reclaimOrphanedSlots, renewSlots } from './lease.js'
 import {
   holdsSlots, isInspectableExecutionState, isLiveExecutionState, occupiedExecutionStates,
 } from './state-machine.js'
 import type { ToolApproval } from './tool-approval.js'
 import { transitionExecution } from './transition.js'
+import { isSettledTurnWorkspaceStatus } from './turn-workspace-repo.js'
 
 type ReconciliationDeps = Pick<ExecutionControlDependencies,
   'transaction' | 'clock' | 'newId' | 'queue' | 'connection' | 'workspaceProvider' | 'workspaceRetentionMs'>
@@ -25,9 +27,9 @@ const startAcknowledgementMs = 15_000
 const stopGraceMs = 8_000
 const defaultWorkspaceRetentionMs = 7 * 24 * 60 * 60 * 1000
 const pruneIntervalMs = 60_000
-const settledWorkspaceStatuses = new Set(['sealed', 'restored', 'cleaned'])
 const envelope = { kind: 'worker.command', version: 1 } as const
 
+/** Creates the periodic reconciler that drives stop deadlines, inspection, cleanup and shutdown. */
 export function createReconciliation(
   deps: ReconciliationDeps, toolApproval: ToolApproval, evidence: EvidenceIngestion,
 ) {
@@ -74,7 +76,7 @@ export function createReconciliation(
         if (workspace.status !== 'ready' && workspace.status !== 'failed') continue
         const turns = tx.turnWorkspaces.listByTask(workspace.taskId)
         const latest = turns[turns.length - 1]
-        if (latest && !settledWorkspaceStatuses.has(latest.status)) continue
+        if (latest && !isSettledTurnWorkspaceStatus(latest.status)) continue
         // Retention counts from the last settled turn rather than only the initial seeding time.
         const lastActivity = Math.max(workspace.updatedAt, latest?.settledAt ?? latest?.updatedAt ?? 0)
         if (lastActivity > cutoff) continue
@@ -190,6 +192,7 @@ export function createReconciliation(
     return pending
   }
 
+  /** Marks every inspectable execution unknown after the Worker connection drops. */
   function disconnect() {
     evidence.flushProgress()
     toolApproval.invalidatePendingOnDisconnect()
@@ -197,16 +200,7 @@ export function createReconciliation(
       const now = clock()
       for (const row of tx.tasks.occupied(occupiedExecutionStates)) {
         if (!isInspectableExecutionState(row.execution.state) || row.execution.state === 'Unknown') continue
-        const current = tx.tasks.execution(row.execution.id)
-        if (current?.execution.revision === row.execution.revision && current.execution.state !== 'Unknown') {
-          transitionExecution(tx, current, { state: 'Unknown', now, eventId: newId(), errorCode: 'connection_lost' })
-          const turnWorkspace = tx.turnWorkspaces.find(row.execution.id)
-          if (turnWorkspace && !settledWorkspaceStatuses.has(turnWorkspace.status) && turnWorkspace.status !== 'unknown') {
-            tx.turnWorkspaces.update(row.execution.id, {
-              status: 'unknown', errorCode: 'connection_lost', updatedAt: now, settledAt: null,
-            })
-          }
-        }
+        markExecutionUnknown(tx, row, { code: 'connection_lost', now, eventId: newId() })
       }
     })
   }

@@ -1,5 +1,5 @@
 import {
-  defaultApprovalDeadlineMs, defaultMaxOutputTokens, piTaskSpecSchema, workerCommandSchema, type WorkerCommand,
+  defaultApprovalDeadlineMs, defaultMaxOutputTokens, workerCommandSchema, type WorkerCommand,
 } from '@mofang/contracts/internal'
 import type { QueueWait } from '@mofang/contracts/public'
 import { authorizeTaskContext } from '../context/context-authorization.js'
@@ -13,7 +13,9 @@ import type { BindingProbe, PinnedBindingProbe, StartBinding } from './binding-p
 import { taskDirectoryAdmission } from './directory-admission.js'
 import { acquireSlots, defaultLeaseTtlMs, type SlotLimits } from './lease.js'
 import { LOCAL_DEVICE_ID } from '../workspaces/workspaces-repo.js'
+import { parseTaskSpec, runtimeOf } from './task-spec.js'
 import { transitionExecution } from './transition.js'
+import { isSettledTurnWorkspaceStatus } from './turn-workspace-repo.js'
 import {
   workspaceErrorCode, type ExecutionWorkspaceProvider, type WorkspaceAccessMode, type WorkspaceBindingCheck,
   type WorkspaceInputFile, type WorkspaceLimits, type WorkspacePlan,
@@ -64,32 +66,13 @@ type Preflight =
     workspace?: PinnedWorkspace
   }
 
-const settledTurnWorkspaceStatuses = new Set(['sealed', 'restored', 'cleaned'])
-
-function engineOf(row: TaskRecord): string {
-  try {
-    const parsed = piTaskSpecSchema.safeParse(JSON.parse(row.specJson))
-    if (parsed.success) return parsed.data.binding.runtime
-  } catch {
-    // Malformed specs fail preparation after the claim and release their slots.
-  }
-  return 'pi'
-}
-
-function specOf(row: TaskRecord) {
-  try {
-    return piTaskSpecSchema.safeParse(JSON.parse(row.specJson))
-  } catch {
-    return undefined
-  }
-}
-
 // A task requires controlled workspace writes when its released policy allows write-capable tools.
 function requiresWorkspaceWrite(binding: StartBinding): boolean {
   return (binding.toolPolicy?.tools ?? []).some(tool =>
     tool.rules?.kind === 'workspace_write' || tool.rules?.kind === 'shell_command')
 }
 
+/** Creates the FIFO scheduler that claims queued executions and turns them into start commands. */
 export function createScheduler({
   transaction, clock, newId, hash, catalog, limits, leaseTtlMs = defaultLeaseTtlMs,
   approvalDeadlineMs = defaultApprovalDeadlineMs, workspaceBinding, workspaceProvider,
@@ -99,7 +82,7 @@ export function createScheduler({
   // A previous turn must seal or restore its task copy before the same task can start another turn.
   function hasUnsettledTurnWorkspace(tx: LocalTransaction, taskId: string): boolean {
     const latest = tx.turnWorkspaces.listByTask(taskId).at(-1)
-    return latest !== undefined && !settledTurnWorkspaceStatuses.has(latest.status)
+    return latest !== undefined && !isSettledTurnWorkspaceStatus(latest.status)
   }
 
   function claimedRow(tx: LocalTransaction, claimed: TaskRecord): TaskRecord | undefined {
@@ -143,7 +126,7 @@ export function createScheduler({
             const directory = taskDirectoryAdmission(tx, row.task, currentDevice())
             const lease = acquireSlots(tx, {
               id: newId(), executionId: row.execution.id, workerId: receiver.generation,
-              workspaceId: row.task.workspaceId, engine: engineOf(row), now, expiresAt: now + leaseTtlMs,
+              workspaceId: row.task.workspaceId, engine: runtimeOf(row), now, expiresAt: now + leaseTtlMs,
               ...(limits ? { limits } : {}),
               ...(directory ? { directory } : {}),
             })
@@ -158,9 +141,9 @@ export function createScheduler({
         })
         if (!claimed) return last
         after = claimed
-        const spec = specOf(claimed)
-        const checked: BindingProbe<StartBinding> = spec?.success && spec.data.binding.agent_version_id === claimed.task.agentVersionId
-          ? await catalog.preparePinnedBinding(session, spec.data.binding)
+        const spec = parseTaskSpec(claimed)
+        const checked: BindingProbe<StartBinding> = spec && spec.binding.agent_version_id === claimed.task.agentVersionId
+          ? await catalog.preparePinnedBinding(session, spec.binding)
           : { ok: false, error: new PlatformError('INVALID_MODEL_BINDING') }
 
         // First transaction validates the claim, binding and directory authorization and reads the

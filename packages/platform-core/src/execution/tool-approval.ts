@@ -3,15 +3,17 @@ import {
   defaultApprovalDeadlineMs, workerCommandSchema,
   type WorkerToolEvent, type WorkerToolRequest, type WorkerToolResult,
 } from '@mofang/contracts/internal'
-import { toolPolicyReasonCodes, type ToolPolicyReasonCode } from '@mofang/contracts/public'
-import type { ApprovalRecord, LocalTransaction, ServiceDependencies, ToolDecisionRecord } from '../dependencies.js'
+import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
+import type { ApprovalRecord, LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { decideToolCall } from '../governance/tool-policy.js'
 import { loadToolPolicySnapshot } from '../governance/tool-policy-snapshot.js'
-import {
-  normalizeToolName, sanitizeToolSummary, stripControlCharacters, writeToolDecisionEvents, writeToolEvent,
-  type ToolRequestOutcome, type WorkerConnection,
-} from './control-support.js'
+import type { WorkerConnection } from './execution-control-deps.js'
 import { isInspectableExecutionState, isLiveExecutionState } from './state-machine.js'
+import {
+  deniedOutcome, outcomeFromApproval, outcomeOfRecord, type ToolRequestOutcome,
+} from './tool-decision-outcome.js'
+import { writeToolDecisionEvents, writeToolEvent } from './tool-events.js'
+import { normalizeToolName, sanitizeToolSummary, stripControlCharacters } from './tool-summary.js'
 
 interface ToolApprovalDeps extends Pick<ServiceDependencies, 'transaction' | 'clock' | 'newId' | 'hash'> {
   connection(): WorkerConnection | undefined
@@ -24,52 +26,21 @@ interface DecisionDelivery {
   revision: number | undefined
 }
 
-function reasonCodeOf(value: string | null | undefined, fallback: ToolPolicyReasonCode): ToolPolicyReasonCode {
-  return value && (toolPolicyReasonCodes as readonly string[]).includes(value)
-    ? value as ToolPolicyReasonCode : fallback
+interface PendingSettlement {
+  /** Selects the approvals to settle inside the settlement transaction. */
+  select(tx: LocalTransaction, now: number): ApprovalRecord[]
+  reasonCode: ToolPolicyReasonCode
+  auditOutcome: 'Expired' | 'denied'
+  /** False when no live peer can receive the decision, as after a disconnect. */
+  notify: boolean
 }
 
-function outcomeFromApproval(approval: ApprovalRecord): ToolRequestOutcome {
-  const common = {
-    toolName: approval.toolName, argumentsHash: approval.argumentsHash,
-    argumentSummary: approval.argumentSummary,
-  }
-  switch (approval.status) {
-    case 'Approved':
-      return { ...common, decision: 'allow', reasonCode: reasonCodeOf(approval.decisionReason, 'approval_granted') }
-    case 'Rejected':
-      return { ...common, decision: 'deny', reasonCode: reasonCodeOf(approval.decisionReason, 'approval_rejected') }
-    case 'Pending':
-      return { ...common, decision: 'pending_approval', reasonCode: 'approval_required' }
-    case 'Expired':
-      return { ...common, decision: 'deny', reasonCode: 'approval_timed_out' }
-    case 'Cancelled':
-      return { ...common, decision: 'deny', reasonCode: 'execution_stopped' }
-    case 'Superseded':
-      return { ...common, decision: 'deny', reasonCode: 'approval_invalidated' }
-    case 'Invalidated':
-      return { ...common, decision: 'deny', reasonCode: reasonCodeOf(approval.decisionReason, 'approval_invalidated') }
-  }
-}
-
-function outcomeOfRecord(record: ToolDecisionRecord): ToolRequestOutcome {
-  return {
-    decision: record.decision, reasonCode: record.reasonCode, toolName: record.toolName,
-    argumentsHash: record.argumentsHash, argumentSummary: record.argumentSummary,
-  }
-}
-
-function deniedOutcome(approval: ApprovalRecord, reasonCode: ToolPolicyReasonCode): ToolRequestOutcome {
-  return {
-    decision: 'deny', reasonCode, toolName: approval.toolName,
-    argumentsHash: approval.argumentsHash, argumentSummary: approval.argumentSummary,
-  }
-}
-
+/** Creates the tool request adjudicator and approval lifecycle owner for one host instance. */
 export function createToolApproval(deps: ToolApprovalDeps) {
   const { transaction, clock, newId, hash, connection } = deps
   const approvalTtlMs = deps.approvalTtlMs ?? defaultApprovalDeadlineMs
 
+  /** Sends a decision to the Worker; a closing peer is ignored and the request is settled by timeout or stop. */
   function sendToolDecision(peer: WorkerConnection, input: {
     executionId: string; requestId: string; revision: number
   }, outcome: ToolRequestOutcome) {
@@ -84,6 +55,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     }
   }
 
+  /** Delivers a committed decision only when the owning generation is still connected. */
   function notifyDecision(delivery: DecisionDelivery) {
     if (delivery.revision === undefined) return
     const peer = connection()
@@ -94,6 +66,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     }, delivery.outcome)
   }
 
+  /** Persists the latest decision for a request, updating the existing row or inserting the first one. */
   function saveOutcome(tx: LocalTransaction, approval: ApprovalRecord, outcome: ToolRequestOutcome,
     now: number, revision: number | undefined) {
     const existing = tx.toolDecisions.get(approval.executionId, approval.requestId)
@@ -116,7 +89,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     return revision
   }
 
-  // Updated decision and final timeline event only when the approval still owns its execution command.
+  /** Writes the final decision row and timeline event when the approval still owns its execution command. */
   function settleApprovalDecision(tx: LocalTransaction, approval: ApprovalRecord,
     outcome: ToolRequestOutcome, suffix: string, now: number): number | undefined {
     const existing = tx.toolDecisions.get(approval.executionId, approval.requestId)
@@ -139,6 +112,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     return revision
   }
 
+  /** Rebuilds the outcome for a known request so duplicate or replayed requests answer consistently. */
   function resolveOutcome(tx: LocalTransaction, executionId: string, requestId: string,
     now = clock()): { outcome: ToolRequestOutcome; revision: number | undefined } | undefined {
     const record = tx.toolDecisions.get(executionId, requestId)
@@ -171,6 +145,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     return { outcome, revision }
   }
 
+  /** Validates a Worker tool request against the pinned policy snapshot, records the decision and registers approvals. */
   function handleToolRequest(request: WorkerToolRequest) {
     const peer = connection()
     if (!peer || request.generation !== peer.generation) return
@@ -269,6 +244,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     }, outcome)
   }
 
+  /** Appends lifecycle reports for an allowed request to the timeline; denials and stale reports are dropped. */
   function handleToolEvent(event: WorkerToolEvent) {
     const peer = connection()
     if (!peer || event.generation !== peer.generation) return
@@ -303,6 +279,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
 
   // A Worker-side denial (fallback timeout, invalid arguments, stop, default deny) must reach the
   // timeline and audit. The Host is still the authoritative clock: this only records what the Worker did.
+  /** Records a Worker-side denial and settles any approval that was still pending for it. */
   function handleWorkerResult(result: WorkerToolResult) {
     const peer = connection()
     if (!peer || result.generation !== peer.generation) return
@@ -364,61 +341,62 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     })
   }
 
+  /**
+   * Settles a set of pending approvals in one transaction: each becomes a denied outcome, its
+   * decision row and timeline event are updated, an audit entry is written and, when the Worker
+   * may still be waiting, the decision is delivered after commit.
+   */
+  function settlePendingApprovals(settlement: PendingSettlement) {
+    const deliveries = transaction(tx => {
+      const now = clock()
+      const settled: DecisionDelivery[] = []
+      for (const approval of settlement.select(tx, now)) {
+        const outcome = deniedOutcome(approval, settlement.reasonCode)
+        const revision = settleApprovalDecision(tx, approval, outcome, '-decided-final', now)
+        tx.audit.add({
+          id: newId(), actorId: approval.requesterId, role: 'System', operation: 'tool.execution',
+          objectType: 'approval', objectId: approval.id, outcome: settlement.auditOutcome,
+          reasonCode: settlement.reasonCode, createdAt: now,
+        })
+        settled.push({ approval, outcome, revision })
+      }
+      return settled
+    })
+    if (settlement.notify) for (const delivery of deliveries) notifyDecision(delivery)
+  }
+
+  /** Expires overdue approvals and notifies the Worker of the timeout denial. */
   function expireApprovals() {
-    const deliveries = transaction(tx => {
-      const now = clock()
-      const settled: DecisionDelivery[] = []
-      for (const approval of tx.approvals.expire(now)) {
-        const outcome = deniedOutcome(approval, 'approval_timed_out')
-        const revision = settleApprovalDecision(tx, approval, outcome, '-decided-final', now)
-        tx.audit.add({
-          id: newId(), actorId: approval.requesterId, role: 'System', operation: 'tool.execution',
-          objectType: 'approval', objectId: approval.id, outcome: 'Expired',
-          reasonCode: 'approval_timed_out', createdAt: now,
-        })
-        settled.push({ approval, outcome, revision })
-      }
-      return settled
+    settlePendingApprovals({
+      select: (tx, now) => tx.approvals.expire(now),
+      reasonCode: 'approval_timed_out', auditOutcome: 'Expired', notify: true,
     })
-    for (const delivery of deliveries) notifyDecision(delivery)
   }
 
+  /** Cancels every pending approval of an execution when its run stops or settles. */
   function denyPendingApprovalsFor(executionId: string, reasonCode: ToolPolicyReasonCode) {
-    const deliveries = transaction(tx => {
-      const now = clock()
-      const settled: DecisionDelivery[] = []
-      for (const approval of tx.approvals.cancelForExecution(executionId, now)) {
-        const outcome = deniedOutcome(approval, reasonCode)
-        const revision = settleApprovalDecision(tx, approval, outcome, '-decided-final', now)
-        tx.audit.add({
-          id: newId(), actorId: approval.requesterId, role: 'System', operation: 'tool.execution',
-          objectType: 'approval', objectId: approval.id, outcome: 'denied',
-          reasonCode, createdAt: now,
-        })
-        settled.push({ approval, outcome, revision })
-      }
-      return settled
+    settlePendingApprovals({
+      select: (tx, now) => tx.approvals.cancelForExecution(executionId, now),
+      reasonCode, auditOutcome: 'denied', notify: true,
     })
-    for (const delivery of deliveries) notifyDecision(delivery)
   }
 
+  /** Invalidates pending approvals after the Worker connection drops; no peer is left to notify. */
   function invalidatePendingOnDisconnect() {
-    transaction(tx => {
-      const now = clock()
-      for (const approval of tx.approvals.listPending()) {
-        const invalidated = tx.approvals.invalidate(approval.id, now, 'worker_disconnected')
-        if (!invalidated) continue
-        const outcome = deniedOutcome(approval, 'worker_disconnected')
-        settleApprovalDecision(tx, approval, outcome, '-decided-final', now)
-        tx.audit.add({
-          id: newId(), actorId: approval.requesterId, role: 'System', operation: 'tool.execution',
-          objectType: 'approval', objectId: approval.id, outcome: 'denied',
-          reasonCode: 'worker_disconnected', createdAt: now,
-        })
-      }
+    settlePendingApprovals({
+      select: (tx, now) => {
+        const invalidated: ApprovalRecord[] = []
+        for (const approval of tx.approvals.listPending()) {
+          const record = tx.approvals.invalidate(approval.id, now, 'worker_disconnected')
+          if (record) invalidated.push(record)
+        }
+        return invalidated
+      },
+      reasonCode: 'worker_disconnected', auditOutcome: 'denied', notify: false,
     })
   }
 
+  /** Applies an explicit approve/reject decision to an approval and notifies the waiting Worker. */
   function resolveApproval(
     approvalId: string, decision: 'approve' | 'reject', reasonOverride?: ToolPolicyReasonCode,
   ): boolean {
@@ -451,4 +429,3 @@ export function createToolApproval(deps: ToolApprovalDeps) {
 }
 
 export type ToolApproval = ReturnType<typeof createToolApproval>
-

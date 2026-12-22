@@ -2,15 +2,16 @@
 import { defaultApprovalDeadlineMs } from '@mofang/contracts/internal'
 import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type { LocalSession } from '../identity/local-identity.js'
-import type { ExecutionControlDependencies } from './control-support.js'
+import type { ExecutionControlDependencies } from './execution-control-deps.js'
 import { createEvidenceIngestion } from './evidence-ingestion.js'
 import { createReconciliation } from './reconciliation.js'
 import { createToolApproval } from './tool-approval.js'
 
-export type { ExecutionControlDependencies } from './control-support.js'
+export type { ExecutionControlDependencies } from './execution-control-deps.js'
 
 const defaultApprovalTtlMs = defaultApprovalDeadlineMs
 
+/** Composes the execution control cluster and exposes the host-facing operations over it. */
 export function createExecutionControl(deps: ExecutionControlDependencies) {
   const approvalTtlMs = deps.approvalTtlMs ?? defaultApprovalTtlMs
   const approval = createToolApproval({ ...deps, approvalTtlMs })
