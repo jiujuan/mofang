@@ -24,8 +24,36 @@ test('assistant content reassembles thinking and answer deltas in session order'
     frame('assistant.answer', { delta: '# 标题\n\n' }),
     frame('assistant.answer', { delta: '正文' }),
   ]
-  assert.deepEqual(assistantContent(events), { thinking: '先分析问题。', answer: '# 标题\n\n正文', tools: [] })
-  assert.deepEqual(assistantContent([]), { thinking: '', answer: '', tools: [] })
+  assert.deepEqual(assistantContent(events), { thinking: '先分析问题。', answer: '# 标题\n\n正文', tools: [], messages: [] })
+  assert.deepEqual(assistantContent([]), { thinking: '', answer: '', tools: [], messages: [] })
+})
+
+test('assistant content groups deltas by message_id and records start/end boundaries', () => {
+  const frame = (event_type, payload) => ({ event: { event_type, payload } })
+  const events = [
+    frame('assistant.message.start', { message_id: 'E-1-m1', channel: 'answer' }),
+    frame('assistant.answer', { delta: '# 标题', message_id: 'E-1-m1' }),
+    frame('assistant.answer', { delta: '\n\n正文', message_id: 'E-1-m1' }),
+    frame('assistant.message.end', { message_id: 'E-1-m1', channel: 'answer' }),
+    frame('assistant.message.start', { message_id: 'E-1-m1', channel: 'thinking' }),
+    frame('assistant.thinking', { delta: '先分析', message_id: 'E-1-m1' }),
+    frame('assistant.thinking', { delta: '问题。', message_id: 'E-1-m1' }),
+    frame('assistant.message.end', { message_id: 'E-1-m1', channel: 'thinking' }),
+  ]
+  const result = assistantContent(events)
+  assert.equal(result.answer, '# 标题\n\n正文')
+  assert.equal(result.thinking, '先分析问题。')
+  assert.deepEqual(result.messages, [
+    { messageId: 'E-1-m1', channel: 'answer', text: '# 标题\n\n正文', started: true, ended: true },
+    { messageId: 'E-1-m1', channel: 'thinking', text: '先分析问题。', started: true, ended: true },
+  ])
+  const legacy = events
+    .filter(item => item.event.event_type === 'assistant.answer' || item.event.event_type === 'assistant.thinking')
+    .map(item => ({ event: { event_type: item.event.event_type, payload: { delta: item.event.payload.delta } } }))
+  const legacyResult = assistantContent(legacy)
+  assert.equal(legacyResult.answer, result.answer)
+  assert.equal(legacyResult.thinking, result.thinking)
+  assert.deepEqual(legacyResult.messages, [])
 })
 
 test('markdown documents are selected only from verified, available Markdown artifacts', () => {

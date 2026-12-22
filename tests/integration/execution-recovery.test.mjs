@@ -420,6 +420,48 @@ test('assistant preview events advance the session cursor without changing the t
   assert.equal(host.events(task).frames.filter(frame => frame.event.event_type.startsWith('assistant.')).length, 2)
 })
 
+test('message boundaries persist in order and replay without changing task revision', async t => {
+  const env = await setup(t)
+  const host = env.open()
+  const task = await host.submit()
+  await host.advance()
+  const [start] = env.outgoing
+  host.report(start, { state: 'running' })
+  const running = host.get(task)
+  const progress = (sourceKey, phase, delta, messageId) => ({
+    kind: 'worker.progress', version: 1, generation: start.generation, command_id: start.command_id,
+    execution_id: start.execution_id, revision: start.revision, source_key: sourceKey,
+    occurred_at: '2026-12-15T00:00:00.000Z', phase, channel: 'answer', delta,
+    ...(messageId ? { message_id: messageId } : {}),
+  })
+  host.execution.receive(progress('boundary-1', 'start', '', 'E-1-m1'))
+  host.execution.receive(progress('boundary-2', 'delta', '前半段', 'E-1-m1'))
+  host.execution.receive(progress('boundary-3', 'end', '', 'E-1-m1'))
+  host.execution.flushProgress()
+  const view = host.get(task)
+  assert.equal(view.revision, running.revision)
+  assert.equal(view.event_cursor.sequence, running.event_cursor.sequence + 3)
+  const frames = host.events(task).frames
+  const preview = frames.filter(frame => frame.kind === 'event' && frame.event.event_type.startsWith('assistant.'))
+  assert.deepEqual(preview.map(frame => [frame.event.event_type, frame.event.payload]), [
+    ['assistant.message.start', { message_id: 'E-1-m1', channel: 'answer' }],
+    ['assistant.answer', { delta: '前半段', message_id: 'E-1-m1' }],
+    ['assistant.message.end', { message_id: 'E-1-m1', channel: 'answer' }],
+  ])
+  assert.ok(preview.every(frame => frame.task_revision === running.revision))
+  const page = host.events(task, { limit: 3 })
+  const rest = host.events(task, { after_event_id: page.next_cursor.event_id })
+  assert.deepEqual([...page.frames, ...rest.frames].map(frame => frame.event.sequence), frames.map(frame => frame.event.sequence))
+  host.report(start, { state: 'finished', evidence: {
+    evidence: 'settled_with_final_answer', outcome: 'normal', actual_route: null, candidate_text: '前半段',
+  } })
+  const finalizing = host.get(task)
+  host.execution.receive(progress('boundary-4', 'end', '', 'E-1-m1'))
+  host.execution.flushProgress()
+  assert.equal(host.get(task).event_cursor.sequence, finalizing.event_cursor.sequence)
+  assert.equal(host.events(task).frames.filter(frame => frame.kind === 'event' && frame.event.event_type.startsWith('assistant.')).length, 3)
+})
+
 test('progress deltas inside one window commit in a single transaction and keep arrival order', async t => {
   const hints = []
   const env = await setup(t)

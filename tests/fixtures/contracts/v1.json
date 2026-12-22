@@ -1349,6 +1349,85 @@
     "tool_id": "shell.exec",
     "argument_summary": "shell.exec command=node args=scripts/build.mjs"
   },
+  "assistantMessageStart": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-43a",
+      "event_version": 1,
+      "event_type": "assistant.message.start",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 43,
+      "source": "adapter",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:00Z",
+      "payload": {
+        "message_id": "E-17-m1",
+        "channel": "answer"
+      }
+    }
+  },
+  "assistantAnswerDelta": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-43b",
+      "event_version": 1,
+      "event_type": "assistant.answer",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 44,
+      "source": "adapter",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:00Z",
+      "payload": {
+        "delta": "# 标题",
+        "message_id": "E-17-m1"
+      }
+    }
+  },
+  "assistantAnswerDeltaLegacy": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-43c",
+      "event_version": 1,
+      "event_type": "assistant.answer",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 45,
+      "source": "adapter",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:00Z",
+      "payload": {
+        "delta": "旧样本无消息边界"
+      }
+    }
+  },
+  "assistantMessageEnd": {
+    "kind": "event",
+    "task_revision": 12,
+    "event": {
+      "event_id": "EV-43d",
+      "event_version": 1,
+      "event_type": "assistant.message.end",
+      "session_id": "S-17",
+      "task_id": "T-17",
+      "execution_id": "E-17",
+      "sequence": 46,
+      "source": "adapter",
+      "occurred_at": "2026-12-14T02:13:00Z",
+      "received_at": "2026-12-14T02:13:00Z",
+      "payload": {
+        "message_id": "E-17-m1",
+        "channel": "answer"
+      }
+    }
+  },
   "toolRequested": {
     "kind": "event",
     "task_revision": 12,

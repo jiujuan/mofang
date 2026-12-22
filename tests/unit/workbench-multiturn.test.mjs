@@ -285,6 +285,8 @@ test('turn status labels distinguish clarification and null execution rows', () 
   assert.equal(turnStatusTone({ status: 'cancelled', execution_state: null }), 'neutral')
   assert.deepEqual(progressTitle(event('e', 'delivery.updated', 2, 'U-1', { item: { status: 'verified' }, artifact_ids: [] }).event), '成果已通过核验')
   assert.equal(progressTitle(event('e2', 'runtime.failed', 3, 'U-1', { code: 'X', diagnostic_id: 'd', failure_phase: 'execution' }).event), '执行失败 · X')
+  assert.equal(progressTitle(event('e3', 'assistant.message.start', 4, 'U-1', { message_id: 'E-1-m1', channel: 'answer' }).event), 'AI 回答开始')
+  assert.equal(progressTitle(event('e4', 'assistant.message.end', 5, 'U-1', { message_id: 'E-1-m1', channel: 'thinking' }).event), 'AI 思考完成')
 })
 
 test('turn summaries expose latest turn number and reject empty lists', () => {
@@ -306,8 +308,8 @@ test('assistant streams and progress events stay scoped to their turn and dedupl
     event('a2', 'assistant.answer', 3, 'U-2', { delta: '新' }),
     event('a3', 'assistant.answer', 4, 'U-2', { delta: '回答' }),
   ]
-  assert.deepEqual(assistantContent(frames, 'U-2'), { thinking: '思考', answer: '新回答', tools: [] })
-  assert.deepEqual(assistantContent(frames), { thinking: '思考', answer: '旧回答新回答', tools: [] })
+  assert.deepEqual(assistantContent(frames, 'U-2'), { thinking: '思考', answer: '新回答', tools: [], messages: [] })
+  assert.deepEqual(assistantContent(frames), { thinking: '思考', answer: '旧回答新回答', tools: [], messages: [] })
   const persisted = [event('e2', 'execution.state_changed', 2, 'U-2', { execution_state: 'Running', task_result: 'pending' }).event]
   const merged = mergeTurnProgress(persisted, frames, 'U-2')
   assert.deepEqual(merged.map(item => item.event_id), ['e2'])

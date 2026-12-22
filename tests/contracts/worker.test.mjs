@@ -73,6 +73,27 @@ test('Worker progress carries bounded preview deltas and rejects unknown channel
   }
 })
 
+test('Worker progress carries message boundaries and stays compatible with legacy deltas', () => {
+  const progress = {
+    kind: 'worker.progress', version: 1, generation: randomUUID(), command_id: randomUUID(),
+    execution_id: randomUUID(), revision: 3, source_key: 'command-p1',
+    occurred_at: '2026-12-15T00:00:00.000Z', channel: 'answer', delta: '## 标题',
+  }
+  const start = { ...progress, source_key: 'command-p2', phase: 'start', message_id: 'exec-1-m1', delta: '' }
+  const delta = { ...progress, source_key: 'command-p3', phase: 'delta', message_id: 'exec-1-m1', delta: '正文' }
+  const end = { ...progress, source_key: 'command-p4', phase: 'end', message_id: 'exec-1-m1', delta: '' }
+  assert.deepEqual(workerProgressSchema.parse(progress), progress)
+  for (const item of [start, delta, end]) assert.deepEqual(workerProgressSchema.parse(item), item)
+  for (const patch of [
+    { phase: 'unknown' }, { phase: 'start', delta: '正文' }, { phase: 'end', delta: '正文' },
+    { phase: 'delta', delta: '' }, { phase: 'start' }, { phase: 'end' },
+    { phase: 'start', message_id: 'bad id' }, { delta: 'x'.repeat(4097) }, { extra: 1 },
+  ]) {
+    assert.equal(workerProgressSchema.safeParse({ ...progress, ...patch }).success, false)
+  }
+  assert.equal(workerProgressSchema.safeParse({ ...delta, message_id: undefined }).success, true)
+})
+
 test('Host session hints are strict, content-free and versioned', () => {
   const hint = { kind: 'host.session_changed', version: 1, session_id: 'session-1' }
   assert.deepEqual(hostSessionEvent.parse(hint), hint)

@@ -11,6 +11,10 @@ const samples = [
   [contracts.taskViewSchema, queued],
   [contracts.taskViewSchema, unconfirmed],
   [contracts.sessionFrameSchema, finished],
+  [contracts.sessionFrameSchema, fixtures.assistantMessageStart],
+  [contracts.sessionFrameSchema, fixtures.assistantAnswerDelta],
+  [contracts.sessionFrameSchema, fixtures.assistantAnswerDeltaLegacy],
+  [contracts.sessionFrameSchema, fixtures.assistantMessageEnd],
   [contracts.approveSchema, approve],
   [contracts.approvalDecisionSchema, decision],
   [contracts.approvalViewSchema, fixtures.approvalView],
@@ -430,7 +434,19 @@ test('assistant stream events carry bounded deltas and remain ordinary session f
   for (const [event_type, payload] of [['assistant.thinking', { delta: '先分析问题。' }], ['assistant.answer', { delta: '# 标题\n\n正文' }]]) {
     const sample = frame(event_type, payload)
     assert.deepEqual(contracts.sessionFrameSchema.parse(sample), sample)
-    for (const bad of [{ delta: '' }, { delta: 'x'.repeat(4097) }, {}]) {
+    const withId = frame(event_type, { ...payload, message_id: 'E-17-m1' })
+    assert.deepEqual(contracts.sessionFrameSchema.parse(withId), withId)
+    for (const bad of [{ delta: '' }, { delta: 'x'.repeat(4097) }, {}, { message_id: 'bad id' }, { delta: '正文', message_id: '' }]) {
+      assert.equal(contracts.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false)
+    }
+  }
+  for (const event_type of ['assistant.message.start', 'assistant.message.end']) {
+    const sample = frame(event_type, { message_id: 'E-17-m1', channel: 'answer' })
+    assert.deepEqual(contracts.sessionFrameSchema.parse(sample), sample)
+    for (const bad of [
+      {}, { message_id: 'E-17-m1' }, { channel: 'answer' }, { message_id: 'bad id', channel: 'answer' },
+      { message_id: 'E-17-m1', channel: 'tool' }, { message_id: 'E-17-m1', channel: 'answer', delta: '正文' },
+    ]) {
       assert.equal(contracts.sessionFrameSchema.safeParse(frame(event_type, bad)).success, false)
     }
   }
