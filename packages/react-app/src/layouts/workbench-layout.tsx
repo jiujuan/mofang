@@ -102,7 +102,6 @@ interface WorkbenchLayoutProps {
   children: ReactNode
   composer: ReactNode
   historyRef?: Ref<HTMLDivElement>
-  historyOverlay?: ReactNode
   context: ReactNode
   contextTitle?: string
   documentOpen?: boolean
@@ -114,7 +113,7 @@ interface WorkbenchLayoutProps {
 
 export function WorkbenchLayout({
   ready, workspace, taskTitle, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, workspacesCollapsed, onToggleWorkspaces,
-  workspaceCount, sidebar, children, status, composer, historyRef, historyOverlay,
+  workspaceCount, sidebar, children, status, composer, historyRef,
   context, contextTitle = '任务详情', documentOpen = false, ref, canAdmin, onAdmin, roleSwitcher,
 }: WorkbenchLayoutProps) {
   const sidebarCompact = useCompactPanel(sidebarMedia)
@@ -350,7 +349,6 @@ export function WorkbenchLayout({
           {status}
           {children}
         </div>
-        {historyOverlay}
         {composer}
       </main>
       {showContext && (

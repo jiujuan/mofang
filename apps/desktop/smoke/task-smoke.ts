@@ -465,12 +465,11 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     assert.ok(phases.slice(1, -1).length >= 1 && phases.slice(1, -1).every(phase => phase === 'assistant.answer'))
   }
   await ui.evaluate("document.querySelector('.workbench-history').scrollTop = 0")
-  await ui.waitFor("!!document.querySelector('.workbench-follow-latest button')", 'return-to-latest control')
-  await ui.click('.workbench-follow-latest button')
+  await ui.waitFor("document.querySelector('.workbench-history').scrollTop === 0", 'history pauses on user scroll-up')
+  await ui.evaluate("(() => { const history = document.querySelector('.workbench-history'); history.scrollTop = history.scrollHeight })()")
   await ui.waitFor(`(() => {
     const history = document.querySelector('.workbench-history')
-    return history && history.scrollHeight - history.clientHeight - history.scrollTop <= 48 &&
-      !document.querySelector('.workbench-follow-latest button')
+    return history && history.scrollHeight - history.clientHeight - history.scrollTop <= 48
   })()`, 'history returns to bottom')
   // Restore the multi-turn task expected by the compact-drawer checks below.
   await openTask(ui, goals.other, '已交付')

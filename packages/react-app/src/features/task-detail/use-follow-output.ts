@@ -1,6 +1,6 @@
 // React binding for middle-column scroll following: pins scrollTop synchronously before paint so
 // streamed content never outruns the viewport, and pauses only on a real user scroll-up.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { isFollowWrite, nextFollowState } from './follow-output.js'
 
 export interface FollowOutputOptions {
@@ -11,20 +11,12 @@ export interface FollowOutputOptions {
   contentKey: number | string
 }
 
-export interface FollowOutput {
-  following: boolean
-  jumpToLatest(): void
-}
-
-export function useFollowOutput({ containerRef, resetKey, contentKey }: FollowOutputOptions): FollowOutput {
-  const [following, setFollowing] = useState(true)
+export function useFollowOutput({ containerRef, resetKey, contentKey }: FollowOutputOptions): void {
   const followingRef = useRef(true)
   const expectedTopRef = useRef<number | null>(null)
 
   const setFollow = useCallback((next: boolean) => {
-    if (followingRef.current === next) return
     followingRef.current = next
-    setFollowing(next)
   }, [])
 
   // Read back the landed scrollTop after the write: the browser clamps to scrollHeight - clientHeight
@@ -37,9 +29,9 @@ export function useFollowOutput({ containerRef, resetKey, contentKey }: FollowOu
   }, [containerRef])
 
   useLayoutEffect(() => {
-    setFollow(true)
+    followingRef.current = true
     pinToBottom()
-  }, [pinToBottom, resetKey, setFollow])
+  }, [pinToBottom, resetKey])
 
   useLayoutEffect(() => {
     if (followingRef.current) pinToBottom()
@@ -84,11 +76,4 @@ export function useFollowOutput({ containerRef, resetKey, contentKey }: FollowOu
       observer.disconnect()
     }
   }, [containerRef, pinToBottom, setFollow])
-
-  const jumpToLatest = useCallback(() => {
-    setFollow(true)
-    pinToBottom()
-  }, [pinToBottom, setFollow])
-
-  return { following, jumpToLatest }
 }

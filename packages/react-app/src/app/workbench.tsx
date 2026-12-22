@@ -79,7 +79,7 @@ export function Workbench({ canAdmin, onAdmin, roleSwitcher, notice, onDismissNo
   const activeMarkdown = document.markdown && openArtifactId === document.markdown.artifact.artifact_id
     ? document.markdown : undefined
   const latestTurnNo = timeline.data?.turns.at(-1)?.turn_no ?? task?.turn_no ?? 1
-  const follow = useFollowOutput({
+  useFollowOutput({
     containerRef: historyRef,
     resetKey: `${task?.task_id ?? ''}:${latestTurnNo}`,
     contentKey: `${detail.events.length}:${document.preview.data?.text?.length ?? 0}`,
@@ -269,11 +269,6 @@ export function Workbench({ canAdmin, onAdmin, roleSwitcher, notice, onDismissNo
             )
         }
         historyRef={historyRef}
-        historyOverlay={follow.following ? undefined : (
-          <div className="workbench-follow-latest">
-            <Button type="button" onClick={follow.jumpToLatest}>回到最新</Button>
-          </div>
-        )}
       >
         {ready && (selectedTask && workspaceId
           ? (
