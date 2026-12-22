@@ -158,9 +158,9 @@ async function checkTaskWorkbench() {
     await launchProfile(profile, env, 0, '--mofang-smoke-tasks')
     const db = new Database(join(profile, 'db', 'mofang.sqlite'), { readonly: true, fileMustExist: true })
     try {
-      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 8)
+      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 9)
       assert.deepEqual(db.prepare('SELECT result FROM tasks ORDER BY result').all().map(row => row.result),
-        ['cancelled', 'delivered', 'delivered', 'delivered', 'execution_failed', 'execution_failed', 'execution_failed', 'interrupted'])
+        ['cancelled', 'delivered', 'delivered', 'delivered', 'delivered', 'execution_failed', 'execution_failed', 'execution_failed', 'interrupted'])
       assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.continue'").get().total, 2)
       assert.equal(db.prepare("SELECT count(*) AS total FROM turns WHERE task_id = (SELECT id FROM tasks WHERE goal = '自建空间任务')").get().total, 3)
       assert.deepEqual(db.prepare("SELECT t.turn_no, count(ti.input_id) AS inputs FROM turns t JOIN tasks k ON k.id = t.task_id LEFT JOIN turn_inputs ti ON ti.turn_id = t.id WHERE k.goal = '自建空间任务' GROUP BY t.id ORDER BY t.turn_no").all(),

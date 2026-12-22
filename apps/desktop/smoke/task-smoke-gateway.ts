@@ -2,13 +2,17 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { ServerResponse } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 
 export const smokeMarkdown = '# 回环交付\n<script>window.smokeExecuted = true</script>\n![本地](file:///private.png)\n[链接](file:///private.md)'
+export const lengthChunks = Array.from({ length: 12 }, (_, index) =>
+  `长回答第 ${index + 1} 段：` + '内容用于验证流式增长与贴底跟随。'.repeat(8))
+export const lengthAnswer = lengthChunks.join('')
 
 export async function startTaskSmokeGateway() {
   const requests: string[] = []
   const releases: (() => void)[] = []
-  let routeForResponse: 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' = 'success'
+  let routeForResponse: 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' | 'length' = 'success'
   function respond(response: ServerResponse, model: string, hold: boolean) {
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (delta: Record<string, string>, finish_reason: string | null) => response.write('data: ' + JSON.stringify({
@@ -23,6 +27,22 @@ export async function startTaskSmokeGateway() {
     }
     if (hold) releases.push(finish)
     else finish()
+  }
+  async function respondLength(response: ServerResponse, model: string) {
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    const send = (delta: Record<string, string>, finish_reason: string | null) => response.write('data: ' + JSON.stringify({
+      id: 'desktop-smoke', created: 1, model, object: 'chat.completion.chunk',
+      choices: [{ index: 0, delta, finish_reason }],
+    }) + '\n\n')
+    for (const [index, content] of lengthChunks.entries()) {
+      if (response.destroyed) return
+      send({ ...(index === 0 ? { role: 'assistant' } : {}), content }, null)
+      await delay(60)
+    }
+    if (!response.destroyed) {
+      send({}, 'length')
+      response.end('data: [DONE]\n\n')
+    }
   }
   const server = createServer((request, response) => {
     if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
@@ -45,6 +65,7 @@ export async function startTaskSmokeGateway() {
         response.writeHead(mode === 'denied' ? 403 : 429, { 'content-type': 'application/json', 'retry-after': '90' })
           .end(JSON.stringify({ error: { code: mode, message: mode } }))
       } else if (mode === 'disconnect') response.destroy()
+      else if (mode === 'length') void respondLength(response, model)
       else respond(response, model, mode === 'hold')
     })
   })

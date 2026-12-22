@@ -15,6 +15,7 @@ const goals = {
   first: '默认空间首个任务', concurrent: '同空间并发任务', queued: '同空间排队任务',
   other: '自建空间任务', stop: '请求停止测试任务',
   denied: '模型权限拒绝测试', limited: '模型限流测试', disconnect: '网关断开测试',
+  lengthAnswer: '长回答流式验收任务',
 }
 const followUps = {
   attached: '结合附件继续核对', gated: '等待本轮结束后继续',
@@ -42,6 +43,7 @@ export function taskSmokeFixture(hostInvoke: ReturnType<typeof startServices>['i
     disconnectNextEventRead() { failEvents = true },
     denyTaskReads(denied: boolean) { denyTaskReads = denied },
     restrictModel(route: string, access: ModelAccess) { restrictions.set(route, access) },
+    clearRestrictions() { restrictions.clear() },
     copied: () => copied,
     writeClipboard: (text: string) => { copied = text },
     async chooseDestination() {
@@ -386,6 +388,40 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(deliveredTurns(3, 3, 'delivered'), 'third turn delivered')
   await ui.waitFor(`!${continueSection}.textContent.includes('AI 正在回答')`, 'continuation gate cleared')
   await ui.waitFor("document.querySelector('[data-task-id][title=\"自建空间任务\"]')?.getAttribute('data-turn-count') === '3'", 'task list turn count')
+
+  // A length-capped answer must be delivered without an execution failure, grow incrementally,
+  // and keep the middle column pinned to the bottom until the user scrolls away.
+  // The model-failure cases above leave both routes restricted in the catalog; restore it first.
+  fixture.clearRestrictions()
+  gateway.next('length')
+  await newTask(ui)
+  await ui.click('button[aria-label="刷新模型目录"]')
+  await selectModel(ui, 'Agnes 2.5 Flash', 'agnes-cn')
+  await ui.type(draft, goals.lengthAnswer)
+  await ui.key('Enter', 13)
+  await ui.waitFor("document.querySelector('[data-open-task]')?.textContent.includes('长回答第 1 段')", 'first streamed chunk')
+  await ui.waitFor(`(() => {
+    const history = document.querySelector('.workbench-history')
+    const text = document.querySelector('[data-open-task]')?.textContent ?? ''
+    return history && history.scrollHeight - history.clientHeight > 120 &&
+      history.scrollHeight - history.clientHeight - history.scrollTop <= 48 &&
+      text.includes('长回答第 2 段')
+  })()`, 'streamed growth with follow-to-bottom')
+  await ui.waitFor(`(() => {
+    const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
+    return lines.length > 0 && lines[lines.length - 1].textContent.includes('已交付')
+  })()`, 'length-capped answer delivered')
+  assert.equal(await ui.evaluate("document.querySelector('[data-open-task]').textContent.includes('本轮执行失败')"), false)
+  await ui.evaluate("document.querySelector('.workbench-history').scrollTop = 0")
+  await ui.waitFor("!!document.querySelector('.workbench-follow-latest button')", 'return-to-latest control')
+  await ui.click('.workbench-follow-latest button')
+  await ui.waitFor(`(() => {
+    const history = document.querySelector('.workbench-history')
+    return history && history.scrollHeight - history.clientHeight - history.scrollTop <= 48 &&
+      !document.querySelector('.workbench-follow-latest button')
+  })()`, 'history returns to bottom')
+  // Restore the multi-turn task expected by the compact-drawer checks below.
+  await openTask(ui, goals.other, '已交付')
 
   window.setContentSize(956, 620)
   await ui.waitFor("innerWidth >= 952 && innerWidth <= 960 && document.querySelector('[aria-label=\"打开任务详情\"]')", 'compact task window')
