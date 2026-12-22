@@ -133,3 +133,11 @@ P0 一次消掉三个可见症状：长回答不再报「执行失败」、运�
   - 桌面冒烟新增第 9 个任务（`length` 模式分批慢速 delta + `finish_reason: 'length'`），测试夹具增加 `clearRestrictions()` 以恢复被模型失败用例限制的目录；同步更新 `smoke.mjs` 的任务数与结果分布断言，并在结束前切回多轮任务以保持原有 compact 抽屉断言。
 - **验证结果**：`pnpm check` 退出码 0（单元 173 / 契约 72 / 集成 318，0 失败）；`pnpm test:e2e:desktop` 退出码 0，覆盖无「本轮执行失败」、文本逐段增长、`.workbench-history` 贴底跟随、上滚暂停与「回到最新」。
 - **未验证项**：真实 magpie 网关下超过 16K tokens 的回答行为；桌面冒烟使用本地替身网关验证协议与 UI 链路，网关实际 `max_tokens` 上限仍需实测。
+
+### 7.1 贴底跟随在开发模式失效的回归修复（2026-12-22 晚）
+
+- **现象**：按 `pnpm dev` 运行时，中栏贴底跟随与「回到最新」按钮完全不生效，而 `pnpm test:e2e:desktop` 的同一断言通过。
+- **根因 1（StrictMode 句柄锁死）**：桌面与 Web 入口都启用了 `StrictMode`。开发模式重放 `setup → cleanup → setup`：`useFollowOutput` 首次 `contentKey` effect 排出的 rAF 被 cleanup 中的 `cancelAnimationFrame(frameRef.current)` 取消，但 `frameRef.current` 未置回 `null`，此后所有 `scrollToBottom()` 都被提前返回。先用 `createFrameCoalescer` 修复句柄释放，但用户复测仍不跟随。
+- **根因 2（贴底写入依赖 rAF，实测确认）**：通过 CDP 连接真实 `pnpm dev` 窗口采集 `requestAnimationFrame` 与 `scrollTop` 写入日志，发现 `raf-sched` 后 `raf-run` 从未出现，打开 6602 px 长回答时 `scrollTop = 0`、距底 6116 px、`following = true`（无「回到最新」按钮）。只要帧调度被取消、延迟或暂停（窗口隐藏、后台节流、StrictMode 重放、Fast Refresh），依赖 rAF 的贴底写入就不会发生；同时 `onScroll` 仅凭距底距离无法区分程序写入与用户上滚，容易被布局位移误暂停。
+- **最终修复**：去掉 rAF 与合帧器，改由 `useLayoutEffect` 在 paint 前同步写 `scrollTop = scrollHeight`（`ResizeObserver` 回调同样同步写入），保证内容增长与视口跟随在同一次提交内完成；`app.css` 对 `.workbench-history` 设 `overflow-anchor: none`，禁止浏览器锚定偷偷改 `scrollTop`；`follow-output.ts` 新增 `isFollowWrite`，用写入后读回的实际 `scrollTop` 作为基准过滤程序性 `scroll` 事件，`wheel` / `touchmove` 即时暂停跟随，滚动条拖动仍按 48 px / 24 px 滞回判定；保留 `MutationObserver` 重绑 `ResizeObserver` 与 `resetKey` 同步贴底。
+- **验证**：`tests/unit/follow-output.test.mjs` 覆盖 `isFollowWrite` 基准与原有阈值/滞回；`pnpm lint`、`check:boundaries`（321 文件）、`typecheck`、单元 191 / 契约 73 / 集成 328 全部通过，`@mofang/react-app` 与 `@mofang/desktop` 构建通过。CDP 在真实 dev 窗口复测：长回答 `scrollTop = 6175.2` / `scrollHeight = 6662` / `clientHeight = 486`（距底 < 1 px），`overflow-anchor = none`；模拟用户上滚后「回到最新」出现，回到底部后恢复跟随。`pnpm test:e2e:desktop` 在本环境仍受沙箱凭据与 `wsl.exe` 限制，需在有权限环境复跑确认真机流式回答。
