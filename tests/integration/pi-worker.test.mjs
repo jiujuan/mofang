@@ -24,6 +24,7 @@ async function fixture(t, scenario, options = {}, onProgress) {
   const generation = randomUUID()
   const messages = []
   const reports = []
+  const peerFrames = []
   const listeners = new Set()
   const messageListeners = new Set()
   const { workerOptions = {}, toolDecision = { decision: 'deny', reason_code: 'default_deny' }, ...executionOptions } = options
@@ -43,7 +44,14 @@ async function fixture(t, scenario, options = {}, onProgress) {
     parent,
     pi: {
       find: async () => ({ entry: peer, version: '1.10.0' }),
-      locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }), ...executionOptions,
+      locateGateway: async () => ({ origin: 'http://127.0.0.1:1', accountPin: 'agnes-cn/fixture' }),
+      ...executionOptions,
+      launch: async (install, options) => {
+        const launched = await (executionOptions.launch ?? launchPi)(install, options)
+        const decoder = createRpcDecoder(record => peerFrames.push(record))
+        launched.child.stdout.on('data', chunk => decoder.push(chunk))
+        return launched
+      },
     },
   })
   worker = createRuntimeWorker(generation, message => {
@@ -124,7 +132,7 @@ async function fixture(t, scenario, options = {}, onProgress) {
     request_id: request.request_id, decision, reason_code: reasonCode,
   })
   return {
-    command, start, followup, worker, reports, messages, waitReport, waitMessage, decide, observed, clean, parent, generation,
+    command, start, followup, worker, reports, messages, peerFrames, waitReport, waitMessage, decide, observed, clean, parent, generation,
   }
 }
 
@@ -166,8 +174,12 @@ test('start deduplicates once per execution, resolves early events and uses a fr
   assert.notEqual(final.native_session_id, bFinal.native_session_id)
   for (const [index, run] of launches.entries()) {
     assert.equal(run.agentDir, join(run.cwd, 'agent'))
-    assert.ok(['--no-session', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files']
+    assert.ok(['--no-session', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files']
       .every(flag => run.args.includes(flag)))
+    assert.equal(run.args.includes('--no-tools'), false)
+    assert.deepEqual(run.args.slice(run.args.indexOf('--tools'), run.args.indexOf('--tools') + 2), ['--tools', 'read,bash'])
+    assert.equal(run.args[run.args.indexOf('--extension') + 1], join(run.agentDir, 'tool-guard.mjs'))
+    assert.match(run.guardSource, /tool_call|tool_denied_by_host/)
     assert.doesNotMatch(run.args.join(' '), /示例正文|不同正文|补充说明/)
     const allowedKeys = /^(systemroot|windir|systemdrive|path|home|homedrive|homepath|logonserver|userdomain|username|userprofile|appdata|localappdata|xdg_config_home|xdg_data_home|xdg_cache_home|pwd|temp|tmp|tmpdir|no_color)$/i
     // The coding harness injects its own IPC bookkeeping into every child process.
@@ -282,6 +294,11 @@ test('Pi tool calls route through Host decisions and only allowed calls publish 
     assert.equal(events[1].detail, 'tool_execution_completed')
     assert.ok(events[1].duration_ms >= 0)
     assert.doesNotMatch(JSON.stringify(events), /out\/note\.md|正文/)
+    const order = f.peerFrames.filter(item => item.type === 'tool_execution_start' || item.type === 'tool_execution_end' ||
+      (item.type === 'extension_ui_request' && item.method === 'confirm'))
+      .map(item => item.type + (item.method ? ':' + item.method : ''))
+    assert.deepEqual(order, ['tool_execution_start', 'extension_ui_request:confirm', 'tool_execution_end'])
+    assert.equal((await f.observed()).find(item => item.type === 'extension_ui_response').confirmed, true)
     await f.clean()
   })
   await t.test('denied tool', async t => {
@@ -295,6 +312,8 @@ test('Pi tool calls route through Host decisions and only allowed calls publish 
     assert.equal(request.tool_name, 'shell.exec')
     assert.deepEqual(request.arguments, { command: 'curl', args: [] })
     assert.deepEqual(toolEventsOf(f.messages), [])
+    const observed = await f.observed()
+    assert.equal(observed.find(item => item.type === 'extension_ui_response').confirmed, false)
     await f.clean()
   })
   await t.test('failed tool', async t => {
@@ -462,7 +481,7 @@ test('installed Pi completes, fails on limit or stops through loopback with one 
         if (scenario === 'normal') assert.equal(result.run.evidence.candidate_text, 'MOFANG_OK')
         if (scenario === 'limited') assert.deepEqual(result.run.evidence,
           { evidence: 'settled_with_failure', outcome: 'failed', code: 'request_failed' })
-        assert.deepEqual(gateway.requests, [{ model: routes[1], stream: true, hasTools: false }])
+        assert.deepEqual(gateway.requests, [{ model: routes[1], stream: true, hasTools: true, tools: ['read', 'bash'] }])
         assert.deepEqual(gateway.accountPins, ['agnes-cn/fixture'])
         assert.deepEqual(nativeEvents.filter(event => event !== 'message_end'), [
           'prompt.response', 'agent_start', 'agent_end', 'agent_settled', ...(scenario === 'hold' ? ['abort.response'] : []),

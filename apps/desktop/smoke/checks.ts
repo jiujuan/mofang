@@ -18,8 +18,9 @@ async function checkCatalogBridge(window: BrowserWindow) {
         JSON.stringify(first.data) !== JSON.stringify(second.data)) return null
     const summary = first.data
     if (summary.agent_version_id !== pi.agent_version_id || summary.runtime !== 'pi' ||
-        summary.required_deliveries[0]?.name !== 'result.md' || summary.capabilities.allowed_tools.length !== 0 ||
-        !summary.environment || !summary.providers) return null
+        summary.required_deliveries[0]?.name !== 'result.md' ||
+        JSON.stringify(summary.capabilities.allowed_tools) !== JSON.stringify(['fs.read']) ||
+        summary.capabilities.approval_mode !== 'none' || !summary.environment || !summary.providers) return null
     const allowed = ['deepseek/deepseek-flash', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4-pro',
       'deepseek/deepseek-v4-pro[1M]', 'agnes-cn/agnes-2.5-flash', 'agnes-cn/agnes-3.0-flash', 'agnes/agnes-3.0-flash']
     if (summary.model_candidates.some(entry => !allowed.includes(entry.selection.route))) return null

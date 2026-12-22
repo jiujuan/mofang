@@ -112,7 +112,12 @@ test('Pi staged runs use the task copy as cwd while HOME and TEMP stay in the pe
     assert.equal(launches.length, 1)
     const [launch] = launches
     assert.equal(launch.cwd, layout.workRoot)
-    assert.ok(launch.args.includes('--no-tools'))
+    assert.ok(launch.args.includes('--no-tools') === false)
+    assert.deepEqual(launch.args.slice(launch.args.indexOf('--tools'), launch.args.indexOf('--tools') + 2), ['--tools', 'read,bash'])
+    const guardIndex = launch.args.indexOf('--extension')
+    assert.ok(guardIndex >= 0)
+    assert.equal(launch.args[guardIndex + 1], join(launch.agentDir, 'tool-guard.mjs'))
+    assert.match(launch.guardSource, /tool_call|tool_denied_by_host/)
     // HOME/TEMP and the agent config live in the per-turn execution root, never in the copy.
     assert.equal(dirname(launch.envHome), layout.executionRoot)
     assert.equal(dirname(launch.envTemp), layout.executionRoot)
@@ -194,10 +199,10 @@ test('installed Pi completes a staged read-only run without touching the task co
     assert.equal(launches.length, 2)
     assert.deepEqual(new Set(launches.map(entry => entry.cwd)), new Set([first.workRoot, second.workRoot]))
     assert.deepEqual(new Set(launches.map(entry => entry.parent)), new Set([first.executionRoot, second.executionRoot]))
-    // --no-tools keeps native tools disabled; the gateway request carries no tools.
+    // --tools read,bash declares the guarded allowlist; the gateway request carries only those tools.
     assert.deepEqual(gateway.requests, [
-      { model: route, stream: true, hasTools: false },
-      { model: route, stream: true, hasTools: false },
+      { model: route, stream: true, hasTools: true, tools: ['read', 'bash'] },
+      { model: route, stream: true, hasTools: true, tools: ['read', 'bash'] },
     ])
     for (const layout of [first, second]) {
       assert.deepEqual(await readdir(layout.workRoot), ['scratch.txt'])

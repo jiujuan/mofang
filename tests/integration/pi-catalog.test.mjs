@@ -123,7 +123,8 @@ test('T04 migration upgrades, preset is idempotent and a policy change retains p
   assert.equal(pin.provider, 'agnes-cn')
   assert.equal(pin.model, 'agnes-2.5-flash')
   assert.deepEqual(summary.required_deliveries, [{ key: 'result', name: 'result.md' }])
-  assert.deepEqual(summary.capabilities.allowed_tools, [])
+  assert.deepEqual(summary.capabilities.allowed_tools, ['fs.read'])
+  assert.equal(summary.capabilities.approval_mode, 'none')
   const saved = inspect(db => {
     const owner = first.session.actorId
     const workspace = db.prepare('SELECT id FROM workspaces').get().id
@@ -159,8 +160,10 @@ test('T04 migration upgrades, preset is idempotent and a policy change retains p
     assert.deepEqual(db.prepare('SELECT * FROM agent_versions WHERE id = ?').get(first.version), saved)
     assert.equal(db.prepare("SELECT agent_version_id FROM tasks WHERE id = 'task-1'").get().agent_version_id, first.version)
     assert.deepEqual(db.prepare('SELECT kind, count(*) AS n FROM catalog_versions GROUP BY kind ORDER BY kind').all(),
-      [{ kind: 'model', n: 2 }, { kind: 'profile', n: 1 }])
+      [{ kind: 'model', n: 2 }, { kind: 'profile', n: 1 }, { kind: 'tool', n: 3 }])
     assert.equal(db.prepare("SELECT count(*) AS n FROM agent_bindings WHERE kind = 'model'").get().n, 2)
+    assert.equal(db.prepare("SELECT count(*) AS n FROM agent_bindings WHERE kind = 'tool' AND agent_version_id = ?")
+      .get(first.version).n, 1)
     assert.deepEqual(db.pragma('foreign_key_check'), [])
   })
   assert.equal(open(policy).version, revised.version)

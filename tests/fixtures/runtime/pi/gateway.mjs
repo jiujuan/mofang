@@ -13,7 +13,8 @@ export async function mockGateway(scenario) {
       return
     }
     const input = JSON.parse(await readBounded(request))
-    requests.push({ model: input.model, stream: input.stream, hasTools: !!input.tools?.length })
+    const tools = Array.isArray(input.tools) ? input.tools.map(item => item.function?.name ?? item.name) : []
+    requests.push({ model: input.model, stream: input.stream, hasTools: tools.length > 0, tools })
     accountPins.push(request.headers['x-magpie-account'] ?? null)
     const status = { auth: 401, denied: 403, limited: 429, quota: 429, failed: 503 }[scenario]
     if (status) {

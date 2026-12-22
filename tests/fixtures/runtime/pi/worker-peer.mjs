@@ -2,7 +2,6 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
-import { setTimeout } from 'node:timers'
 
 const cwd = process.cwd()
 const parent = dirname(cwd)
@@ -13,11 +12,21 @@ const record = data => appendFileSync(join(parent, 'observed.jsonl'), JSON.strin
 const send = value => process.stdout.write(JSON.stringify(value) + '\n')
 const route = arg('--model')
 const lines = createInterface({ input: process.stdin })
+let pendingTool
 record({ cwd, pid: process.pid, args: process.argv.slice(2), env: Object.keys(process.env),
   envHome: process.env.HOME, envTemp: process.env.TEMP ?? process.env.TMP,
   privateEnvironment: ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'TMP'].every(key => process.env[key] === cwd) &&
     (process.platform !== 'win32' || ['HOMEDRIVE', 'LOGONSERVER', 'USERDOMAIN', 'USERNAME'].every(key => process.env[key] === '')),
-  agentDir: arg('--agent-dir'), settings: config('settings'), models: config('models') })
+  agentDir: arg('--agent-dir'), settings: config('settings'), models: config('models'),
+  guardSource: readFileSync(join(arg('--agent-dir'), 'tool-guard.mjs'), 'utf8') })
+
+function requestTool(toolCallId, toolName, input, fail) {
+  send({ type: 'tool_execution_start', toolCallId, toolName, args: input })
+  send({ type: 'extension_ui_request', id: 'ui-' + toolCallId, method: 'confirm',
+    title: 'Mofang tool authorization',
+    message: 'MOFANG_TOOL_REQUEST_V1:' + JSON.stringify({ toolCallId, toolName, input }) })
+  pendingTool = { toolCallId, fail }
+}
 
 function finish(stopReason = 'stop', text = '收到 😀', aborted = false, thinking = 'not a result') {
   send({ type: 'message_end', message: { role: 'assistant', stopReason, content: [
@@ -33,7 +42,17 @@ lines.on('line', line => {
   const respond = data => send({ type: 'response', id, command: type, success: true, data })
   if (type === 'set_auto_retry') {
     respond()
+    send({ type: 'extension_ui_request', id: 'guard-ready', method: 'notify',
+      message: 'mofang-tool-guard-ready', notifyType: 'info' })
     if (scenario === 'normal') respond()
+  } else if (type === 'extension_ui_response') {
+    if (pendingTool && id === 'ui-' + pendingTool.toolCallId) {
+      const { toolCallId, fail } = pendingTool
+      pendingTool = undefined
+      const allowed = data.confirmed === true
+      send({ type: 'tool_execution_end', toolCallId, isError: !allowed || fail })
+      finish()
+    }
   } else if (type === 'get_state') {
     if (scenario === 'mismatched_response') {
       send({ type: 'response', id, command: 'set_model', success: true })
@@ -79,27 +98,15 @@ lines.on('line', line => {
     if (scenario === 'truncated') finish('length')
     if (scenario === 'error') finish('error', 'opaque error body 429')
     if (scenario === 'tool') {
-      send({ type: 'tool_execution_start', toolCallId: 'tc-1', toolName: 'fs.read', args: { path: 'out/note.md' } })
-      setTimeout(() => {
-        send({ type: 'tool_execution_end', toolCallId: 'tc-1', isError: false })
-        finish()
-      }, 10)
+      requestTool('tc-1', 'read', { path: 'out/note.md' }, false)
       return
     }
     if (scenario === 'tool_fail') {
-      send({ type: 'tool_execution_start', toolCallId: 'tc-1', toolName: 'fs.read', args: { path: 'out/note.md' } })
-      setTimeout(() => {
-        send({ type: 'tool_execution_end', toolCallId: 'tc-1', isError: true })
-        finish()
-      }, 10)
+      requestTool('tc-1', 'read', { path: 'out/note.md' }, true)
       return
     }
     if (scenario === 'tool_denied') {
-      send({ type: 'tool_execution_start', toolCallId: 'tc-1', toolName: 'shell.exec', args: { command: 'curl', args: [] } })
-      setTimeout(() => {
-        send({ type: 'tool_execution_end', toolCallId: 'tc-1', isError: false })
-        finish()
-      }, 10)
+      requestTool('tc-1', 'bash', { command: 'curl' }, false)
       return
     }
     if (scenario === 'queued' || scenario === 'queued_only') finish()
