@@ -36,6 +36,10 @@
       "types": "./dist/adapters/pi-rpc/pi-settlement.d.ts",
       "import": "./dist/adapters/pi-rpc/pi-settlement.js"
     },
+    "./adapters/pi-rpc/pi-tool-bridge": {
+      "types": "./dist/adapters/pi-rpc/pi-tool-bridge.d.ts",
+      "import": "./dist/adapters/pi-rpc/pi-tool-bridge.js"
+    },
     "./adapters/codex/codex-app-server": {
       "types": "./dist/adapters/codex/codex-app-server.d.ts",
       "import": "./dist/adapters/codex/codex-app-server.js"

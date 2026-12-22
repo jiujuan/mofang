@@ -16,6 +16,7 @@ import {
   absoluteSearchDirectories, contains, createJsonlRpc, errorCode, probeError, safeEnvironment, trustedPath,
   type JsonlRpcConnection,
 } from '../engine-process.js'
+import { piToolGuardSource } from './pi-tool-guard-source.js'
 
 export { absoluteSearchDirectories, probeError, trustedPath }
 
@@ -24,8 +25,10 @@ export const piProvider = 'mofang-magpie'
 export const minimumPiVersion = engineConfig.pi.minimumEngineVersion
 const probeKey = 'mofang-loopback-probe'
 const maxBytes = 2 * 1024 * 1024
+// --tools is an explicit allowlist; --no-extensions still loads the explicitly injected -e guard.
+// The guard must be active before any native tool can execute.
 const isolationFlags = [
-  '--mode', 'rpc', '--no-session', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills',
+  '--mode', 'rpc', '--no-session', '--no-extensions', '--tools', 'read,bash', '--no-mcp', '--no-skills',
   '--no-prompt-templates', '--no-themes', '--no-context-files', '--no-approve', '--offline',
 ]
 
@@ -157,10 +160,12 @@ export async function launchPi(pi: PiInstall | null | undefined, {
         models: [...new Set([route, switchTo].filter((id): id is string => Boolean(id)))]
           .map(id => ({ id, name: id, input: ['text'], maxTokens, contextWindow: Math.max(65_536, maxTokens + 32_768) })),
       } } }), { mode: 0o600 }),
+      writeFile(join(agentDir, 'tool-guard.mjs'), piToolGuardSource, { mode: 0o600 }),
     ])
     if (files.some(file => file.status === 'rejected')) throw probeError('pi_configuration_failed')
     signal?.throwIfAborted()
     const child = spawn(process.execPath, [pi.entry, ...isolationFlags, '--agent-dir', agentDir,
+      '--extension', join(agentDir, 'tool-guard.mjs'),
       '--provider', piProvider, '--model', route], {
       cwd: cwd ?? root, env: safeEnvironment(root), shell: false, windowsHide: true,
       stdio: ['pipe', 'pipe', stderr],

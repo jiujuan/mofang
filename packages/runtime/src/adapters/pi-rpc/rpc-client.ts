@@ -6,6 +6,7 @@ import {
   type JsonlDecoder,
 } from '../engine-process.js'
 import { rpcRecord, type PiRpcRecord } from './pi-probe-rpc.js'
+import type { ExtensionUiResponse } from './pi-tool-bridge.js'
 
 export { abortable }
 
@@ -17,7 +18,11 @@ export function createRpcDecoder(
   return createJsonlDecoder(emit, rpcRecord, { maxLine, maxOutput })
 }
 
-export function connectPiRpc(child: ChildProcess, onEvent: (event: PiRpcRecord) => void) {
+export function connectPiRpc(
+  child: ChildProcess,
+  onEvent: (event: PiRpcRecord) => void,
+  onExtensionUiRequest?: (record: PiRpcRecord) => void,
+) {
   const transport = createJsonlRpc<PiRpcRecord>({
     child,
     parseLine: rpcRecord,
@@ -33,7 +38,10 @@ export function connectPiRpc(child: ChildProcess, onEvent: (event: PiRpcRecord) 
     },
     correlationFor: method => method,
     encodeRequest: (id, type, data) => JSON.stringify({ ...data, type, id: String(id) }) + '\n',
-    onEvent,
+    onEvent: record => {
+      if (record.type === 'extension_ui_request' && onExtensionUiRequest) onExtensionUiRequest(record)
+      else onEvent(record)
+    },
   })
   return {
     failed: transport.failed,
@@ -42,6 +50,9 @@ export function connectPiRpc(child: ChildProcess, onEvent: (event: PiRpcRecord) 
     stderrDiagnostic: transport.stderrDiagnostic,
     request(type: string, data: Record<string, unknown> = {}, signal?: AbortSignal) {
       return transport.request(type, data, signal)
+    },
+    sendExtensionUiResponse(id: string, response: ExtensionUiResponse) {
+      transport.send(JSON.stringify({ type: 'extension_ui_response', id, ...response }) + '\n')
     },
     close: transport.close,
   }

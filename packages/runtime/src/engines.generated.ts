@@ -29,7 +29,7 @@ export const engineConfig = {
       file_delivery: 'native',
       session_binding: 'degraded',
       approval: 'unsupported',
-      tools: 'unsupported',
+      tools: 'native',
     },
     minimumMagpieVersion: '0.1.6378',
     excludedMagpieVersions: [] as readonly string[],

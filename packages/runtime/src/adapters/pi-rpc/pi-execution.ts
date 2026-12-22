@@ -1,4 +1,4 @@
-// Pi RPC execution adapter: prompt/abort protocol, event mapping, answer extraction and tool interception.
+// Pi RPC execution adapter: prompt/abort protocol, event mapping, answer extraction and tool lifecycle reporting.
 import { defaultMaxOutputTokens, type RuntimeEvidence, type WorkerCommand } from '@mofang/contracts/internal'
 import type {
   ExecutionPhase, ProgressChannel, RuntimeAdapter, RuntimeExecution, ToolLifecycleEvent, ToolRequestInput,
@@ -8,12 +8,13 @@ import {
   abortable, asRecord, createExecutionLifecycle, createProgressBuffer, defaultExitGraceMs, defaultSetupMs,
   defaultStopMs, notStarted, openRuntimeAdapter, unknownEvidence,
 } from '../contract.js'
-import { symlinkPrefixes } from '../tool-facts.js'
 import { piPromptForPlan } from '../context.js'
 import { checkWorkspacePlan } from '../../workspace/staging.js'
 import { locatePiGateway } from './magpie-probe.js'
 import { settlePiAnswer } from './pi-settlement.js'
-import { findPi, launchPi, piProvider, piVersionAllowed, routes } from './pi-probe-rpc.js'
+import { findPi, launchPi, piProvider, piVersionAllowed, routes, type PiRpcRecord } from './pi-probe-rpc.js'
+import { piToolGuardReady } from './pi-tool-guard-source.js'
+import { createPiToolBridge, type PiToolBridge } from './pi-tool-bridge.js'
 import { connectPiRpc } from './rpc-client.js'
 
 type StartCommand = Extract<WorkerCommand, { command: 'start' }>
@@ -53,6 +54,10 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
   let settled: boolean | undefined
   let assistant: { reason: unknown; text: string } | undefined
   let reportedRunning = false
+  let guardReady = false
+  let resolveGuardReady!: () => void
+  const guardReadyPromise = new Promise<void>(resolve => { resolveGuardReady = resolve })
+  let bridge: PiToolBridge | undefined
   const progress = createProgressBuffer(onProgress)
 
   const lifecycle = createExecutionLifecycle({
@@ -74,30 +79,31 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     }
   }
 
-  // Pi 1.10's native tool_execution_* lifecycle is the integration point: every call is
-  // routed through the Host decision first and only allowed calls publish unified events.
+  // The Host decision is obtained by the injected guard *before* Pi executes a tool.
+  // tool_execution_* events only report the lifecycle of already-authorized calls.
   interface PiToolState {
     toolName: string
     startedAt: number
-    result?: ToolRequestResult
-    started: boolean
-    completed?: { failed: boolean }
+    decision?: ToolRequestResult | undefined
+    piStarted: boolean
+    reportedStarted: boolean
+    completed?: { failed: boolean } | undefined
     finished: boolean
   }
   const piTools = new Map<string, PiToolState>()
   let piToolSequence = 0
 
   function reportTool(state: PiToolState, event: ToolLifecycleEvent) {
-    if (!state.result) return
+    if (!state.decision) return
     try {
-      reportToolEvent?.(state.result, event)
+      reportToolEvent?.(state.decision, event)
     } catch {
       // Lifecycle reporting must not disturb settlement evidence.
     }
   }
 
   function finishPiTool(state: PiToolState) {
-    if (!state.result || !state.started || state.completed === undefined || state.finished) return
+    if (!state.decision || !state.reportedStarted || state.completed === undefined || state.finished) return
     state.finished = true
     const failed = state.completed.failed
     reportTool(state, {
@@ -107,41 +113,40 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     })
   }
 
-  function resolvePiTool(state: PiToolState, result: ToolRequestResult) {
-    state.result = result
-    if (result.decision !== 'allow') return
-    if (!state.started) {
-      state.started = true
-      reportTool(state, { status: 'started' })
-    }
+  // Pi emits tool_execution_start before the guard's confirm request, so `started` is
+  // published only once both the Pi lifecycle and an allow decision have arrived.
+  function resolvePiTool(state: PiToolState) {
+    if (!state.piStarted || state.reportedStarted || state.decision?.decision !== 'allow') return
+    state.reportedStarted = true
+    reportTool(state, { status: 'started' })
     finishPiTool(state)
   }
 
-  function beginPiTool(key: string, toolName: string, args: Record<string, unknown>) {
-    const state: PiToolState = { toolName, startedAt: Date.now(), started: false, finished: false }
-    piTools.set(key, state)
-    const input: ToolRequestInput = {
-      tool_name: toolName, args,
-      symlinks: symlinkPrefixes(executionRoot, args.path),
+  function beginPiTool(key: string, toolName: string) {
+    const state: PiToolState = {
+      toolName, startedAt: Date.now(), decision: bridge?.decisionFor(key),
+      piStarted: true, reportedStarted: false, finished: false,
     }
-    const request = requestTool
-      ? requestTool(input)
-      : Promise.resolve({ request_id: '', decision: 'deny' as const, reason_code: 'default_deny' })
-    void request.then(
-      result => resolvePiTool(state, result),
-      () => resolvePiTool(state, { request_id: '', decision: 'deny', reason_code: 'default_deny' }),
-    )
+    piTools.set(key, state)
+    resolvePiTool(state)
   }
 
   function endPiTool(key: string, failed: boolean) {
     const state = piTools.get(key)
     if (!state) return
     state.completed = { failed }
-    if (state.result && state.result.decision === 'allow' && !state.started) {
-      state.started = true
-      reportTool(state, { status: 'started' })
-    }
+    resolvePiTool(state)
     finishPiTool(state)
+  }
+
+  function handleExtensionUiRequest(event: PiRpcRecord) {
+    if (event.type === 'extension_ui_request' && event.method === 'notify' &&
+        event.message === piToolGuardReady) {
+      guardReady = true
+      resolveGuardReady()
+      return
+    }
+    bridge?.handleExtensionUiRequest(event)
   }
 
   function observe(event: { type: string } & Record<string, unknown>) {
@@ -179,7 +184,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
           ? event.toolCallId.slice(0, 128) : 'tool-' + ++piToolSequence
         const toolName = typeof event.toolName === 'string' && event.toolName.trim()
           ? event.toolName.trim().slice(0, 128) : 'unknown'
-        beginPiTool(key, toolName, asRecord(event.args) ?? {})
+        beginPiTool(key, toolName)
         break
       }
       case 'tool_execution_update':
@@ -194,6 +199,7 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
         nativeEnded = true
         break
       case 'agent_settled':
+        bridge?.cancelPending()
         progress.flush()
         progress.close()
         settled = event.aborted as boolean
@@ -224,7 +230,20 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     })
     cleanup = launched.cleanup
     executionRoot = launched.root
-    rpc = connectPiRpc(launched.child, observe)
+    bridge = createPiToolBridge({
+      requestTool,
+      executionRoot,
+      sendResponse: (id, response) => rpc?.sendExtensionUiResponse(id, response),
+      onDecision: (toolCallId, result) => {
+        const state = piTools.get(toolCallId)
+        if (state) {
+          state.decision = result
+          resolvePiTool(state)
+          finishPiTool(state)
+        }
+      },
+    })
+    rpc = connectPiRpc(launched.child, observe, handleExtensionUiRequest)
     await rpc.request('set_auto_retry', { enabled: false }, setup)
     const state = asRecord(await rpc.request('get_state', {}, setup))
     const model = asRecord(state?.model)
@@ -240,6 +259,14 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
     if (!nativeSessionId || nativeSessionId.length > 512) return notStarted('rpc_setup_failed')
     setup.throwIfAborted()
     onNativeSession?.(nativeSessionId)
+    // Fail closed if the injected guard did not announce itself before any prompt can run.
+    if (!guardReady) {
+      try {
+        await abortable(guardReadyPromise, setup)
+      } catch {
+        return notStarted('rpc_setup_failed')
+      }
+    }
     // The released profile's budget travels in the start plan; a local override is only for tests.
     const budget = AbortSignal.timeout(executionMs ?? plan.execution_timeout_ms)
     const signal = AbortSignal.any([cancel.signal, budget])
@@ -271,12 +298,14 @@ export function createPiExecution({ plan, execution_id }: StartCommand, onPhase:
   return {
     done: lifecycle.done,
     interrupt(commandId: string) {
+      bridge?.cancelPending()
       return lifecycle.interrupt(
         commandId,
         (connection, stopBudget) => connection.request('abort', {}, stopBudget),
       )
     },
     close() {
+      bridge?.cancelPending()
       return lifecycle.close()
     },
   }
