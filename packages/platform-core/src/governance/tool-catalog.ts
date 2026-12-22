@@ -1,5 +1,6 @@
 // Tool catalog domain port and initial built-in tool specs. Kept free of host, database and process deps.
 import { TOOL_POLICY_RULES_VERSION, toolCatalogSpecSchema, type ToolCatalogSpec } from '@mofang/contracts/internal'
+import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 
 export type ToolStatus = 'enabled' | 'disabled'
 
@@ -84,6 +85,29 @@ export const initialToolCatalog: readonly InitialToolCatalogEntry[] = [
   { id: 'fs.write', name: '写入文件', spec: toolCatalogSpecSchema.parse(initialSpecs[1]) },
   { id: 'shell.exec', name: '执行白名单命令', spec: toolCatalogSpecSchema.parse(initialSpecs[2]) },
 ]
+
+// Idempotent seeding inside an existing transaction, shared by catalog initialization and preset publication.
+export function ensureInitialToolCatalog(
+  tx: Pick<LocalTransaction, 'tools'>,
+  actorId: string,
+  deps: Pick<ServiceDependencies, 'clock' | 'newId' | 'hash'>,
+): ToolCatalogRecord[] {
+  const now = deps.clock()
+  for (const entry of initialToolCatalog) {
+    if (tx.tools.findLatestTool(entry.id)) continue
+    const specJson = JSON.stringify(entry.spec)
+    tx.tools.ensureTool({
+      id: entry.id,
+      name: entry.name,
+      versionId: deps.newId(),
+      specJson,
+      digest: deps.hash(specJson),
+      createdBy: actorId,
+      createdAt: now,
+    })
+  }
+  return tx.tools.listTools()
+}
 
 export function parseToolCatalogRecord(record: Pick<ToolCatalogRecord, 'toolId' | 'specJson'>): ToolCatalogSpec {
   let raw: unknown

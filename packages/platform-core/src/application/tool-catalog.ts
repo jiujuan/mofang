@@ -6,7 +6,7 @@ import type { LocalSession } from '../identity/local-identity.js'
 import { authorizeHeldRole, requireLocalActor } from '../identity/local-identity.js'
 import { operationCapabilities } from '../identity/capabilities.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
-import { initialToolCatalog, parseToolCatalogRecord, type ToolCatalogRecord } from '../governance/tool-catalog.js'
+import { ensureInitialToolCatalog, parseToolCatalogRecord, type ToolCatalogRecord } from '../governance/tool-catalog.js'
 import { PlatformError } from '../kernel/errors.js'
 
 export type ToolCatalogDeps = ServiceDependencies
@@ -34,21 +34,7 @@ export function initializeToolCatalog(deps: ToolCatalogDeps, session: LocalSessi
     // Built-in tools are provisioned for an account holding Admin; the active role may be Member.
     const actor = authorizeHeldRole(identity.account(), session, 'Admin')
     if (!actor) throw new PlatformError('ACCESS_DENIED')
-    const now = deps.clock()
-    for (const entry of initialToolCatalog) {
-      if (tools.findLatestTool(entry.id)) continue
-      const specJson = JSON.stringify(entry.spec)
-      tools.ensureTool({
-        id: entry.id,
-        name: entry.name,
-        versionId: deps.newId(),
-        specJson,
-        digest: deps.hash(specJson),
-        createdBy: actor.actorId,
-        createdAt: now,
-      })
-    }
-    return tools.listTools()
+    return ensureInitialToolCatalog({ tools }, actor.actorId, deps)
   })
 }
 
