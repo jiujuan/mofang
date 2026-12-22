@@ -405,13 +405,18 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     const text = document.querySelector('[data-open-task]')?.textContent ?? ''
     return history && history.scrollHeight - history.clientHeight > 120 &&
       history.scrollHeight - history.clientHeight - history.scrollTop <= 48 &&
+      !!document.querySelector('[data-open-task] [data-typing-cursor]') &&
       text.includes('长回答第 2 段')
   })()`, 'streamed growth with follow-to-bottom')
   await ui.waitFor(`(() => {
     const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
     return lines.length > 0 && lines[lines.length - 1].textContent.includes('已交付')
   })()`, 'length-capped answer delivered')
-  assert.equal(await ui.evaluate("document.querySelector('[data-open-task]').textContent.includes('本轮执行失败')"), false)
+  const lengthText = String(await ui.evaluate("document.querySelector('[data-open-task]').textContent"))
+  assert.equal(lengthText.includes('本轮执行失败'), false)
+  assert.equal(lengthText.includes('续写收尾。'), true)
+  assert.equal(lengthText.split('长回答第 1 段').length - 1, 1)
+  assert.equal(await ui.evaluate("!!document.querySelector('[data-open-task] [data-typing-cursor]')"), false)
   await ui.evaluate("document.querySelector('.workbench-history').scrollTop = 0")
   await ui.waitFor("!!document.querySelector('.workbench-follow-latest button')", 'return-to-latest control')
   await ui.click('.workbench-follow-latest button')

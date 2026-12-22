@@ -243,7 +243,8 @@ function inspectDatabase() {
     const agents = db.prepare('SELECT id, current_version_id FROM agents ORDER BY id').all()
     assert.deepEqual(agents.map(agent => agent.id), ['codex', 'pi'])
     assert.equal(db.prepare('SELECT count(*) AS total FROM agent_versions').get().total, agents.length)
-    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_bindings').get().total, agents.length * 2)
+    // Two catalog bindings per preset plus Pi's default fs.read tool binding.
+    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_bindings').get().total, agents.length * 2 + 1)
     const tasks = db.prepare('SELECT id, workspace_id, agent_version_id, result, revision FROM tasks').all()
     assert.ok(tasks.length <= 1)
     assert.equal(db.prepare('SELECT count(*) AS total FROM requests').get().total, 2 + tasks.length * 2)
