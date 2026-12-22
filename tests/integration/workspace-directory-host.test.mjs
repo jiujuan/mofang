@@ -2,6 +2,7 @@
 // chooseDirectory adapter (validation, cancellation, identity checks and path redaction).
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,9 @@ const command = key => ({ request_id: randomUUID(), idempotency_key: key })
 const signal = () => new globalThis.AbortController().signal
 
 async function tempRoot(t, prefix) {
-  const root = await mkdtemp(join(tmpdir(), prefix))
+  // Windows runners can return 8.3 short names from tmpdir(); the directory host reports
+  // canonical long paths, so keep fixture paths canonical for exact path assertions.
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), prefix)))
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
   return root
 }

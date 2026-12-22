@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { request as httpRequest } from 'node:http'
+import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
@@ -23,7 +24,9 @@ const grantInvalid = operationHttpStatus.DIRECTORY_GRANT_INVALID
 const rendererRoot = fileURLToPath(new URL('../../apps/web/dist/renderer/', import.meta.url))
 
 async function fixture(t, options = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'mofang-local-web-'))
+  // Windows runners can return 8.3 short names from tmpdir(); the directory host reports
+  // canonical long paths, so keep fixture paths canonical for exact path assertions.
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), 'mofang-local-web-')))
   const approved = join(root, 'approved')
   const child = join(approved, 'projects', 'customer')
   const outside = join(root, 'outside')
