@@ -401,3 +401,89 @@ test('revoking directory trust after confirmation blocks write-back without side
     .get(changeset.changeset_id)).status, 'pending')
   assert.equal(env.sql(db => db.prepare('SELECT count(*) AS n FROM workspace_apply_operations').get().n), 0)
 })
+
+test('an approved fs.write runs in the task copy and seals an applicable changeset', async t => {
+  const { env, defaultRoot } = await fixture(t)
+  const host = env.open()
+  const workspaceId = await createWorkspace(host)
+  const source = await seed(defaultRoot, workspaceId)
+  const task = await submit(host, workspaceId, '把回答写入 Markdown')
+  await host.advance()
+  const target = await settle(host, env)
+
+  const args = { path: 'out/agent.md', content: '# Agent 应用\n' }
+  const requestId = randomUUID()
+  const beforeRequest = env.outgoing.length
+  host.execution.receive({
+    kind: 'worker.tool_request', version: 1, generation: target.generation, command_id: target.command_id,
+    execution_id: target.execution_id, revision: target.revision, request_id: requestId,
+    tool_name: 'fs.write', arguments: args, arguments_hash: env.hash(JSON.stringify(args)),
+    argument_summary: 'fs.write path=out/agent.md content_bytes=15',
+    allowed_roots: ['.'], symlinks: [], occurred_at: new Date(env.now()).toISOString(),
+  })
+  const pendingDecision = env.outgoing.slice(beforeRequest).filter(item => item.command === 'tool_decision').at(-1)
+  assert.equal(pendingDecision.decision, 'pending_approval')
+  assert.equal(pendingDecision.reason_code, 'approval_required')
+
+  const listed = await host.call('approvals.list', {})
+  assert.equal(listed.ok, true, JSON.stringify(listed.error))
+  const approval = listed.data.items.find(item => item.tool_name === 'fs.write')
+  assert.equal(approval.status, 'Pending')
+  assert.equal(approval.argument_summary.includes('Agent 应用'), false)
+
+  const beforeApprove = env.outgoing.length
+  const approved = await host.call('approvals.decide', {
+    approval_id: approval.approval_id, decision: 'approve', expected_revision: approval.revision,
+    arguments_hash: approval.arguments_hash,
+  }, metadata('approve-fs-write-' + randomUUID()))
+  assert.equal(approved.ok, true, JSON.stringify(approved.error))
+  assert.equal(approved.data.status, 'Approved')
+  const allowedDecision = env.outgoing.slice(beforeApprove).filter(item => item.command === 'tool_decision').at(-1)
+  assert.equal(allowedDecision.decision, 'allow')
+  assert.equal(allowedDecision.reason_code, 'approval_granted')
+  assert.equal(allowedDecision.request_id, requestId)
+
+  const toolEvent = (status, extra = {}) => host.execution.receive({
+    kind: 'worker.tool_event', version: 1, generation: target.generation, command_id: target.command_id,
+    execution_id: target.execution_id, revision: target.revision, request_id: requestId,
+    status, occurred_at: new Date(env.now()).toISOString(), ...extra,
+  })
+  toolEvent('started')
+  const workRoot = target.plan.workspace.work_root
+  await mkdir(join(workRoot, 'out'), { recursive: true })
+  await writeFile(join(workRoot, 'out', 'agent.md'), args.content)
+  toolEvent('finished', { duration_ms: 12, detail: 'tool_execution_completed' })
+
+  report(host, env, target, normalRun('已写入'))
+  await host.advance()
+  host.delivery.finishPending()
+  await host.advance()
+
+  const events = host.tasks.listSessionEvents(host.session, { session_id: task.session_id, limit: 100 })
+    .frames.filter(frame => frame.kind === 'event').map(frame => frame.event)
+    .filter(event => event.event_type.startsWith('tool.'))
+  assert.deepEqual(events.map(event => event.event_type), [
+    'tool.requested', 'tool.decided', 'tool.decided', 'tool.started', 'tool.finished',
+  ])
+  assert.deepEqual(events.filter(event => event.event_type === 'tool.decided')
+    .map(event => [event.payload.decision, event.payload.reason_code]), [
+    ['require_approval', 'approval_required'],
+    ['allow', 'approval_granted'],
+  ])
+  assert.equal(events.at(-1).payload.result_summary, 'tool_execution_completed')
+
+  const changesetResult = await host.call('executions.workspaceChanges', { execution_id: target.execution_id })
+  assert.equal(changesetResult.ok, true, JSON.stringify(changesetResult.error))
+  const changeset = changesetResult.data.changeset
+  assert.equal(changeset.status, 'pending')
+  assert.deepEqual(changeset.summary, { added: 1, modified: 0, deleted: 0, total: 1 })
+
+  const previewData = await preview(host, changeset)
+  assert.deepEqual(previewData.items, [{ path: 'out/agent.md', action: 'create' }])
+  const accepted = await apply(host, changeset, previewData)
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.error))
+  await waitFor(() => env.sql(db => db.prepare('SELECT status FROM workspace_changesets WHERE id = ?')
+    .get(changeset.changeset_id)?.status), status => status === 'applied')
+  assert.equal(await readFile(join(source, 'out', 'agent.md'), 'utf8'), args.content)
+  assert.equal(await readFile(join(source, 'notes.md'), 'utf8'), 'v1\n')
+})
