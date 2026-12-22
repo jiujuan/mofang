@@ -4,12 +4,12 @@
 >
 > 本计划把 [v0.2.2 开发路线图](./v0.2.2-dev-roadmap.md) 的 P0 三项必交与 P1 三项增强拆成可独立实施的任务（V22-T01 至 V22-T12），并把真实推理与试点验收列为发布门禁。需求编号沿用[产品需求](../../product/01-Product-Requirements.md)，工作包对应[研发实施计划](../../product/04-Implementation-Plan.md)。
 
-> 注（2026-12-20）：单用户审批级别变更已取代本文件原「单账户下高风险操作禁止自批」的口径，详见 [单用户审批级别](../single-user-approval/01-Approval-Levels.md)。
+> 口径修订（2026-12-22，2026-12-20 决策落地）：正文已按 [单用户审批级别](../single-user-approval/01-Approval-Levels.md) 更新。现行产品形态为**本地单用户 + 三档受控审批级别**（`read_only` / `auto` / `full_access`）；T01/T02 的四角色与管理区壳层保留，定位为单用户能力底座与管理视图，不再包含「高风险禁止自批」约束。各任务卡 §9 的实施记录保留当时的历史口径。
 
 ## 1. 计划范围与原则
 
 - **范围**：P0 为受控工具与单次确认最小闭环（T03~T06）、本地角色与权限（单账户多角色，T01~T02）、Agent 中心最小闭环（T07~T08）；P1 为运行环境面板（T09）、工作台总览与任务筛选（T10）、受限预览与空间归档（T11）；T12 为真实推理与试点验收门禁。V1.1 与 V1.2 不在本计划内。
-- **范围决策**：本版只做单账户多角色，不做多账户与成员管理；管理功能统一收进左轨底部「管理」入口与管理侧栏；单账户下高风险操作保持禁止自批，只开放低风险单次确认。
+- **范围决策**：本版为本地单用户，只做单账户多角色（管理面能力底座与管理视图），不做多账户与成员管理；管理功能统一收进左轨底部「管理」入口与管理侧栏；工具确认强度由每次任务提交的三档审批级别决定（`read_only` / `auto` / `full_access`），本人可确认本人发起的请求（含高风险），工具硬边界在任何档位下都不放宽。
 - **依赖基线**：v0.2.1 的 T01~T04、T06、T08、T09 已落地（T09 工作区已实现、待提交），其中 V21-T08 已把引擎兼容契约制推广到 Pi / Codex 并生成配置单一源，不再单列任务；V21-T07 受限预览转入本版 P1 收尾（T11）。真实推理受限项作为外部依赖记录，不作为本版前期任务门禁，但必须由 T12 验收。
 - **实现约束**：公共契约先行，Zod 严格 schema 与 v1 样本同步；平台按当前活动角色复核权限与当前轮次；页面不直接访问 Node、Electron、数据库或执行进程；写事务内不等待模型、文件、进程或人工操作；命令重送保留幂等键并更新请求 ID；工具请求等待确认期间不得阻塞写事务，超时按拒绝处理。
 - **完成纪律**：每个任务在 §9 填写实施记录并同步 §2 状态；契约或行为变化同步路线图、[v1 样本](../../../tests/fixtures/contracts/v1.json)与相关架构文档；仅文档改动也要核对链接与实际实现。
@@ -66,7 +66,7 @@ flowchart LR
 | 工作包 | 承接任务 | 关键需求 |
 |---|---|---|
 | W00 基础工程 | T01、T03、T05、T07、T11 | 角色 / 工具 / 审批 / Agent 草稿 / 归档契约与 v1 样本、HTTP 导出（C11 回归） |
-| W01 身份授权 | T01、T02、T05 | 单账户多角色、活动角色切换、能力裁决、审计记录、高风险禁自批（IAM-001~003、AP-004） |
+| W01 身份授权 | T01、T02、T05 | 单账户多角色（能力底座 / 管理视图）、活动角色切换、能力裁决、审计记录、单用户三档审批级别（IAM-001~003、AP-004） |
 | W02 Agent 与配置 | T07、T08、T09 | Agent 草稿 / 发布 / 版本 / 停用、运行环境面板（AG-001~003、AG-010、AG-011、RT-001/006/007） |
 | W03 工作台与输入 | T02、T06、T10 | 管理区壳层、角色切换器、总览、任务筛选、确认界面（WB-001/002/005、AP-002） |
 | W04 受理与调度 | T04、T07、T11 | 工具策略快照、停用校验、归档时排队取消（TS-002/003、AG-011、WS-009） |
@@ -81,7 +81,7 @@ flowchart LR
 
 | 能力 | 主要落点 | 明确不做 |
 |---|---|---|
-| 角色与权限裁决 | `packages/contracts/src/public/identity.ts`（新增）、`packages/platform-core/src/identity/`、`packages/platform-core/src/application/`、`packages/storage/src/sqlite/`、迁移、`apps/platform-host/src/desktop-dispatch.ts`、`apps/desktop/src/` | 多账户、成员开通 / 停用 / 撤权页面；放宽高风险自批 |
+| 角色与权限裁决 | `packages/contracts/src/public/identity.ts`（新增）、`packages/platform-core/src/identity/`、`packages/platform-core/src/application/`、`packages/storage/src/sqlite/`、迁移、`apps/platform-host/src/desktop-dispatch.ts`、`apps/desktop/src/` | 多账户、成员开通 / 停用 / 撤权页面；用角色切换绕过所选审批级别或工具硬边界 |
 | 管理区壳层 | `packages/react-app/src/app/`、`src/layouts/`、`src/features/admin/`（新增）、`packages/client/src/` | 新设计系统；把管理页混入工作台四栏 |
 | 工具目录与策略 | `packages/contracts/src/public/tools.ts`（新增）、`packages/platform-core/src/governance/tool-policy.ts`（新增）、`agents/agent-release.ts`、`packages/storage/src/sqlite/`、迁移 | 完整 Skill 目录管理界面；MCP 连接；未登记工具放行 |
 | 工具执行与适配 | `packages/contracts/src/internal/`、`packages/runtime/src/adapters/codex/`、`pi-rpc/`、`packages/runtime/src/runner/`、`packages/platform-core/src/execution/`、`apps/worker/src/` | 在 Worker 内直接批准；绕过宿主策略；按进程名批量终止 |
@@ -99,7 +99,7 @@ flowchart LR
 - 对应 v0.2.1 已完成的 **MVP-16、MVP-21 ~ MVP-23、C11** 回归，以及 P0 新增行为与 P1 选入项的专项用例；离线自动化用临时库、隔离目录与可控替身。
 - 真实推理受限项沿用 [v0.2.0 验收 §5](../v0.2.0/evidence/release-acceptance.md#5-未验证项与剩余风险) 与 v0.2.1 记录，不在本版本重复补齐或改写成通过；补齐需要授权、额度与匹配版本的外部条件，并由 T12 逐条记录。
 - 角色、工具、审批、Agent 草稿、归档的公共契约变化必须更新 [v1 样本](../../../tests/fixtures/contracts/v1.json)、正反例和 HTTP 路由导出；新增操作须在 client、Preload、桌面分发中显式注册。
-- 单账户多角色下高风险自批约束、工具路径 / 命令边界、确认过期与执行前复核是本版最高风险点，需在集成测试与桌面冒烟中各有专项证据。
+- 三档审批级别与工具硬边界的分离（级别只决定是否确认，不放宽登记 / 绑定 / 路径 / 白名单）、确认过期与执行前复核、角色切换后的缓存封闭清理是本版最高风险点，需在集成测试与桌面冒烟中各有专项证据。
 - 证据记录版本、时间、操作、脱敏状态与结果，不提交私钥、凭证、机器绝对路径、用户正文、原始日志或真实数据库。
 
 ## 7. 执行约定

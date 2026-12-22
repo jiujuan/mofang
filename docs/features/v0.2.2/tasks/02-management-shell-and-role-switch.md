@@ -3,10 +3,12 @@
 > 计划日期 2026-12-18 · 状态 已完成 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置 V22-T01；基线为 v0.2.1。追踪需求 WB-002、IAM-002。界面细节见 [UI 设计 §2](../ui-design.md#2-信息架构与导航)。
+>
+> 口径修订（2026-12-22）：现行产品形态为本地单用户 + 三档受控审批级别（[单用户审批级别](../../single-user-approval/01-Approval-Levels.md)）。角色切换器定位为**单用户管理视图切换**，不是身份安全边界，也不决定审批强度；审批级别选择器在任务新建 / 续聊输入区独立提供（见 T06）。本任务的管理区壳层、菜单能力过滤与缓存失效策略保持不变。
 
 ## 1. 任务目标
 
-在左轨最下方增加「管理」入口（仅当前角色有任一管理权限时显示），进入后显示管理侧栏与内容区，并按当前活动角色过滤菜单；提供角色切换器并在切换后重算权限、失效查询。
+在左轨最下方增加「管理」入口（仅当前角色有任一管理权限时显示），进入后显示管理侧栏与内容区，并按当前活动角色过滤菜单；提供角色切换器并在切换后重算权限、失效查询与重挂载工作台子树。
 
 ## 2. 背景与当前问题
 
@@ -16,7 +18,7 @@
 
 - **左轨入口**：rail 底部（角色切换器上方）增加「管理」按钮；当前活动角色拥有任一管理能力时显示，否则隐藏；点击进入管理区，选中态与工作台一致。
 - **管理壳层**：`Rail | 管理侧栏 | 内容区` 三栏；管理侧栏顶部为「管理」标题与「返回工作台」，菜单按角色能力过滤（Agent 中心：Builder/Admin；能力与运行环境：Admin；授权与审批：Approver/Admin；诊断与审计：Admin；角色与权限：Admin）；菜单项支持待确认角标插槽（由 T06 接入）。
-- **角色切换器**：rail 最底部显示当前角色与菜单（列出账户持有角色）；切换调用 `identity.switchRole`，成功后失效能力 / 列表 / 交付 / 审批查询并清空受限预览缓存；若当前管理菜单在新角色下不可用，退回工作台并提示。
+- **角色切换器**：rail 最底部显示当前角色与菜单（列出账户持有角色）；切换调用 `identity.switchRole`，成功后按「默认清空、仅保留 `identity` / `platform`」的封闭策略失效查询与 mutation 缓存并清空受限预览缓存，按 `account_id:revision` 重挂载工作台子树（账户级会话状态位于重挂载子树之外，保留用户的输入草稿）；若当前管理菜单在新角色下不可用，退回工作台并提示。角色切换不改变执行快照中的审批级别。
 - **无权限与深链**：直接访问无权限管理菜单时显示无权限页（说明原因、列出可访问菜单、提供切回入口）；接口仍由平台拒绝。
 - **页面占位与路由状态**：管理区视图状态（`adminSection`）与工作台视图状态分开，返回工作台保留原空间、任务与筛选；各菜单内容页由 T06 / T08 / T09 填充，本任务提供容器、空态与错误边界。
 
@@ -67,3 +69,5 @@ pnpm check
 | 仓储与投影 | 无改动；复用已注册的 `identity.current` / `identity.switchRole` 公共契约、client、Preload、桌面分发与 HTTP 路由，未修改 `tests/fixtures/contracts/v1.json`。 |
 | 验证命令、结果与证据 | `node --test tests/unit/admin-navigation.test.mjs`：7 项通过（菜单可见性矩阵、纯 Member 无入口、Builder / Approver / Admin 过滤、能力并集、固定能力映射、无权限深链与未知 section、角色切换成功/失败/`REVISION_CONFLICT` 映射、无权限切换回退规则、缓存失效键集合与 `resetRoleCache` 调用、§2.3 能力矩阵）；`node --test tests/unit/*.test.mjs`：88 项通过；`node --test tests/integration/contracts.test.mjs`：6 项通过；`pnpm --filter @mofang/react-app build`：退出 0；`pnpm check`：退出 0（ESLint、依赖边界、类型检查、构建与单元/契约/集成测试通过，集成 212 项通过）。 |
 | 偏差、未验证项及后续处理 | 公共契约、后端、数据库、client/Preload/桌面分发均未改动，因此未运行 `pnpm api:export` 与 `pnpm db:generate`。未修改桌面冒烟脚本：`workbench-smoke.ts` 与 `task-smoke.ts` 依赖的 rail「工作空间」选择器与四栏结构保留。按任务约定未运行 `pnpm test:e2e:desktop` 或 Electron 人工操作，桌面端管理入口、侧栏/抽屉、角色切换确认与 Admin/Approver 无工作台提示的目视与冒烟验证留待 V22-T12 统一验证；T06 / T08 / T09 / T05 的具体管理页仍为占位，菜单待确认角标由 T06 通过 `AdminLayout` 的 `renderBadge` 插槽接入。 |
+
+> 口径修订与 AR-T14 角色债处理（2026-12-22）：角色切换器保留为单用户管理视图入口，不参与审批强度裁决；任务输入区的三档审批级别由 T06 独立接入。AR-T14 指出的三项角色债已在代码中收敛并由单测覆盖：前端能力矩阵由契约 `roleCapabilities` 单一派生（`features/admin/capability-matrix.ts`），角色切换缓存改为默认清空、仅保留 `identity` / `platform` 的封闭策略（`state/role-cache.ts`），工作台子树以 `account_id:revision` 重挂载而账户级 `SessionProvider` 置于其上以保留草稿（`app/workbench-shell.tsx`）；`tests/unit/admin-navigation.test.mjs` 断言矩阵一致性、封闭缓存与单用户审批口径。
