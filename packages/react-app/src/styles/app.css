@@ -176,6 +176,8 @@ select:disabled {
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  /* The follow hook owns scrollTop; browser scroll anchoring would otherwise move it on layout shifts. */
+  overflow-anchor: none;
 }
 
 .workbench-history,
