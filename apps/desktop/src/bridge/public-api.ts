@@ -13,6 +13,8 @@ import {
   inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation, workspaceChangesOperation,
   toolsListOperation, approvalsListOperation, approvalGetOperation, approvalDecideOperation, auditListOperation,
   type ApiError, type Operation,
+  getAgentOperation, listAgentVersionsOperation, saveAgentDraftOperation, discardAgentDraftOperation,
+  publishAgentOperation, disableAgentOperation, enableAgentOperation,
 } from '@mofang/contracts/public'
 
 export const desktopOperations = {
@@ -56,6 +58,13 @@ export const desktopOperations = {
   closeWorkspaceChangesRecovery: closeWorkspaceChangesRecoveryOperation,
   uploadInputs: uploadInputsOperation,
   lookupRequest: lookupRequestOperation,
+  getAgent: getAgentOperation,
+  listAgentVersions: listAgentVersionsOperation,
+  saveDraft: saveAgentDraftOperation,
+  discardDraft: discardAgentDraftOperation,
+  publishAgent: publishAgentOperation,
+  disableAgent: disableAgentOperation,
+  enableAgent: enableAgentOperation,
 } as const satisfies Record<string, Operation>
 
 type AssertNever<T extends never> = T

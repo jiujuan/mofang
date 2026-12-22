@@ -13,7 +13,10 @@ import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from '../kernel/errors.js'
 import { operationCapabilities } from '../identity/capabilities.js'
+import { isBuiltinAgent } from '../agents/agent-policy.js'
 import { createMemberAccess } from './member-access.js'
+import { createAgentDraftOperations } from './agent-drafts.js'
+import { createAgentStatusOperations } from './agent-status.js'
 import { createAgentReleaseOperations } from './publish-agent.js'
 
 export const workerUnavailable: PiCatalogProbe = {
@@ -93,9 +96,41 @@ export function createPiCatalog(deps: PiCatalogDeps) {
   }
 
   function getRelease(tx: LocalTransaction, actorId: string, agentId: string, pinnedVersionId?: string) {
+    if (pinnedVersionId === undefined) {
+      const agent = tx.agents.findAgent(agentId)
+      if (!agent || agent.ownerId !== actorId) throw new PlatformError('RESOURCE_NOT_FOUND')
+      if (agent.status === 'disabled') throw new PlatformError('AGENT_DISABLED')
+      if (agent.status !== 'active' || agent.currentVersionId === null) throw new PlatformError('RESOURCE_NOT_FOUND')
+    } else {
+      const agent = tx.agents.findAgent(agentId)
+      if (!agent || agent.ownerId !== actorId) throw new PlatformError('RESOURCE_NOT_FOUND')
+    }
     const release = tx.agents.findRelease(agentId, actorId, pinnedVersionId)
     if (!release) throw new PlatformError('RESOURCE_NOT_FOUND')
     return release
+  }
+
+  function profileRuntimeOf(tx: LocalTransaction, versionId: string | null): string | null {
+    if (versionId === null) return null
+    const record = tx.agents.findCatalogVersion(versionId)
+    if (!record || record.kind !== 'profile') return null
+    try {
+      const raw = JSON.parse(record.specJson) as { runtime?: unknown }
+      return typeof raw.runtime === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(raw.runtime)
+        ? raw.runtime : null
+    } catch {
+      return null
+    }
+  }
+
+  function releaseRuntimeOf(record: { specJson: string }): string | null {
+    try {
+      const raw = JSON.parse(record.specJson) as { runtime?: unknown }
+      return typeof raw.runtime === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(raw.runtime)
+        ? raw.runtime : null
+    } catch {
+      return null
+    }
   }
 
   function describe(releaseId: string, policy: ModelSelectionPolicy) {
@@ -212,11 +247,24 @@ export function createPiCatalog(deps: PiCatalogDeps) {
     return configured
   }
 
-  async function prepareBindingCheck(session: LocalSession, input: BindingSelection | ResolvedPiBinding, pinned?: ResolvedPiBinding) {
+  function continuationBinding(tx: LocalTransaction, actorId: string, pinned: ResolvedPiBinding) {
+    const agent = tx.agents.findAgent(pinned.agent_id)
+    if (!agent || agent.ownerId !== actorId) throw new PlatformError('RESOURCE_NOT_FOUND')
+    if (agent.status !== 'active' && agent.status !== 'disabled') throw new PlatformError('RESOURCE_NOT_FOUND')
+    if (agent.currentVersionId !== pinned.agent_version_id) {
+      throw new PlatformError('VERSION_CHANGED', [{ field: 'expected_agent_version_id', code: 'stale_version' }])
+    }
+    return binding(tx, actorId, pinned, true)
+  }
+
+  async function prepareBindingCheck(
+    session: LocalSession,
+    resolveBinding: (tx: LocalTransaction, actorId: string) => ReturnType<typeof binding>,
+  ) {
     const resolve = (tx: LocalTransaction) => {
       const actor = authorizeLocalSession(tx.identity.account(), session)
       if (!actor) throw new PlatformError('SESSION_EXPIRED')
-      return pinned ? pinnedBinding(tx, actor.actorId, pinned) : binding(tx, actor.actorId, input, false)
+      return resolveBinding(tx, actor.actorId)
     }
     try {
       withSession(session, resolve)
@@ -257,10 +305,16 @@ export function createPiCatalog(deps: PiCatalogDeps) {
   }
 
   const releases = createAgentReleaseOperations(deps)
+  const drafts = createAgentDraftOperations(deps)
+  const status = createAgentStatusOperations(deps)
   return {
     publishAgent: releases.publishAgent,
     getAgent: releases.getAgent,
     listAgentVersions: releases.listAgentVersions,
+    saveDraft: drafts.saveDraft,
+    discardDraft: drafts.discardDraft,
+    disableAgent: status.disableAgent,
+    enableAgent: status.enableAgent,
     listAgents(session: LocalSession, input: OperationInput<typeof listAgentsOperation>): OperationOutput<typeof listAgentsOperation> {
       return forMember(session, (tx, actorId) => {
         let after: ReturnType<LocalTransaction['agents']['findAgent']>
@@ -269,11 +323,33 @@ export function createPiCatalog(deps: PiCatalogDeps) {
           if (!after || after.ownerId !== actorId) throw new PlatformError('INVALID_CURSOR')
         }
         const limit = input.limit ?? 30
-        const rows = tx.agents.listActiveAgents(actorId, after, limit + 1)
+        const rows = tx.agents.listOwnedAgents(actorId, after, limit + 1, input.status)
         const page = rows.slice(0, limit)
         return {
-          items: page.map(row => ({ agent_id: row.agentId, agent_version_id: row.versionId, label: row.name })),
-          next_cursor: rows.length > limit ? page.at(-1)!.agentId : null,
+          items: page.map(row => {
+            const draftRecord = tx.agents.findDraftByAgent(row.id)
+            const draft = draftRecord && draftRecord.ownerId === actorId ? draftRecord : undefined
+            const release = row.currentVersionId === null
+              ? undefined
+              : tx.agents.findRelease(row.id, actorId, row.currentVersionId)
+            const releaseRuntime = release ? releaseRuntimeOf(release) : null
+            const draftRuntime = draft ? profileRuntimeOf(tx, draft.profileVersionId) : null
+            const updatedAt = Math.max(row.createdAt, release?.publishedAt ?? 0, draft?.updatedAt ?? 0)
+            return {
+              agent_id: row.id,
+              agent_version_id: release?.id ?? null,
+              label: release?.name || draft?.name || '',
+              status: row.status as 'draft' | 'active' | 'disabled',
+              builtin: isBuiltinAgent(row.id),
+              version_no: release?.versionNo ?? null,
+              has_draft: draft !== undefined,
+              responsibility: draft ? draft.responsibility : release?.responsibility ?? '',
+              runtime: draftRuntime ?? releaseRuntime,
+              revision: row.revision,
+              updated_at: new Date(updatedAt).toISOString(),
+            }
+          }),
+          next_cursor: rows.length > limit ? page.at(-1)!.id : null,
         }
       })
     },
@@ -314,13 +390,19 @@ export function createPiCatalog(deps: PiCatalogDeps) {
       })
     },
     async resolveBinding(session: LocalSession, input: BindingSelection): Promise<ResolvedPiBinding> {
-      return resolvePrepared(session, await prepareBindingCheck(session, input))
+      return resolvePrepared(session, await prepareBindingCheck(session,
+        (tx, actorId) => binding(tx, actorId, input, false)))
     },
     async recheckPinnedBinding(session: LocalSession, pinned: ResolvedPiBinding): Promise<ResolvedPiBinding> {
-      return resolvePrepared(session, await prepareBindingCheck(session, pinned, pinned))
+      return resolvePrepared(session, await prepareBindingCheck(session,
+        (tx, actorId) => pinnedBinding(tx, actorId, pinned)))
     },
-    prepareActiveBinding: (session: LocalSession, input: BindingSelection) => prepareBindingCheck(session, input),
-    preparePinnedBinding: (session: LocalSession, pinned: ResolvedPiBinding) => prepareBindingCheck(session, pinned, pinned),
+    prepareActiveBinding: (session: LocalSession, input: BindingSelection) =>
+      prepareBindingCheck(session, (tx, actorId) => binding(tx, actorId, input, false)),
+    preparePinnedBinding: (session: LocalSession, pinned: ResolvedPiBinding) =>
+      prepareBindingCheck(session, (tx, actorId) => pinnedBinding(tx, actorId, pinned)),
+    prepareContinuationBinding: (session: LocalSession, pinned: ResolvedPiBinding) =>
+      prepareBindingCheck(session, (tx, actorId) => continuationBinding(tx, actorId, pinned)),
   }
 }
 

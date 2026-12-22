@@ -15,6 +15,8 @@ export {
   uploadInputsHttp, listAgentsHttp, agentRunSummaryHttp, listTasksHttp, recentTasksHttp, getTaskHttp,
   cancelTaskHttp, inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp,
   listDeliveriesHttp, retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp,
+  saveAgentDraftHttp, discardAgentDraftHttp, publishAgentHttp, getAgentHttp, listAgentVersionsHttp,
+  disableAgentHttp, enableAgentHttp,
 } from './http.js'
 export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
@@ -105,8 +107,14 @@ export {
   agentRunSummaryOperation, agentRunSummarySchema, listAgentsOperation, modelAccessSchema,
   modelBindingIdSchema, modelCandidateSchema, modelEffortOptionSchema, modelRouteSummarySchema,
   agentDeliverySpecItemSchema, agentProfileConfigSchema, agentModelCandidateSchema, agentModelPolicySchema,
-  agentReleaseSchema, publishAgentInputSchema, agentVersionSummarySchema,
-  publishAgentOperation, getAgentOperation, listAgentVersionsOperation,
+  agentStatusSchema, agentDraftMissingFieldSchema, agentDraftSchema, agentListSummarySchema,
+  agentReleaseSchema, publishAgentInputSchema, saveAgentDraftInputSchema, discardAgentDraftInputSchema,
+  agentDraftDiscardedSchema, agentLifecycleInputSchema, agentStatusResultSchema, agentDetailSchema,
+  agentVersionSummarySchema,
+  publishAgentOperation, saveAgentDraftOperation, discardAgentDraftOperation, disableAgentOperation,
+  enableAgentOperation, getAgentOperation, listAgentVersionsOperation,
+  type AgentStatus, type AgentDraft, type AgentDraftMissingField, type AgentListSummary, type AgentDetail,
+  type AgentStatusResult, type SaveAgentDraftInput, type DiscardAgentDraftInput,
   type AgentRelease, type AgentVersionSummary, type AgentDeliverySpecItem, type AgentProfileConfig,
   type AgentModelPolicy, type PublishAgentInput,
   type AgentRunSummary, type ModelAccess, type ModelCandidate, type ModelEffortOption,

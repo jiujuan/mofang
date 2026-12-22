@@ -2,7 +2,7 @@ import {
   modelSelectionPolicySchema, piDeliverySpecSchema, runtimeProfileSchema,
   type ModelSelectionPolicy, type PiDeliverySpec, type RuntimeProfile,
 } from '@mofang/contracts/internal'
-import type { AgentDeliverySpecItem, PublishAgentInput } from '@mofang/contracts/public'
+import type { AgentDeliverySpecItem } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
 import { parseToolCatalogRecord } from '../governance/tool-catalog.js'
 import { PlatformError, type PlatformFieldError } from '../kernel/errors.js'
@@ -18,9 +18,22 @@ export interface ParsedReleaseConfig {
 export interface ValidatedReleaseConfig extends ParsedReleaseConfig {
   profileId: string
   policyId: string
+  name: string
+  responsibility: string
+  instructions: string
   deliverySpecJson: string
   specJson: string
   toolBindings: { toolId: string; catalogVersionId: string }[]
+}
+
+export interface PublishReleaseConfigInput {
+  agent_id: string
+  name: string
+  responsibility?: string | undefined
+  instructions?: string | undefined
+  profile_version_id: string
+  model_policy_version_id: string
+  delivery_spec: readonly AgentDeliverySpecItem[]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -47,16 +60,23 @@ function issueErrors(prefix: string, code: string, issues: readonly { path: Prop
   }
 }
 
-export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentInput): ValidatedReleaseConfig {
+export function validatePublishConfig(tx: LocalTransaction, input: PublishReleaseConfigInput): ValidatedReleaseConfig {
   const errors: PlatformFieldError[] = []
   const add = (field: string, code: string) => {
     if (!errors.some(error => error.field === field && error.code === code)) errors.push({ field, code })
   }
+  const name = typeof input.name === 'string' ? input.name.trim() : ''
+  if (name === '') add('name', 'required')
+  const responsibility = input.responsibility?.trim() ?? ''
+  const instructions = input.instructions?.trim() ?? ''
 
   let profile: RuntimeProfile | undefined
   let toolBindings: ValidatedReleaseConfig['toolBindings'] = []
-  const profileRecord = tx.agents.findCatalogVersion(input.profile_version_id)
-  if (!profileRecord) add('profile_version_id', 'profile_not_found')
+  const profileRecord = input.profile_version_id
+    ? tx.agents.findCatalogVersion(input.profile_version_id)
+    : undefined
+  if (!input.profile_version_id) add('profile_version_id', 'profile_required')
+  else if (!profileRecord) add('profile_version_id', 'profile_not_found')
   else if (profileRecord.kind !== 'profile') add('profile_version_id', 'profile_kind_mismatch')
   else if (profileRecord.entryStatus !== 'enabled') add('profile_version_id', 'profile_disabled')
   else {
@@ -123,8 +143,11 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
   }
 
   let modelPolicy: ModelSelectionPolicy | undefined
-  const policyRecord = tx.agents.findCatalogVersion(input.model_policy_version_id)
-  if (!policyRecord) add('model_policy_version_id', 'model_policy_not_found')
+  const policyRecord = input.model_policy_version_id
+    ? tx.agents.findCatalogVersion(input.model_policy_version_id)
+    : undefined
+  if (!input.model_policy_version_id) add('model_policy_version_id', 'model_policy_required')
+  else if (!policyRecord) add('model_policy_version_id', 'model_policy_not_found')
   else if (policyRecord.kind !== 'model') add('model_policy_version_id', 'model_policy_kind_mismatch')
   else if (policyRecord.entryStatus !== 'enabled') add('model_policy_version_id', 'model_policy_disabled')
   else {
@@ -182,6 +205,9 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
   return {
     profileId: input.profile_version_id,
     policyId: input.model_policy_version_id,
+    name,
+    responsibility,
+    instructions,
     profile,
     modelPolicy,
     deliveries,
@@ -189,6 +215,37 @@ export function validatePublishConfig(tx: LocalTransaction, input: PublishAgentI
     specJson: JSON.stringify({ schema_version: 1, runtime: profile.runtime }),
     toolBindings,
   }
+}
+
+// Draft publication requires the creator-facing fields to be complete before the shared release checks run.
+export function validateDraftForPublish(tx: LocalTransaction, draft: {
+  name: string
+  responsibility: string
+  instructions: string
+  profileVersionId: string | null
+  modelPolicyVersionId: string | null
+  deliverySpec: readonly AgentDeliverySpecItem[]
+}): ValidatedReleaseConfig {
+  const errors: PlatformFieldError[] = []
+  const add = (field: string, code: string) => {
+    if (!errors.some(error => error.field === field && error.code === code)) errors.push({ field, code })
+  }
+  if (draft.responsibility.trim() === '') add('responsibility', 'required')
+  if (draft.instructions.trim() === '') add('instructions', 'required')
+
+  let validated: ValidatedReleaseConfig | undefined
+  try {
+    validated = validatePublishConfig(tx, {
+      agent_id: '', name: draft.name, responsibility: draft.responsibility, instructions: draft.instructions,
+      profile_version_id: draft.profileVersionId ?? '', model_policy_version_id: draft.modelPolicyVersionId ?? '',
+      delivery_spec: draft.deliverySpec,
+    })
+  } catch (error) {
+    if (!(error instanceof PlatformError) || error.code !== 'INVALID_AGENT_RELEASE') throw error
+    for (const item of error.fieldErrors ?? []) add(item.field, item.code)
+  }
+  if (errors.length > 0 || validated === undefined) throw new PlatformError('INVALID_AGENT_RELEASE', errors)
+  return validated
 }
 
 export function parseStoredRelease(release: {

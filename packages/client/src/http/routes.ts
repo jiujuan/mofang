@@ -8,6 +8,8 @@ import {
   retryTaskHttp, runtimeDiagnosticsHttp, selectDirectoryHttp, sessionEventsHttp, sessionMessagesHttp,
   setIsolationPolicyHttp, submitTaskHttp, switchRoleHttp, taskContextHttp, taskTimelineHttp,
   toolsListHttp, trustDirectoryHttp, uploadInputsHttp,
+  saveAgentDraftHttp, discardAgentDraftHttp, publishAgentHttp, getAgentHttp, listAgentVersionsHttp,
+  disableAgentHttp, enableAgentHttp,
 } from '@mofang/contracts/public'
 
 export interface HttpRoute {
@@ -39,4 +41,6 @@ export const httpRoutes: Readonly<Record<string, HttpRoute>> = Object.fromEntrie
   listAgentsHttp, agentRunSummaryHttp, listTasksHttp, recentTasksHttp, getTaskHttp, cancelTaskHttp,
   inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp, listDeliveriesHttp,
   retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp, browseDirectoriesHttp, selectDirectoryHttp,
+  saveAgentDraftHttp, discardAgentDraftHttp, publishAgentHttp, getAgentHttp, listAgentVersionsHttp,
+  disableAgentHttp, enableAgentHttp,
 ].map(mapping => [mapping.operation.name, route(mapping)]))

@@ -17,7 +17,7 @@ export type TaskContextInput = TurnContextRequest
 export type TaskContextAssembler = (tx: LocalTransaction, input: TaskContextInput) => TaskContextSpecV2
 
 export interface TaskAcceptanceDeps extends ServiceDependencies, DirectoryBindingDeps {
-  catalog: Pick<PiCatalog, 'prepareActiveBinding' | 'preparePinnedBinding'>
+  catalog: Pick<PiCatalog, 'prepareActiveBinding' | 'preparePinnedBinding' | 'prepareContinuationBinding'>
   context?: TaskContextAssembler
 }
 
@@ -70,6 +70,11 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps, access: MemberAcc
     return catalog.preparePinnedBinding(session, pinned)
   }
 
+  // Continuation keeps its task's fixed version, but only while that version is still the agent's current release.
+  function probeContinuationBinding(session: LocalSession, pinned: Parameters<PiCatalog['prepareContinuationBinding']>[1]): Promise<ActiveBindingCheck> {
+    return catalog.prepareContinuationBinding(session, pinned)
+  }
+
   function checkTurnInputRefs(tx: LocalTransaction, actorId: string, workspaceId: string,
     inputRefs: readonly string[], now: number) {
     const records = inputRefs.length ? tx.context.inputRefs([...inputRefs]) : []
@@ -112,7 +117,7 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps, access: MemberAcc
 
   return {
     forMember, ownedSpace, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, probePinnedBinding,
-    preflightInputRefs, turnInputsFor,
+    probeContinuationBinding, preflightInputRefs, turnInputsFor,
   }
 }
 

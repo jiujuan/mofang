@@ -5,10 +5,12 @@ import {
   approvalsListHttp, approvalsListOperation, artifactProvenanceOperation, auditListHttp, auditListOperation,
   bindDirectoryOperation, cancelTaskOperation, closeWorkspaceChangesRecoveryOperation, continueTaskOperation,
   createReviewOperation, createWorkspaceOperation,
-  directoryStatusOperation, getAgentOperation, getCapabilitiesOperation, getStatusOperation, getTaskOperation,
+  directoryStatusOperation, disableAgentOperation, discardAgentDraftOperation, enableAgentOperation,
+  getAgentOperation, getCapabilitiesOperation, getStatusOperation, getTaskOperation,
   previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
   identityCurrentHttp, identityCurrentOperation, inspectTaskOperation, listAgentsOperation, listAgentVersionsOperation,
   listDeliveriesOperation, listTasksOperation, listWorkspacesOperation, lookupRequestOperation, publishAgentOperation,
+  saveAgentDraftOperation,
   recentTasksOperation, renameWorkspaceOperation, retryDeliveryOperation, retryTaskHttp, retryTaskOperation,
   runtimeDiagnosticsHttp, runtimeDiagnosticsOperation, setIsolationPolicyOperation, sessionEventsOperation,
   sessionMessagesOperation, submitTaskOperation, switchRoleHttp, switchRoleOperation, taskContextHttp,
@@ -17,7 +19,9 @@ import {
   browseDirectoriesHttp, browseDirectoriesOperation, selectDirectoryHttp, selectDirectoryOperation,
   getStatusHttp, getCapabilitiesHttp, listWorkspacesHttp, createWorkspaceHttp, renameWorkspaceHttp,
   bindDirectoryHttp, trustDirectoryHttp, setIsolationPolicyHttp, directoryStatusHttp, uploadInputsHttp,
-  listAgentsHttp, agentRunSummaryHttp, listTasksHttp, recentTasksHttp, getTaskHttp, cancelTaskHttp,
+  listAgentsHttp, agentRunSummaryHttp, saveAgentDraftHttp, discardAgentDraftHttp, publishAgentHttp,
+  getAgentHttp, listAgentVersionsHttp, disableAgentHttp, enableAgentHttp,
+  listTasksHttp, recentTasksHttp, getTaskHttp, cancelTaskHttp,
   inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp, listDeliveriesHttp,
   retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp, continueTaskHttp, submitTaskHttp,
   type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
@@ -62,7 +66,8 @@ type OperationHandle<Op extends Operation> = (
 
 export interface HandlerServices {
   platform?: Partial<WorkspacePlatform>
-  catalog?: Partial<Pick<PiCatalog, 'listAgents' | 'getAgentRunSummary' | 'publishAgent' | 'getAgent' | 'listAgentVersions'>>
+  catalog?: Partial<Pick<PiCatalog, 'listAgents' | 'getAgentRunSummary' | 'publishAgent' | 'getAgent' |
+    'listAgentVersions' | 'saveDraft' | 'discardDraft' | 'disableAgent' | 'enableAgent'>>
   tasks?: Partial<TaskOperations>
   artifacts?: {
     delivery?: Partial<ResultDelivery>
@@ -187,9 +192,13 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     entry(closeWorkspaceChangesRecoveryOperation, operationCapabilities['executions.closeWorkspaceChangesRecovery'],
       platform?.closeWorkspaceChangesRecovery),
     entry(desktopIssueDirectoryGrant, operationCapabilities['directories.issueGrant'], issueDirectoryGrant),
-    entry(publishAgentOperation, operationCapabilities['agents.publish'], catalog?.publishAgent),
-    entry(getAgentOperation, operationCapabilities['agents.get'], catalog?.getAgent),
-    entry(listAgentVersionsOperation, operationCapabilities['agents.versions'], catalog?.listAgentVersions),
+    entry(saveAgentDraftOperation, operationCapabilities['agents.saveDraft'], catalog?.saveDraft, saveAgentDraftHttp),
+    entry(discardAgentDraftOperation, operationCapabilities['agents.discardDraft'], catalog?.discardDraft, discardAgentDraftHttp),
+    entry(publishAgentOperation, operationCapabilities['agents.publish'], catalog?.publishAgent, publishAgentHttp),
+    entry(getAgentOperation, operationCapabilities['agents.get'], catalog?.getAgent, getAgentHttp),
+    entry(listAgentVersionsOperation, operationCapabilities['agents.versions'], catalog?.listAgentVersions, listAgentVersionsHttp),
+    entry(disableAgentOperation, operationCapabilities['agents.disable'], catalog?.disableAgent, disableAgentHttp),
+    entry(enableAgentOperation, operationCapabilities['agents.enable'], catalog?.enableAgent, enableAgentHttp),
     entry(desktopIssueArtifactTicket, operationCapabilities['artifacts.issueTicket'], tickets?.issue),
     entry(desktopConsumeArtifactTicket, operationCapabilities['artifacts.consumeTicket'], tickets?.consume),
     entry(createReviewOperation, operationCapabilities['reviews.create'], tasks?.createReview),

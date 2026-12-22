@@ -26,7 +26,8 @@ async function fixture(t) {
   return {
     ...env,
     counts: () => env.sql(db => ['agents', 'catalog_entries', 'catalog_versions', 'agent_versions',
-      'agent_bindings', 'requests', 'tasks'].map(table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n)),
+      'agent_bindings', 'agent_drafts', 'requests', 'tasks']
+      .map(table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n)),
   }
 }
 
@@ -203,10 +204,14 @@ test('publish creates immutable versions, replays the same intent and keeps conc
   })
 
   const latest = await host.call('agents.get', { agent_id: 'researcher' })
-  assert.equal(latest.data.agent_version_id, left.data.version_no > right.data.version_no
+  assert.equal(latest.data.current_version.agent_version_id, left.data.version_no > right.data.version_no
     ? left.data.agent_version_id : right.data.agent_version_id)
+  assert.equal(latest.data.status, 'active')
+  assert.equal(latest.data.draft, null)
+  assert.equal(latest.data.requested_version, undefined)
   const old = await host.call('agents.get', { agent_id: 'researcher', agent_version_id: first.data.agent_version_id })
-  assert.deepEqual(old.data, first.data)
+  assert.deepEqual(old.data.requested_version, first.data)
+  assert.deepEqual(old.data.current_version, latest.data.current_version)
   assert.equal((await host.call('agents.get', { agent_id: 'missing' })).error.code, 'RESOURCE_NOT_FOUND')
 
   const versions = await host.call('agents.versions', { agent_id: 'researcher', limit: 2 })
@@ -296,7 +301,8 @@ test('submit and continuation pin the release, snapshots restore it after restar
   assert.equal(v2.data.version_no, 2)
   assert.equal(v2.data.profile.execution_timeout_ms, 180_000)
   const v1Again = await host.call('agents.get', { agent_id: 'researcher', agent_version_id: v1.agent_version_id })
-  assert.deepEqual(v1Again.data, v1)
+  assert.deepEqual(v1Again.data.requested_version, v1)
+  assert.equal(v1Again.data.current_version.agent_version_id, v2.data.agent_version_id)
   env.sql(db => {
     const oldRow = db.prepare('SELECT name, delivery_spec_json, published_at FROM agent_versions WHERE id = ?').get(v1.agent_version_id)
     assert.equal(oldRow.name, '研究助手')
@@ -307,9 +313,9 @@ test('submit and continuation pin the release, snapshots restore it after restar
   host = env.open()
   assert.equal((await host.call('tasks.get', { task_id: taskId })).data.agent_version_id, v1.agent_version_id)
   const restored = await host.call('agents.get', { agent_id: 'researcher', agent_version_id: v1.agent_version_id })
-  assert.equal(restored.data.profile.execution_timeout_ms, 120_000)
-  assert.equal(restored.data.profile.profile_version_id, firstCatalog.profileId)
-  assert.deepEqual(restored.data.delivery_spec, deliverySpec)
+  assert.equal(restored.data.requested_version.profile.execution_timeout_ms, 120_000)
+  assert.equal(restored.data.requested_version.profile.profile_version_id, firstCatalog.profileId)
+  assert.deepEqual(restored.data.requested_version.delivery_spec, deliverySpec)
   env.sql(db => {
     const row = db.prepare("SELECT content_json FROM snapshots WHERE execution_id = ? AND kind = 'policy'").get(accepted.data.execution_id)
     const policy = JSON.parse(row.content_json)

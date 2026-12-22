@@ -192,7 +192,17 @@ test('authenticated IPC groups the visible allowlist, merges refreshes and expir
   const { open, control } = await fixture(t)
   const host = open()
   const list = await host.send(listAgentsOperation.name, {})
-  assert.deepEqual(list.data, { items: [{ agent_id: 'pi', agent_version_id: host.version, label: 'Pi' }], next_cursor: null })
+  assert.equal(list.data.items.length, 1)
+  const [piItem] = list.data.items
+  assert.equal(piItem.agent_id, 'pi')
+  assert.equal(piItem.agent_version_id, host.version)
+  assert.equal(piItem.label, 'Pi')
+  assert.equal(piItem.status, 'active')
+  assert.equal(piItem.builtin, true)
+  assert.equal(piItem.version_no, 1)
+  assert.equal(piItem.has_draft, false)
+  assert.equal(piItem.runtime, 'pi')
+  assert.equal(list.data.next_cursor, null)
   assert.equal((await host.send('models.list', {})).error.code, 'CAPABILITY_REQUIRED')
   const args = { agent_id: 'pi', refresh: true }
   assert.equal((await host.send(agentRunSummaryOperation.name, args, null)).error.code, 'SESSION_EXPIRED')

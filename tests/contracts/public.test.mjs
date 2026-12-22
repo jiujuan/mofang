@@ -44,6 +44,16 @@ const samples = [
   [contracts.agentReleaseSchema, fixtures.agentRelease],
   [contracts.agentVersionSummarySchema, fixtures.agentVersionSummary],
   [contracts.publishAgentInputSchema, fixtures.publishAgentInput],
+  [contracts.agentDraftSchema, fixtures.agentDraft],
+  [contracts.publishAgentInputSchema, fixtures.publishAgentDraftInput],
+  [contracts.saveAgentDraftOperation.input, fixtures.saveAgentDraftInput],
+  [contracts.discardAgentDraftOperation.input, fixtures.discardAgentDraftInput],
+  [contracts.agentDraftDiscardedSchema, fixtures.agentDraftDiscarded],
+  [contracts.agentLifecycleInputSchema, fixtures.agentLifecycleInput],
+  [contracts.agentStatusResultSchema, fixtures.agentStatusResult],
+  [contracts.agentDetailSchema, fixtures.agentDetail],
+  [contracts.agentListSummarySchema, fixtures.agentListSummary],
+  [contracts.listAgentsOperation.output, fixtures.agentListPage],
   [contracts.attachmentLimitsSchema, fixtures.attachmentLimits],
   [contracts.inputRefSchema, fixtures.inputRef],
   [contracts.uploadInputsOperation.input, fixtures.uploadInput],
@@ -528,9 +538,109 @@ test('agent releases expose locked profile, model policy and delivery list with 
     ...sample,
     delivery_spec: [{ ...sample.delivery_spec[0], required: false }],
   }).success, false)
-  assert.equal(contracts.getAgentOperation.output, contracts.agentReleaseSchema)
+  assert.equal(contracts.getAgentOperation.output, contracts.agentDetailSchema)
+  assert.equal(contracts.publishAgentOperation.output, contracts.agentReleaseSchema)
   assert.equal(contracts.listAgentVersionsOperation.input.safeParse({ agent_id: 'researcher', limit: 2, cursor: 'research-v2' }).success, true)
   assert.equal(contracts.listAgentVersionsOperation.input.safeParse({ agent_id: 'researcher', limit: 0 }).success, false)
+})
+
+test('agent drafts, lifecycle, details and list projections keep strict inputs and stable vocabulary', () => {
+  assert.equal(contracts.saveAgentDraftOperation.name, 'agents.saveDraft')
+  assert.equal(contracts.saveAgentDraftOperation.kind, 'command')
+  assert.equal(contracts.saveAgentDraftOperation.idempotency, 'required')
+  assert.equal(contracts.discardAgentDraftOperation.name, 'agents.discardDraft')
+  assert.equal(contracts.disableAgentOperation.name, 'agents.disable')
+  assert.equal(contracts.enableAgentOperation.name, 'agents.enable')
+  assert.equal(contracts.listAgentVersionsOperation.kind, 'query')
+  assert.deepEqual(contracts.getAgentOperation.output.parse(fixtures.agentDetail), fixtures.agentDetail)
+  assert.deepEqual(contracts.agentListSummarySchema.parse(fixtures.agentListSummary), fixtures.agentListSummary)
+  assert.deepEqual(contracts.listAgentsOperation.output.parse(fixtures.agentListPage), fixtures.agentListPage)
+
+  // Incomplete drafts accept empty text, missing references and an empty delivery list.
+  const incomplete = {
+    ...fixtures.saveAgentDraftInput, draft_id: undefined, agent_id: undefined, expected_revision: 0,
+    name: '', responsibility: '', instructions: '', profile_version_id: null, model_policy_version_id: null,
+    delivery_spec: [],
+  }
+  delete incomplete.draft_id
+  delete incomplete.agent_id
+  const parsedDraft = contracts.saveAgentDraftOperation.input.parse(incomplete)
+  assert.equal(parsedDraft.expected_revision, 0)
+  assert.equal(parsedDraft.profile_version_id, null)
+  const draftWithMissing = {
+    ...fixtures.agentDraft, name: '', responsibility: '', instructions: '',
+    profile_version_id: null, model_policy_version_id: null, delivery_spec: [],
+    missing_fields: ['name', 'responsibility', 'instructions', 'profile_version_id', 'model_policy_version_id', 'delivery_spec'],
+  }
+  assert.deepEqual(contracts.agentDraftSchema.parse(draftWithMissing).missing_fields, draftWithMissing.missing_fields)
+  for (const bad of [
+    { ...fixtures.saveAgentDraftInput, expected_revision: -1 },
+    { ...fixtures.saveAgentDraftInput, expected_revision: 1.5 },
+    { ...fixtures.saveAgentDraftInput, profile_version_id: undefined },
+    { ...fixtures.saveAgentDraftInput, delivery_spec: undefined },
+    { ...fixtures.saveAgentDraftInput, owner_id: 'U-1' },
+  ]) {
+    assert.equal(contracts.saveAgentDraftOperation.input.safeParse(bad).success, false)
+  }
+  for (const bad of [
+    { ...fixtures.agentDraft, missing_fields: ['unknown'] },
+    { ...fixtures.agentDraft, missing_fields: undefined },
+    { ...fixtures.agentDraft, revision: 0 },
+    { ...fixtures.agentDraft, delivery_spec: Array.from({ length: 33 }, (_, index) => ({ key: 'k' + index, name: 'n.md', required: true })) },
+  ]) {
+    assert.equal(contracts.agentDraftSchema.safeParse(bad).success, false)
+  }
+  assert.deepEqual(contracts.discardAgentDraftOperation.input.parse(fixtures.discardAgentDraftInput), fixtures.discardAgentDraftInput)
+  assert.equal(contracts.discardAgentDraftOperation.input.safeParse({ ...fixtures.discardAgentDraftInput, expected_revision: 0 }).success, false)
+
+  // Draft publication only carries the draft identity and expected revision; direct publish keeps its required core.
+  assert.deepEqual(contracts.publishAgentOperation.input.parse(fixtures.publishAgentDraftInput), fixtures.publishAgentDraftInput)
+  for (const bad of [
+    { ...fixtures.publishAgentDraftInput, agent_id: 'researcher' },
+    { ...fixtures.publishAgentDraftInput, name: '混合输入' },
+    { ...fixtures.publishAgentDraftInput, expected_revision: 0 },
+    { ...fixtures.publishAgentDraftInput, expected_revision: undefined },
+    { ...fixtures.publishAgentInput, profile_version_id: undefined },
+    { ...fixtures.publishAgentInput, delivery_spec: undefined },
+    { ...fixtures.publishAgentInput, draft_id: 'draft-1', expected_revision: 1 },
+  ]) {
+    assert.equal(contracts.publishAgentOperation.input.safeParse(bad).success, false)
+  }
+  const directWithText = contracts.publishAgentOperation.input.parse({
+    ...fixtures.publishAgentInput, responsibility: '研究资料', instructions: '先列要点', expected_revision: 2,
+  })
+  assert.equal(directWithText.responsibility, '研究资料')
+
+  assert.deepEqual(contracts.agentLifecycleInputSchema.parse(fixtures.agentLifecycleInput), fixtures.agentLifecycleInput)
+  assert.equal(contracts.agentLifecycleInputSchema.safeParse({ ...fixtures.agentLifecycleInput, expected_revision: 0 }).success, false)
+  assert.deepEqual(contracts.agentStatusResultSchema.parse(fixtures.agentStatusResult), fixtures.agentStatusResult)
+  for (const bad of [
+    { ...fixtures.agentStatusResult, status: 'draft' },
+    { ...fixtures.agentStatusResult, disabled_at: null },
+    { ...fixtures.agentStatusResult, revision: 0 },
+  ]) {
+    assert.equal(contracts.agentStatusResultSchema.safeParse(bad).success, false)
+  }
+  const enabled = { ...fixtures.agentStatusResult, status: 'active', disabled_at: null }
+  assert.deepEqual(contracts.agentStatusResultSchema.parse(enabled), enabled)
+
+  // Detail may omit requested_version, while current_version and draft are explicitly nullable.
+  assert.deepEqual(
+    contracts.agentDetailSchema.parse({ ...fixtures.agentDetail, requested_version: fixtures.agentRelease }).requested_version,
+    fixtures.agentRelease,
+  )
+  assert.equal(contracts.agentDetailSchema.parse(fixtures.agentDetail).requested_version, undefined)
+  assert.equal(contracts.agentDetailSchema.safeParse({ ...fixtures.agentDetail, status: 'archived' }).success, false)
+  assert.equal(contracts.agentDetailSchema.safeParse({ ...fixtures.agentDetail, current_version: undefined }).success, false)
+
+  assert.equal(contracts.listAgentsOperation.input.parse({}).status, undefined)
+  assert.equal(contracts.listAgentsOperation.input.parse({ status: 'disabled', limit: 10 }).status, 'disabled')
+  assert.equal(contracts.listAgentsOperation.input.safeParse({ status: 'archived' }).success, false)
+  assert.equal(contracts.listAgentsOperation.input.safeParse({ status: 'active', extra: true }).success, false)
+  for (const code of ['AGENT_DISABLED', 'AGENT_READONLY', 'AGENT_DRAFT_CONFLICT', 'AGENT_NOT_PUBLISHED']) {
+    assert.ok(contracts.operationErrorCodes.includes(code), code)
+    assert.equal(contracts.operationHttpStatus[code], 409, code)
+  }
 })
 
 test('delivery manifests, provenance and retry keep per-turn isolation and strict inputs', () => {

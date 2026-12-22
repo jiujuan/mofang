@@ -74,6 +74,13 @@ const desktop: DesktopBridge = {
   chooseDirectory: input => invoke(desktopDirectoryOperation, input),
   uploadInputs: (input, metadata) => invoke(desktopOperations.uploadInputs, input, metadata),
   lookupRequest: input => invoke(desktopOperations.lookupRequest, input),
+  getAgent: input => invoke(desktopOperations.getAgent, input),
+  listAgentVersions: input => invoke(desktopOperations.listAgentVersions, input),
+  saveDraft: (input, metadata) => invoke(desktopOperations.saveDraft, input, metadata),
+  discardDraft: (input, metadata) => invoke(desktopOperations.discardDraft, input, metadata),
+  publishAgent: (input, metadata) => invoke(desktopOperations.publishAgent, input, metadata),
+  disableAgent: (input, metadata) => invoke(desktopOperations.disableAgent, input, metadata),
+  enableAgent: (input, metadata) => invoke(desktopOperations.enableAgent, input, metadata),
   onSessionChanged(listener) {
     const handler = (_event: unknown, payload: unknown) => {
       if (typeof payload === 'string' && payload.length > 0 && payload.length <= 128) listener(payload)

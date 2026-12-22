@@ -243,3 +243,44 @@ test('tools.list maps the read-only catalog query and policy decision vocabulary
     }).success, true, decision + '/' + reason)
   }
 })
+
+test('agent draft, publish, detail and lifecycle operations map to HTTP endpoints with command headers', () => {
+  const headers = { 'x-request-id': 'req-agent-1', 'idempotency-key': 'key-agent-1' }
+  const mappings = [
+    [contracts.saveAgentDraftHttp, contracts.saveAgentDraftOperation, 'POST', '/api/v1/agents/drafts'],
+    [contracts.discardAgentDraftHttp, contracts.discardAgentDraftOperation, 'POST', '/api/v1/agents/drafts/discard'],
+    [contracts.publishAgentHttp, contracts.publishAgentOperation, 'POST', '/api/v1/agents/publish'],
+    [contracts.getAgentHttp, contracts.getAgentOperation, 'GET', '/api/v1/agents/:agent_id'],
+    [contracts.listAgentVersionsHttp, contracts.listAgentVersionsOperation, 'GET', '/api/v1/agents/:agent_id/versions'],
+    [contracts.disableAgentHttp, contracts.disableAgentOperation, 'POST', '/api/v1/agents/:agent_id/disable'],
+    [contracts.enableAgentHttp, contracts.enableAgentOperation, 'POST', '/api/v1/agents/:agent_id/enable'],
+  ]
+  for (const [http, operation, method, path] of mappings) {
+    assert.equal(http.operation, operation)
+    assert.equal(http.method, method)
+    assert.equal(http.path, path)
+    assert.equal(http.successStatus, 200)
+  }
+  for (const http of [
+    contracts.saveAgentDraftHttp, contracts.discardAgentDraftHttp, contracts.publishAgentHttp,
+    contracts.disableAgentHttp, contracts.enableAgentHttp,
+  ]) {
+    assert.deepEqual(http.headers.parse(headers), headers)
+    for (const invalid of [{}, { ...headers, 'x-request-id': '' }, { ...headers, 'idempotency-key': '' }]) {
+      assert.equal(http.headers.safeParse(invalid).success, false)
+    }
+  }
+  assert.equal(contracts.getAgentHttp.params.parse({ agent_id: 'researcher' }).agent_id, 'researcher')
+  assert.equal(contracts.getAgentHttp.params.safeParse({ agent_id: 'bad id' }).success, false)
+  assert.deepEqual(contracts.getAgentHttp.query.parse({}), {})
+  assert.equal(contracts.getAgentHttp.query.parse({ agent_version_id: 'research-v2' }).agent_version_id, 'research-v2')
+  assert.equal(contracts.getAgentHttp.query.safeParse({ agent_id: 'researcher' }).success, false)
+  for (const http of [contracts.disableAgentHttp, contracts.enableAgentHttp]) {
+    assert.equal(http.params.safeParse({ agent_id: 'researcher' }).success, true)
+    assert.equal(http.params.safeParse({ agent_id: 'researcher', expected_revision: 1 }).success, false)
+  }
+  assert.equal(contracts.listAgentVersionsHttp.params.safeParse({ agent_id: 'researcher' }).success, true)
+  assert.deepEqual(contracts.listAgentVersionsHttp.query.parse({ limit: 2, cursor: 'research-v2' }), { limit: 2, cursor: 'research-v2' })
+  assert.equal(contracts.listAgentVersionsHttp.query.safeParse({ limit: 0 }).success, false)
+  assert.equal(contracts.listAgentVersionsHttp.query.safeParse({ agent_id: 'researcher' }).success, false)
+})

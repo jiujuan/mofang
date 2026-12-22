@@ -56,5 +56,12 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     chooseDirectory: input => unwrap(bridge.chooseDirectory(input)),
     uploadInputs: (input, metadata) => unwrap(bridge.uploadInputs(input, metadata)),
     lookupRequest: input => unwrap(bridge.lookupRequest(input)),
+    getAgent: input => unwrap(bridge.getAgent(input)),
+    listAgentVersions: input => unwrap(bridge.listAgentVersions(input)),
+    saveDraft: (input, metadata) => unwrap(bridge.saveDraft(input, metadata)),
+    discardDraft: (input, metadata) => unwrap(bridge.discardDraft(input, metadata)),
+    publishAgent: (input, metadata) => unwrap(bridge.publishAgent(input, metadata)),
+    disableAgent: (input, metadata) => unwrap(bridge.disableAgent(input, metadata)),
+    enableAgent: (input, metadata) => unwrap(bridge.enableAgent(input, metadata)),
   }
 }

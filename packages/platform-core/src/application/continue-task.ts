@@ -15,7 +15,7 @@ import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
   const directories = createDirectoryBindings(deps)
-  const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
+  const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeContinuationBinding, preflightInputRefs, turnInputsFor } = acceptance
 
   function target(tx: LocalTransaction, actorId: string, input: ContinueTaskInput) {
     const row = ownedTask(tx, actorId, input.task_id)
@@ -58,21 +58,13 @@ export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcc
       operation: continueTaskOperation.name,
       metadata,
       requestHash,
-      // Dedupe and turn checks run before the model probe; only a fresh, continuable turn reaches the catalog.
+      // Continuation keeps the task's fixed binding; a disabled or newer active release must not block it.
       prepare: (tx, actorId) => {
         const { row, spec } = target(tx, actorId, input)
-        return {
-          workspace_id: row.task.workspaceId,
-          agent_id: spec.binding.agent_id,
-          agent_version_id: row.task.agentVersionId,
-          model_binding_id: spec.binding.model_binding_id,
-        }
+        return { workspace_id: row.task.workspaceId, binding: spec.binding }
       },
       preflight: prepared => preflightInputRefs(session, prepared.workspace_id, input.input_refs),
-      probe: prepared => probeActiveBinding(session, {
-        agent_id: prepared.agent_id, agent_version_id: prepared.agent_version_id,
-        model_binding_id: prepared.model_binding_id, approval_level: approvalLevel,
-      }),
+      probe: prepared => probeContinuationBinding(session, { ...prepared.binding, approval_level: approvalLevel }),
       replay: (tx, actorId, prior) => {
         ownedTask(tx, actorId, prior.resourceId)
         // Replays return the turn and execution accepted by the original request even after later turns exist.

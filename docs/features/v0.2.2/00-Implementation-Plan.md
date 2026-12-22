@@ -24,7 +24,7 @@
 | V22-T04 | P0 | [受控工具执行与双引擎适配](tasks/04-controlled-tool-execution.md) | T03 | 已完成 |
 | V22-T05 | P0 | [单次确认、过期复核与审计](tasks/05-single-confirmation-and-audit.md) | T01、T04 | 已完成 |
 | V22-T06 | P0 | [工具调用与确认界面](tasks/06-tool-and-approval-ui.md) | T02、T05 | 已完成 |
-| V22-T07 | P0 | [Agent 草稿、发布校验与停用](tasks/07-agent-draft-publish-disable.md) | T01 | 待实施 |
+| V22-T07 | P0 | [Agent 草稿、发布校验与停用](tasks/07-agent-draft-publish-disable.md) | T01 | 已完成 |
 | V22-T08 | P0 | [Agent 中心管理界面](tasks/08-agent-center-ui.md) | T02、T07 | 待实施 |
 | V22-T09 | P1 | [能力与运行环境面板](tasks/09-runtime-health-panel.md) | T02 | 待实施 |
 | V22-T10 | P1 | [工作台总览与任务筛选](tasks/10-workbench-overview-and-filters.md) | T02、T05 | 待实施 |

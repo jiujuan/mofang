@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { gatewayRouteSchema, idSchema, modelIdSchema, stableIdSchema, textSchema, timestampSchema } from '../shared/fields.js'
+import { gatewayRouteSchema, idSchema, modelIdSchema, revisionSchema, stableIdSchema, textSchema, timestampSchema } from '../shared/fields.js'
 import { apiErrorSchema } from './errors.js'
 import type { Operation } from './operation.js'
 import { pageInputFields, pageSchema } from './pagination.js'
@@ -44,6 +44,46 @@ const agentSummarySchema = z.object({
   label: textSchema,
 })
 
+export const agentDeliverySpecItemSchema = z.strictObject({
+  key: idSchema,
+  name: textSchema,
+  required: z.boolean(),
+})
+
+export const agentStatusSchema = z.enum(['draft', 'active', 'disabled'])
+export const agentDraftMissingFieldSchema = z.enum([
+  'name', 'responsibility', 'instructions', 'profile_version_id', 'model_policy_version_id', 'delivery_spec',
+])
+
+export const agentDraftSchema = z.strictObject({
+  draft_id: idSchema,
+  agent_id: stableIdSchema,
+  name: z.string().max(128),
+  responsibility: z.string().max(4096),
+  instructions: z.string().max(32768),
+  profile_version_id: idSchema.nullable(),
+  model_policy_version_id: idSchema.nullable(),
+  delivery_spec: z.array(agentDeliverySpecItemSchema).max(32),
+  revision: revisionSchema,
+  missing_fields: z.array(agentDraftMissingFieldSchema),
+  created_at: timestampSchema,
+  updated_at: timestampSchema,
+})
+
+export const agentListSummarySchema = z.strictObject({
+  agent_id: idSchema,
+  agent_version_id: idSchema.nullable(),
+  label: z.string().max(128),
+  status: agentStatusSchema,
+  builtin: z.boolean(),
+  version_no: z.int().positive().nullable(),
+  has_draft: z.boolean(),
+  responsibility: z.string().max(4096),
+  runtime: stableIdSchema.nullable(),
+  revision: revisionSchema,
+  updated_at: timestampSchema,
+})
+
 export const agentRunSummarySchema = agentSummarySchema.extend({
   runtime: stableIdSchema,
   model_candidates: z.array(modelCandidateSchema),
@@ -73,8 +113,8 @@ export const agentRunSummarySchema = agentSummarySchema.extend({
 
 export const listAgentsOperation = {
   name: 'agents.list', kind: 'query', idempotency: 'none',
-  input: z.strictObject(pageInputFields),
-  output: pageSchema(agentSummarySchema),
+  input: z.strictObject({ ...pageInputFields, status: agentStatusSchema.optional() }),
+  output: pageSchema(agentListSummarySchema),
   error: apiErrorSchema,
 } as const satisfies Operation
 
@@ -89,12 +129,6 @@ export type AgentRunSummary = z.output<typeof agentRunSummarySchema>
 export type ModelCandidate = z.output<typeof modelCandidateSchema>
 export type ModelEffortOption = z.output<typeof modelEffortOptionSchema>
 export type ModelAccess = z.output<typeof modelAccessSchema>
-
-export const agentDeliverySpecItemSchema = z.strictObject({
-  key: idSchema,
-  name: textSchema,
-  required: z.boolean(),
-})
 
 export const agentProfileConfigSchema = z.object({
   profile_version_id: idSchema,
@@ -129,6 +163,8 @@ export const agentReleaseSchema = z.object({
   agent_version_id: idSchema,
   version_no: z.int().positive(),
   label: textSchema,
+  responsibility: z.string().max(4096),
+  instructions: z.string().max(32768),
   runtime: stableIdSchema,
   profile: agentProfileConfigSchema,
   model_policy: agentModelPolicySchema,
@@ -141,21 +177,82 @@ export const agentReleaseSchema = z.object({
   release.delivery_spec.some(item => item.required))
 
 export const publishAgentInputSchema = z.strictObject({
-  agent_id: stableIdSchema,
-  name: z.string().trim().min(1).max(128),
-  profile_version_id: idSchema,
-  model_policy_version_id: idSchema,
+  agent_id: stableIdSchema.optional(),
+  draft_id: idSchema.optional(),
+  name: z.string().trim().min(1).max(128).optional(),
+  responsibility: z.string().trim().max(4096).optional(),
+  instructions: z.string().trim().max(32768).optional(),
+  profile_version_id: idSchema.optional(),
+  model_policy_version_id: idSchema.optional(),
+  delivery_spec: z.array(agentDeliverySpecItemSchema).max(32).optional(),
+  expected_revision: z.int().min(0).optional(),
+}).refine(input => input.draft_id !== undefined
+  ? input.expected_revision !== undefined && input.expected_revision > 0 &&
+    input.agent_id === undefined && input.name === undefined && input.responsibility === undefined &&
+    input.instructions === undefined && input.profile_version_id === undefined &&
+    input.model_policy_version_id === undefined && input.delivery_spec === undefined
+  : input.agent_id !== undefined && input.name !== undefined && input.profile_version_id !== undefined &&
+    input.model_policy_version_id !== undefined && input.delivery_spec !== undefined)
+
+export const saveAgentDraftInputSchema = z.strictObject({
+  draft_id: idSchema.optional(),
+  agent_id: stableIdSchema.optional(),
+  name: z.string().trim().max(128),
+  responsibility: z.string().trim().max(4096),
+  instructions: z.string().trim().max(32768),
+  profile_version_id: idSchema.nullable(),
+  model_policy_version_id: idSchema.nullable(),
   delivery_spec: z.array(agentDeliverySpecItemSchema).max(32),
+  expected_revision: z.int().min(0),
 })
+
+export const discardAgentDraftInputSchema = z.strictObject({
+  draft_id: idSchema,
+  expected_revision: revisionSchema,
+})
+
+export const agentDraftDiscardedSchema = z.strictObject({
+  agent_id: stableIdSchema,
+  draft_id: idSchema,
+  discarded: z.literal(true),
+})
+
+export const agentLifecycleInputSchema = z.strictObject({
+  agent_id: stableIdSchema,
+  expected_revision: revisionSchema,
+})
+
+export const agentStatusResultSchema = z.strictObject({
+  agent_id: idSchema,
+  status: z.enum(['active', 'disabled']),
+  revision: revisionSchema,
+  disabled_at: timestampSchema.nullable(),
+}).refine(
+  value => (value.status === 'disabled') === (value.disabled_at !== null),
+  { message: 'disabled status and disabled_at must match', path: ['disabled_at'] },
+)
 
 export const agentVersionSummarySchema = z.object({
   agent_id: idSchema,
   agent_version_id: idSchema,
   version_no: z.int().positive(),
   label: textSchema,
+  digest: textSchema,
   current: z.boolean(),
   published_by: idSchema,
   published_at: timestampSchema,
+})
+
+export const agentDetailSchema = z.strictObject({
+  agent_id: idSchema,
+  label: z.string().max(128),
+  status: agentStatusSchema,
+  builtin: z.boolean(),
+  revision: revisionSchema,
+  current_version: agentReleaseSchema.nullable(),
+  requested_version: agentReleaseSchema.nullable().optional(),
+  draft: agentDraftSchema.nullable(),
+  disabled_at: timestampSchema.nullable(),
 })
 
 export const publishAgentOperation = {
@@ -165,10 +262,38 @@ export const publishAgentOperation = {
   error: apiErrorSchema,
 } as const satisfies Operation
 
+export const saveAgentDraftOperation = {
+  name: 'agents.saveDraft', kind: 'command', idempotency: 'required',
+  input: saveAgentDraftInputSchema,
+  output: agentDraftSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const discardAgentDraftOperation = {
+  name: 'agents.discardDraft', kind: 'command', idempotency: 'required',
+  input: discardAgentDraftInputSchema,
+  output: agentDraftDiscardedSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const disableAgentOperation = {
+  name: 'agents.disable', kind: 'command', idempotency: 'required',
+  input: agentLifecycleInputSchema,
+  output: agentStatusResultSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const enableAgentOperation = {
+  name: 'agents.enable', kind: 'command', idempotency: 'required',
+  input: agentLifecycleInputSchema,
+  output: agentStatusResultSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
 export const getAgentOperation = {
   name: 'agents.get', kind: 'query', idempotency: 'none',
   input: z.strictObject({ agent_id: idSchema, agent_version_id: idSchema.optional() }),
-  output: agentReleaseSchema,
+  output: agentDetailSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
 
@@ -179,6 +304,14 @@ export const listAgentVersionsOperation = {
   error: apiErrorSchema,
 } as const satisfies Operation
 
+export type AgentStatus = z.output<typeof agentStatusSchema>
+export type AgentDraft = z.output<typeof agentDraftSchema>
+export type AgentDraftMissingField = z.output<typeof agentDraftMissingFieldSchema>
+export type AgentListSummary = z.output<typeof agentListSummarySchema>
+export type AgentDetail = z.output<typeof agentDetailSchema>
+export type AgentStatusResult = z.output<typeof agentStatusResultSchema>
+export type SaveAgentDraftInput = z.output<typeof saveAgentDraftInputSchema>
+export type DiscardAgentDraftInput = z.output<typeof discardAgentDraftInputSchema>
 export type AgentRelease = z.output<typeof agentReleaseSchema>
 export type AgentVersionSummary = z.output<typeof agentVersionSummarySchema>
 export type AgentDeliverySpecItem = z.output<typeof agentDeliverySpecItemSchema>

@@ -9,6 +9,8 @@ export interface PiRelease {
   agentId: string
   versionNo: number
   name: string
+  responsibility: string
+  instructions: string
   specJson: string
   deliverySpecJson: string
   digest: string
@@ -29,6 +31,22 @@ export interface AgentRecord {
   currentVersionId: string | null
   revision: number
   createdAt: number
+  disabledAt: number | null
+}
+
+export interface AgentDraftRecord {
+  id: string
+  agentId: string
+  ownerId: string
+  name: string
+  responsibility: string
+  instructions: string
+  profileVersionId: string | null
+  modelPolicyVersionId: string | null
+  deliverySpecJson: string
+  revision: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface CatalogVersionRecord extends Version {
@@ -52,16 +70,24 @@ export interface AgentVersionRecord {
   publishedAt: number
 }
 
-export interface ActiveAgentRecord {
-  agentId: string
-  versionId: string
-  name: string
-}
-
 export interface AgentsRepo {
   ensurePreset(id: string, ownerId: string, now: number): { published: Version | undefined }
   findAgent(agentId: string): AgentRecord | undefined
   insertAgent(data: { id: string; ownerId: string; createdAt: number }): void
+  findDraft(draftId: string): AgentDraftRecord | undefined
+  findDraftByAgent(agentId: string): AgentDraftRecord | undefined
+  insertDraft(data: {
+    id: string; agentId: string; ownerId: string; name: string; responsibility: string; instructions: string
+    profileVersionId: string | null; modelPolicyVersionId: string | null; deliverySpecJson: string
+    createdAt: number; updatedAt: number
+  }): void
+  updateDraft(data: {
+    id: string; expectedRevision: number; name: string; responsibility: string; instructions: string
+    profileVersionId: string | null; modelPolicyVersionId: string | null; deliverySpecJson: string; updatedAt: number
+  }): boolean
+  deleteDraft(id: string, expectedRevision?: number): boolean
+  disableAgent(data: { agentId: string; ownerId: string; expectedRevision: number; disabledAt: number }): boolean
+  enableAgent(data: { agentId: string; ownerId: string; expectedRevision: number }): boolean
   findCatalogVersion(versionId: string): CatalogVersionRecord | undefined
   latestCatalogVersion(entryId: string): Version | undefined
   addCatalogVersion(data: Version & {
@@ -69,12 +95,13 @@ export interface AgentsRepo {
   }): void
   latestAgentVersion(agentId: string): Version | undefined
   publish(data: Version & {
-    agentId: string; name: string; specJson: string; deliverySpecJson: string
+    agentId: string; name: string; responsibility?: string; instructions?: string
+    specJson: string; deliverySpecJson: string
     publishedBy: string; publishedAt: number; profileId: string; policyId: string
     toolBindings?: readonly { toolId: string; catalogVersionId: string }[]
   }): void
   findRelease(agentId: string, ownerId: string, pinnedVersionId?: string): AgentReleaseRecord | undefined
   findAgentVersion(agentId: string, versionId: string): AgentVersionRecord | undefined
   listAgentVersions(agentId: string, beforeVersionNo: number | undefined, limit: number): AgentVersionRecord[]
-  listActiveAgents(ownerId: string, after: AgentRecord | undefined, limit: number): ActiveAgentRecord[]
+  listOwnedAgents(ownerId: string, after: AgentRecord | undefined, limit: number, status?: 'draft' | 'active' | 'disabled'): AgentRecord[]
 }

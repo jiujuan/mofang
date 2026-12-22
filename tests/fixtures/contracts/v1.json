@@ -808,7 +808,9 @@
     ],
     "published_by": "U-1",
     "published_at": "2026-12-15T00:00:00.000Z",
-    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "responsibility": "研究资料并输出可验证摘要",
+    "instructions": "先列出资料要点，再给出结论。"
   },
   "agentVersionSummary": {
     "agent_id": "researcher",
@@ -817,7 +819,8 @@
     "label": "研究助手",
     "current": true,
     "published_by": "U-1",
-    "published_at": "2026-12-15T00:00:00.000Z"
+    "published_at": "2026-12-15T00:00:00.000Z",
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   },
   "publishAgentInput": {
     "agent_id": "researcher",
@@ -1995,5 +1998,169 @@
   "directoryBusyQueueWait": {
     "reason": "directory_busy",
     "scope": "directory"
+  },
+  "agentDraft": {
+    "draft_id": "draft-1",
+    "agent_id": "researcher",
+    "name": "研究助手 v3",
+    "responsibility": "研究资料并输出可验证摘要",
+    "instructions": "先列出资料要点，再给出结论。",
+    "profile_version_id": "prof-v1",
+    "model_policy_version_id": "model-v1",
+    "delivery_spec": [
+      {
+        "key": "result",
+        "name": "result.md",
+        "required": true
+      }
+    ],
+    "revision": 2,
+    "missing_fields": [],
+    "created_at": "2026-12-15T00:30:00.000Z",
+    "updated_at": "2026-12-15T00:40:00.000Z"
+  },
+  "publishAgentDraftInput": {
+    "draft_id": "draft-1",
+    "expected_revision": 2
+  },
+  "saveAgentDraftInput": {
+    "agent_id": "researcher",
+    "name": "研究助手 v3",
+    "responsibility": "研究资料并输出可验证摘要",
+    "instructions": "先列出资料要点，再给出结论。",
+    "profile_version_id": "prof-v1",
+    "model_policy_version_id": "model-v1",
+    "delivery_spec": [
+      {
+        "key": "result",
+        "name": "result.md",
+        "required": true
+      }
+    ],
+    "expected_revision": 5
+  },
+  "discardAgentDraftInput": {
+    "draft_id": "draft-1",
+    "expected_revision": 2
+  },
+  "agentDraftDiscarded": {
+    "agent_id": "researcher",
+    "draft_id": "draft-1",
+    "discarded": true
+  },
+  "agentLifecycleInput": {
+    "agent_id": "researcher",
+    "expected_revision": 5
+  },
+  "agentStatusResult": {
+    "agent_id": "researcher",
+    "status": "disabled",
+    "revision": 6,
+    "disabled_at": "2026-12-15T01:00:00.000Z"
+  },
+  "agentDetail": {
+    "agent_id": "researcher",
+    "label": "研究助手",
+    "status": "active",
+    "builtin": false,
+    "revision": 5,
+    "current_version": {
+      "agent_id": "researcher",
+      "agent_version_id": "research-v2",
+      "version_no": 2,
+      "label": "研究助手",
+      "runtime": "pi",
+      "profile": {
+        "profile_version_id": "prof-v1",
+        "schema_version": 1,
+        "runtime": "pi",
+        "gateway": "magpie",
+        "supports_interrupt": true,
+        "approval_mode": "none",
+        "allowed_tools": [],
+        "network": "gateway_only",
+        "execution_timeout_ms": 120000
+      },
+      "model_policy": {
+        "model_policy_version_id": "model-v1",
+        "default_binding_id": "ds41",
+        "candidates": [
+          {
+            "id": "ds41",
+            "selection": {
+              "provider": "deepseek",
+              "provider_label": "DeepSeek",
+              "model": "deepseek-flash",
+              "model_label": "DeepSeek-V4.1-Flash",
+              "route": "deepseek/deepseek-flash"
+            }
+          }
+        ]
+      },
+      "delivery_spec": [
+        {
+          "key": "result",
+          "name": "result.md",
+          "required": true
+        }
+      ],
+      "published_by": "U-1",
+      "published_at": "2026-12-15T00:00:00.000Z",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "responsibility": "研究资料并输出可验证摘要",
+      "instructions": "先列出资料要点，再给出结论。"
+    },
+    "draft": {
+      "draft_id": "draft-1",
+      "agent_id": "researcher",
+      "name": "研究助手 v3",
+      "responsibility": "研究资料并输出可验证摘要",
+      "instructions": "先列出资料要点，再给出结论。",
+      "profile_version_id": "prof-v1",
+      "model_policy_version_id": "model-v1",
+      "delivery_spec": [
+        {
+          "key": "result",
+          "name": "result.md",
+          "required": true
+        }
+      ],
+      "revision": 2,
+      "missing_fields": [],
+      "created_at": "2026-12-15T00:30:00.000Z",
+      "updated_at": "2026-12-15T00:40:00.000Z"
+    },
+    "disabled_at": null
+  },
+  "agentListSummary": {
+    "agent_id": "researcher",
+    "agent_version_id": "research-v2",
+    "label": "研究助手",
+    "status": "active",
+    "builtin": false,
+    "version_no": 2,
+    "has_draft": true,
+    "responsibility": "研究资料并输出可验证摘要",
+    "runtime": "pi",
+    "revision": 5,
+    "updated_at": "2026-12-15T00:40:00.000Z"
+  },
+  "agentListPage": {
+    "items": [
+      {
+        "agent_id": "researcher",
+        "agent_version_id": "research-v2",
+        "label": "研究助手",
+        "status": "active",
+        "builtin": false,
+        "version_no": 2,
+        "has_draft": true,
+        "responsibility": "研究资料并输出可验证摘要",
+        "runtime": "pi",
+        "revision": 5,
+        "updated_at": "2026-12-15T00:40:00.000Z"
+      }
+    ],
+    "next_cursor": null
   }
 }

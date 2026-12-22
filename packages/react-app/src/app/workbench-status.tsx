@@ -27,22 +27,29 @@ export function useWorkbenchStatus(enabled = true) {
     queryKey: queryKeys.agentsList, enabled: enabled && localReady, queryFn: () => client.listAgents({}), retry: false,
   })
   const items = agents.data?.items ?? []
+  // Only active agents with a published version are selectable for new tasks.
+  const activeAgents = items.flatMap(agent => agent.status === 'active' && agent.agent_version_id !== null
+    ? [{ agent, agent_version_id: agent.agent_version_id }]
+    : [])
   // Every published agent gets its own run summary so engine limits and model access come only from platform data.
   const summaryQueries = useQueries({
-    queries: items.map(agent => ({
-      queryKey: queryKeys.agentSummary(agent.agent_id, agent.agent_version_id),
+    queries: activeAgents.map(({ agent, agent_version_id }) => ({
+      queryKey: queryKeys.agentSummary(agent.agent_id, agent_version_id),
       enabled: enabled && workerReady && !agents.isError,
       queryFn: () => client.getAgentRunSummary({ agent_id: agent.agent_id, refresh: true }),
       staleTime: 30_000,
       retry: false,
     })),
   })
-  const agentStates: AgentRunState[] = items.map((agent, index) => {
+  const agentStates: AgentRunState[] = activeAgents.map(({ agent, agent_version_id }, index) => {
     const query = summaryQueries[index]
-    return { agent, summary: query?.data, loading: !!query?.isPending, error: query?.error }
+    return {
+      agent: { agent_id: agent.agent_id, agent_version_id, label: agent.label },
+      summary: query?.data, loading: !!query?.isPending, error: query?.error,
+    }
   })
-  const pi = items.find(agent => agent.agent_id === 'pi')
-  const piIndex = items.findIndex(agent => agent.agent_id === 'pi')
+  const pi = activeAgents.find(({ agent }) => agent.agent_id === 'pi')?.agent
+  const piIndex = activeAgents.findIndex(({ agent }) => agent.agent_id === 'pi')
   const piQuery = piIndex >= 0 ? summaryQueries[piIndex] : undefined
   const runtime = {
     data: piQuery?.data,

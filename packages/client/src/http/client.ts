@@ -11,7 +11,8 @@ import {
   retryTaskOperation, runtimeDiagnosticsOperation, sessionEventsOperation, sessionMessagesOperation,
   setIsolationPolicyOperation, submitTaskOperation, switchRoleOperation, taskContextOperation,
   taskTimelineOperation, toolsListOperation, trustDirectoryOperation, uploadInputsOperation,
-  workspaceChangesOperation,
+  workspaceChangesOperation, getAgentOperation, listAgentVersionsOperation, saveAgentDraftOperation,
+  discardAgentDraftOperation, publishAgentOperation, disableAgentOperation, enableAgentOperation,
 } from '@mofang/contracts/public'
 import type { PlatformClient } from '../index.js'
 import { createSessionWatcher } from '../subscriptions/session-events.js'
@@ -51,6 +52,13 @@ export function createHttpPlatformClient(options: HttpTransportOptions = {}): Pl
     closeWorkspaceChangesRecovery: (input, metadata) => transport.invoke(closeWorkspaceChangesRecoveryOperation, input, metadata),
     uploadInputs: (input, metadata) => transport.invoke(uploadInputsOperation, input, metadata),
     listAgents: input => transport.invoke(listAgentsOperation, input),
+    getAgent: input => transport.invoke(getAgentOperation, input),
+    listAgentVersions: input => transport.invoke(listAgentVersionsOperation, input),
+    saveDraft: (input, metadata) => transport.invoke(saveAgentDraftOperation, input, metadata),
+    discardDraft: (input, metadata) => transport.invoke(discardAgentDraftOperation, input, metadata),
+    publishAgent: (input, metadata) => transport.invoke(publishAgentOperation, input, metadata),
+    disableAgent: (input, metadata) => transport.invoke(disableAgentOperation, input, metadata),
+    enableAgent: (input, metadata) => transport.invoke(enableAgentOperation, input, metadata),
     listTools: input => transport.invoke(toolsListOperation, input),
     listApprovals: input => transport.invoke(approvalsListOperation, input),
     getApproval: input => transport.invoke(approvalGetOperation, input),

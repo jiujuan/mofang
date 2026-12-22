@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import type { SQLiteTableExtraConfigValue } from 'drizzle-orm/sqlite-core'
-import { check, foreignKey, integer, primaryKey, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { users } from './identity.js'
 
 const catalogKinds = ['profile', 'model', 'tool', 'skill'] as const
@@ -42,10 +42,12 @@ export const agents = sqliteTable('agents', {
   currentVersionId: text('current_version_id'),
   revision: integer('revision').notNull().default(1),
   createdAt: integer('created_at').notNull(),
+  disabledAt: integer('disabled_at'),
 }, (t): SQLiteTableExtraConfigValue[] => [
   foreignKey({ columns: [t.currentVersionId, t.id], foreignColumns: [agentVersions.id, agentVersions.agentId] }),
   check('agent_status', sql`${t.status} in ('draft', 'active', 'disabled', 'archived')`),
   check('active_agent_version', sql`${t.status} <> 'active' or ${t.currentVersionId} is not null`),
+  check('agent_disabled_at', sql`(${t.status} = 'disabled') = (${t.disabledAt} is not null)`),
 ])
 
 export const agentVersions = sqliteTable('agent_versions', {
@@ -53,6 +55,8 @@ export const agentVersions = sqliteTable('agent_versions', {
   agentId: text('agent_id').notNull().references(() => agents.id),
   versionNo: integer('version_no').notNull(),
   name: text('name').notNull(),
+  responsibility: text('responsibility').notNull().default(''),
+  instructions: text('instructions').notNull().default(''),
   specJson: text('spec_json').notNull(),
   deliverySpecJson: text('delivery_spec_json').notNull(),
   digest: text('digest').notNull(),
@@ -73,6 +77,29 @@ export const agentBindings = sqliteTable('agent_bindings', {
   primaryKey({ columns: [t.agentVersionId, t.catalogVersionId] }),
   foreignKey({ columns: [t.catalogVersionId, t.kind], foreignColumns: [catalogVersions.id, catalogVersions.kind] }),
   uniqueIndex('single_binding').on(t.agentVersionId, t.kind).where(sql`${t.kind} in ('profile', 'model')`),
+])
+
+export const agentDrafts = sqliteTable('agent_drafts', {
+  id: text('id').primaryKey(),
+  agentId: text('agent_id').notNull().references(() => agents.id),
+  ownerId: text('owner_id').notNull().references(() => users.id),
+  name: text('name').notNull(),
+  responsibility: text('responsibility').notNull(),
+  instructions: text('instructions').notNull(),
+  profileVersionId: text('profile_version_id'),
+  modelPolicyVersionId: text('model_policy_version_id'),
+  deliverySpecJson: text('delivery_spec_json').notNull(),
+  revision: integer('revision').notNull().default(1),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  uniqueIndex('agent_single_draft').on(t.agentId),
+  index('agent_drafts_by_owner').on(t.ownerId),
+  check('agent_draft_revision', sql`${t.revision} > 0`),
+  check('agent_draft_delivery', sql`json_valid(${t.deliverySpecJson})`),
+  check('agent_draft_text', sql`length(${t.name}) <= 128 and length(${t.responsibility}) <= 4096
+    and length(${t.instructions}) <= 32768`),
+  check('agent_draft_times', sql`${t.updatedAt} >= ${t.createdAt}`),
 ])
 
 export const modelRestrictions = sqliteTable('model_restrictions', {

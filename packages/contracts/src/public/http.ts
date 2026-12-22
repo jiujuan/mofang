@@ -3,7 +3,9 @@
 import { z } from 'zod/v4'
 import { idSchema } from '../shared/fields.js'
 import {
-  agentRunSummaryOperation, listAgentsOperation,
+  agentRunSummaryOperation, disableAgentOperation, discardAgentDraftOperation, enableAgentOperation,
+  getAgentOperation, listAgentVersionsOperation, listAgentsOperation, publishAgentOperation,
+  saveAgentDraftOperation,
 } from './agents.js'
 import {
   artifactProvenanceOperation, listDeliveriesOperation, retryDeliveryOperation,
@@ -80,6 +82,45 @@ export const uploadInputsHttp = {
 
 export const listAgentsHttp = {
   operation: listAgentsOperation, method: 'GET', path: '/api/v1/agents', query: listAgentsOperation.input, successStatus: 200,
+} as const
+
+export const saveAgentDraftHttp = {
+  operation: saveAgentDraftOperation, method: 'POST', path: '/api/v1/agents/drafts',
+  headers: commandHeadersSchema, successStatus: 200,
+} as const
+
+export const discardAgentDraftHttp = {
+  operation: discardAgentDraftOperation, method: 'POST', path: '/api/v1/agents/drafts/discard',
+  headers: commandHeadersSchema, successStatus: 200,
+} as const
+
+export const publishAgentHttp = {
+  operation: publishAgentOperation, method: 'POST', path: '/api/v1/agents/publish',
+  headers: commandHeadersSchema, successStatus: 200,
+} as const
+
+export const getAgentHttp = {
+  operation: getAgentOperation, method: 'GET', path: '/api/v1/agents/:agent_id',
+  params: agentParamsSchema,
+  query: z.strictObject({ agent_version_id: idSchema.optional() }),
+  successStatus: 200,
+} as const
+
+export const listAgentVersionsHttp = {
+  operation: listAgentVersionsOperation, method: 'GET', path: '/api/v1/agents/:agent_id/versions',
+  params: agentParamsSchema,
+  query: z.strictObject({ cursor: idSchema.optional(), limit: z.int().min(1).max(100).optional() }),
+  successStatus: 200,
+} as const
+
+export const disableAgentHttp = {
+  operation: disableAgentOperation, method: 'POST', path: '/api/v1/agents/:agent_id/disable',
+  params: agentParamsSchema, headers: commandHeadersSchema, successStatus: 200,
+} as const
+
+export const enableAgentHttp = {
+  operation: enableAgentOperation, method: 'POST', path: '/api/v1/agents/:agent_id/enable',
+  params: agentParamsSchema, headers: commandHeadersSchema, successStatus: 200,
 } as const
 
 export const agentRunSummaryHttp = {

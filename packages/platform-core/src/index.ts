@@ -21,12 +21,18 @@ export { PlatformError, asPlatformError } from './kernel/errors.js'
 export { initializePiPreset } from './agents/pi-preset.js'
 export { initializeCodexPreset } from './agents/codex-preset.js'
 export {
-  maxExecutionTimeoutMs, parseStoredRelease, toDeliveryItems, validatePublishConfig,
+  maxExecutionTimeoutMs, parseStoredRelease, toDeliveryItems, validateDraftForPublish, validatePublishConfig,
   type ParsedReleaseConfig, type ValidatedReleaseConfig,
 } from './agents/agent-release.js'
 export {
   createAgentReleaseOperations, type AgentReleaseDeps, type AgentReleaseOperations,
 } from './application/publish-agent.js'
+export {
+  createAgentDraftOperations, type AgentDraftDeps, type AgentDraftOperations,
+} from './application/agent-drafts.js'
+export {
+  createAgentStatusOperations, type AgentStatusDeps, type AgentStatusOperations,
+} from './application/agent-status.js'
 export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type PiCatalogDeps, type ResolvedPiBinding } from './application/pi-catalog.js'
 export {
   createTaskOperations, type TaskOperations, type TaskOperationsDeps,

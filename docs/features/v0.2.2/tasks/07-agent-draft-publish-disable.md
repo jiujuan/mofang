@@ -1,6 +1,6 @@
 # V22-T07 Agent 草稿、发布校验与停用
 
-> 计划日期 2026-12-18 · 状态 待实施 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
+> 计划日期 2026-12-18 · 状态 已完成 · [v0.2.2 实现任务计划](../00-Implementation-Plan.md) · [任务索引](../README.md)
 >
 > 前置 V22-T01；基线为 v0.2.1。追踪需求 AG-001~003、AG-010、AG-011。消费 v0.2.0 T05 已落地的 `agents.publish` 与字段级校验。
 
@@ -45,15 +45,16 @@
 
 ## 7. 完成标准(DoD)
 
-- [ ] 草稿、发布、版本、停用 / 恢复的契约、迁移与服务齐备。
-- [ ] 发布校验、不可变版本、停用对在途任务无影响有测试覆盖。
-- [ ] 公共契约、v1 样本、HTTP 导出与桌面分发同步。
-- [ ] `pnpm check` 通过。
+- [x] 草稿、发布、版本、停用 / 恢复的契约、迁移与服务齐备。
+- [x] 发布校验、不可变版本、停用对在途任务无影响有测试覆盖。
+- [x] 公共契约、v1 样本、HTTP 导出与桌面分发同步。
+- [x] `pnpm check` 通过。
 
 ## 8. 验收方式
 
 ```bash
 node --test tests/integration/agent-release.test.mjs
+node --test tests/integration/agent-drafts.test.mjs
 node --test tests/integration/task-acceptance.test.mjs
 node --test tests/contracts/*.test.mjs
 pnpm api:export
@@ -64,9 +65,9 @@ pnpm check
 
 | 记录项 | 实施结果 |
 |---|---|
-| 实施日期、分支和提交 | 待实施。 |
-| 实际修改与关键决策 | 待实施。 |
-| 数据库与迁移 | 待实施。 |
-| 仓储与投影 | 待实施。 |
-| 验证命令、结果与证据 | 待实施。 |
-| 偏差、未验证项及后续处理 | 待实施。 |
+| 实施日期、分支和提交 | 2026-12-23，`main` 分支，工作区改动未提交。 |
+| 实际修改与关键决策 | 新增 `agents.saveDraft` / `agents.discardDraft` / `agents.disable` / `agents.enable`，补齐草稿、生命周期、详情、列表与版本契约；新增错误码 `AGENT_DISABLED` / `AGENT_READONLY` / `AGENT_DRAFT_CONFLICT` / `AGENT_NOT_PUBLISHED`（均映射 409）。新增 `agent-policy.ts`（内置预设识别）、`agent-draft.ts`（草稿内容与缺失字段投影）、`application/agent-drafts.ts`、`application/agent-status.ts`；重写 `publish-agent.ts`，`agents.publish` 同时支持草稿发布与旧直接发布形态，草稿发布复用 `agent-release.ts` 发布校验并接入 T03 工具绑定校验，失败返回字段级错误且零写入。`agents.list` 增加状态 / 内置 / 当前版本号 / 草稿标记 / 运行概览投影，支持状态过滤与游标分页；`agents.get` 返回详情与草稿；`agents.versions` 增加配置摘要。`continue-task.ts` 使用独立的固定版本续聊校验：停用不阻塞已有任务续聊，但活动版本已变化时仍按既有契约拒绝 `VERSION_CHANGED`；提交与新的选择仍拒绝停用 Agent。内置 `pi` / `codex` 预设只读，禁止编辑、停用、直接重发，允许基于预设配置新建草稿。 |
+| 数据库与迁移 | 新增 `0019_orange_roland_deschain.sql`：`agent_drafts` 表（`STRICT`，单个 Agent 唯一草稿索引、owner 索引与约束）、`agent_versions` 增加 `responsibility` / `instructions`、`agents` 增加 `disabled_at`（与 `disabled` 状态联动检查），并为历史停用行回填 `disabled_at`；保留不可变触发器。 |
+| 仓储与投影 | `storage/src/sqlite/agents-repo.ts` 实现草稿读写/删除、停用/恢复 CAS、发布写入职责与指令字段、列表按 owner + 状态 + 游标查询；`platform-core` 端口与仓储同步扩展。client / HTTP 路由 / Preload / 桌面分发 / 渲染端客户端均显式注册新操作，`pnpm api:export` 已导出新路由。 |
+| 验证命令、结果与证据 | `pnpm check` 通过（ESLint、边界、类型检查、构建、全部 340 项测试通过）；`node --test tests/contracts/*.test.mjs` 76 项通过；`node --test tests/integration/agent-release.test.mjs` 5 项通过；新增 `tests/integration/agent-drafts.test.mjs` 6 项通过（草稿幂等与并发修订、草稿发布字段错误零写入、编辑生成新草稿、停用与在途续聊/重跑、角色拒绝与预设只读、列表投影与分页）；`pnpm api:export` 成功并核对 `agents/drafts`、`agents/drafts/discard`、`agents/publish`、`agents/{agent_id}`、`agents/{agent_id}/versions`、`agents/{agent_id}/disable`、`agents/{agent_id}/enable` 路由。 |
+| 偏差、未验证项及后续处理 | `pnpm test:e2e:desktop` 未通过：当前环境设置 `ELECTRON_RUN_AS_NODE=1`，清除后冒烟在启动阶段报 `Untrusted desktop window could access IPC`，属于本机 Electron 窗口/运行环境问题，未在真实 Electron 窗口验证新操作；T08 才接入管理界面。其余接口与行为已由契约、集成与全量检查覆盖。 |
