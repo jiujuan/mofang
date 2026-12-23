@@ -81,8 +81,10 @@ async function openWindow(
       if (fixture) {
         contents.debugger.attach()
         await checkWorkbench(window, fixture)
-      } else if (workbenchRestart) await checkWorkbenchRestart(window, workbenchRestart)
-      else if (taskFixture && gateway) {
+      } else if (workbenchRestart) {
+        contents.debugger.attach()
+        await checkWorkbenchRestart(window, workbenchRestart)
+      } else if (taskFixture && gateway) {
         contents.debugger.attach()
         await checkTaskWorkbench(window, taskFixture, gateway)
       } else await checkTaskWorkbenchRestart(window)

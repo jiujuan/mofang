@@ -19,8 +19,8 @@ async function checkCatalogBridge(window: BrowserWindow) {
     const summary = first.data
     if (summary.agent_version_id !== pi.agent_version_id || summary.runtime !== 'pi' ||
         summary.required_deliveries[0]?.name !== 'result.md' ||
-        JSON.stringify(summary.capabilities.allowed_tools) !== JSON.stringify(['fs.read']) ||
-        summary.capabilities.approval_mode !== 'none' || !summary.environment || !summary.providers) return null
+        JSON.stringify(summary.capabilities.allowed_tools) !== JSON.stringify(['fs.read', 'fs.write']) ||
+        summary.capabilities.approval_mode !== 'required' || !summary.environment || !summary.providers) return null
     const allowed = ['deepseek/deepseek-flash', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v4-pro',
       'deepseek/deepseek-v4-pro[1M]', 'agnes-cn/agnes-2.5-flash', 'agnes-cn/agnes-3.0-flash', 'agnes/agnes-3.0-flash']
     if (summary.model_candidates.some(entry => !allowed.includes(entry.selection.route))) return null
@@ -175,6 +175,17 @@ const untrustedInputs: Record<string, unknown> = {
   closeWorkspaceChangesRecovery: { changeset_id: 'other', operation_id: 'other', expected_revision: 1 },
   uploadInputs: { workspace_id: 'other', files: [{ name: 'a.txt', content_base64: 'aGk=' }] },
   lookupRequest: { idempotency_key: 'other', operation: 'workspaces.create' },
+  getAgent: { agent_id: 'other' },
+  listAgentVersions: { agent_id: 'other' },
+  saveDraft: {
+    name: '', responsibility: '', instructions: '', profile_version_id: null, model_policy_version_id: null,
+    delivery_spec: [], expected_revision: 0,
+  },
+  discardDraft: { draft_id: 'other', expected_revision: 1 },
+  publishAgent: { draft_id: 'other', expected_revision: 1 },
+  disableAgent: { agent_id: 'other', expected_revision: 1 },
+  enableAgent: { agent_id: 'other', expected_revision: 1 },
+  runtimeOptions: {},
   saveRuntimeProfile: {
     runtime: 'pi', approval_mode: 'none', allowed_tools: [], network: 'gateway_only', execution_timeout_ms: 300_000,
   },
@@ -245,9 +256,12 @@ async function checkWorkspaceBridge(window: BrowserWindow, page: string) {
         if (typeof method !== 'function') return { ok: false, error: { code: 'MISSING_METHOD' } }
         return method(call.input, call.metadata)
       }))
-      return results.every(result => !result.ok && result.error.code === 'ACCESS_DENIED')
+      return calls.filter((_, index) => {
+        const result = results[index]
+        return !result || result.ok || result.error.code !== 'ACCESS_DENIED'
+      }).map(call => call.method)
     })()`)
-    if (!denied) throw new Error('Untrusted desktop window could access IPC')
+    if (denied.length > 0) throw new Error('Untrusted desktop window could access IPC: ' + denied.join(', '))
   } finally {
     otherWindow.destroy()
   }
