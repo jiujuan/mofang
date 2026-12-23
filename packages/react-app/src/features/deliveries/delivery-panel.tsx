@@ -1,5 +1,6 @@
 // Right-panel delivery list: per-turn manifests, safe preview/download actions, provenance verification and retry.
 import { useRef, useState } from 'react'
+
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Copy, Download, FileText, RotateCw, ShieldCheck } from 'lucide-react'
 import type {
@@ -11,6 +12,7 @@ import {
 } from '../../lib/status-presentation.js'
 import { useCommandFlow } from '../../hooks/use-command-flow.js'
 import type { CommandIntent } from '../../state/command-flow.js'
+import { queryKeys } from '../../state/query-keys.js'
 import { invalidateTaskViews } from '../../state/task-cache.js'
 import { useHostFiles, usePlatformClient } from '../../state/platform-context.js'
 import { Button } from '../../ui/button.js'
@@ -91,8 +93,10 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
       const title = { preview: '预览失败。', copy: '复制失败。', save: '另存失败。', provenance: '来源核验失败。' }[action]
       setFeedback({ message: title + failure.message, error: true })
       const code = failure.error?.code
-      if (code && ['ARTIFACT_UNAVAILABLE', 'ACCESS_DENIED', 'RESOURCE_NOT_FOUND', 'SESSION_EXPIRED'].includes(code)) {
+      if (code && ['ARTIFACT_UNAVAILABLE', 'ACCESS_DENIED', 'RESOURCE_NOT_FOUND', 'SESSION_EXPIRED', 'ARTIFACT_TICKET_INVALID'].includes(code)) {
+        // A revoked or expired grant stops showing restricted content and drops every cached preview body.
         if (action !== 'provenance') setPreview(undefined)
+        cache.removeQueries({ queryKey: queryKeys.artifacts.previewPrefix })
         void query.refetch()
       }
     } finally {

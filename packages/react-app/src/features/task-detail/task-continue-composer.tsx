@@ -18,13 +18,14 @@ import type { TaskCommands } from './use-task-commands.js'
 
 interface TaskContinueComposerProps {
   workspaceId: string
+  archived: boolean
   task: TaskView
   agents: AgentRunState[]
   continueSubmission: ContinueSubmission
   commands: TaskCommands
 }
 
-export function TaskContinueComposer({ workspaceId, task, agents, continueSubmission, commands }: TaskContinueComposerProps) {
+export function TaskContinueComposer({ workspaceId, archived, task, agents, continueSubmission, commands }: TaskContinueComposerProps) {
   const continueInput = useRef<HTMLTextAreaElement>(null)
   const client = usePlatformClient()
   const cache = useQueryClient()
@@ -61,8 +62,10 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
     ? { pending_changeset_id: pending.changeset_id, pending_changeset_revision: pending.revision }
     : undefined
   const canSend = gate.canSend && !!prepared.input && !sending && !uncertain && !uploading &&
-    (!pending || !!pendingPair)
-  const gateReason = gate.canSend ? undefined : gate.reason
+    (!pending || !!pendingPair) && !archived
+  const gateReason = archived
+    ? '工作空间已归档，不能继续提交新轮；历史任务与交付仍可查看。'
+    : gate.canSend ? undefined : gate.reason
   // Continuation keeps the task's bound agent and model, so show the same controls as the new-task composer in a read-only state.
   // Older hosts omit task.agent_id, so fall back to the version and binding that are already in the task view.
   const bindingId = task.selected_model?.model_binding_id
@@ -77,8 +80,10 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
   const resumeHint = unfinished
     ? '上一轮未完成：发送后会带着失败原因和已生成内容继续；如需从头重跑本轮请点「重试」。'
     : undefined
-  const hint = command?.message ??
-    (stop ? 'AI 正在回答，可点击停止生成中断本轮；停止请求需等待事件确认。' : gateReason) ??
+  const hint = archived
+    ? gateReason
+    : command?.message ??
+      (stop ? 'AI 正在回答，可点击停止生成中断本轮；停止请求需等待事件确认。' : gateReason) ??
     (draft.message.trim() ? ('reason' in prepared ? prepared.reason : undefined) : undefined) ??
     resumeHint
 
@@ -105,7 +110,9 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
         ariaLabel="续聊输入区"
         inputRef={continueInput}
         value={draft.message}
-        placeholder={stop ? 'AI 正在回答，点击停止生成可中断本轮。' : '继续向助手提问或补充需求...'}
+        placeholder={archived
+          ? '工作空间已归档，恢复后可继续对话。'
+          : stop ? 'AI 正在回答，点击停止生成可中断本轮。' : '继续向助手提问或补充需求...'}
         describedBy="task-continue-hint"
         canSubmit={canSend}
         sending={sending}
@@ -122,7 +129,7 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
             <ComposerAddMenu
               ariaLabel="添加续聊附件"
               busy={uploading}
-              disabled={!gate.canSend || !!stop || uploading || sending || uncertain}
+              disabled={!gate.canSend || !!stop || uploading || sending || uncertain || archived}
               onAddFiles={() => void attachments.choose()}
             />
             <span
@@ -143,7 +150,7 @@ export function TaskContinueComposer({ workspaceId, task, agents, continueSubmis
             </span>
             <ApprovalLevelPicker
               value={draft.approvalLevel}
-              disabled={!gate.canSend || !!stop || sending || uncertain}
+              disabled={!gate.canSend || !!stop || sending || uncertain || archived}
               onChange={approvalLevel => continueSubmission.edit(taskId, { approvalLevel })}
             />
           </>

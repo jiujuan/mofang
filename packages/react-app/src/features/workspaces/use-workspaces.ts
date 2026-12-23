@@ -39,7 +39,8 @@ export function useWorkspaces(enabled: boolean) {
     queryFn: ({ signal }) => readWorkspaces(client, signal),
   })
   const selected = query.data?.find(item => item.workspace_id === selectedId)
-    ?? query.data?.find(item => item.is_default)
+    ?? query.data?.find(item => item.is_default && !item.archived_at)
+    ?? query.data?.find(item => !item.archived_at)
     ?? query.data?.[0]
   const validId = selected?.workspace_id ?? null
 

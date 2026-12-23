@@ -55,7 +55,9 @@ export function TaskComposer({
   const uploading = attachments.uploading
   const directoryBlocked = !!workspace.directory && workspace.directory.trust !== 'trusted'
   const directoryHint = workspaceDirectoryHint(workspace.directory)
-  const canSend = !!command.input && !sending && !uncertain && !refreshing && !uploading && !directoryBlocked
+  const archived = !!workspace.archived_at
+  const archivedHint = '工作空间已归档，不能新建任务；恢复后可继续新建。'
+  const canSend = !!command.input && !sending && !uncertain && !refreshing && !uploading && !directoryBlocked && !archived
   const restriction = model && describeAccess(model.access)
   const limits = summary ? describeAgentLimits(summary) : []
   const deliveryNames = summary?.required_deliveries.map(item => item.name).join('、')
@@ -65,6 +67,7 @@ export function TaskComposer({
       id="task-draft"
       inputRef={inputRef}
       value={draft.goal}
+      {...(archived ? { placeholder: archivedHint } : {})}
       describedBy={limits.length ? 'task-draft-limits task-draft-hint' : 'task-draft-hint'}
       canSubmit={canSend}
       sending={sending}
@@ -80,13 +83,13 @@ export function TaskComposer({
           <ComposerAddMenu
             ariaLabel="添加附件"
             busy={uploading}
-            disabled={uploading || sending || uncertain}
+            disabled={uploading || sending || uncertain || archived}
             onAddFiles={() => void attachments.choose()}
           />
           <AgentPicker
             agents={options}
             selected={selectedId}
-            disabled={!agents.length || sending}
+            disabled={!agents.length || sending || archived}
             onSelect={id => {
               if (id === selectedId) return
               onChange({ agent: id, provider: '', binding: '', version: '', effort: '' })
@@ -96,7 +99,7 @@ export function TaskComposer({
             models={models}
             selected={model}
             effort={draft.effort}
-            disabled={!models.length || sending}
+            disabled={!models.length || sending || archived}
             onSelect={candidate => onChange({
               agent: summary?.agent_id ?? draft.agent,
               provider: candidate.selection.provider,
@@ -108,7 +111,7 @@ export function TaskComposer({
           />
           <ApprovalLevelPicker
             value={draft.approvalLevel}
-            disabled={sending || uncertain}
+            disabled={sending || uncertain || archived}
             onChange={approvalLevel => onChange({ approvalLevel })}
           />
           <Button type="button" aria-label="刷新模型目录" title="刷新模型目录"
@@ -131,7 +134,9 @@ export function TaskComposer({
             <p id="task-draft-limits" className="text-xs text-muted-foreground wrap-anywhere">{limits.join(' · ')}</p>
           )}
           <p id="task-draft-hint" className="text-xs text-muted-foreground wrap-anywhere">
-            {command.reason && command.reason !== restriction ? command.reason + ' ' : ''}{restriction}
+            {archived
+              ? archivedHint
+              : `${command.reason && command.reason !== restriction ? command.reason + ' ' : ''}${restriction}`}
           </p>
           {uploading && <p role="status" className="text-xs text-muted-foreground">正在上传附件…</p>}
           {attachments.problem && <p role="alert" className="text-xs text-muted-foreground wrap-anywhere">{attachments.problem.message}</p>}

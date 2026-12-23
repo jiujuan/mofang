@@ -43,6 +43,7 @@ export const queryKeys = {
     list: (taskId: string | undefined) => ['deliveries', taskId] as const,
   },
   artifacts: {
+    previewPrefix: ['artifacts', 'preview'] as const,
     preview: (id: string | undefined) => ['artifacts', 'preview', id] as const,
   },
   runtime: {

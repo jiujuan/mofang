@@ -1,5 +1,5 @@
 // Client-side preview hints and labels; the host re-checks every preview request on its own.
-import { artifactPreviewKindFor, artifactPreviewLimits, type ArtifactPreview } from '@mofang/contracts/public'
+import { artifactPreviewKindFor, type ArtifactPreview } from '@mofang/contracts/public'
 
 const kindLabels: Record<ArtifactPreview['kind'], string> = {
   markdown: 'Markdown 文档', text: '纯文本', json: 'JSON', csv: 'CSV 文本', tsv: 'TSV 文本',
@@ -17,12 +17,10 @@ export interface PreviewGateSource {
 
 export type PreviewGate = { enabled: true } | { enabled: false; reason: string }
 
+// Oversized artifacts stay previewable: the host truncates content and marks the preview as truncated.
 export function previewGateFor(artifact: PreviewGateSource): PreviewGate {
   if (!artifactPreviewKindFor(artifact.name, artifact.media_type)) {
     return { enabled: false, reason: '仅支持另存下载' }
-  }
-  if (artifact.size_bytes > artifactPreviewLimits.maxBytes) {
-    return { enabled: false, reason: '超出预览上限，请另存下载' }
   }
   return { enabled: true }
 }

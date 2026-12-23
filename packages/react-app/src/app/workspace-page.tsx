@@ -7,7 +7,8 @@ import { isPreStartExecutionState, type Workspace } from '@mofang/contracts/publ
 import { WorkbenchLayout, type WorkbenchLayoutHandle } from '../layouts/workbench-layout.js'
 import { TaskFilterBar, TaskFilterChipList, useWorkbenchFilter } from '../features/workbench/index.js'
 import {
-  TaskCanvas, useWorkspaces, WorkspaceEditor, WorkspaceSidebar, type WorkspaceEdit,
+  TaskCanvas, useWorkspaces, WorkspaceArchiveDialog, WorkspaceEditor, WorkspaceSidebar,
+  type WorkspaceArchiveTarget, type WorkspaceEdit,
 } from '../features/workspaces/index.js'
 import { emptyDraft, TaskComposer, useTaskSubmission } from '../features/task-create/index.js'
 import { DeliveryPanel, DocumentViewer, useTaskDocument } from '../features/deliveries/index.js'
@@ -42,6 +43,7 @@ export function WorkspacePage({
   const spaces = useWorkspaces(status.localReady)
   const filter = useWorkbenchFilter()
   const [editor, setEditor] = useState<WorkspaceEdit | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<WorkspaceArchiveTarget | null>(null)
   const [workspaceDrawer, setWorkspaceDrawer] = useState(false)
   const [selectedTasks, setSelectedTasks] = useState<Partial<Record<string, string>>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -176,6 +178,8 @@ export function WorkspacePage({
   }
 
   function startNewTask(id: string) {
+    const target = spaces.query.data?.find(item => item.workspace_id === id)
+    if (target?.archived_at) return
     if (id === workspaceId) {
       setExpanded(previous => ({ ...previous, [id]: true }))
       navigation.current++
@@ -230,6 +234,8 @@ export function WorkspacePage({
             workspacesCollapsed={workspacesCollapsed}
             onSelect={selectWorkspaceRow}
             onRename={item => setEditor({ kind: 'rename', workspace: item })}
+            onArchive={item => setArchiveTarget({ action: 'archive', workspace: item })}
+            onRestore={item => setArchiveTarget({ action: 'restore', workspace: item })}
             onNewTask={startNewTask}
             tasks={id => (
               <WorkspaceTasks
@@ -260,6 +266,7 @@ export function WorkspacePage({
               <TaskContinueComposer
                 key={task.task_id}
                 workspaceId={workspaceId}
+                archived={!!workspace?.archived_at}
                 task={task}
                 agents={agentStates}
                 continueSubmission={continueSubmission}
@@ -350,6 +357,20 @@ export function WorkspacePage({
           onSaved={async (saved, created) => {
             await recordWorkspace(saved, created)
             setEditor(null)
+          }}
+        />
+      )}
+      {archiveTarget && (
+        <WorkspaceArchiveDialog
+          target={archiveTarget}
+          refresh={spaces.refresh}
+          onClose={() => setArchiveTarget(null)}
+          onSaved={async saved => {
+            await spaces.accept(saved, false)
+            setArchiveTarget(null)
+            if (!saved.archived_at) {
+              setExpanded(previous => ({ ...previous, [saved.workspace_id]: previous[saved.workspace_id] ?? true }))
+            }
           }}
         />
       )}
