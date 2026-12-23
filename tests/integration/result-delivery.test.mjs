@@ -637,6 +637,14 @@ test('preview probes text, JSON, CSV and TSV while unsupported artifacts stay do
     limits: { max_bytes: 262144, max_lines: 2000 },
   })
 
+  const logBody = '2026-12-18 INFO started\n<script>alert(1)</script>\n'
+  const log = await deliverManifest(host, env, [{ key: 'notes', name: 'server.log', required: true }], logBody)
+  const logPreview = await textAccess('previewArtifact', { artifact_id: log.artifact.artifact_id }, fileContext())
+  assert.deepEqual([logPreview.data.kind, logPreview.data.text, logPreview.data.truncated], ['text', logBody, undefined])
+  const plain = await deliverManifest(host, env, [{ key: 'notes', name: 'readme.text', required: true }], 'plain text')
+  const plainPreview = await textAccess('previewArtifact', { artifact_id: plain.artifact.artifact_id }, fileContext())
+  assert.deepEqual([plainPreview.data.kind, plainPreview.data.text], ['text', 'plain text'])
+
   const jsonBody = String.raw`{"big":12345678901234567890,"html":"<script>alert(1)</script>","escape":"a\nb","dup":1,"dup":2}`
   const json = await deliverManifest(host, env, [{ key: 'data', name: 'data.json', required: true }], jsonBody)
   const jsonAccess = createArtifactAccess({ profile: env.profile, invoke: host.dispatch, chooseDestination: async () => undefined })
@@ -697,7 +705,7 @@ test('preview probes text, JSON, CSV and TSV while unsupported artifacts stay do
   assert.equal(host.list(invalid.task).items[0].artifacts[0].availability, 'available')
 })
 
-test('preview caps bytes and rendered lines while oversized artifacts remain downloadable', async t => {
+test('preview truncates oversized content with an explicit flag while full artifacts stay downloadable', async t => {
   const env = await setup(t)
   const host = env.open()
   const previewWith = (artifactId, target) => {
@@ -709,9 +717,12 @@ test('preview caps bytes and rendered lines while oversized artifacts remain dow
   const huge = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], hugeBody)
   const hugeTarget = join(env.root, 'huge-copy.txt')
   const hugeAccess = previewWith(huge.artifact.artifact_id, hugeTarget)
-  const hugeDenied = await hugeAccess.access('previewArtifact', hugeAccess.reference, fileContext())
-  assert.equal(hugeDenied.error.code, 'ARTIFACT_PREVIEW_TOO_LARGE')
-  assert.equal(JSON.stringify(hugeDenied).includes('aaaaaaaaaa'), false)
+  const hugePreview = await hugeAccess.access('previewArtifact', hugeAccess.reference, fileContext())
+  assert.equal(hugePreview.data.kind, 'text')
+  assert.equal(hugePreview.data.truncated, true)
+  assert.equal(hugePreview.data.text.length, 262144)
+  assert.ok(hugePreview.data.text.startsWith('aaaaaaaaaa'))
+  assert.equal(hugePreview.data.size_bytes, 300_000)
   assert.equal((await hugeAccess.access('saveArtifactAs', hugeAccess.reference, fileContext())).data.status, 'saved')
   assert.equal(hash(await readFile(hugeTarget)), huge.artifact.sha256)
   assert.equal(host.list(huge.task).items[0].artifacts[0].availability, 'available')
@@ -719,8 +730,10 @@ test('preview caps bytes and rendered lines while oversized artifacts remain dow
   const linesBody = 'line\n'.repeat(2000)
   const lines = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], linesBody)
   const linesAccess = previewWith(lines.artifact.artifact_id, join(env.root, 'lines-copy.txt'))
-  assert.equal((await linesAccess.access('previewArtifact', linesAccess.reference, fileContext())).error.code,
-    'ARTIFACT_PREVIEW_TOO_LARGE')
+  const linesPreview = await linesAccess.access('previewArtifact', linesAccess.reference, fileContext())
+  assert.equal(linesPreview.data.kind, 'text')
+  assert.equal(linesPreview.data.truncated, true)
+  assert.ok(linesPreview.data.text.split('\n').length <= 2000)
 
   const boundaryBody = Array.from({ length: 2000 }, () => 'x').join('\n')
   const boundary = await deliverManifest(host, env, [{ key: 'notes', name: 'notes.txt', required: true }], boundaryBody)
@@ -728,6 +741,7 @@ test('preview caps bytes and rendered lines while oversized artifacts remain dow
   const boundaryPreview = await boundaryAccess.access('previewArtifact', boundaryAccess.reference, fileContext())
   assert.equal(boundaryPreview.data.kind, 'text')
   assert.equal(boundaryPreview.data.text, boundaryBody)
+  assert.equal(boundaryPreview.data.truncated, undefined)
 
   // Minified JSON stays on one source line but its readable layout exceeds the rendered line cap.
   const wideJson = JSON.stringify(Object.fromEntries(Array.from({ length: 2000 }, (_, index) => ['k' + index, index])))
@@ -735,8 +749,10 @@ test('preview caps bytes and rendered lines while oversized artifacts remain dow
   const wide = await deliverManifest(host, env, [{ key: 'data', name: 'data.json', required: true }], wideJson)
   const wideTarget = join(env.root, 'wide-copy.json')
   const wideAccess = previewWith(wide.artifact.artifact_id, wideTarget)
-  assert.equal((await wideAccess.access('previewArtifact', wideAccess.reference, fileContext())).error.code,
-    'ARTIFACT_PREVIEW_TOO_LARGE')
+  const widePreview = await wideAccess.access('previewArtifact', wideAccess.reference, fileContext())
+  assert.equal(widePreview.data.kind, 'json')
+  assert.equal(widePreview.data.truncated, true)
+  assert.ok(widePreview.data.text.startsWith('{\n  "k0": 0,'))
   assert.equal((await wideAccess.access('saveArtifactAs', wideAccess.reference, fileContext())).data.status, 'saved')
   assert.equal(hash(await readFile(wideTarget)), wide.artifact.sha256)
 })

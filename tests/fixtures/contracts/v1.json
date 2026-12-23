@@ -1231,6 +1231,17 @@
       "max_lines": 2000
     }
   },
+  "artifactPreviewTruncated": {
+    "name": "server.log",
+    "size_bytes": 3145728,
+    "kind": "text",
+    "text": "line 1\nline 2",
+    "limits": {
+      "max_bytes": 262144,
+      "max_lines": 2000
+    },
+    "truncated": true
+  },
   "identityCurrent": {
     "account_id": "U-17",
     "roles": [
@@ -1649,6 +1660,58 @@
       "resolved_mode": "staging",
       "revision": 2
     }
+  },
+  "archiveWorkspace": {
+    "schema_version": 1,
+    "operation": "workspaces.archive",
+    "request_id": "req-archive-1",
+    "idempotency_key": "archive-workspace-1",
+    "input": {
+      "workspace_id": "W-3",
+      "expected_revision": 2
+    }
+  },
+  "archiveWorkspaceHttp": {
+    "method": "POST",
+    "path": "/api/v1/workspaces/:workspace_id/archive",
+    "successStatus": 200,
+    "headers": {
+      "x-request-id": "req-archive-1",
+      "idempotency-key": "archive-workspace-1"
+    }
+  },
+  "workspaceArchived": {
+    "workspace_id": "W-3",
+    "name": "研究空间",
+    "revision": 3,
+    "is_default": false,
+    "updated_at": "2026-12-18T02:00:00Z",
+    "archived_at": "2026-12-18T02:00:00Z"
+  },
+  "restoreWorkspace": {
+    "schema_version": 1,
+    "operation": "workspaces.restore",
+    "request_id": "req-restore-1",
+    "idempotency_key": "restore-workspace-1",
+    "input": {
+      "workspace_id": "W-3",
+      "expected_revision": 3
+    }
+  },
+  "restoreWorkspaceHttp": {
+    "method": "POST",
+    "path": "/api/v1/workspaces/:workspace_id/restore",
+    "successStatus": 200,
+    "headers": {
+      "x-request-id": "req-restore-1",
+      "idempotency-key": "restore-workspace-1"
+    }
+  },
+  "workspaceArchiveConflict": {
+    "code": "WORKSPACE_STATE_CONFLICT",
+    "phase": "acceptance",
+    "message": "工作空间归档状态已变化，请刷新后再试。",
+    "diagnostic_id": "diag-archive-1"
   },
   "createWorkspaceInput": {
     "name": "研究空间",

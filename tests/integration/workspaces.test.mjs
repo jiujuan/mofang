@@ -540,3 +540,126 @@ test('workspace reads project current-device directory bindings and omit the fie
   assert.equal(withDirectory.data.directory.revision, 1)
   assert.equal(db.prepare("SELECT count(*) AS n FROM workspaces WHERE name = '待启用目录'").get().n, 1)
 })
+
+test('archive cancels queued tasks, keeps running work and blocks new tasks until restored', async t => {
+  const host = await fixture(t)
+  host.setProbe({ runtime: { status: 'ready', version: '1.10.0' },
+    gateway: { status: 'ready', routes: [{ route: 'agnes-cn/agnes-2.5-flash', routing: 'exact' }] } })
+  const db = host.inspect()
+  const { call } = connect(host.dispatch, host.session)
+  const count = table => db.prepare('SELECT count(*) AS n FROM ' + table).get().n
+  const created = await call(createWorkspaceOperation, { name: '归档空间' }, command('archive-ws'))
+  assert.equal(created.ok, true, JSON.stringify(created.error))
+  assert.equal(created.data.archived_at, null)
+  const workspaceId = created.data.workspace_id
+  const summary = await host.catalog.getAgentRunSummary(host.session, { agent_id: 'pi' })
+  const submitInput = goal => ({
+    workspace_id: workspaceId, agent_id: 'pi', expected_agent_version_id: summary.agent_version_id,
+    model_binding_id: summary.model_candidates[0].model_binding_id, goal, input_refs: [],
+  })
+
+  const running = await host.tasks.submitTask(host.session, submitInput('运行中的任务'), command('running-task'))
+  await host.execution.tick(host.session)
+  assert.equal(host.starts.length, 1)
+  const runningState = host.tasks.getTask(host.session, { task_id: running.task_id }).execution_state
+  assert.notEqual(runningState, 'Queued')
+  const queued = await host.tasks.submitTask(host.session, submitInput('排队中的任务'), command('queued-task'))
+  assert.equal(host.tasks.getTask(host.session, { task_id: queued.task_id }).execution_state, 'Queued')
+  assert.equal(host.starts.length, 1)
+
+  const archiveInput = { workspace_id: workspaceId, expected_revision: created.data.revision }
+  const archived = await host.call('workspaces.archive', archiveInput, command('archive-1'))
+  assert.equal(archived.ok, true, JSON.stringify(archived.error))
+  assert.equal(typeof archived.data.archived_at, 'string')
+  assert.equal(archived.data.revision, created.data.revision + 1)
+  const replay = await host.call('workspaces.archive', archiveInput, command('archive-1'))
+  assert.equal(replay.ok, true, JSON.stringify(replay.error))
+  assert.equal(replay.data.revision, archived.data.revision)
+  const keyConflict = await host.call('workspaces.archive',
+    { ...archiveInput, expected_revision: 99 }, command('archive-1'))
+  assert.equal(keyConflict.error.code, 'KEY_CONFLICT')
+
+  // 只有排队中的执行被取消；运行中的执行保留 Worker 命令并照常完成。
+  assert.equal(host.tasks.getTask(host.session, { task_id: queued.task_id }).execution_state, 'Cancelled')
+  assert.equal(host.tasks.getTask(host.session, { task_id: running.task_id }).execution_state, runningState)
+  assert.equal(host.starts.length, 1)
+  const listed = (await call(listWorkspacesOperation, {})).data.items
+  assert.equal(listed.find(item => item.workspace_id === workspaceId).archived_at, archived.data.archived_at)
+  const workerCommand = host.starts.at(-1)
+  const report = { kind: 'worker.report', version: 1, generation: workerCommand.generation,
+    command_id: workerCommand.command_id, execution_id: workerCommand.execution_id, revision: workerCommand.revision,
+    source_key: 'archive-finish', occurred_at: new Date(host.now()).toISOString(), run: { state: 'finished', evidence: {
+      outcome: 'normal', evidence: 'settled_with_final_answer',
+      actual_route: summary.model_candidates[0].selection.route, candidate_text: '# 归档前开始的任务\n',
+    } } }
+  host.execution.receive(report)
+  host.delivery.finishPending()
+  const finished = host.tasks.getTask(host.session, { task_id: running.task_id })
+  assert.equal(finished.task_result, 'delivered')
+  assert.equal(finished.execution_state, 'Succeeded')
+
+  // 归档空间的历史事件、交付清单与有效期内文件仍然可读。
+  assert.ok(host.tasks.listSessionEvents(host.session, { session_id: running.session_id }).frames.length > 0)
+  const deliveries = host.delivery.listDeliveries(host.session, { task_id: running.task_id })
+  assert.equal(deliveries.items[0].status, 'verified')
+  const artifact = deliveries.items[0].artifacts[0]
+  assert.equal(artifact.availability, 'available')
+  assert.equal(host.delivery.readArtifact(host.session, artifact.artifact_id).text, '# 归档前开始的任务\n')
+
+  // 归档空间拒绝新建任务与续聊新轮，且零写入。
+  const tables = ['requests', 'tasks', 'turns', 'executions']
+  const beforeSubmit = tables.map(count)
+  const blockedSubmit = await host.call('tasks.submit', submitInput('归档后新建'), command('blocked-submit'))
+  assert.equal(blockedSubmit.error.code, 'WORKSPACE_ARCHIVED')
+  assert.deepEqual(tables.map(count), beforeSubmit)
+  const current = host.tasks.getTask(host.session, { task_id: running.task_id })
+  const beforeContinue = tables.map(count)
+  const blockedContinue = await host.call('tasks.continue', {
+    task_id: current.task_id, session_id: current.session_id, expected_turn_id: current.turn_id,
+    message: '归档后续聊', input_refs: [],
+  }, command('blocked-continue'))
+  assert.equal(blockedContinue.error.code, 'WORKSPACE_ARCHIVED')
+  assert.deepEqual(tables.map(count), beforeContinue)
+
+  const staleRestore = await host.call('workspaces.restore',
+    { workspace_id: workspaceId, expected_revision: created.data.revision }, command('restore-stale'))
+  assert.equal(staleRestore.error.code, 'REVISION_CONFLICT')
+  const restored = await host.call('workspaces.restore',
+    { workspace_id: workspaceId, expected_revision: archived.data.revision }, command('restore-1'))
+  assert.equal(restored.ok, true, JSON.stringify(restored.error))
+  assert.equal(restored.data.archived_at, null)
+  assert.equal(restored.data.revision, archived.data.revision + 1)
+  const afterRestore = await host.call('tasks.submit', submitInput('恢复后新建'), command('restored-submit'))
+  assert.equal(afterRestore.ok, true, JSON.stringify(afterRestore.error))
+  assert.equal(afterRestore.data.execution_state, 'Queued')
+
+  // 同一修订号的并发归档只允许一个成功，另一个由修订号 CAS 拒绝。
+  const raceRevision = restored.data.revision
+  const raceInput = { workspace_id: workspaceId, expected_revision: raceRevision }
+  const results = await Promise.all([
+    host.call('workspaces.archive', raceInput, command('race-a')),
+    host.call('workspaces.archive', raceInput, command('race-b')),
+  ])
+  const winners = results.filter(result => result.ok)
+  const losers = results.filter(result => !result.ok)
+  assert.equal(winners.length, 1)
+  assert.equal(losers.length, 1)
+  assert.ok(['REVISION_CONFLICT', 'WORKSPACE_STATE_CONFLICT'].includes(losers[0].error.code))
+  assert.equal(winners[0].data.revision, raceRevision + 1)
+})
+
+test('archive and restore reject foreign workspaces without writing', async t => {
+  const host = await fixture(t)
+  const db = host.inspect()
+  db.exec("INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at) VALUES ('other', 'other', 'Other', 'private', 'active', 1)")
+  db.prepare("INSERT INTO workspaces (id, owner_id, name, created_at, updated_at) VALUES ('other-space', 'other', 'other', 1, 1)").run()
+  const before = db.prepare('SELECT revision, archived_at FROM workspaces WHERE id = ?').get('other-space')
+  assert.equal(db.prepare('SELECT count(*) AS n FROM requests').get().n, 0)
+  for (const [operation, key] of [['workspaces.archive', 'foreign-archive'], ['workspaces.restore', 'foreign-restore']]) {
+    const result = await host.call(operation, { workspace_id: 'other-space', expected_revision: 1 }, command(key))
+    assert.equal(result.ok, false)
+    assert.equal(result.error.code, 'RESOURCE_NOT_FOUND')
+  }
+  assert.deepEqual(db.prepare('SELECT revision, archived_at FROM workspaces WHERE id = ?').get('other-space'), before)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM requests').get().n, 0)
+})
