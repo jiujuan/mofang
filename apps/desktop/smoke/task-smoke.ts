@@ -142,6 +142,9 @@ async function describeTaskSmokeFailure(fixture: ReturnType<typeof taskSmokeFixt
 export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnType<typeof taskSmokeFixture>, gateway: Awaited<ReturnType<typeof startTaskSmokeGateway>>) {
   const ui = renderer(window, () => describeTaskSmokeFailure(fixture, gateway))
   await ui.waitFor(ui.ready, 'task workbench')
+  // Default landing is the project overview; enter the workspace view for task operations.
+  await ui.click(ui.button('工作空间'))
+  await ui.waitFor("document.querySelector('[data-current-workspace]')", 'workspace view')
   const initialSpace = await ui.current()
   const draft = '#task-draft'
   const send = ".workbench-composer button[type=submit]"
@@ -489,6 +492,8 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
 export async function checkTaskWorkbenchRestart(window: BrowserWindow) {
   const ui = renderer(window)
   await ui.waitFor(ui.ready, 'restarted task workbench')
+  await ui.click(ui.button('工作空间'))
+  await ui.waitFor("document.querySelector('[data-current-workspace]')", 'workspace view')
   await openTask(ui, goals.other, '已交付')
   await openTurn(ui, 'data-turn-timeline', 1)
   await ui.waitFor(ui.text('成果已通过核验'), 'reopened timeline')

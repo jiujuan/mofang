@@ -1,5 +1,5 @@
-// Application shell: reads the active identity, routes between workbench and admin, and orchestrates role switches.
-// The account-scoped session store sits above the keyed workbench subtree so drafts survive a role remount.
+// Application shell: reads the active identity, routes between overview, workspace and admin, and orchestrates role switches.
+// The account-scoped session store sits above the keyed page subtree so drafts survive a role remount.
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LocalRole } from '@mofang/contracts/public'
@@ -11,27 +11,31 @@ import { formatApiError } from '../lib/command-error.js'
 import { createSessionStore, SessionProvider } from '../state/session-store.js'
 import { Button } from '../ui/button.js'
 import { MofangLogo } from '../ui/mofang-logo.js'
-import { Workbench } from './workbench.js'
+import { OverviewPage } from './overview-page.js'
+import { WorkspacePage } from './workspace-page.js'
 
 export interface WorkbenchShellProps {
   initialAdminSection?: string | undefined
   initialApprovalId?: string | undefined
 }
 
+type View = 'overview' | 'workspace' | 'admin'
+
 export function WorkbenchShell({ initialAdminSection, initialApprovalId }: WorkbenchShellProps) {
   const identity = useIdentity()
   const activeIdentity = identity.identity
-  const [view, setView] = useState<'workbench' | 'admin'>(() => initialAdminSection !== undefined ? 'admin' : 'workbench')
+  const [view, setView] = useState<View>(() => initialAdminSection !== undefined ? 'admin' : 'overview')
   const [adminSection, setAdminSection] = useState<string | undefined>(initialAdminSection)
   const [selectedApprovalId, setSelectedApprovalId] = useState<string | undefined>(initialApprovalId)
   const [switchIntent, setSwitchIntent] = useState<LocalRole>()
   const [preselectedAgentId, setPreselectedAgentId] = useState<string>()
+  const [initialTask, setInitialTask] = useState<{ workspaceId: string; taskId: string }>()
   const [notice, setNotice] = useState<string>()
   const canAdmin = !!activeIdentity && canAccessAdmin(activeIdentity.capabilities)
   const canReview = !!activeIdentity && hasCapability(activeIdentity.capabilities, 'approval.review')
   const approvals = useApprovals(canReview)
   const pendingApprovals = approvals.data ? pendingApprovalCount(approvals.data.items) : 0
-  const workbenchAllowed = view === 'workbench' && !!activeIdentity && hasCapability(activeIdentity.capabilities, 'workbench.use')
+  const workbenchAllowed = view !== 'admin' && !!activeIdentity && hasCapability(activeIdentity.capabilities, 'workbench.use')
   const resolvedAdmin = activeIdentity ? resolveAdminView(activeIdentity.capabilities, adminSection) : undefined
   const roleSwitcher = activeIdentity
     ? (
@@ -43,6 +47,13 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
         />
       )
     : null
+  const commonPageProps = {
+    canAdmin,
+    onAdmin: openAdmin,
+    roleSwitcher,
+    notice,
+    onDismissNotice: () => setNotice(undefined),
+  }
 
   function openAdmin() {
     if (!activeIdentity || !canAccessAdmin(activeIdentity.capabilities)) return
@@ -51,19 +62,44 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
     setView('admin')
   }
 
-  function backToWorkbench() {
+  // Rail "工作台" always lands on the project overview.
+  function openOverview() {
     setPreselectedAgentId(undefined)
+    setInitialTask(undefined)
     setSelectedApprovalId(undefined)
-    setView('workbench')
+    setView('overview')
   }
 
-  // "Use" in the Agent center returns to the workbench with that active agent selected for a new task.
+  function openWorkspace() {
+    setPreselectedAgentId(undefined)
+    setInitialTask(undefined)
+    setSelectedApprovalId(undefined)
+    setView('workspace')
+  }
+
+  function backToWorkbench() {
+    setPreselectedAgentId(undefined)
+    setInitialTask(undefined)
+    setSelectedApprovalId(undefined)
+    setView('overview')
+  }
+
+  // Deep link from the overview: open a task in its workspace (including cross-workspace rows).
+  function openTaskFromOverview(workspaceId: string, taskId: string) {
+    setPreselectedAgentId(undefined)
+    setSelectedApprovalId(undefined)
+    setInitialTask({ workspaceId, taskId })
+    setView('workspace')
+  }
+
+  // "Use" in the Agent center returns to the workspace with that active agent selected for a new task.
   function useAgentInWorkbench(agentId: string) {
     setPreselectedAgentId(agentId)
+    setInitialTask(undefined)
     setAdminSection(undefined)
     setSelectedApprovalId(undefined)
     setNotice(undefined)
-    setView('workbench')
+    setView('workspace')
   }
 
   // Deep link from the overview attention list: select 管理 > 授权与审批 and preselect the exact approval row.
@@ -86,6 +122,7 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
   }
 
   const clearPreselectedAgent = useCallback(() => setPreselectedAgentId(undefined), [])
+  const clearInitialTask = useCallback(() => setInitialTask(undefined), [])
 
   function selectAdminSection(id: string) {
     setSelectedApprovalId(undefined)
@@ -110,7 +147,7 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
     const transition = roleSwitchTransition({
       outcome,
       currentRole: activeIdentity.active_role,
-      view,
+      view: view === 'admin' ? 'admin' : 'workbench',
       section,
     })
     if (transition.status === 'rejected') return
@@ -123,7 +160,7 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
       setNotice(undefined)
       return
     }
-    setView('workbench')
+    setView('overview')
     if (transition.navigation.notice) {
       setAdminSection(undefined)
       setNotice(transition.navigation.notice)
@@ -170,7 +207,8 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
     )
   }
 
-  const workbenchKey = `${activeIdentity.account_id}:${activeIdentity.revision}`
+  // Keyed by account + role revision so a role switch clears view state without dropping drafts.
+  const pageKey = `${activeIdentity.account_id}:${activeIdentity.revision}`
 
   return (
     <AccountSession key={activeIdentity.account_id}>
@@ -217,24 +255,35 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
                 {switchDialog}
               </>
             )
-          : (
-              <>
-                <Workbench
-                  key={workbenchKey}
-                  canAdmin={canAdmin}
-                  onAdmin={openAdmin}
-                  roleSwitcher={roleSwitcher}
-                  notice={notice}
-                  onDismissNotice={() => setNotice(undefined)}
-                  preselectedAgentId={preselectedAgentId}
-                  onPreselectedAgentApplied={clearPreselectedAgent}
-                  capabilities={activeIdentity.capabilities}
-                  onOpenApproval={openApprovalInAdmin}
-                  onOpenAdminSection={openAdminSection}
-                />
-                {switchDialog}
-              </>
-            )}
+          : view === 'workspace'
+            ? (
+                <>
+                  <WorkspacePage
+                    key={`${pageKey}:workspace`}
+                    {...commonPageProps}
+                    preselectedAgentId={preselectedAgentId}
+                    onPreselectedAgentApplied={clearPreselectedAgent}
+                    onOverview={openOverview}
+                    initialTask={initialTask}
+                    onInitialTaskApplied={clearInitialTask}
+                  />
+                  {switchDialog}
+                </>
+              )
+            : (
+                <>
+                  <OverviewPage
+                    key={`${pageKey}:overview`}
+                    {...commonPageProps}
+                    capabilities={activeIdentity.capabilities}
+                    onOpenApproval={openApprovalInAdmin}
+                    onOpenAdminSection={openAdminSection}
+                    onOpenWorkspace={openWorkspace}
+                    onOpenTask={openTaskFromOverview}
+                  />
+                  {switchDialog}
+                </>
+              )}
     </AccountSession>
   )
 }

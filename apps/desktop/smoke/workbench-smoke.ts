@@ -465,6 +465,10 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
   assert.equal(await evaluate(text('这个空间还没有任务')), false)
   await clickText('重试')
   await waitFor(ready, 'workspace recovery')
+  // Default landing is the project overview; enter the workspace view for space/task operations.
+  await waitFor("document.querySelector('[data-workbench-overview]')", 'default project overview')
+  await click(button('工作空间'))
+  await waitFor("document.querySelector('[data-current-workspace]')", 'workspace view')
   const initialId = await defaultId()
   assert.equal(await current(), initialId)
   await waitFor(text('未检测到 Pi，未检测到 Magpie 网关'), 'offline Pi and Magpie status')
@@ -534,6 +538,10 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
 export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: string) {
   const { evaluate, waitFor, click, button, text, key, current, defaultId, ready } = renderer(window)
   await waitFor(ready, 'restarted workbench')
+  // 默认落地项目总览；总导航的「工作台」与「工作空间」分别切换两个独立视图。
+  await waitFor("document.querySelector('[data-workbench-overview]') && document.querySelector('[aria-label=\"工作台\"][aria-current=\"page\"]')", 'default overview landing')
+  await click(button('工作空间'))
+  await waitFor("document.querySelector('[data-current-workspace]')", 'workspace view')
   assert.equal(await current(), selectedId)
   assert.equal(await evaluate("document.querySelector('[data-current-workspace]').textContent"), '重启后保留的名称')
   await evaluate("localStorage.setItem('mofang:last-workspace', 'inaccessible-workspace')")
@@ -542,12 +550,15 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   webContents.reload()
   await reloaded
   await waitFor(ready, 'workbench after stale workspace selection')
+  await click(button('工作空间'))
+  await waitFor("document.querySelector('[data-current-workspace]')", 'workspace view after stale selection')
   assert.equal(await current(), await defaultId())
   assert.equal(await evaluate("localStorage.getItem('mofang:last-workspace')"), await current())
   const task = '[data-task-id][title="合成交付冒烟"]'
   await waitFor(text('未检测到 Pi，未检测到 Magpie 网关'), 'missing Pi and Magpie')
 
-  // 默认进入项目总览：KPI、标签页、模块卡与右栏项目概况就位；筛选条件在打开任务和返回后保留。
+  // 回到项目总览：KPI、标签页、模块卡与右栏项目概况就位；筛选条件在打开任务和返回后保留。
+  await click(button('工作台'))
   await waitFor("document.querySelector('[data-workbench-overview]') && document.querySelectorAll('[data-kpi]').length === 4", 'project overview and KPI row')
   await waitFor("document.querySelector('[data-project-summary]') && document.querySelector('[data-task-filter-trigger]')", 'project summary panel and filter trigger')
   await click('[data-overview-tab="delivered"]')
@@ -565,7 +576,7 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   await waitFor("!document.querySelector('[data-filter-status]')", 'filter popover closed')
   await click(task)
   await waitFor(`document.querySelector('[data-open-task]') && !!document.querySelector('[data-filter-chip="status"]')`, 'task opened with filter chip preserved')
-  await click(`[data-workspace-id="${selectedId}"]`)
+  await click(button('工作台'))
   await waitFor(`document.querySelector('[data-workbench-overview]') && !!document.querySelector('[data-filter-chip="status"]')`, 'return to overview keeps filter chip')
   await click('[data-filter-chip="status"]')
   await waitFor("!document.querySelector('[data-filter-chip=\"status\"]')", 'clearing chip restores unfiltered list')

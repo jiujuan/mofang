@@ -1,9 +1,10 @@
-import { ChevronDown, ChevronRight, EllipsisVertical, Folder, FolderOpen, Pencil, Plus, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, EllipsisVertical, Folder, FolderOpen, Pencil, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Menu } from '@base-ui/react/menu'
 import { cn } from '../../lib/utils.js'
 import { Button } from '../../ui/button.js'
+import { TaskSearchField } from '../workbench/index.js'
 import type { WorkspaceListItem } from './use-workspaces.js'
 
 const actionButton = 'size-6 shrink-0 border-transparent bg-transparent px-0 py-0 text-muted-foreground hover:bg-hover hover:text-foreground'
@@ -33,28 +34,7 @@ export function WorkspaceSidebar({
   return (
     <div className="workbench-sidebar-scroll min-h-0 flex-1 overflow-auto px-1 pt-1 pb-4">
       <div className="px-1 pb-2">
-        <div className="flex items-center gap-1">
-          <div className="relative min-w-0 flex-1">
-            <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <input
-              type="search"
-              value={searchValue}
-              onChange={event => onSearchChange(event.target.value)}
-              placeholder="搜索任务标题、编号或 Agent"
-              aria-label="搜索任务"
-              data-task-search
-              className="w-full rounded-lg bg-hover py-1.5 pr-7 pl-7 text-xs outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-search-cancel-button]:hidden"
-            />
-            {!!searchValue && (
-              <Button type="button" data-search-clear aria-label="清除搜索" title="清除搜索"
-                className="absolute top-1/2 right-2 size-5 -translate-y-1/2 border-transparent bg-transparent p-0 text-muted-foreground hover:bg-hover hover:text-foreground"
-                onClick={() => onSearchChange('')}>
-                <X size={14} aria-hidden />
-              </Button>
-            )}
-          </div>
-          {searchTrailing}
-        </div>
+        <TaskSearchField value={searchValue} onChange={onSearchChange} trailing={searchTrailing} />
         {filterChips}
       </div>
       {!!workspaces?.length && !workspacesCollapsed && (

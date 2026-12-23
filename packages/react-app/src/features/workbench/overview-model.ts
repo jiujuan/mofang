@@ -58,7 +58,7 @@ export function attentionTotal(result: Pick<WorkbenchOverviewResult, 'todos'>): 
 }
 
 export function overviewEmptyMessage(tab: WorkbenchOverviewTab): string {
-  return tab === 'all' ? '暂无任务，可在下方输入目标创建第一个任务。' : `暂无「${overviewTabLabels[tab]}」任务。`
+  return tab === 'all' ? '暂无任务，可前往工作空间创建第一个任务。' : `暂无「${overviewTabLabels[tab]}」任务。`
 }
 
 export function moduleSummaryText(card: WorkbenchModuleCard): string {

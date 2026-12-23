@@ -8,7 +8,7 @@ import { Button } from '../../ui/button.js'
 import { cn } from '../../lib/utils.js'
 import { approvalRiskLabels, toolDisplayName } from '../../lib/approval-presentation.js'
 import { taskStatus, taskStatusTone, taskResultLabels } from '../../lib/status-presentation.js'
-import { TaskRow } from '../task-detail/index.js'
+import { TaskRow } from '../../components/task-row.js'
 import {
   approvalTodoAction, attentionTotal, moduleActionLabel, moduleHealthBadgeClass, moduleHealthLabels,
   moduleSummaryText, overviewEmptyMessage, overviewTabLabels, overviewTabOrder, workbenchModuleLabels,
@@ -46,12 +46,13 @@ export interface WorkbenchOverviewProps {
   onOpenTaskById(taskId: string): void
   onOpenApproval(approvalId: string): void
   onOpenModuleTarget(target: WorkbenchModuleTarget): void
+  onOpenWorkspace(): void
 }
 
 export function WorkbenchOverview({
   result, isPending, isError, onRetry, hasNextPage, isFetchingNextPage, onLoadMore,
   tab, onTabChange, selectedModule, onSelectModule, capabilities,
-  onOpenTask, onOpenTaskById, onOpenApproval, onOpenModuleTarget,
+  onOpenTask, onOpenTaskById, onOpenApproval, onOpenModuleTarget, onOpenWorkspace,
 }: WorkbenchOverviewProps) {
   const kpi = result?.kpi
   const todos = result?.todos
@@ -214,9 +215,12 @@ export function WorkbenchOverview({
           </div>
         </div>
         {result && recentItems.length === 0 && (
-          <p data-overview-empty className="rounded-xl border border-dashed border-border px-3 py-5 text-center text-xs text-muted-foreground">
-            {overviewEmptyMessage(tab)}
-          </p>
+          <div data-overview-empty className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-3 py-5 text-center text-xs text-muted-foreground">
+            <p>{overviewEmptyMessage(tab)}</p>
+            {tab === 'all' && (
+              <Button type="button" className="px-2.5 py-1 text-xs" onClick={onOpenWorkspace}>前往工作空间</Button>
+            )}
+          </div>
         )}
         {recentItems.length > 0 && (
           <ul aria-label="总览最近任务" className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-background">

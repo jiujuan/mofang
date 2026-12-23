@@ -2,6 +2,7 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExterna
 import type { CSSProperties, ReactNode, Ref } from 'react'
 import { Boxes, ChevronDown, ChevronRight, FolderPlusCorner, PanelLeft, PanelRight, X } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
+import { cn } from '../lib/utils.js'
 import { Button } from '../ui/button.js'
 import { MofangLogo } from '../ui/mofang-logo.js'
 import { Modal } from '../ui/modal.js'
@@ -89,18 +90,22 @@ export interface WorkbenchLayoutHandle {
 
 interface WorkbenchLayoutProps {
   ready: boolean
+  view: 'overview' | 'workspace'
   workspace: Workspace | undefined
   taskTitle?: string | undefined
   workspaceDrawer: boolean
   onWorkspaceDrawer(open: boolean): void
   onCreateWorkspace: (() => void) | undefined
-  workspacesCollapsed: boolean
-  onToggleWorkspaces(): void
+  workspacesCollapsed?: boolean
+  onToggleWorkspaces?(): void
+  sidebarLabel?: string
   workspaceCount: number | undefined
+  onOverview(): void
+  onWorkspace(): void
   sidebar: ReactNode
   status: ReactNode
   children: ReactNode
-  composer: ReactNode
+  composer?: ReactNode
   historyRef?: Ref<HTMLDivElement>
   context: ReactNode
   contextTitle?: string
@@ -112,8 +117,9 @@ interface WorkbenchLayoutProps {
 }
 
 export function WorkbenchLayout({
-  ready, workspace, taskTitle, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace, workspacesCollapsed, onToggleWorkspaces,
-  workspaceCount, sidebar, children, status, composer, historyRef,
+  ready, view, workspace, taskTitle, workspaceDrawer, onWorkspaceDrawer, onCreateWorkspace,
+  workspacesCollapsed = false, onToggleWorkspaces, sidebarLabel = '工作空间', workspaceCount,
+  onOverview, onWorkspace, sidebar, children, status, composer, historyRef,
   context, contextTitle = '任务详情', documentOpen = false, ref, canAdmin, onAdmin, roleSwitcher,
 }: WorkbenchLayoutProps) {
   const sidebarCompact = useCompactPanel(sidebarMedia)
@@ -197,7 +203,8 @@ export function WorkbenchLayout({
     '--sidebar-width': `${sidebarWidth}px`,
     '--context-width': `${contextWidth}px`,
   } as CSSProperties
-  const heading = workspace ? `${workspace.name}${taskTitle ? ` / ${taskTitle}` : ''}` : '工作台'
+  const heading = view === 'overview' ? '项目总览'
+    : workspace ? `${workspace.name}${taskTitle ? ` / ${taskTitle}` : ''}` : '工作台'
 
   function closeContext() {
     if (contextCompact) setContextDrawer(false)
@@ -221,18 +228,22 @@ export function WorkbenchLayout({
     <>
       <header className="workbench-header workbench-sidebar-header relative px-1">
         <h2 id={sidebarTitle} className="min-w-0 flex-1">
-          <button
-            type="button"
-            aria-expanded={!workspacesCollapsed}
-            aria-controls="workspace-list"
-            className="flex h-7 w-full items-center gap-1 rounded-lg px-1.5 text-[10px] font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
-            onClick={onToggleWorkspaces}
-          >
-            <span className="truncate">工作空间</span>
-            {workspacesCollapsed
-              ? <ChevronRight size={14} className="shrink-0 text-muted-foreground" aria-hidden />
-              : <ChevronDown size={14} className="shrink-0 text-muted-foreground" aria-hidden />}
-          </button>
+          {onToggleWorkspaces ? (
+            <button
+              type="button"
+              aria-expanded={!workspacesCollapsed}
+              aria-controls="workspace-list"
+              className="flex h-7 w-full items-center gap-1 rounded-lg px-1.5 text-[10px] font-semibold hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
+              onClick={onToggleWorkspaces}
+            >
+              <span className="truncate">{sidebarLabel}</span>
+              {workspacesCollapsed
+                ? <ChevronRight size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+                : <ChevronDown size={14} className="shrink-0 text-muted-foreground" aria-hidden />}
+            </button>
+          ) : (
+            <span className="block truncate px-1.5 text-[10px] font-semibold">{sidebarLabel}</span>
+          )}
         </h2>
         <div className="absolute inset-y-0 end-1 flex items-center gap-2">
           {workspacesCollapsed && workspaceCount !== undefined && (
@@ -275,24 +286,37 @@ export function WorkbenchLayout({
     </>
   )
 
+  // 总导航顶部「工作台」指向项目总览；「工作空间」在非总览态保留侧栏折叠/抽屉行为。
   const workspaceRail = (
     <>
-      {/* 工作台暂无独立页面，保持不可交互的禁用态，避免误导为可切换入口。 */}
-      <span className="grid size-9 cursor-default place-items-center rounded-lg" title="Mofang 工作台" aria-disabled="true">
-        <MofangLogo size={24} /><span className="sr-only">Mofang 工作台</span>
-      </span>
+      <button
+        type="button"
+        className={cn('grid size-9 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary',
+          view === 'overview' ? 'bg-selected text-primary' : 'text-muted-foreground hover:bg-hover hover:text-foreground')}
+        aria-label="工作台" title="工作台" aria-current={view === 'overview' ? 'page' : undefined}
+        onClick={onOverview}
+      >
+        <MofangLogo size={24} /><span className="sr-only">工作台</span>
+      </button>
       {sidebarCompact ? (
-        <button type="button" className={`grid size-9 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary ${workspaceDrawer ? 'bg-selected text-primary' : 'text-muted-foreground hover:bg-hover hover:text-foreground'}`}
+        <button type="button" className={cn('grid size-9 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary',
+          view === 'workspace' && workspaceDrawer ? 'bg-selected text-primary' : 'text-muted-foreground hover:bg-hover hover:text-foreground')}
           aria-label="工作空间" title="工作空间" aria-haspopup="dialog"
-          onClick={() => onWorkspaceDrawer(true)}>
+          onClick={() => view === 'overview' ? onWorkspace() : onWorkspaceDrawer(true)}>
           <Boxes size={20} aria-hidden />
         </button>
       ) : (
-        // 工作空间入口在展开与折叠态都可点击，再次点击即切换；选中色表示当前处于该区域。
-        <button ref={railWorkspaceButton} type="button" className="grid size-9 place-items-center rounded-lg bg-selected text-primary hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
-          aria-label="工作空间" title={sidebarCollapsed ? '展开工作空间栏' : '折叠工作空间栏'}
-          aria-expanded={!sidebarCollapsed} aria-controls="workbench-sidebar-panel"
-          onClick={sidebarCollapsed ? expandSidebar : collapseSidebar}>
+        <button ref={railWorkspaceButton} type="button"
+          className={cn('grid size-9 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary',
+            view === 'workspace' ? 'bg-selected text-primary hover:bg-hover' : 'text-muted-foreground hover:bg-hover hover:text-foreground')}
+          aria-label="工作空间" title={view === 'overview' ? '工作空间' : (sidebarCollapsed ? '展开工作空间栏' : '折叠工作空间栏')}
+          aria-expanded={view === 'workspace' ? !sidebarCollapsed : undefined}
+          aria-controls={view === 'workspace' ? 'workbench-sidebar-panel' : undefined}
+          onClick={() => {
+            if (view === 'overview') onWorkspace()
+            else if (sidebarCollapsed) expandSidebar()
+            else collapseSidebar()
+          }}>
           <Boxes size={20} aria-hidden />
         </button>
       )}
@@ -325,7 +349,7 @@ export function WorkbenchLayout({
             </Button>
           )}
           <h1 className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold" title={heading}>
-            {workspace ? (
+            {view === 'overview' ? '工作台 / 项目总览' : workspace ? (
               <>
                 <span className="max-w-[40%] shrink-0 truncate" data-current-workspace={workspace.workspace_id}>{workspace.name}</span>
                 {taskTitle && (
@@ -335,7 +359,7 @@ export function WorkbenchLayout({
                   </>
                 )}
               </>
-            ) : '工作台'}
+            ) : '工作空间'}
           </h1>
           {!showContext && (
             <Button ref={contextButton} type="button" data-context-toggle className={compactIcon} aria-haspopup={contextCompact ? 'dialog' : undefined}

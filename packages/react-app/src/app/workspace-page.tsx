@@ -1,35 +1,26 @@
-// Workbench body: mounted under a `${account}:${revision}` key so a role switch clears view state and subscriptions
-// while drafts and pending command intents stay in the account-scoped session store above this boundary.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+// Workspace page: the four-zone task workspace with space grouping, task list, composer, conversation and detail panel.
+// View state is local to the `${account}:${revision}` keyed subtree while drafts and task filters stay in the account session store.
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
-import {
-  isPreStartExecutionState, workbenchOverviewTabSchema,
-  type IdentityCapability, type WorkbenchModuleKey, type WorkbenchModuleTarget, type WorkbenchOverviewTab, type Workspace,
-} from '@mofang/contracts/public'
+import { isPreStartExecutionState, type Workspace } from '@mofang/contracts/public'
 import { WorkbenchLayout, type WorkbenchLayoutHandle } from '../layouts/workbench-layout.js'
+import { TaskFilterBar, TaskFilterChipList, useWorkbenchFilter } from '../features/workbench/index.js'
 import {
-  TaskFilterBar, TaskFilterChipList, WorkbenchOverview, WorkbenchOverviewContext,
-  clearTaskFilterKey, hasTaskFilters, normalizeTaskFilter, toTaskFilterInput, useWorkbenchOverview,
-  type TaskFilterState,
-} from '../features/workbench/index.js'
-import {
-  useWorkspaces, WorkspaceEditor, WorkspaceSidebar, type WorkspaceEdit,
+  TaskCanvas, useWorkspaces, WorkspaceEditor, WorkspaceSidebar, type WorkspaceEdit,
 } from '../features/workspaces/index.js'
 import { emptyDraft, TaskComposer, useTaskSubmission } from '../features/task-create/index.js'
 import { DeliveryPanel, DocumentViewer, useTaskDocument } from '../features/deliveries/index.js'
 import {
-  commandForExecution, ContextSourcePanel, ExecutionSummary, failureCodeFromTurns, normalizeTaskSearch, RecentTasks,
+  commandForExecution, ContextSourcePanel, ExecutionSummary, failureCodeFromTurns, RecentTasks,
   TaskContinueComposer, TaskConversation, TaskProgress, useContinueSubmission, useFollowOutput,
   useRetryTask, useTaskCommands, useTaskDetail, useTaskList, useTaskTimeline, WorkspaceTasks,
 } from '../features/task-detail/index.js'
 import { invalidateTaskLists, invalidateTaskViews } from '../state/task-cache.js'
-import { usePlatformClient } from '../state/platform-context.js'
-import { useSessionState } from '../state/session-store.js'
 import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
 
-export interface WorkbenchProps {
+export interface WorkspacePageProps {
   canAdmin: boolean
   onAdmin(): void
   roleSwitcher: ReactNode
@@ -37,36 +28,25 @@ export interface WorkbenchProps {
   onDismissNotice(): void
   preselectedAgentId?: string | undefined
   onPreselectedAgentApplied?(): void
-  capabilities: readonly IdentityCapability[]
-  onOpenApproval(approvalId: string): void
-  onOpenAdminSection(section: string): void
+  onOverview(): void
+  initialTask?: { workspaceId: string; taskId: string } | undefined
+  onInitialTaskApplied?(): void
 }
 
-export function Workbench({
+export function WorkspacePage({
   canAdmin, onAdmin, roleSwitcher, notice, onDismissNotice, preselectedAgentId, onPreselectedAgentApplied,
-  capabilities, onOpenApproval, onOpenAdminSection,
-}: WorkbenchProps) {
+  onOverview, initialTask, onInitialTaskApplied,
+}: WorkspacePageProps) {
   const cache = useQueryClient()
-  const client = usePlatformClient()
   const status = useWorkbenchStatus()
   const spaces = useWorkspaces(status.localReady)
+  const filter = useWorkbenchFilter()
   const [editor, setEditor] = useState<WorkspaceEdit | null>(null)
   const [workspaceDrawer, setWorkspaceDrawer] = useState(false)
   const [selectedTasks, setSelectedTasks] = useState<Partial<Record<string, string>>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [workspacesCollapsed, setWorkspacesCollapsed] = useState(false)
   const [openDocument, setOpenDocument] = useState<{ taskId: string; artifactId: string }>()
-  const [searchDraft, setSearchDraft] = useState('')
-  const [search, setSearch] = useState<string | undefined>(undefined)
-  // Stored in the account-scoped session store above Workbench so filters survive task navigation and admin/role remounts.
-  const [storedFilter, setStoredFilter] = useSessionState<TaskFilterState>('workbench:task-filters', {})
-  const [storedOverviewTab, setStoredOverviewTab] = useSessionState<string>('workbench:overview-tab', 'all')
-  const [selectedModule, setSelectedModule] = useState<WorkbenchModuleKey>()
-  const [actionError, setActionError] = useState<string>()
-  const taskFilter = useMemo(() => normalizeTaskFilter(storedFilter), [storedFilter])
-  const filterInput = useMemo(() => toTaskFilterInput(taskFilter), [taskFilter])
-  const filterActive = hasTaskFilters(taskFilter)
-  const overviewTab = workbenchOverviewTabSchema.safeParse(storedOverviewTab).data ?? 'all'
   const navigation = useRef(0)
   const layout = useRef<WorkbenchLayoutHandle>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -77,8 +57,6 @@ export function Workbench({
   const retry = () => void (status.localReady ? spaces.query.refetch() : status.connection.refetch())
   const selectedTask = workspaceId ? selectedTasks[workspaceId] : undefined
   const list = useTaskList(workspaceId)
-  const overviewQuery = useWorkbenchOverview(overviewTab, ready && !selectedTask)
-  const overviewResult = overviewQuery.data?.pages[0]
   const detail = useTaskDetail(workspaceId, selectedTask)
   const commands = useTaskCommands()
   const retryTasks = useRetryTask()
@@ -115,7 +93,7 @@ export function Workbench({
     contentKey: `${detail.events.length}:${document.preview.data?.text?.length ?? 0}`,
   })
 
-  // Only a real selection change clears previews; remounting already resets every workbench-local state.
+  // Only a real selection change clears previews; remounting already resets every workspace-local state.
   const previousTaskId = useRef(task?.task_id)
   useEffect(() => {
     const currentTaskId = task?.task_id
@@ -124,12 +102,20 @@ export function Workbench({
     setOpenDocument(undefined)
   }, [task?.task_id])
 
-  // Debounce the raw input so each keystroke does not dispatch a list query; invalid input keeps
-  // the previous result instead of turning the list into a failed request.
+  // Deep link from the overview: open the exact task in its workspace on first mount.
+  const appliedTask = useRef<string | undefined>(undefined)
+  const selectWorkspace = spaces.select
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(normalizeTaskSearch(searchDraft)), 250)
-    return () => clearTimeout(timer)
-  }, [searchDraft])
+    if (!initialTask || !ready) return
+    const key = `${initialTask.workspaceId}:${initialTask.taskId}`
+    if (appliedTask.current === key) return
+    appliedTask.current = key
+    navigation.current++
+    selectWorkspace(initialTask.workspaceId)
+    setExpanded(previous => ({ ...previous, [initialTask.workspaceId]: true }))
+    setSelectedTasks(previous => ({ ...previous, [initialTask.workspaceId]: initialTask.taskId }))
+    onInitialTaskApplied?.()
+  }, [initialTask, ready, selectWorkspace, onInitialTaskApplied])
 
   // Agent center "use" hands over an active agent id: open a fresh task with that agent preselected.
   const appliedPreselect = useRef<string | undefined>(undefined)
@@ -158,7 +144,7 @@ export function Workbench({
 
   function isExpanded(id: string) {
     // Searching or filtering temporarily opens every group so a hit in a collapsed space stays visible.
-    return search || filterActive ? true : expanded[id] ?? id === workspaceId
+    return filter.search || filter.filterActive ? true : expanded[id] ?? id === workspaceId
   }
 
   function switchWorkspace(id: string) {
@@ -169,21 +155,12 @@ export function Workbench({
     }))
     navigation.current++
     spaces.select(id)
-    setSelectedModule(undefined)
     setWorkspaceDrawer(false)
   }
 
-  function selectWorkspace(id: string) {
+  function selectWorkspaceRow(id: string) {
     if (id === workspaceId) {
-      // Clicking the active workspace row while viewing a task returns to its project overview.
-      if (selectedTask) {
-        navigation.current++
-        setSelectedTasks(previous => ({ ...previous, [id]: undefined }))
-        setSelectedModule(undefined)
-        setExpanded(previous => ({ ...previous, [id]: true }))
-      } else {
-        setExpanded(previous => ({ ...previous, [id]: !(previous[id] ?? true) }))
-      }
+      setExpanded(previous => ({ ...previous, [id]: !(previous[id] ?? true) }))
       return
     }
     switchWorkspace(id)
@@ -195,34 +172,7 @@ export function Workbench({
       navigation.current++
       setWorkspaceDrawer(false)
     }
-    setSelectedModule(undefined)
-    setActionError(undefined)
     setSelectedTasks(previous => ({ ...previous, [target]: id }))
-  }
-
-  function openTaskById(taskId: string) {
-    void client.getTask({ task_id: taskId })
-      .then(view => selectTaskIn(view.workspace_id, view.task_id))
-      .catch(() => setActionError('无法打开对应任务，任务可能已删除或当前不可访问。'))
-  }
-
-  function selectOverviewTab(tab: WorkbenchOverviewTab) {
-    setStoredOverviewTab(tab)
-    setSelectedModule(undefined)
-  }
-
-  function selectModuleCard(module: WorkbenchModuleKey) {
-    setSelectedModule(module)
-    layout.current?.revealContext()
-  }
-
-  function openModuleTarget(target: WorkbenchModuleTarget) {
-    if (target.kind === 'admin') {
-      onOpenAdminSection(target.section)
-      return
-    }
-    if (target.tab) selectOverviewTab(target.tab)
-    else setSelectedModule(undefined)
   }
 
   function startNewTask(id: string) {
@@ -235,7 +185,6 @@ export function Workbench({
       switchWorkspace(id)
       setSelectedTasks(previous => ({ ...previous, [id]: undefined }))
     }
-    setSelectedModule(undefined)
     requestAnimationFrame(() => input.current?.focus())
   }
 
@@ -258,6 +207,7 @@ export function Workbench({
       <WorkbenchLayout
         ref={layout}
         ready={ready}
+        view="workspace"
         workspace={workspace}
         taskTitle={taskTitle}
         workspaceDrawer={workspaceDrawer}
@@ -266,6 +216,8 @@ export function Workbench({
         workspacesCollapsed={workspacesCollapsed}
         onToggleWorkspaces={() => setWorkspacesCollapsed(value => !value)}
         workspaceCount={ready ? spaces.query.data?.length : undefined}
+        onOverview={onOverview}
+        onWorkspace={() => {}}
         canAdmin={canAdmin}
         onAdmin={onAdmin}
         roleSwitcher={roleSwitcher}
@@ -276,31 +228,30 @@ export function Workbench({
             selected={workspace}
             expanded={isExpanded}
             workspacesCollapsed={workspacesCollapsed}
-            onSelect={selectWorkspace}
+            onSelect={selectWorkspaceRow}
             onRename={item => setEditor({ kind: 'rename', workspace: item })}
             onNewTask={startNewTask}
             tasks={id => (
               <WorkspaceTasks
                 workspaceId={id}
                 selectedId={id === workspaceId ? selectedTasks[id] : undefined}
-                query={search}
-                filter={filterInput}
+                query={filter.search}
+                filter={filter.filterInput}
                 onSelect={taskId => selectTaskIn(id, taskId)}
               />
             )}
             recent={ready && (
-              <RecentTasks selectedId={selectedTask} search={search} filter={filterInput} onSelect={selectTaskIn} />
+              <RecentTasks selectedId={selectedTask} search={filter.search} filter={filter.filterInput} onSelect={selectTaskIn} />
             )}
-            searchValue={searchDraft}
-            onSearchChange={setSearchDraft}
-            searchTrailing={<TaskFilterBar filter={taskFilter} agents={agentOptions} onChange={next => setStoredFilter(normalizeTaskFilter(next))} />}
-            filterChips={<TaskFilterChipList filter={taskFilter} agents={agentOptions} onClear={key => setStoredFilter(clearTaskFilterKey(taskFilter, key))} />}
+            searchValue={filter.searchDraft}
+            onSearchChange={filter.setSearchDraft}
+            searchTrailing={<TaskFilterBar filter={filter.taskFilter} agents={agentOptions} onChange={filter.setFilter} />}
+            filterChips={<TaskFilterChipList filter={filter.taskFilter} agents={agentOptions} onClear={filter.clearFilter} />}
           />
         }
         status={(
           <>
             {notice && <ShellNotice message={notice} onDismiss={onDismissNotice} />}
-            {actionError && <ShellNotice message={actionError} onDismiss={() => setActionError(undefined)} />}
             <WorkbenchStatus status={status} workspaces={spaces.query} onRetry={retry} />
           </>
         )}
@@ -329,7 +280,7 @@ export function Workbench({
                 onRefresh={refreshCatalog}
               />
             )}
-        contextTitle={activeMarkdown ? '文档内容' : selectedTask ? '任务详情' : selectedModule ? '模块详情' : '项目概况'}
+        contextTitle={activeMarkdown ? '文档内容' : '任务详情'}
         documentOpen={!!activeMarkdown}
         context={activeMarkdown && task
           ? (
@@ -337,17 +288,7 @@ export function Workbench({
                 <DocumentViewer markdown={activeMarkdown} document={document} onBack={() => setOpenDocument(undefined)} />
               </div>
             )
-          : !selectedTask
-            ? (
-                <WorkbenchOverviewContext
-                  result={overviewResult}
-                  selectedModule={selectedModule}
-                  workspaceName={workspace?.name}
-                  onOpenModuleTarget={openModuleTarget}
-                  onClearModule={() => setSelectedModule(undefined)}
-                />
-              )
-            : (
+          : (
               <div className="workbench-context-scroll min-h-0 flex-1 space-y-3 overflow-auto p-4">
                 <ExecutionSummary task={task} failureCode={failureCode}>
                   {task && (
@@ -391,23 +332,11 @@ export function Workbench({
               />
             )
           : (
-              <WorkbenchOverview
-                result={overviewResult}
-                isPending={overviewQuery.isPending}
-                isError={overviewQuery.isError}
-                onRetry={() => void overviewQuery.refetch()}
-                hasNextPage={overviewQuery.hasNextPage}
-                isFetchingNextPage={overviewQuery.isFetchingNextPage}
-                onLoadMore={() => void overviewQuery.fetchNextPage()}
-                tab={overviewTab}
-                onTabChange={selectOverviewTab}
-                selectedModule={selectedModule}
-                onSelectModule={selectModuleCard}
-                capabilities={capabilities}
-                onOpenTask={selectTaskIn}
-                onOpenTaskById={openTaskById}
-                onOpenApproval={onOpenApproval}
-                onOpenModuleTarget={openModuleTarget}
+              <TaskCanvas
+                workspace={workspace}
+                loading={!ready}
+                failed={spaces.query.isError}
+                onCreate={() => setEditor({ kind: 'create' })}
               />
             ))}
       </WorkbenchLayout>

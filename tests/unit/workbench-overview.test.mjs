@@ -81,7 +81,7 @@ test('overview view model routes attention actions and deep-links to the exact a
     all: '全部', in_progress: '进行中', pending: '待处理', delivered: '已交付', delivery_failed: '交付失败',
   })
   assert.deepEqual(moduleHealthLabels, { normal: '正常', attention: '需关注', degraded: '降级' })
-  assert.equal(overviewEmptyMessage('all'), '暂无任务，可在下方输入目标创建第一个任务。')
+  assert.equal(overviewEmptyMessage('all'), '暂无任务，可前往工作空间创建第一个任务。')
   assert.equal(overviewEmptyMessage('delivered'), '暂无「已交付」任务。')
 
   const approval = v1.workbenchOverview.todos.approvals[0].approval
