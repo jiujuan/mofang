@@ -36,6 +36,7 @@ export const queryKeys = {
     preview: (id: string | undefined) => ['artifacts', 'preview', id] as const,
   },
   runtime: {
+    overview: ['runtime', 'overview'] as const,
     diagnostics: (id: string | undefined) => ['runtime', 'diagnostics', id] as const,
   },
   approvals: {

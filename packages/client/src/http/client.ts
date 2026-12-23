@@ -14,6 +14,7 @@ import {
   workspaceChangesOperation, getAgentOperation, listAgentVersionsOperation, saveAgentDraftOperation,
   discardAgentDraftOperation, publishAgentOperation, disableAgentOperation, enableAgentOperation,
   catalogRuntimeOptionsOperation, saveRuntimeProfileOperation,
+  runtimeOverviewOperation, runtimeReprobeOperation,
 } from '@mofang/contracts/public'
 import type { PlatformClient } from '../index.js'
 import { createSessionWatcher } from '../subscriptions/session-events.js'
@@ -82,6 +83,8 @@ export function createHttpPlatformClient(options: HttpTransportOptions = {}): Pl
     taskTimeline: input => transport.invoke(taskTimelineOperation, input),
     taskContext: input => transport.invoke(taskContextOperation, input),
     runtimeDiagnostics: input => transport.invoke(runtimeDiagnosticsOperation, input),
+    runtimeOverview: input => transport.invoke(runtimeOverviewOperation, input),
+    runtimeReprobe: (input, metadata) => transport.invoke(runtimeReprobeOperation, input, metadata),
     watchSession: createSessionWatcher(readEvents, subscribe),
     listDeliveries: input => transport.invoke(listDeliveriesOperation, input),
     retryDelivery: (input, metadata) => transport.invoke(retryDeliveryOperation, input, metadata),

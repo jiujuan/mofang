@@ -35,8 +35,13 @@ type Gateway = PiCatalogProbe['gateway']
 type ReadyGateway = Extract<Gateway, { status: 'ready' }>
 type GatewayDiscovery = Exclude<Gateway, { status: 'ready' }> | {
   status: 'ready'
+  version?: string
   origin: string
   routes: (ReadyGateway['routes'][number] & { accountPin?: string })[]
+}
+
+function semverField(value: string | undefined): { version?: string } {
+  return value !== undefined && /^\d+\.\d+\.\d+$/.test(value) ? { version: value } : {}
 }
 
 async function probeGateway(run: typeof magpieCommand, get: typeof getJson, cancel?: AbortSignal): Promise<GatewayDiscovery> {
@@ -47,11 +52,12 @@ async function probeGateway(run: typeof magpieCommand, get: typeof getJson, canc
   if (found.status === 'unexpected_gateway_identity') return { status: 'incompatible', reason: 'identity_mismatch' }
   if (found.status !== 'ready') return {
     status: 'unavailable',
+    ...semverField(found.version),
     reason: ['invalid_catalog', 'catalog_unavailable'].includes(found.status) || found.status.startsWith('http_')
       ? 'catalog_unavailable' : 'status_unavailable',
   }
   // 契约制：版本只划下限并排除已知坏版本；身份、目录与命令格式已由 discoverMagpie 验证。
-  if (!magpieVersionAllowed(found.version)) return { status: 'incompatible', reason: 'unsupported_version' }
+  if (!magpieVersionAllowed(found.version)) return { status: 'incompatible', reason: 'unsupported_version', version: found.version }
   const visible = [...new Set<string>(found.routes)].filter(route =>
     gatewayRouteSchema.safeParse(route).success && flashRoutes.has(route))
   const signal = budget()
@@ -61,7 +67,7 @@ async function probeGateway(run: typeof magpieCommand, get: typeof getJson, canc
     run(['provider', 'fallback', provider], signal).then(cliText).catch(() => ''),
     get(origin, '/v1/magpie/accounts?provider=' + provider, signal).catch(() => null),
   ])]))
-  return { status: 'ready', origin, routes: await Promise.all(visible.map(async route => {
+  return { status: 'ready', version: found.version, origin, routes: await Promise.all(visible.map(async route => {
     const separator = route.indexOf('/')
     const provider = route.slice(0, separator)
     const model = route.slice(separator + 1)
@@ -125,7 +131,11 @@ export async function probePiCatalog({
   return {
     runtime,
     gateway: gateway.status === 'ready'
-      ? { status: 'ready', routes: gateway.routes.map(({ route, routing }) => ({ route, routing })) } : gateway,
+      ? {
+          status: 'ready', ...(gateway.version ? { version: gateway.version } : {}),
+          routes: gateway.routes.map(({ route, routing }) => ({ route, routing })),
+        }
+      : gateway,
     engines,
   }
 }

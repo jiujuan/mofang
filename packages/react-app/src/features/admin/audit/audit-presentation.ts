@@ -26,6 +26,7 @@ export const auditOperationOptions = [
   { value: 'workspaces.setIsolationPolicy', label: 'workspaces.setIsolationPolicy · 隔离策略' },
   { value: 'workspaces.submitDirectory', label: 'workspaces.submitDirectory · 提交目录' },
   { value: 'directory.grant', label: 'directory.grant · 目录授权' },
+  { value: 'runtime.reprobe', label: 'runtime.reprobe · 重新探测运行环境' },
 ] as const
 
 export const auditRoleLabels: Record<AuditEntry['role'], string> = {
@@ -33,7 +34,7 @@ export const auditRoleLabels: Record<AuditEntry['role'], string> = {
 }
 
 export const auditObjectTypeLabels: Readonly<Record<string, string>> = {
-  approval: '审批请求', tool_request: '工具请求', workspace_directory: '工作空间目录',
+  approval: '审批请求', tool_request: '工具请求', workspace_directory: '工作空间目录', runtime: '运行环境',
 }
 
 const auditOutcomeLabels: Readonly<Record<string, string>> = {
@@ -41,6 +42,7 @@ const auditOutcomeLabels: Readonly<Record<string, string>> = {
   denied: '已拒绝', Undelivered: '未送达执行进程',
   applied: '已应用', bound: '已绑定', rebound: '已重新绑定', issued: '已签发',
   trusted: '已信任', untrusted: '未信任', revoked: '已撤销', policy_set: '已设置策略',
+  succeeded: '探测成功', failed: '探测未完成',
 }
 
 const auditReasonLabels: Readonly<Record<string, string>> = {
@@ -48,6 +50,8 @@ const auditReasonLabels: Readonly<Record<string, string>> = {
   approval_granted: '已批准并允许执行一次', approval_rejected: '已拒绝', approval_timed_out: '超过确认截止时间',
   approval_invalidated: '参数、权限或资源变化导致失效', approval_cancelled: '任务取消或停止，请求已撤销',
   create: '绑定新目录', bind: '绑定目录', parallel: '并行隔离', serial: '串行隔离',
+  read_only_probe: '只读探测（未发送推理请求）',
+  PLATFORM_UNAVAILABLE: '探测通道或网关连接不可用', PLATFORM_TIMEOUT: '探测超时', INTERNAL_ERROR: '平台内部错误',
 }
 
 export function auditOutcomeLabel(outcome: string): string {

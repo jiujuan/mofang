@@ -101,6 +101,10 @@
       "types": "./dist/features/admin/audit/audit-presentation.d.ts",
       "import": "./dist/features/admin/audit/audit-presentation.js"
     },
+    "./features/admin/runtime/runtime-view-model": {
+      "types": "./dist/features/admin/runtime/runtime-view-model.d.ts",
+      "import": "./dist/features/admin/runtime/runtime-view-model.js"
+    },
     "./lib/approval-presentation": {
       "types": "./dist/lib/approval-presentation.d.ts",
       "import": "./dist/lib/approval-presentation.js"

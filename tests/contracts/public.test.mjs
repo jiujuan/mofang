@@ -107,6 +107,11 @@ const samples = [
   [contracts.sessionFrameSchema, fixtures.workspaceDirectoryBound],
   [contracts.sessionFrameSchema, fixtures.executionChangesReady],
   [contracts.queueWaitSchema, fixtures.directoryBusyQueueWait],
+  [contracts.runtimeOverviewResultSchema, fixtures.runtimeOverview],
+  [contracts.runtimeOverviewOperation.input, {}],
+  [contracts.runtimeReprobeOperation.input, {}],
+  [contracts.runtimeReprobeResultSchema, fixtures.runtimeReprobe],
+  [contracts.runtimeReprobeResultSchema, fixtures.runtimeReprobeFailed],
 ]
 
 test('v1 readers preserve each known field of the fixture families', () => {

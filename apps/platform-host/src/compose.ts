@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   createApprovalOperations, createArtifactTickets, createDirectoryGrants, createDirectorySelection, createExecutionControl, createInputOperations,
-  createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createTaskOperations, createTaskQueue,
+  createLocalIdentity, createPiCatalog, createPlatform, createResultDelivery, createRuntimeOverview, createTaskOperations, createTaskQueue,
   createToolCatalogOperations, createWorkspaceBindingCheck, createWorkspaceChangeSealing,
   type ArtifactTicketEntry, type DirectoryHostPort, type ExecutionWorkspaceProvider, type GitWorkspaceHost,
   type LocalProof, type ResultFileStore, type SlotLimits, type WorkspaceChangeFiles, type WorkspaceLimits,
@@ -85,6 +85,7 @@ export interface ComposedHost {
   worker: WorkerLink
   platform: ReturnType<typeof createPlatform>
   catalog: ReturnType<typeof createPiCatalog>
+  runtime: ReturnType<typeof createRuntimeOverview>
   queue: ReturnType<typeof createTaskQueue>
   execution: ReturnType<typeof createExecutionControl>
   tasks: ReturnType<typeof createTaskOperations>
@@ -143,6 +144,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     isInitialized: storage.isInitialized, workerState: () => worker.status(),
   }, workspaceServices)
   const catalog = createPiCatalog({ ...services, probe: () => worker.probe() })
+  const runtimeOverview = createRuntimeOverview({ ...services, probe: () => worker.probe() })
   const objects = createInputObjects(join(dataRoot, 'inputs'))
   const workspaceProvider = options.workspaceProvider ?? createNodeWorkspaceProvider({
     root: join(dataRoot, 'workspaces'),
@@ -199,6 +201,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
   const dispatch = createDesktopDispatch({
     platform, authorize: identity.authorize, newId,
     catalog, tasks, artifacts: { delivery, tickets }, inputs, grants, directories: directorySelection, tools, approvals,
+    runtime: runtimeOverview,
   })
   const installation = identity.prepare()
 
@@ -212,6 +215,7 @@ export function composeHost(options: HostComposeOptions): ComposedHost {
     worker,
     platform,
     catalog,
+    runtime: runtimeOverview,
     queue,
     execution,
     tasks,

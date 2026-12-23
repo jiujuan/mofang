@@ -26,7 +26,7 @@ export {
   type TaskContextMessageRef, type TaskContextSpec, type TaskContextSpecV2, type TurnContextView, type TurnStartContext,
 } from './task-snapshots.js'
 export {
-  approvalFallbackGraceMs, defaultApprovalDeadlineMs, defaultMaxOutputTokens, maxOutputTokensLimit,
+  approvalFallbackGraceMs, defaultApprovalDeadlineMs, defaultMaxOutputTokens, gatewayProbeSchema, maxOutputTokensLimit,
   parseWorkerCommand, parseWorkerReport, parseWorkerResponse,
   runtimeEnginesProbeSchema, runtimeEvidenceSchema, runtimeProbeSchema, workerCommandSchema, workerProgressSchema,
   workerReportSchema, workerResponseSchema, workerRunStateSchema, workerToolDenialSchema, workerToolEventSchema,

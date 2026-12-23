@@ -12,7 +12,8 @@ import {
   listDeliveriesOperation, listTasksOperation, listWorkspacesOperation, lookupRequestOperation, publishAgentOperation,
   saveAgentDraftOperation,
   recentTasksOperation, renameWorkspaceOperation, retryDeliveryOperation, retryTaskHttp, retryTaskOperation,
-  runtimeDiagnosticsHttp, runtimeDiagnosticsOperation, setIsolationPolicyOperation, sessionEventsOperation,
+  runtimeDiagnosticsHttp, runtimeDiagnosticsOperation, runtimeOverviewHttp, runtimeOverviewOperation,
+  runtimeReprobeHttp, runtimeReprobeOperation, setIsolationPolicyOperation, sessionEventsOperation,
   sessionMessagesOperation, submitTaskOperation, switchRoleHttp, switchRoleOperation, taskContextHttp,
   taskContextOperation, taskTimelineOperation, toolsListHttp, toolsListOperation, trustDirectoryOperation,
   uploadInputsOperation, workspaceChangesOperation,
@@ -31,7 +32,7 @@ import { desktopConsumeArtifactTicket, desktopIssueArtifactTicket, desktopIssueD
 import {
   operationCapabilities, PlatformError,
   type ApprovalOperations, type Capability, type DirectoryGrants, type DirectorySelection, type InputOperations, type LocalSession, type PiCatalog,
-  type ResultDelivery, type TaskOperations, type ToolCatalogOperations, type WorkspacePlatform, type ArtifactTickets,
+  type ResultDelivery, type RuntimeOverviewOperations, type TaskOperations, type ToolCatalogOperations, type WorkspacePlatform, type ArtifactTickets,
 } from '@mofang/platform-core'
 
 export interface HttpRouteMapping {
@@ -80,6 +81,7 @@ export interface HandlerServices {
   directories?: Partial<DirectorySelection>
   tools?: Partial<Pick<ToolCatalogOperations, 'listTools'>>
   approvals?: Partial<Pick<ApprovalOperations, 'listApprovals' | 'getApproval' | 'decideApproval' | 'listAudit'>>
+  runtime?: Partial<Pick<RuntimeOverviewOperations, 'overview' | 'reprobe'>>
 }
 
 function entry<Op extends Operation>(
@@ -103,7 +105,7 @@ function isTaskLookup(operation: string) {
 
 // The composition root calls this once and hands the same table to every transport.
 export function createHandlerTable(services: HandlerServices = {}): HandlerTable {
-  const { platform, catalog, tasks, artifacts, inputs, grants, directories, tools, approvals } = services
+  const { platform, catalog, tasks, artifacts, inputs, grants, directories, tools, approvals, runtime } = services
   const delivery = artifacts?.delivery
   const tickets = artifacts?.tickets
   const lookupWorkspace = platform?.lookupRequest
@@ -183,6 +185,8 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     entry(taskContextOperation, operationCapabilities['tasks.context'], tasks?.taskContext, taskContextHttp),
     entry(runtimeDiagnosticsOperation, operationCapabilities['runtime.diagnostics'], tasks?.runtimeDiagnostics,
       runtimeDiagnosticsHttp),
+    entry(runtimeOverviewOperation, operationCapabilities['runtime.overview'], runtime?.overview, runtimeOverviewHttp),
+    entry(runtimeReprobeOperation, operationCapabilities['runtime.reprobe'], runtime?.reprobe, runtimeReprobeHttp),
     entry(identityCurrentOperation, operationCapabilities['identity.current'], platform?.currentIdentity, identityCurrentHttp),
     entry(switchRoleOperation, operationCapabilities['identity.switchRole'], platform?.switchRole, switchRoleHttp),
     entry(toolsListOperation, operationCapabilities['tools.list'], tools?.listTools, toolsListHttp),

@@ -14,6 +14,7 @@ import type {
   getAgentOperation, listAgentVersionsOperation, saveAgentDraftOperation, discardAgentDraftOperation,
   publishAgentOperation, disableAgentOperation, enableAgentOperation,
   catalogRuntimeOptionsOperation, saveRuntimeProfileOperation,
+  runtimeOverviewOperation, runtimeReprobeOperation,
 } from '@mofang/contracts/public'
 
 type Query<T extends Operation> = (input: OperationInput<T>) => Promise<OperationOutput<T>>
@@ -66,6 +67,8 @@ export interface PlatformClient {
   taskTimeline: Query<typeof taskTimelineOperation>
   taskContext: Query<typeof taskContextOperation>
   runtimeDiagnostics: Query<typeof runtimeDiagnosticsOperation>
+  runtimeOverview: Query<typeof runtimeOverviewOperation>
+  runtimeReprobe: Command<typeof runtimeReprobeOperation>
   watchSession(input: SessionWatch, onFrame: (frame: SessionFrame) => void): () => void
   listDeliveries: Query<typeof listDeliveriesOperation>
   retryDelivery: Command<typeof retryDeliveryOperation>

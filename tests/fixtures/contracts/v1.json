@@ -2217,5 +2217,184 @@
   },
   "saveRuntimeProfileResult": {
     "profile_version_id": "prof-custom-2"
+  },
+  "runtimeOverview": {
+    "engines": [
+      {
+        "engine": "pi",
+        "status": "ready",
+        "version": "1.10.0",
+        "adapter_version": "1.0.0",
+        "protocol_version": "pi-rpc",
+        "probed_at": "2026-12-24T08:00:00.000Z",
+        "status_reason": null,
+        "impact": "Pi 引擎通过只读探测；单次任务的模型访问仍取决于路由、冷却与网关状态。",
+        "can_toggle": false,
+        "toggle_note": "Pi 进程按任务按需启动，当前版本不支持运行时启停开关；此处为只读状态展示。",
+        "diagnostic_id": "diag-rt-pi"
+      },
+      {
+        "engine": "codex",
+        "status": "ready",
+        "version": "0.50.0",
+        "adapter_version": "1.0.0",
+        "protocol_version": "app-server-v2",
+        "probed_at": "2026-12-24T08:00:00.000Z",
+        "status_reason": null,
+        "impact": "Codex 引擎通过只读探测；单次任务的模型访问仍取决于路由、冷却与网关状态。",
+        "can_toggle": false,
+        "toggle_note": "Codex 进程按任务按需启动，当前版本不支持运行时启停开关；此处为只读状态展示。",
+        "diagnostic_id": null
+      },
+      {
+        "engine": "magpie",
+        "status": "ready",
+        "version": "0.4.2",
+        "adapter_version": null,
+        "protocol_version": null,
+        "probed_at": "2026-12-24T08:00:00.000Z",
+        "status_reason": null,
+        "impact": "Magpie 网关可达；具体模型是否可投递仍取决于路由绑定、账号状态与模型访问限制。",
+        "can_toggle": false,
+        "toggle_note": "Magpie 网关是由本机独立管理的进程，当前版本不提供运行时启停；请用重新探测刷新状态。",
+        "diagnostic_id": "diag-rt-pi"
+      }
+    ],
+    "models": [
+      {
+        "runtime": "pi",
+        "route": "agnes-cn/agnes-2.5-flash",
+        "provider": "agnes-cn",
+        "provider_label": "agnes-cn",
+        "model": "agnes-2.5-flash",
+        "model_label": "Agnes 2.5 Flash",
+        "status": "catalog_only",
+        "reason": null,
+        "scope": null,
+        "cooldown_until": null,
+        "diagnostic_id": "diag-rt-pi"
+      },
+      {
+        "runtime": "pi",
+        "route": "deepseek/deepseek-flash",
+        "provider": "deepseek",
+        "provider_label": "DeepSeek",
+        "model": "deepseek-flash",
+        "model_label": "DeepSeek-V4.1-Flash",
+        "status": "cooldown",
+        "reason": "rate_limited",
+        "scope": "route",
+        "cooldown_until": "2026-12-24T08:05:00.000Z",
+        "diagnostic_id": null
+      }
+    ],
+    "probed_at": "2026-12-24T08:00:00.000Z",
+    "generated_at": "2026-12-24T08:00:01.000Z"
+  },
+  "runtimeReprobe": {
+    "overview": {
+      "engines": [
+        {
+          "engine": "pi",
+          "status": "ready",
+          "version": "1.10.0",
+          "adapter_version": null,
+          "protocol_version": null,
+          "probed_at": "2026-12-24T08:00:00.000Z",
+          "status_reason": null,
+          "impact": "Pi 引擎通过只读探测。",
+          "can_toggle": false,
+          "toggle_note": "当前版本不支持运行时启停。",
+          "diagnostic_id": null
+        },
+        {
+          "engine": "codex",
+          "status": "unavailable",
+          "version": null,
+          "adapter_version": null,
+          "protocol_version": null,
+          "probed_at": "2026-12-24T08:00:00.000Z",
+          "status_reason": "status_missing",
+          "impact": "Codex 引擎当前不可用。",
+          "can_toggle": false,
+          "toggle_note": "当前版本不支持运行时启停。",
+          "diagnostic_id": null
+        },
+        {
+          "engine": "magpie",
+          "status": "ready",
+          "version": "0.4.2",
+          "adapter_version": null,
+          "protocol_version": null,
+          "probed_at": "2026-12-24T08:00:00.000Z",
+          "status_reason": null,
+          "impact": "Magpie 网关可达。",
+          "can_toggle": false,
+          "toggle_note": "当前版本不支持运行时启停。",
+          "diagnostic_id": null
+        }
+      ],
+      "models": [],
+      "probed_at": "2026-12-24T08:00:00.000Z",
+      "generated_at": "2026-12-24T08:00:01.000Z"
+    },
+    "probe_ok": true,
+    "failure_code": null
+  },
+  "runtimeReprobeFailed": {
+    "overview": {
+      "engines": [
+        {
+          "engine": "pi",
+          "status": "ready",
+          "version": "1.10.0",
+          "adapter_version": null,
+          "protocol_version": null,
+          "probed_at": "2026-12-24T08:00:00.000Z",
+          "status_reason": null,
+          "impact": "Pi 引擎通过只读探测。",
+          "can_toggle": false,
+          "toggle_note": "当前版本不支持运行时启停。",
+          "diagnostic_id": null
+        },
+        {
+          "engine": "codex",
+          "status": "unavailable",
+          "version": null,
+          "adapter_version": null,
+          "protocol_version": null,
+          "probed_at": "2026-12-24T08:00:00.000Z",
+          "status_reason": "status_missing",
+          "impact": "Codex 引擎当前不可用。",
+          "can_toggle": false,
+          "toggle_note": "当前版本不支持运行时启停。",
+          "diagnostic_id": null
+        },
+        {
+          "engine": "magpie",
+          "status": "ready",
+          "version": "0.4.2",
+          "adapter_version": null,
+          "protocol_version": null,
+          "probed_at": "2026-12-24T08:00:00.000Z",
+          "status_reason": null,
+          "impact": "Magpie 网关可达。",
+          "can_toggle": false,
+          "toggle_note": "当前版本不支持运行时启停。",
+          "diagnostic_id": null
+        }
+      ],
+      "models": [],
+      "probed_at": "2026-12-24T08:00:00.000Z",
+      "generated_at": "2026-12-24T08:00:02.000Z"
+    },
+    "probe_ok": false,
+    "failure_code": "PLATFORM_UNAVAILABLE"
+  },
+  "runtimeReprobeHttp": {
+    "headers": {
+      "x-request-id": "req-runtime-probe-1",
+      "idempotency-key": "idem-runtime-probe-1"
+    }
   }
 }

@@ -7,8 +7,8 @@ import type { agentRunSummaryOperation, AgentRunSummary, ApprovalLevel, listAgen
 import { parseStoredRelease } from '../agents/agent-release.js'
 import { parseToolCatalogRecord } from '../governance/tool-catalog.js'
 import { modelLabel, providerLabel } from '../agents/model-labels.js'
-import { runtimeProbeFor, runtimeReadyForExecution } from '../catalog/runtime-compatibility.js'
-import { restrictionForRoute } from '../catalog/model-access.js'
+import { runtimeProbeFor } from '../catalog/runtime-compatibility.js'
+import { restrictionForRoute, routeAccess } from '../catalog/model-access.js'
 import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { authorizeLocalSession, type LocalSession } from '../identity/local-identity.js'
 import { PlatformError } from '../kernel/errors.js'
@@ -48,10 +48,6 @@ export class ModelAccessError extends PlatformError {
     super('MODEL_ACCESS_RESTRICTED')
     this.access = access
   }
-}
-
-function unavailable(reason: Extract<ModelAccess, { state: 'unavailable' }>['reason'], scope: 'route' | 'gateway' = 'route'): ModelAccess {
-  return { state: 'unavailable', reason, scope, cooldown_until: null }
 }
 
 // A rate or quota restriction with a known deadline becomes a queue wait; other access errors fail the check.
@@ -149,18 +145,6 @@ export function createPiCatalog(deps: PiCatalogDeps) {
       })),
       defaultId: policy.default_binding_id ? publicId(policy.default_binding_id) : null,
     }
-  }
-
-  function routeAccess(runtime: RuntimeKind, route: string, environment: PiCatalogProbe,
-    restriction?: ModelAccess): ModelAccess {
-    if (environment.gateway.status !== 'ready') return unavailable('gateway_unavailable', 'gateway')
-    const visible = environment.gateway.routes.find(entry => entry.route === route)
-    if (!visible) return unavailable('model_unavailable')
-    if (!runtimeReadyForExecution(runtime, runtimeProbeFor(environment, runtime))) {
-      return unavailable('runtime_incompatible')
-    }
-    if (visible.routing !== 'exact') return unavailable(visible.routing === 'unsafe' ? 'routing_unsafe' : 'routing_unverified')
-    return restriction ?? { state: 'available', verification: 'catalog_only' }
   }
 
   function toolPolicyFor(tx: LocalTransaction, releaseId: string, profile: ReturnType<typeof parseStoredRelease>['profile'],

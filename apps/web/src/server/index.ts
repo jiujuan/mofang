@@ -146,6 +146,7 @@ export async function startWebServer(options: WebServerOptions = {}) {
     directories: host.directorySelection,
     tools: host.tools,
     approvals: host.approvals,
+    runtime: host.runtime,
     resolveSession(request) {
       const cookie = request.cookies[sessionCookie]
       return resolveSession(cookie)

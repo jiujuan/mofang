@@ -13,6 +13,7 @@ import { AdminPlaceholder, AdminSectionIcon } from './admin-placeholder.js'
 import { ApprovalsPage } from './approvals/index.js'
 import { AuditPage } from './audit/index.js'
 import { AgentsPage } from './agents/index.js'
+import { RuntimePage } from './runtime/index.js'
 import { NoPermission } from './no-permission.js'
 import { RolesAndPermissions } from './roles-and-permissions.js'
 
@@ -78,6 +79,8 @@ export function AdminLayout({
       content = <AuditPage />
     } else if (resolved.section.id === 'agents') {
       content = <AgentsPage capabilities={identity.capabilities} onUseAgent={onUseAgent} />
+    } else if (resolved.section.id === 'runtime') {
+      content = <RuntimePage capabilities={identity.capabilities} />
     } else {
       content = <AdminPlaceholder item={resolved.section} />
     }

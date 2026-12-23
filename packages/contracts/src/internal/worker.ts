@@ -78,6 +78,7 @@ export const runtimeProbeSchema = z.discriminatedUnion('status', [
 export const gatewayProbeSchema = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.literal('ready'),
+    version: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
     routes: z.array(z.strictObject({
       route: gatewayRouteSchema, routing: z.enum(['exact', 'unsafe', 'unverified']),
     })).max(512),
@@ -86,6 +87,7 @@ export const gatewayProbeSchema = z.discriminatedUnion('status', [
     status: z.literal(['missing', 'unavailable', 'incompatible']),
     reason: z.enum(['command_missing', 'status_unavailable', 'unsafe_address', 'identity_mismatch',
       'catalog_unavailable', 'unsupported_version', 'worker_unavailable']),
+    version: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
   }),
 ])
 export const runtimeEnginesProbeSchema = z.strictObject({

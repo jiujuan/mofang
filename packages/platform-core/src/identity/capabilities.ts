@@ -73,6 +73,8 @@ export const operationCapabilities = {
   'agents.runtimeOptions': 'agents.read',
   'agents.saveRuntimeProfile': 'agents.manage',
   'runtime.diagnostics': 'runtime.manage',
+  'runtime.overview': 'runtime.manage',
+  'runtime.reprobe': 'runtime.manage',
   'identity.current': 'identity.switch',
   'identity.switchRole': 'identity.switch',
   'tools.list': 'agents.read',
