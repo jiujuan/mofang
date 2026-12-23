@@ -26,6 +26,8 @@ export const operationCapabilities = {
   'workspaces.list': 'workbench.use',
   'workspaces.create': 'workbench.use',
   'workspaces.rename': 'workbench.use',
+  'workspaces.archive': 'workbench.use',
+  'workspaces.restore': 'workbench.use',
   'workspaces.bindDirectory': 'workbench.use',
   'workspaces.trustDirectory': 'workbench.use',
   'workspaces.setIsolationPolicy': 'workbench.use',

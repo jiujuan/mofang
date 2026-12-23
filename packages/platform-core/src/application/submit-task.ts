@@ -42,7 +42,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
   const { clock, newId, hash } = deps
   const acceptance = createTaskAcceptance(deps)
   const directories = createDirectoryBindings(deps)
-  const { forMember, ownedSpace, ownedTask, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
+  const { forMember, ownedSpace, writableWorkspace, ownedTask, contextFor, snapshotsFor, probeActiveBinding, preflightInputRefs, turnInputsFor } = acceptance
   const { continueTask } = createContinueTask(deps, acceptance)
   const { retryTask } = createRetryTask(deps, acceptance)
   const { createReview } = createExecutionReview(deps, acceptance)
@@ -66,7 +66,8 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
       metadata,
       requestHash,
       checkScope: (tx, actorId) => ownedSpace(tx, actorId, input.workspace_id),
-      prepare: () => undefined,
+      // Archive status is checked after replay misses so an already-accepted request still reconciles idempotently.
+      prepare: (tx, actorId) => { writableWorkspace(tx, actorId, input.workspace_id); return undefined },
       preflight: () => preflightInputRefs(session, input.workspace_id, input.input_refs),
       probe: () => probeActiveBinding(session, {
         agent_id: input.agent_id, agent_version_id: input.expected_agent_version_id, model_binding_id: input.model_binding_id,
@@ -77,6 +78,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         return taskReceipt(row, taskDeliveries(tx, row.task.id))
       },
       commit: ({ tx, actorId, role, check }) => {
+        writableWorkspace(tx, actorId, input.workspace_id)
         if (!check.ok) throw check.error
         const verified = check.verify(tx)
         if (!verified.ok) throw verified.error

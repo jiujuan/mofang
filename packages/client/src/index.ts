@@ -1,12 +1,12 @@
 import type {
-  agentRunSummaryOperation, bindDirectoryOperation, cancelTaskOperation, closeWorkspaceChangesRecoveryOperation,
+  agentRunSummaryOperation, archiveWorkspaceOperation, bindDirectoryOperation, cancelTaskOperation, closeWorkspaceChangesRecoveryOperation,
   CommandMetadata, continueTaskOperation, createWorkspaceOperation,
   directoryStatusOperation, getCapabilitiesOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
   identityCurrentOperation,
   retryTaskOperation,
   getTaskOperation, inspectTaskOperation, listAgentsOperation, listDeliveriesOperation, listTasksOperation, recentTasksOperation,
   listWorkspacesOperation, lookupRequestOperation, Operation, OperationInput, OperationOutput, PlatformStatus,
-  renameWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch, switchRoleOperation,
+  renameWorkspaceOperation, restoreWorkspaceOperation, sessionEventsOperation, sessionMessagesOperation, SessionFrame, SessionWatch, switchRoleOperation,
   setIsolationPolicyOperation, trustDirectoryOperation,
   artifactProvenanceOperation, retryDeliveryOperation, runtimeDiagnosticsOperation, submitTaskOperation,
   taskContextOperation, taskTimelineOperation, toolsListOperation, uploadInputsOperation, workspaceChangesOperation,
@@ -28,6 +28,8 @@ export interface PlatformClient {
   listWorkspaces: Query<typeof listWorkspacesOperation>
   createWorkspace: Command<typeof createWorkspaceOperation>
   renameWorkspace: Command<typeof renameWorkspaceOperation>
+  archiveWorkspace: Command<typeof archiveWorkspaceOperation>
+  restoreWorkspace: Command<typeof restoreWorkspaceOperation>
   bindDirectory: Command<typeof bindDirectoryOperation>
   trustDirectory: Command<typeof trustDirectoryOperation>
   setIsolationPolicy: Command<typeof setIsolationPolicyOperation>

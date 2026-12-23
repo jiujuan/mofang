@@ -17,10 +17,11 @@ const requiredSnapshots = ['spec', 'context', 'policy', 'environment'] as const
 export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
   const directories = createDirectoryBindings(deps)
-  const { forMember, ownedTask, taskSpec, probePinnedBinding } = acceptance
+  const { forMember, writableWorkspace, ownedTask, taskSpec, probePinnedBinding } = acceptance
 
   function target(tx: LocalTransaction, actorId: string, input: RetryTaskInput) {
     const row = ownedTask(tx, actorId, input.task_id)
+    writableWorkspace(tx, actorId, row.task.workspaceId)
     // Revision first: a concurrent retry bumps the task revision, so the loser reports a conflict.
     if (row.task.revision !== input.expected_revision || row.turn.id !== input.turn_id) {
       throw new PlatformError('REVISION_CONFLICT')

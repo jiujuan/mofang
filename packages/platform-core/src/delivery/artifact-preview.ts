@@ -125,3 +125,124 @@ export function renderPreviewText(kind: ArtifactPreviewKind, raw: string, limits
   }
   return formatPreviewJson(raw, limits)
 }
+
+export interface PreparedPreviewText {
+  text: string
+  truncated: boolean
+}
+
+// Slices a UTF-16 string without leaving a dangling high surrogate at the cut.
+function sliceChars(text: string, maxChars: number): string {
+  let sliced = text.slice(0, maxChars)
+  const last = sliced.charCodeAt(sliced.length - 1)
+  if (last >= 0xd800 && last <= 0xdbff) sliced = sliced.slice(0, -1)
+  return sliced
+}
+
+// Keeps at most maxLines logical lines; the break that would start an extra line ends the slice.
+function sliceLines(text: string, maxLines: number): PreparedPreviewText {
+  if (!Number.isFinite(maxLines)) return { text, truncated: false }
+  let line = 1
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (char !== '\r' && char !== '\n') continue
+    if (char === '\r' && text[index + 1] === '\n') index++
+    line++
+    if (line > maxLines) return { text: text.slice(0, index - (char === '\n' && text[index - 1] === '\r' ? 1 : 0)), truncated: true }
+  }
+  return { text, truncated: false }
+}
+
+// Formats JSON for display while stopping at the byte or line cap instead of rejecting the preview.
+function formatPreviewJsonBounded(text: string, maxLines: number, maxChars: number): PreparedPreviewText {
+  let output = ''
+  let lines = 1
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let truncated = false
+  const append = (chunk: string) => {
+    const room = maxChars - output.length
+    if (chunk.length <= room) {
+      output += chunk
+      return true
+    }
+    if (room > 0) output += chunk.slice(0, room)
+    truncated = true
+    return false
+  }
+  const newline = () => {
+    if (lines + 1 > maxLines) {
+      truncated = true
+      return false
+    }
+    lines++
+    return append('\n' + '  '.repeat(depth))
+  }
+  for (let index = 0; index < text.length && !truncated; index++) {
+    const char = text[index]!
+    if (inString) {
+      if (!append(char)) break
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') {
+      inString = true
+      if (!append(char)) break
+      continue
+    }
+    if (char === ' ' || char === '\t' || char === '\n' || char === '\r') continue
+    if (char === '{' || char === '[') {
+      const close = char === '{' ? '}' : ']'
+      const next = nextNonWhitespace(text, index + 1)
+      if (next !== undefined && text[next] === close) {
+        if (!append(char + close)) break
+        index = next
+        continue
+      }
+      depth++
+      if (!append(char) || !newline()) break
+      continue
+    }
+    if (char === '}' || char === ']') {
+      depth--
+      if (!newline() || !append(char)) break
+      continue
+    }
+    if (char === ',') {
+      if (!append(',') || !newline()) break
+      continue
+    }
+    if (char === ':') {
+      if (!append(': ')) break
+      continue
+    }
+    if (!append(char)) break
+  }
+  return { text: output, truncated }
+}
+
+// Builds a bounded preview: over-cap content is truncated with an explicit flag, never rejected for size.
+export function preparePreviewText(
+  kind: ArtifactPreviewKind, raw: string, limits: Required<PreviewRenderLimits>,
+): PreparedPreviewText {
+  if (hasForbiddenControls(raw)) throw new PreviewProbeError('control_characters')
+  const byteLimited = raw.length > limits.maxChars
+  const source = byteLimited ? sliceChars(raw, limits.maxChars) : raw
+  if (kind === 'json') {
+    // Only a complete body can be validated as JSON; a truncated body still renders as readable layout.
+    if (!byteLimited) {
+      try {
+        JSON.parse(raw)
+      } catch {
+        throw new PreviewProbeError('invalid_json')
+      }
+    }
+    const formatted = formatPreviewJsonBounded(source, limits.maxLines, limits.maxChars)
+    return { text: formatted.text, truncated: byteLimited || formatted.truncated }
+  }
+  const lines = sliceLines(source, limits.maxLines)
+  return { text: lines.text, truncated: byteLimited || lines.truncated }
+}

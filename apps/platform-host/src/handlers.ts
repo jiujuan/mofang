@@ -3,6 +3,7 @@ import type { z } from 'zod/v4'
 import {
   agentRunSummaryOperation, approvalDecideHttp, approvalDecideOperation, approvalGetHttp, approvalGetOperation,
   approvalsListHttp, approvalsListOperation, artifactProvenanceOperation, auditListHttp, auditListOperation,
+  archiveWorkspaceOperation, restoreWorkspaceOperation, archiveWorkspaceHttp, restoreWorkspaceHttp,
   bindDirectoryOperation, cancelTaskOperation, closeWorkspaceChangesRecoveryOperation, continueTaskOperation,
   createReviewOperation, createWorkspaceOperation,
   directoryStatusOperation, disableAgentOperation, discardAgentDraftOperation, enableAgentOperation,
@@ -159,6 +160,8 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     entry(listWorkspacesOperation, operationCapabilities['workspaces.list'], platform?.listWorkspaces, listWorkspacesHttp),
     entry(createWorkspaceOperation, operationCapabilities['workspaces.create'], platform?.createWorkspace, createWorkspaceHttp),
     entry(renameWorkspaceOperation, operationCapabilities['workspaces.rename'], platform?.renameWorkspace, renameWorkspaceHttp),
+    entry(archiveWorkspaceOperation, operationCapabilities['workspaces.archive'], platform?.archiveWorkspace, archiveWorkspaceHttp),
+    entry(restoreWorkspaceOperation, operationCapabilities['workspaces.restore'], platform?.restoreWorkspace, restoreWorkspaceHttp),
     entry(bindDirectoryOperation, operationCapabilities['workspaces.bindDirectory'], platform?.bindDirectory, bindDirectoryHttp),
     entry(trustDirectoryOperation, operationCapabilities['workspaces.trustDirectory'], platform?.trustDirectory, trustDirectoryHttp),
     entry(setIsolationPolicyOperation, operationCapabilities['workspaces.setIsolationPolicy'], platform?.setIsolationPolicy, setIsolationPolicyHttp),

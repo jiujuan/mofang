@@ -1,5 +1,5 @@
 // Storage repository for logical workspaces and their input references.
-import { and, asc, desc, eq, gt, isNull, lt, lte, notExists, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, isNotNull, isNull, lt, lte, notExists, or, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { LocalTransaction } from '@mofang/platform-core/dependencies'
 import { inputRefs, workspaces } from './schema/workspaces.js'
@@ -41,6 +41,22 @@ export function createWorkspacesRepo(database: () => BetterSQLite3Database): Loc
       return database().update(workspaces).set({ name, updatedAt, revision: sql`${workspaces.revision} + 1` })
         .where(and(eq(workspaces.ownerId, ownerId), eq(workspaces.id, id), eq(workspaces.revision, expectedRevision)))
         .returning().get()
+    },
+    archive(ownerId, id, expectedRevision, archivedAt) {
+      return database().update(workspaces).set({
+        archivedAt, updatedAt: archivedAt, revision: sql`${workspaces.revision} + 1`,
+      }).where(and(
+        eq(workspaces.ownerId, ownerId), eq(workspaces.id, id),
+        eq(workspaces.revision, expectedRevision), isNull(workspaces.archivedAt),
+      )).returning().get()
+    },
+    restore(ownerId, id, expectedRevision, updatedAt) {
+      return database().update(workspaces).set({
+        archivedAt: null, updatedAt, revision: sql`${workspaces.revision} + 1`,
+      }).where(and(
+        eq(workspaces.ownerId, ownerId), eq(workspaces.id, id),
+        eq(workspaces.revision, expectedRevision), isNotNull(workspaces.archivedAt),
+      )).returning().get()
     },
     findInputRef(id) {
       return database().select().from(inputRefs).where(eq(inputRefs.id, id)).get()

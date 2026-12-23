@@ -195,6 +195,12 @@ export function createTasksRepo(
         eq(tasks.ownerId, ownerId), eq(turns.turnNo, currentTurnNo),
       ], filter)?.value ?? 0
     },
+    listQueuedOwned(ownerId, workspaceId) {
+      return query().where(and(
+        eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), eq(turns.turnNo, currentTurnNo),
+        eq(executions.state, 'Queued'),
+      )).orderBy(asc(executions.createdAt), asc(executions.id)).all()
+    },
     nextQueued(after) {
       const boundary = after && or(gt(executions.createdAt, after.execution.createdAt),
         and(eq(executions.createdAt, after.execution.createdAt), gt(executions.id, after.execution.id)))

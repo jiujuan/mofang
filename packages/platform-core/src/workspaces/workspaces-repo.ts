@@ -11,6 +11,7 @@ export interface DefaultWorkspace {
 
 export interface WorkspaceRecord extends DefaultWorkspace {
   isDefault: boolean
+  archivedAt: number | null
   revision: number
   updatedAt: number
 }
@@ -42,6 +43,8 @@ export interface WorkspacesRepo {
   listOwned(ownerId: string, after: WorkspaceRecord | undefined, limit: number): (WorkspaceRecord & WorkspaceCounts)[]
   add(workspace: DefaultWorkspace): WorkspaceRecord
   rename(ownerId: string, id: string, expectedRevision: number, name: string, now: number): WorkspaceRecord | undefined
+  archive(ownerId: string, id: string, expectedRevision: number, now: number): WorkspaceRecord | undefined
+  restore(ownerId: string, id: string, expectedRevision: number, now: number): WorkspaceRecord | undefined
   findInputRef(id: string): InputRefRecord | undefined
   insertInputRef(record: InputRefRecord): void
   listActiveInputRefs(ownerId: string, workspaceId: string, now: number): { id: string; name: string }[]

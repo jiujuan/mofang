@@ -12,7 +12,7 @@ import { operationCapabilities } from '../identity/capabilities.js'
 import { occupiedExecutionStates } from '../execution/state-machine.js'
 import { transitionExecution } from '../execution/transition.js'
 import { taskResultForExecution } from '../tasks/task.js'
-import { PreviewLimitError, previewKindFor, previewLineCount, renderPreviewText } from './artifact-preview.js'
+import { PreviewProbeError, preparePreviewText, previewKindFor } from './artifact-preview.js'
 import { markDeliveryDelivered } from './delivery-transition.js'
 import type { DeliveryItemRecord, NewAttempt, ResultFailure } from './deliveries-repo.js'
 import type { ResultFileSource, ResultFileStore } from './result-file-store.js'
@@ -405,7 +405,6 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
       const file = transaction(tx => available(tx, session, artifactId))
       const kind = previewKindFor(file.name, file.mediaType)
       if (!kind) throw new PlatformError('ARTIFACT_PREVIEW_UNSUPPORTED')
-      if (file.sizeBytes > artifactPreviewLimits.maxBytes) throw new PlatformError('ARTIFACT_PREVIEW_TOO_LARGE')
 
       let raw: string
       try {
@@ -414,20 +413,20 @@ export function createResultDelivery({ transaction, newId, clock, hash, files }:
         transaction(({ deliveries }) => { deliveries.markUnavailable(artifactId) })
         throw new PlatformError('ARTIFACT_UNAVAILABLE')
       }
-      // Probe failures reject this preview only; the verified artifact stays available for download.
-      let text: string
+      // Probing rejects binary or invalid JSON; oversized previews are truncated with an explicit flag.
+      let prepared: ReturnType<typeof preparePreviewText>
       try {
-        text = renderPreviewText(kind, raw, { maxLines: artifactPreviewLimits.maxLines })
+        prepared = preparePreviewText(kind, raw, {
+          maxChars: artifactPreviewLimits.maxBytes, maxLines: artifactPreviewLimits.maxLines,
+        })
       } catch (error) {
-        if (error instanceof PreviewLimitError) throw new PlatformError('ARTIFACT_PREVIEW_TOO_LARGE')
-        throw new PlatformError('ARTIFACT_PREVIEW_UNSUPPORTED')
-      }
-      if (previewLineCount(text) > artifactPreviewLimits.maxLines) {
-        throw new PlatformError('ARTIFACT_PREVIEW_TOO_LARGE')
+        if (error instanceof PreviewProbeError) throw new PlatformError('ARTIFACT_PREVIEW_UNSUPPORTED')
+        throw new PlatformError('INTERNAL_ERROR')
       }
       return {
-        name: file.name, size_bytes: file.sizeBytes, kind, text,
+        name: file.name, size_bytes: file.sizeBytes, kind, text: prepared.text,
         limits: { max_bytes: artifactPreviewLimits.maxBytes, max_lines: artifactPreviewLimits.maxLines },
+        ...(prepared.truncated ? { truncated: true } : {}),
       }
     },
   }

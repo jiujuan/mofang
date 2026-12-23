@@ -48,6 +48,8 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     watchSession: createSessionWatcher(readEvents, bridge.onSessionChanged),
     createWorkspace: (input, metadata) => unwrap(bridge.createWorkspace(input, metadata)),
     renameWorkspace: (input, metadata) => unwrap(bridge.renameWorkspace(input, metadata)),
+    archiveWorkspace: (input, metadata) => unwrap(bridge.archiveWorkspace(input, metadata)),
+    restoreWorkspace: (input, metadata) => unwrap(bridge.restoreWorkspace(input, metadata)),
     bindDirectory: (input, metadata) => unwrap(bridge.bindDirectory(input, metadata)),
     trustDirectory: (input, metadata) => unwrap(bridge.trustDirectory(input, metadata)),
     setIsolationPolicy: (input, metadata) => unwrap(bridge.setIsolationPolicy(input, metadata)),

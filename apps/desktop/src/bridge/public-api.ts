@@ -1,5 +1,6 @@
 import type { DirectoryHost, HostFiles, PlatformClient } from '@mofang/client'
 import {
+  archiveWorkspaceOperation, restoreWorkspaceOperation,
   agentRunSummaryOperation, bindDirectoryOperation, listAgentsOperation, createWorkspaceOperation, directoryStatusOperation,
   getCapabilitiesOperation, getStatusOperation, identityCurrentOperation, switchRoleOperation,
   closeWorkspaceChangesRecoveryOperation, previewWorkspaceChangesOperation, resolveWorkspaceChangesOperation,
@@ -53,6 +54,8 @@ export const desktopOperations = {
   artifactProvenance: artifactProvenanceOperation,
   createWorkspace: createWorkspaceOperation,
   renameWorkspace: renameWorkspaceOperation,
+  archiveWorkspace: archiveWorkspaceOperation,
+  restoreWorkspace: restoreWorkspaceOperation,
   bindDirectory: bindDirectoryOperation,
   trustDirectory: trustDirectoryOperation,
   setIsolationPolicy: setIsolationPolicyOperation,

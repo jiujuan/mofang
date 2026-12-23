@@ -15,10 +15,11 @@ import type { TaskAcceptance, TaskAcceptanceDeps } from './task-acceptance.js'
 export function createContinueTask(deps: TaskAcceptanceDeps, acceptance: TaskAcceptance) {
   const { clock, newId, hash } = deps
   const directories = createDirectoryBindings(deps)
-  const { forMember, ownedTask, taskSpec, contextFor, snapshotsFor, probeContinuationBinding, preflightInputRefs, turnInputsFor } = acceptance
+  const { forMember, writableWorkspace, ownedTask, taskSpec, contextFor, snapshotsFor, probeContinuationBinding, preflightInputRefs, turnInputsFor } = acceptance
 
   function target(tx: LocalTransaction, actorId: string, input: ContinueTaskInput) {
     const row = ownedTask(tx, actorId, input.task_id)
+    writableWorkspace(tx, actorId, row.task.workspaceId)
     if (row.session.id !== input.session_id) throw new PlatformError('RESOURCE_NOT_FOUND')
     if (row.turn.id !== input.expected_turn_id) throw new PlatformError('REVISION_CONFLICT')
     const blocker = continuationBlocker(row)

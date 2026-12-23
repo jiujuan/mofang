@@ -1,10 +1,10 @@
 // Browser route table derived from public contract mappings; no host paths or transport internals leak here.
 import {
-  approvalDecideHttp, approvalGetHttp, approvalsListHttp, artifactProvenanceHttp, auditListHttp,
+  approvalDecideHttp, approvalGetHttp, approvalsListHttp, archiveWorkspaceHttp, artifactProvenanceHttp, auditListHttp,
   agentRunSummaryHttp, bindDirectoryHttp, browseDirectoriesHttp, cancelTaskHttp, continueTaskHttp,
   createWorkspaceHttp, directoryStatusHttp, getCapabilitiesHttp, getStatusHttp, getTaskHttp,
   identityCurrentHttp, inspectTaskHttp, listAgentsHttp, listDeliveriesHttp, listTasksHttp,
-  listWorkspacesHttp, lookupRequestHttp, recentTasksHttp, renameWorkspaceHttp, retryDeliveryHttp,
+  listWorkspacesHttp, lookupRequestHttp, recentTasksHttp, renameWorkspaceHttp, restoreWorkspaceHttp, retryDeliveryHttp,
   retryTaskHttp, runtimeDiagnosticsHttp, selectDirectoryHttp, sessionEventsHttp, sessionMessagesHttp,
   setIsolationPolicyHttp, submitTaskHttp, switchRoleHttp, taskContextHttp, taskTimelineHttp,
   toolsListHttp, trustDirectoryHttp, uploadInputsHttp,
@@ -38,6 +38,7 @@ export const httpRoutes: Readonly<Record<string, HttpRoute>> = Object.fromEntrie
   identityCurrentHttp, switchRoleHttp, toolsListHttp, approvalsListHttp, approvalGetHttp, approvalDecideHttp,
   auditListHttp, taskContextHttp, runtimeDiagnosticsHttp, retryTaskHttp, submitTaskHttp, continueTaskHttp,
   getStatusHttp, getCapabilitiesHttp, listWorkspacesHttp, createWorkspaceHttp, renameWorkspaceHttp,
+  archiveWorkspaceHttp, restoreWorkspaceHttp,
   bindDirectoryHttp, trustDirectoryHttp, setIsolationPolicyHttp, directoryStatusHttp, uploadInputsHttp,
   listAgentsHttp, agentRunSummaryHttp, listTasksHttp, recentTasksHttp, getTaskHttp, cancelTaskHttp,
   inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp, listDeliveriesHttp,

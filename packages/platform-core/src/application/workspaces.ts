@@ -1,7 +1,7 @@
 // Workspace application operations: listing, creation, rename and request lookup with per-device directory projection.
 import {
-  bindDirectoryOperation, closeWorkspaceChangesRecoveryOperation, createWorkspaceOperation,
-  renameWorkspaceOperation, resolveWorkspaceChangesOperation, setIsolationPolicyOperation,
+  archiveWorkspaceOperation, bindDirectoryOperation, closeWorkspaceChangesRecoveryOperation, createWorkspaceOperation,
+  renameWorkspaceOperation, resolveWorkspaceChangesOperation, restoreWorkspaceOperation, setIsolationPolicyOperation,
   trustDirectoryOperation, uploadInputsOperation,
   type CommandMetadata, type listWorkspacesOperation, type lookupRequestOperation, type OperationInput,
   type OperationOutput, type Workspace,
@@ -11,6 +11,8 @@ import type { LocalTransaction } from '../dependencies.js'
 import type { WorkspaceRecord } from '../workspaces/workspaces-repo.js'
 import { acceptCommand } from './accept-command.js'
 import { PlatformError } from '../kernel/errors.js'
+import { transitionExecution } from '../execution/transition.js'
+import { cancelDecision } from '../tasks/task-policy.js'
 import { createDirectoryBindings, type DirectoryBindingDeps } from './directory-binding.js'
 import { createMemberAccess } from './member-access.js'
 
@@ -20,6 +22,8 @@ function view(record: WorkspaceRecord, directory?: Workspace['directory']): Work
   return {
     workspace_id: record.id, name: record.name, is_default: record.isDefault,
     revision: record.revision, updated_at: new Date(record.updatedAt).toISOString(),
+    archived_at: record.archivedAt === null || record.archivedAt === undefined
+      ? null : new Date(record.archivedAt).toISOString(),
     ...(directory ? { directory } : {}),
   }
 }
@@ -31,6 +35,40 @@ export function createWorkspaceOperations(deps: WorkspaceDependencies) {
 
   function viewOwned(tx: LocalTransaction, actorId: string, record: WorkspaceRecord): Workspace {
     return view(record, bindings.workspaceDirectory(tx, actorId, record.id))
+  }
+
+  // Archiving cancels only still-queued work; running and preparing executions keep their lease and finish normally.
+  function cancelQueuedTasks(tx: LocalTransaction, actorId: string, workspaceId: string, now: number) {
+    for (const row of tx.tasks.listQueuedOwned(actorId, workspaceId)) {
+      if (cancelDecision(row) !== 'cancel_before_send') continue
+      transitionExecution(tx, row, { state: 'Cancelled', now, eventId: newId() })
+    }
+  }
+
+  function lifecycleCommand(
+    session: LocalSession, input: { workspace_id: string; expected_revision: number }, metadata: CommandMetadata,
+    operation: typeof archiveWorkspaceOperation.name | typeof restoreWorkspaceOperation.name,
+  ) {
+    const { workspace_id, expected_revision } = input
+    return forMember(session, (tx, actorId, role) => {
+      ownedWorkspace(tx, actorId, workspace_id)
+      return acceptCommand(tx.requests, {
+        actorId, role, operation, idempotencyKey: metadata.idempotency_key,
+        requestHash: hash(JSON.stringify([workspace_id, expected_revision])),
+      }, clock, newId, id => viewOwned(tx, actorId, ownedWorkspace(tx, actorId, id)), now => {
+        const workspace = operation === archiveWorkspaceOperation.name
+          ? tx.workspaces.archive(actorId, workspace_id, expected_revision, now)
+          : tx.workspaces.restore(actorId, workspace_id, expected_revision, now)
+        if (!workspace) {
+          // Revision CAS loses to a concurrent archive/restore; the same state twice is a state conflict.
+          const current = ownedWorkspace(tx, actorId, workspace_id)
+          const expected = operation === archiveWorkspaceOperation.name ? current.archivedAt === null : current.archivedAt !== null
+          throw new PlatformError(expected ? 'REVISION_CONFLICT' : 'WORKSPACE_STATE_CONFLICT')
+        }
+        if (operation === archiveWorkspaceOperation.name) cancelQueuedTasks(tx, actorId, workspace_id, now)
+        return { resourceId: workspace.id, result: viewOwned(tx, actorId, workspace) }
+      })
+    })
   }
 
   function createHashBody(name: string, directory: OperationInput<typeof createWorkspaceOperation>['directory']) {
@@ -91,6 +129,14 @@ export function createWorkspaceOperations(deps: WorkspaceDependencies) {
         })
       })
     },
+    archiveWorkspace(session: LocalSession, input: OperationInput<typeof archiveWorkspaceOperation>, metadata: CommandMetadata) {
+      const parsed = archiveWorkspaceOperation.input.parse(input)
+      return lifecycleCommand(session, parsed, metadata, archiveWorkspaceOperation.name)
+    },
+    restoreWorkspace(session: LocalSession, input: OperationInput<typeof restoreWorkspaceOperation>, metadata: CommandMetadata) {
+      const parsed = restoreWorkspaceOperation.input.parse(input)
+      return lifecycleCommand(session, parsed, metadata, restoreWorkspaceOperation.name)
+    },
     lookupRequest(session: LocalSession, input: OperationInput<typeof lookupRequestOperation>): OperationOutput<typeof lookupRequestOperation> {
       return forMember(session, (tx, actorId) => {
         const { operation, idempotency_key } = input
@@ -108,6 +154,7 @@ export function createWorkspaceOperations(deps: WorkspaceDependencies) {
           } as const
         }
         if (operation !== createWorkspaceOperation.name && operation !== renameWorkspaceOperation.name &&
+          operation !== archiveWorkspaceOperation.name && operation !== restoreWorkspaceOperation.name &&
           operation !== uploadInputsOperation.name && operation !== bindDirectoryOperation.name &&
           operation !== trustDirectoryOperation.name && operation !== setIsolationPolicyOperation.name) {
           throw new PlatformError('CAPABILITY_REQUIRED')

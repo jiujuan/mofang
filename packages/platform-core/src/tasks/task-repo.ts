@@ -94,6 +94,8 @@ export interface TasksRepo {
     query?: string, filter?: TaskQueryFilter): TaskRecord[]
   countOwned(ownerId: string, workspaceId: string, query?: string, filter?: TaskQueryFilter): number
   countRecentOwned(ownerId: string, query?: string, filter?: TaskQueryFilter): number
+  // Returns the workspace's still-queued current executions so archiving can cancel them in the same transaction.
+  listQueuedOwned(ownerId: string, workspaceId: string): TaskRecord[]
   nextQueued(after: TaskRecord | undefined): TaskRecord | undefined
 }
 

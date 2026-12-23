@@ -193,8 +193,8 @@ export {
 } from './delivery/delivery-transition.js'
 export type { ResultSource, RegisteredResult } from './delivery/deliveries-repo.js'
 export {
-  PreviewLimitError, PreviewProbeError, formatPreviewJson, previewKindFor, previewLineCount, renderPreviewText,
-  type PreviewRenderLimits,
+  PreviewLimitError, PreviewProbeError, formatPreviewJson, preparePreviewText, previewKindFor, previewLineCount,
+  renderPreviewText, type PreparedPreviewText, type PreviewRenderLimits,
 } from './delivery/artifact-preview.js'
 
 export interface Platform {

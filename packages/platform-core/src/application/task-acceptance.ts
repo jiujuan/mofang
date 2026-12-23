@@ -25,7 +25,7 @@ type ActiveBindingCheck = Awaited<ReturnType<PiCatalog['prepareActiveBinding']>>
 
 export function createTaskAcceptance(deps: TaskAcceptanceDeps, access: MemberAccess = createMemberAccess(deps)) {
   const { clock, newId, hash, catalog } = deps
-  const { forMember, ownedSpace, ownedTask } = access
+  const { forMember, ownedSpace, writableWorkspace, ownedTask } = access
   const contextAssembler: TaskContextAssembler = deps.context ??
     ((tx, input) => assembleTurnContext(tx, input, hash).snapshot)
 
@@ -116,7 +116,7 @@ export function createTaskAcceptance(deps: TaskAcceptanceDeps, access: MemberAcc
   }
 
   return {
-    forMember, ownedSpace, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, probePinnedBinding,
+    forMember, ownedSpace, writableWorkspace, ownedTask, taskSpec, contextFor, snapshotsFor, probeActiveBinding, probePinnedBinding,
     probeContinuationBinding, preflightInputRefs, turnInputsFor,
   }
 }

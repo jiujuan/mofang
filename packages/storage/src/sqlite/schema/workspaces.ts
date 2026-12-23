@@ -8,6 +8,7 @@ export const workspaces = sqliteTable('workspaces', {
   ownerId: text('owner_id').notNull().references(() => users.id),
   name: text('name').notNull(),
   isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+  archivedAt: integer('archived_at'),
   revision: integer('revision').notNull().default(1),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
@@ -17,6 +18,7 @@ export const workspaces = sqliteTable('workspaces', {
   index('workspaces_by_owner').on(t.ownerId, t.isDefault, t.createdAt, t.id),
   check('workspace_name', sql`length(trim(${t.name})) between 1 and 64`),
   check('workspace_default', sql`${t.isDefault} in (0, 1)`),
+  check('workspace_archive_time', sql`${t.archivedAt} is null or ${t.archivedAt} >= ${t.createdAt}`),
   check('workspace_revision', sql`${t.revision} > 0`),
 ])
 
