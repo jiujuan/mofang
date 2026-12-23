@@ -1,5 +1,6 @@
 // Public entry of the admin feature: only these exports may be imported by other features and the shell.
 export { AdminLayout } from './admin-layout.js'
+export { AgentsPage, type AgentsPageProps } from './agents/index.js'
 export { WorkbenchUnavailable } from './workbench-unavailable.js'
 export {
   ADMIN_ACCESS_LOST_NOTICE, canAccessAdmin, canAccessAdminSection, hasCapability, resolveAdminView, visibleAdminMenus,

@@ -1,14 +1,15 @@
 import { useLayoutEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 interface ModalProps {
   labelId: string
   className: string
+  style?: CSSProperties | undefined
   children: ReactNode
   onClose(): void
 }
 
-export function Modal({ labelId, className, children, onClose }: ModalProps) {
+export function Modal({ labelId, className, style, children, onClose }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const dialog = ref.current
@@ -26,6 +27,7 @@ export function Modal({ labelId, className, children, onClose }: ModalProps) {
     <dialog
       ref={ref}
       className={className}
+      style={style}
       aria-labelledby={labelId}
       onCancel={event => {
         event.preventDefault()

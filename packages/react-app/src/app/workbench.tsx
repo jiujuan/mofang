@@ -26,9 +26,13 @@ export interface WorkbenchProps {
   roleSwitcher: ReactNode
   notice?: string | undefined
   onDismissNotice(): void
+  preselectedAgentId?: string | undefined
+  onPreselectedAgentApplied?(): void
 }
 
-export function Workbench({ canAdmin, onAdmin, roleSwitcher, notice, onDismissNotice }: WorkbenchProps) {
+export function Workbench({
+  canAdmin, onAdmin, roleSwitcher, notice, onDismissNotice, preselectedAgentId, onPreselectedAgentApplied,
+}: WorkbenchProps) {
   const cache = useQueryClient()
   const status = useWorkbenchStatus()
   const spaces = useWorkspaces(status.localReady)
@@ -100,6 +104,31 @@ export function Workbench({ canAdmin, onAdmin, roleSwitcher, notice, onDismissNo
     const timer = setTimeout(() => setSearch(normalizeTaskSearch(searchDraft)), 250)
     return () => clearTimeout(timer)
   }, [searchDraft])
+
+  // Agent center "use" hands over an active agent id: open a fresh task with that agent preselected.
+  const appliedPreselect = useRef<string | undefined>(undefined)
+  const preselectedAgentAvailable = preselectedAgentId !== undefined &&
+    agentStates.some(item => item.agent.agent_id === preselectedAgentId)
+  useEffect(() => {
+    if (!preselectedAgentId || !workspaceId) return
+    if (!preselectedAgentAvailable) {
+      if (status.workerReady && status.agents.isSuccess) onPreselectedAgentApplied?.()
+      return
+    }
+    const key = `${workspaceId}:${preselectedAgentId}`
+    if (appliedPreselect.current === key) return
+    appliedPreselect.current = key
+    navigation.current++
+    setExpanded(previous => ({ ...previous, [workspaceId]: true }))
+    setWorkspaceDrawer(false)
+    setSelectedTasks(previous => ({ ...previous, [workspaceId]: undefined }))
+    submission.edit(workspaceId, { agent: preselectedAgentId, provider: '', binding: '', version: '', effort: '' })
+    requestAnimationFrame(() => input.current?.focus())
+    onPreselectedAgentApplied?.()
+  }, [
+    preselectedAgentId, workspaceId, preselectedAgentAvailable, status.workerReady, status.agents.isSuccess,
+    submission, onPreselectedAgentApplied,
+  ])
 
   function isExpanded(id: string) {
     // Searching temporarily opens every group so a hit in a collapsed space stays visible.

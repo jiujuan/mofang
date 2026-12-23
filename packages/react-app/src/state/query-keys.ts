@@ -4,6 +4,17 @@ export const queryKeys = {
   platformStatus: ['platform', 'status'] as const,
   agentsList: ['agents', 'list'] as const,
   agentSummary: (agentId: string, agentVersionId: string) => ['agents', agentId, agentVersionId, 'run-summary'] as const,
+  agents: {
+    listBase: ['agents', 'list'] as const,
+    list: (status: string) => ['agents', 'list', status] as const,
+    detailBase: ['agents', 'detail'] as const,
+    detail: (agentId: string | undefined, versionId?: string | undefined) =>
+      ['agents', 'detail', agentId ?? '', versionId ?? 'current'] as const,
+    versionsBase: ['agents', 'versions'] as const,
+    versions: (agentId: string | undefined) => ['agents', 'versions', agentId ?? ''] as const,
+    runtimeOptions: ['agents', 'catalog', 'runtime-options'] as const,
+  },
+  toolsList: ['tools', 'list'] as const,
   workspacesList: ['workspaces', 'list'] as const,
   workspaceDirectory: (workspaceId: string | undefined) => ['workspaces', 'directory', workspaceId] as const,
   tasks: {

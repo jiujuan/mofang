@@ -73,6 +73,26 @@
       "types": "./dist/features/task-detail/tool-call-projection.d.ts",
       "import": "./dist/features/task-detail/tool-call-projection.js"
     },
+    "./features/admin/agents/agent-labels": {
+      "types": "./dist/features/admin/agents/agent-labels.d.ts",
+      "import": "./dist/features/admin/agents/agent-labels.js"
+    },
+    "./features/admin/agents/agent-field-target": {
+      "types": "./dist/features/admin/agents/agent-field-target.d.ts",
+      "import": "./dist/features/admin/agents/agent-field-target.js"
+    },
+    "./features/admin/agents/agent-list-model": {
+      "types": "./dist/features/admin/agents/agent-list-model.d.ts",
+      "import": "./dist/features/admin/agents/agent-list-model.js"
+    },
+    "./features/admin/agents/agent-errors": {
+      "types": "./dist/features/admin/agents/agent-errors.d.ts",
+      "import": "./dist/features/admin/agents/agent-errors.js"
+    },
+    "./features/admin/agents/agent-editor-model": {
+      "types": "./dist/features/admin/agents/agent-editor-model.d.ts",
+      "import": "./dist/features/admin/agents/agent-editor-model.js"
+    },
     "./features/admin/approvals/approval-list": {
       "types": "./dist/features/admin/approvals/approval-list.d.ts",
       "import": "./dist/features/admin/approvals/approval-list.js"

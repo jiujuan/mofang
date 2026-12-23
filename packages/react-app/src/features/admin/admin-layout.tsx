@@ -12,6 +12,7 @@ import { canAccessAdmin, type AdminSectionId, type AdminViewResolution } from '.
 import { AdminPlaceholder, AdminSectionIcon } from './admin-placeholder.js'
 import { ApprovalsPage } from './approvals/index.js'
 import { AuditPage } from './audit/index.js'
+import { AgentsPage } from './agents/index.js'
 import { NoPermission } from './no-permission.js'
 import { RolesAndPermissions } from './roles-and-permissions.js'
 
@@ -36,13 +37,14 @@ interface AdminLayoutProps {
   initialApprovalId?: string | undefined
   onSelectSection(id: AdminSectionId): void
   onBack(): void
+  onUseAgent(agentId: string): void
   onRequestRoleSwitch(role: LocalRole): void
   roleSwitcher: ReactNode
   renderBadge?: ((section: AdminSectionId) => ReactNode) | undefined
 }
 
 export function AdminLayout({
-  identity, resolved, switchingTo, initialApprovalId, onSelectSection, onBack, onRequestRoleSwitch, roleSwitcher, renderBadge,
+  identity, resolved, switchingTo, initialApprovalId, onSelectSection, onBack, onUseAgent, onRequestRoleSwitch, roleSwitcher, renderBadge,
 }: AdminLayoutProps) {
   const compact = useCompactAdmin()
   const [drawer, setDrawer] = useState(false)
@@ -74,6 +76,8 @@ export function AdminLayout({
       content = <ApprovalsPage initialApprovalId={initialApprovalId} />
     } else if (resolved.section.id === 'audit') {
       content = <AuditPage />
+    } else if (resolved.section.id === 'agents') {
+      content = <AgentsPage capabilities={identity.capabilities} onUseAgent={onUseAgent} />
     } else {
       content = <AdminPlaceholder item={resolved.section} />
     }

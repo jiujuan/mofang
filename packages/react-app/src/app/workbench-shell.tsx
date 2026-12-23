@@ -1,6 +1,6 @@
 // Application shell: reads the active identity, routes between workbench and admin, and orchestrates role switches.
 // The account-scoped session store sits above the keyed workbench subtree so drafts survive a role remount.
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LocalRole } from '@mofang/contracts/public'
 import {
@@ -24,6 +24,7 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
   const [view, setView] = useState<'workbench' | 'admin'>(() => initialAdminSection !== undefined ? 'admin' : 'workbench')
   const [adminSection, setAdminSection] = useState<string | undefined>(initialAdminSection)
   const [switchIntent, setSwitchIntent] = useState<LocalRole>()
+  const [preselectedAgentId, setPreselectedAgentId] = useState<string>()
   const [notice, setNotice] = useState<string>()
   const canAdmin = !!activeIdentity && canAccessAdmin(activeIdentity.capabilities)
   const canReview = !!activeIdentity && hasCapability(activeIdentity.capabilities, 'approval.review')
@@ -49,8 +50,19 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
   }
 
   function backToWorkbench() {
+    setPreselectedAgentId(undefined)
     setView('workbench')
   }
+
+  // "Use" in the Agent center returns to the workbench with that active agent selected for a new task.
+  function useAgentInWorkbench(agentId: string) {
+    setPreselectedAgentId(agentId)
+    setAdminSection(undefined)
+    setNotice(undefined)
+    setView('workbench')
+  }
+
+  const clearPreselectedAgent = useCallback(() => setPreselectedAgentId(undefined), [])
 
   function selectAdminSection(id: string) {
     setAdminSection(id)
@@ -147,6 +159,7 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
                 initialApprovalId={initialApprovalId}
                 onSelectSection={selectAdminSection}
                 onBack={backToWorkbench}
+                onUseAgent={useAgentInWorkbench}
                 onRequestRoleSwitch={requestRoleSwitch}
                 roleSwitcher={roleSwitcher}
                 renderBadge={section => section === 'approvals' && pendingApprovals > 0
@@ -188,6 +201,8 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
                   roleSwitcher={roleSwitcher}
                   notice={notice}
                   onDismissNotice={() => setNotice(undefined)}
+                  preselectedAgentId={preselectedAgentId}
+                  onPreselectedAgentApplied={clearPreselectedAgent}
                 />
                 {switchDialog}
               </>
