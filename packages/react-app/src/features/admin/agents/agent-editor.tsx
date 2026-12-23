@@ -83,7 +83,7 @@ function EditorLoadError({ title, message, onRetry, onBack }: {
       <p className="text-muted-foreground wrap-anywhere">{message}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" onClick={onRetry}>重试</Button>
-        <Button type="button" onClick={onBack}>返回列表</Button>
+        <Button type="button" className="ml-auto" onClick={onBack}>返回列表</Button>
       </div>
     </section>
   )
@@ -571,17 +571,7 @@ function AgentEditorWorkspace({
 
   return (
     <div ref={containerRef} data-agent-editor className="mx-auto max-w-6xl space-y-4">
-      <header className="flex flex-wrap items-start gap-2">
-        <Button
-          type="button"
-          data-agent-editor-back
-          disabled={busy !== undefined}
-          aria-label="返回 Agent 列表"
-          className="shrink-0 px-2 py-1 text-xs"
-          onClick={requestBack}
-        >
-          返回列表
-        </Button>
+      <header className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
           <h2 className="text-lg font-semibold">{title}</h2>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -593,6 +583,16 @@ function AgentEditorWorkspace({
             {target.kind === 'clone' && <span>配置来自内置预设，保存后创建新的 Agent 草稿</span>}
           </div>
         </div>
+        <Button
+          type="button"
+          data-agent-editor-back
+          disabled={busy !== undefined}
+          aria-label="返回 Agent 列表"
+          className="shrink-0 px-2 py-1 text-xs"
+          onClick={requestBack}
+        >
+          返回列表
+        </Button>
       </header>
 
       {!canManage && (
