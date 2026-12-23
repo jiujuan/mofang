@@ -143,7 +143,7 @@ export function WorkspaceArchiveDialog({ target, refresh, onClose, onSaved }: Wo
                     type="button"
                     disabled={busy}
                     className={archiving
-                      ? 'border-danger bg-danger text-white hover:bg-danger/90'
+                      ? 'border-red-600 bg-red-600 text-white hover:bg-red-700'
                       : 'border-primary bg-primary text-primary-foreground hover:bg-primary-hover'}
                     onClick={() => void confirm()}
                   >
