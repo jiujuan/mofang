@@ -35,6 +35,9 @@ export function RetryAction({ task, turn, revoked, retry }: RetryActionProps) {
   const blockedByPhase = uncertain || accepted
   const disabled = !gate.allowed || blockedByPhase || busy
   const reason = gate.allowed ? undefined : gate.reason
+  // Keep the entry only for turns whose retry is available or that still carry a retry flow notice.
+  // Delivered, running and confirmation-pending turns must not show a disabled button with a redundant reason.
+  if (!gate.allowed && !confirming && !sending && !uncertain && !accepted && !failed) return null
 
   return (
     <div className="space-y-2">
