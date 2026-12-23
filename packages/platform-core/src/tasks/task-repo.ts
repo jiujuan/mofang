@@ -1,7 +1,18 @@
 // Task repository contract: task projections, ownership-scoped reads and the task acceptance write.
-import type { TaskView } from '@mofang/contracts/public'
+import type { TaskFilterStatus, TaskView } from '@mofang/contracts/public'
 import type { ExecutionCommandRecord } from '../execution/execution-repo.js'
+import type { TaskOverviewFilterTab } from './task-overview.js'
 import type { AcceptedTurnInput } from './turn-repo.js'
+
+// Optional filters compose with the search text on the already ownership-scoped task set.
+// updatedAfter / updatedBefore are inclusive epoch-millisecond bounds on tasks.updatedAt.
+export interface TaskQueryFilter {
+  status?: TaskFilterStatus
+  agent_id?: string
+  updatedAfter?: number
+  updatedBefore?: number
+  tab?: TaskOverviewFilterTab
+}
 
 export interface TaskRecord {
   task: {
@@ -76,13 +87,16 @@ export interface TasksRepo {
   occupied(states: readonly string[]): TaskRecord[]
   execution(executionId: string): TaskRecord | undefined
   // query applies a prefix match on id, goal and published agent name after ownership is scoped.
-  listOwned(ownerId: string, workspaceId: string, after: TaskRecord | undefined, limit: number, query?: string): TaskRecord[]
-  listRecentOwned(ownerId: string, after: TaskRecord | undefined, limit: number, query?: string): TaskRecord[]
-  countOwned(ownerId: string, workspaceId: string, query?: string): number
-  countRecentOwned(ownerId: string, query?: string): number
+  // filter stacks status, agent and updated-at bounds; list and count share identical predicates.
+  listOwned(ownerId: string, workspaceId: string, after: TaskRecord | undefined, limit: number,
+    query?: string, filter?: TaskQueryFilter): TaskRecord[]
+  listRecentOwned(ownerId: string, after: TaskRecord | undefined, limit: number,
+    query?: string, filter?: TaskQueryFilter): TaskRecord[]
+  countOwned(ownerId: string, workspaceId: string, query?: string, filter?: TaskQueryFilter): number
+  countRecentOwned(ownerId: string, query?: string, filter?: TaskQueryFilter): number
   nextQueued(after: TaskRecord | undefined): TaskRecord | undefined
 }
 
 export type TaskListItem = Pick<TaskView, 'task_id' | 'workspace_id' | 'session_id' | 'execution_id' |
-  'agent_version_id' | 'execution_state' | 'task_result' | 'goal' | 'updated_at' | 'selected_model' | 'revision' |
+  'agent_version_id' | 'agent_id' | 'execution_state' | 'task_result' | 'goal' | 'updated_at' | 'selected_model' | 'revision' |
   'queue_wait' | 'turn_summaries'>

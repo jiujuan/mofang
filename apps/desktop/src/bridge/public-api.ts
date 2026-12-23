@@ -16,7 +16,7 @@ import {
   getAgentOperation, listAgentVersionsOperation, saveAgentDraftOperation, discardAgentDraftOperation,
   publishAgentOperation, disableAgentOperation, enableAgentOperation,
   catalogRuntimeOptionsOperation, saveRuntimeProfileOperation,
-  runtimeOverviewOperation, runtimeReprobeOperation,
+  runtimeOverviewOperation, runtimeReprobeOperation, workbenchOverviewOperation,
 } from '@mofang/contracts/public'
 
 export const desktopOperations = {
@@ -47,6 +47,7 @@ export const desktopOperations = {
   runtimeDiagnostics: runtimeDiagnosticsOperation,
   runtimeOverview: runtimeOverviewOperation,
   runtimeReprobe: runtimeReprobeOperation,
+  workbenchOverview: workbenchOverviewOperation,
   listDeliveries: listDeliveriesOperation,
   retryDelivery: retryDeliveryOperation,
   artifactProvenance: artifactProvenanceOperation,

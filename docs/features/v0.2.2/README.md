@@ -25,6 +25,6 @@ v0.2.2 定位为 **V1.0 首版从“能跑通纯文本任务”走向“能完�
 | V22-T07 | P0 | [Agent 草稿、发布校验与停用](./tasks/07-agent-draft-publish-disable.md) | T01 | 已完成 |
 | V22-T08 | P0 | [Agent 中心管理界面](./tasks/08-agent-center-ui.md) | T02、T07 | 已完成 |
 | V22-T09 | P1 | [能力与运行环境面板](./tasks/09-runtime-health-panel.md) | T02 | 已完成 |
-| V22-T10 | P1 | [工作台总览与任务筛选](./tasks/10-workbench-overview-and-filters.md) | T02、T05 | 待实施 |
+| V22-T10 | P1 | [工作台总览与任务筛选](./tasks/10-workbench-overview-and-filters.md) | T02、T05 | 已完成 |
 | V22-T11 | P1 | [受限预览增强与空间归档](./tasks/11-restricted-preview-and-archive.md) | 无 | 待实施 |
 | V22-T12 | 门禁 | [真实推理与试点验收](./tasks/12-real-inference-and-acceptance.md) | T01–T11 | 待实施 |

@@ -23,7 +23,8 @@ function taskTitle(goal: string | undefined): string {
   return line.length > 120 ? line.slice(0, 120) + '…' : line || '未命名任务'
 }
 
-function view(tx: LocalTransaction, record: {
+// Shared redacted approval projection: reused by approvals.get/list and the workbench overview todo list.
+export function approvalViewOf(tx: LocalTransaction, record: {
   id: string; executionId: string; toolName: string; riskLevel: 'low' | 'high'; status: ApprovalView['status']
   argumentSummary: string; argumentsHash: string; requesterId: string; requestedAt: number; expiresAt: number
   decidedAt: number | null; decisionReason: string | null; revision: number
@@ -70,7 +71,7 @@ export function createApprovalOperations({
         const { actor, review } = readScope(tx, session)
         const items = tx.approvals.list()
           .filter(record => review || record.requesterId === actor.actorId)
-          .slice(0, 64).map(record => view(tx, record))
+          .slice(0, 64).map(record => approvalViewOf(tx, record))
         return approvalsListOperation.output.parse({ items })
       })
     },
@@ -82,7 +83,7 @@ export function createApprovalOperations({
         if (!record || (!review && record.requesterId !== actor.actorId)) {
           throw new PlatformError('APPROVAL_NOT_ALLOWED')
         }
-        return approvalGetOperation.output.parse(view(tx, record))
+        return approvalGetOperation.output.parse(approvalViewOf(tx, record))
       })
     },
     decideApproval(

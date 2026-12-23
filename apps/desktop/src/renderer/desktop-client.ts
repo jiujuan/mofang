@@ -36,6 +36,7 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     taskContext: input => unwrap(bridge.taskContext(input)),
     runtimeDiagnostics: input => unwrap(bridge.runtimeDiagnostics(input)),
     runtimeOverview: input => unwrap(bridge.runtimeOverview(input)),
+    workbenchOverview: input => unwrap(bridge.workbenchOverview(input)),
     runtimeReprobe: (input, metadata) => unwrap(bridge.runtimeReprobe(input, metadata)),
     listDeliveries: input => unwrap(bridge.listDeliveries(input)),
     retryDelivery: (input, metadata) => unwrap(bridge.retryDelivery(input, metadata)),

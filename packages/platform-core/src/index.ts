@@ -47,6 +47,13 @@ export {
   createRuntimeOverview, type RuntimeOverviewDeps, type RuntimeOverviewOperations,
 } from './application/runtime-overview.js'
 export {
+  createWorkbenchOverview, type WorkbenchOverviewDeps, type WorkbenchOverviewOperations,
+} from './application/workbench-overview.js'
+export {
+  matchesOverviewTab, taskRepoFilter, taskOverviewFilterTabs, type TaskOverviewFilterTab,
+} from './tasks/task-overview.js'
+export { projectModuleCards, runtimeModuleCard, auditWindowStart, type ModuleHealthContext } from './workbench/overview.js'
+export {
   createExecutionReview, type ExecutionReview, type ExecutionReviewDeps,
 } from './application/execution-review.js'
 export {

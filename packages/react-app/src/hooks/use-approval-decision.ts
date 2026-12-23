@@ -32,6 +32,7 @@ export function useApprovalDecision() {
     approvalDecisionAdapter(client, () => {
       void cache.invalidateQueries({ queryKey: queryKeys.approvals.list })
       void cache.invalidateQueries({ queryKey: queryKeys.audit.listBase })
+      void cache.invalidateQueries({ queryKey: queryKeys.workbench.overviewBase })
     }),
     { restoreMessage: '确认结果待核对，请核对原请求。' },
   )

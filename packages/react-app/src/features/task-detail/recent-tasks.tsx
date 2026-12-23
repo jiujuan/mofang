@@ -2,20 +2,23 @@ import { useState } from 'react'
 import { ChevronsUp, Ellipsis } from 'lucide-react'
 import { Button } from '../../ui/button.js'
 import { TaskRow } from './task-list.js'
-import { taskEmptyMessage, taskSearchTotal } from './task-search.js'
+import { taskFilterEmptyMessage, taskSearchTotal } from './task-search.js'
 import { useRecentTasks } from './use-tasks.js'
+import type { TaskQueryFilterKey } from '../../state/query-keys.js'
 
 const pageSize = 10
 
 interface RecentTasksProps {
   selectedId: string | undefined
   search?: string | undefined
+  filter?: TaskQueryFilterKey | undefined
   onSelect(workspaceId: string, taskId: string): void
 }
 
-export function RecentTasks({ selectedId, search, onSelect }: RecentTasksProps) {
-  const query = useRecentTasks(true, search)
+export function RecentTasks({ selectedId, search, filter, onSelect }: RecentTasksProps) {
+  const query = useRecentTasks(true, search, filter)
   const [visible, setVisible] = useState(pageSize)
+  const filtering = !!(filter && (filter.status || filter.agent_id || filter.updated_after || filter.updated_before))
   const tasks = query.data?.pages.flatMap(page => page.items) ?? []
   const unique = [...new Map(tasks.map(task => [task.task_id, task])).values()]
   const shown = unique.slice(0, visible)
@@ -43,13 +46,15 @@ export function RecentTasks({ selectedId, search, onSelect }: RecentTasksProps) 
           <Button type="button" className="mt-1 px-2 py-1 text-xs" onClick={() => void query.refetch()}>重试</Button>
         </div>
       )}
-      {search && query.isSuccess && (
+      {(search || filtering) && query.isSuccess && (
         <p role="status" data-search-total={total} className="px-2 py-1 text-[11px] text-muted-foreground">
           {taskSearchTotal(total, unique.length)}
         </p>
       )}
       {query.isSuccess && !unique.length && (
-        <p className="px-2 py-1 text-xs text-muted-foreground">{taskEmptyMessage(!!search)}</p>
+        <p className="px-2 py-1 text-xs text-muted-foreground" data-filter-empty={filtering || undefined}>
+          {taskFilterEmptyMessage(filtering, !!search)}
+        </p>
       )}
       {!!unique.length && (
         <ul aria-label="最近任务列表" className="space-y-0.5">

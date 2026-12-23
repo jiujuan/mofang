@@ -4,6 +4,7 @@ export { AgentsPage, type AgentsPageProps } from './agents/index.js'
 export { WorkbenchUnavailable } from './workbench-unavailable.js'
 export {
   ADMIN_ACCESS_LOST_NOTICE, canAccessAdmin, canAccessAdminSection, hasCapability, resolveAdminView, visibleAdminMenus,
+  type AdminSectionId,
 } from './admin-menu.js'
 export { describeRoleSwitchFailure, roleSwitchTransition } from './role-switch.js'
 export { RoleSwitchDialog, RoleSwitcher } from './role-switcher.js'

@@ -47,14 +47,15 @@ export {
   submitTaskSchema, mvpSubmitTaskSchema, continueTaskSchema, mvpContinueTaskSchema, retryTaskSchema, retryTaskReceiptSchema,
   turnSummarySchema, taskReceiptSchema, taskViewSchema, taskActionBlockersSchema, queueWaitSchema,
   modelQueueWaitSchema, directoryQueueWaitSchema,
-  taskQuerySchema, taskListPageSchema,
+  taskQuerySchema, taskFilterStatusSchema, taskFilterFields, taskFilterSchema, taskListItemSchema, taskListPageSchema,
+  listTasksInputSchema, recentTasksInputSchema,
   listTasksOperation, recentTasksOperation, getTaskOperation, cancelTaskOperation, cancelTaskRequestSchema, inspectTaskOperation,
   submitTaskOperation, submitTaskHttp, submitTaskHeadersSchema, submitTaskRequestSchema, submitTaskResponseSchema,
   continueTaskOperation, continueTaskHttp, continueTaskHeadersSchema, continueTaskRequestSchema, continueTaskResponseSchema,
   retryTaskOperation, retryTaskHttp, retryTaskParamsSchema, retryTaskHeadersSchema, retryTaskRequestSchema, retryTaskResponseSchema,
   type SubmitTaskInput, type SubmitTask, type ContinueTaskInput, type ContinueTask,
   type RetryTaskInput, type RetryTask, type RetryTaskReceipt, type RetryTaskRequest, type RetryTaskResponse, type TurnSummary,
-  type TaskReceipt, type TaskView, type QueueWait,
+  type TaskReceipt, type TaskView, type TaskFilterStatus, type TaskListItemView, type QueueWait,
   type SubmitTaskRequest, type SubmitTaskResponse, type ContinueTaskRequest, type ContinueTaskResponse,
 } from './tasks.js'
 export {
@@ -146,6 +147,15 @@ export {
   type RuntimeModelReference, type RuntimeOverviewResult, type RuntimeReprobeFailureCode,
   type RuntimeReprobeInput, type RuntimeReprobeResult,
 } from './runtime-overview.js'
+export {
+  workbenchOverviewTabSchema, moduleHealthStatusSchema, workbenchModuleKeySchema, workbenchModuleTargetSchema,
+  workbenchModuleMetricSchema, workbenchModuleCardSchema, workbenchKpiSchema, workbenchApprovalTodoSchema,
+  workbenchTodosSchema, workbenchTabCountsSchema, workbenchOverviewResultSchema, workbenchOverviewInputSchema,
+  workbenchOverviewOperation, workbenchOverviewHttp,
+  type WorkbenchOverviewTab, type ModuleHealthStatus, type WorkbenchModuleKey, type WorkbenchModuleTarget,
+  type WorkbenchModuleCard, type WorkbenchKpi, type WorkbenchApprovalTodo, type WorkbenchTodos,
+  type WorkbenchTabCounts, type WorkbenchOverviewResult,
+} from './workbench.js'
 export {
   createReviewOperation, reviewConclusionSchema, reviewRecordSchema,
   type ReviewConclusion, type ReviewRecord,

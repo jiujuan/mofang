@@ -1,15 +1,28 @@
-// Left-panel task list: task goal, turn count hook and same-workspace queue notices.
+// Left-panel task list: task goal, status dot, turn count hook and same-workspace queue notices.
 import type { QueueWait, TaskReceipt, TurnSummary } from '@mofang/contracts/public'
 import { Button } from '../../ui/button.js'
 import { cn } from '../../lib/utils.js'
+import { taskStatus, taskStatusTone } from '../../lib/status-presentation.js'
+import type { TaskQueryFilterKey } from '../../state/query-keys.js'
 import { taskAccessError, useTaskList } from './use-tasks.js'
-import { taskEmptyMessage, taskSearchTotal } from './task-search.js'
+import { taskFilterEmptyMessage, taskSearchTotal } from './task-search.js'
 
 type TaskRowItem = Pick<TaskReceipt, 'execution_state' | 'task_result'> & {
   task_id: string
   goal: string
   turn_summaries?: TurnSummary[] | undefined
   queue_wait?: QueueWait | undefined
+}
+
+const statusDotTone = {
+  running: 'bg-blue-500',
+  success: 'bg-emerald-500',
+  danger: 'bg-red-500',
+  neutral: 'bg-muted-foreground/50',
+} as const
+
+function hasActiveFilter(filter: TaskQueryFilterKey | undefined): boolean {
+  return !!(filter && (filter.status || filter.agent_id || filter.updated_after || filter.updated_before))
 }
 
 interface TaskRowProps {
@@ -21,12 +34,14 @@ interface TaskRowProps {
 
 export function TaskRow({ task, selected, indent = false, onSelect }: TaskRowProps) {
   const queued = task.execution_state === 'Queued'
-  // Status hints moved to the bottom of the assistant reply, so the row keeps only the task goal.
+  const label = taskStatus(task)
+  // Status dot carries compact state in narrow sidebars; the accessible label spells it out without altering title=goal.
   return (
     <Button type="button" data-task-id={task.task_id} data-queued={queued || undefined} data-turn-count={task.turn_summaries?.length}
-      aria-current={selected ? 'true' : undefined}
+      aria-current={selected ? 'true' : undefined} aria-label={`${task.goal}（${label}）`}
       title={task.goal} onClick={onSelect}
       className={cn('w-full min-w-0 justify-start gap-2 border-transparent bg-transparent py-1.5 text-left', indent ? 'pl-8 pr-2' : 'px-2', selected ? 'bg-selected text-primary hover:bg-selected' : 'hover:bg-hover')}>
+      <span className={cn('size-1.5 shrink-0 rounded-full', statusDotTone[taskStatusTone(task)])} title={label} aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[12px] font-medium">{task.goal}</span>
       </span>
@@ -38,28 +53,31 @@ interface WorkspaceTasksProps {
   workspaceId: string
   selectedId: string | undefined
   query?: string | undefined
+  filter?: TaskQueryFilterKey | undefined
   onSelect(id: string): void
 }
 
-export function WorkspaceTasks({ workspaceId, selectedId, query, onSelect }: WorkspaceTasksProps) {
-  const list = useTaskList(workspaceId, query)
-  return <TaskList query={list} search={query} selectedId={selectedId} indent onSelect={onSelect} />
+export function WorkspaceTasks({ workspaceId, selectedId, query, filter, onSelect }: WorkspaceTasksProps) {
+  const list = useTaskList(workspaceId, query, true, filter)
+  return <TaskList query={list} search={query} filter={filter} selectedId={selectedId} indent onSelect={onSelect} />
 }
 
 interface TaskListProps {
   query: ReturnType<typeof useTaskList>
   search?: string | undefined
+  filter?: TaskQueryFilterKey | undefined
   selectedId: string | undefined
   indent?: boolean
   onSelect(id: string): void
 }
 
-export function TaskList({ query, search, selectedId, indent = false, onSelect }: TaskListProps) {
+export function TaskList({ query, search, filter, selectedId, indent = false, onSelect }: TaskListProps) {
   const denied = taskAccessError(query.error)
   const tasks = denied ? [] : query.data?.pages.flatMap(page => page.items) ?? []
   const unique = new Map(tasks.map(task => [task.task_id, task]))
   const queued = [...unique.values()].filter(task => task.execution_state === 'Queued').length
   const total = query.data?.pages.at(-1)?.total
+  const filtering = hasActiveFilter(filter)
   return (
     <div className="space-y-0.5">
       {query.isPending && <p role="status" className="px-2 py-1 text-xs text-muted-foreground">正在加载任务…</p>}
@@ -69,13 +87,15 @@ export function TaskList({ query, search, selectedId, indent = false, onSelect }
           <Button type="button" className="mt-1 px-2 py-1 text-xs" onClick={() => void query.refetch()}>重试</Button>
         </div>
       )}
-      {search && query.isSuccess && (
+      {(search || filtering) && query.isSuccess && (
         <p role="status" data-search-total={total} className="px-2 py-1 text-[11px] text-muted-foreground">
           {taskSearchTotal(total, unique.size)}
         </p>
       )}
       {query.isSuccess && !unique.size && (
-        <p className="px-2 py-1 text-xs text-muted-foreground">{taskEmptyMessage(!!search)}</p>
+        <p className="px-2 py-1 text-xs text-muted-foreground" data-filter-empty={filtering || undefined}>
+          {taskFilterEmptyMessage(filtering, !!search)}
+        </p>
       )}
       {queued > 0 && (
         <p role="status" data-queued-count={queued} className="px-2 py-1 text-[11px] text-muted-foreground">

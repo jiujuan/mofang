@@ -2396,5 +2396,192 @@
       "x-request-id": "req-runtime-probe-1",
       "idempotency-key": "idem-runtime-probe-1"
     }
+  },
+  "listTasksFilteredQuery": {
+    "workspace_id": "W-3",
+    "query": "表格",
+    "status": "Running",
+    "agent_id": "pi",
+    "updated_after": "2026-12-14T00:00:00.000Z",
+    "updated_before": "2026-12-15T00:00:00.000Z",
+    "limit": 10
+  },
+  "recentTasksFilteredQuery": {
+    "status": "delivery_failed",
+    "agent_id": "pi",
+    "limit": 20
+  },
+  "workbenchOverviewQuery": {
+    "tab": "in_progress",
+    "limit": 10
+  },
+  "workbenchOverview": {
+    "generated_at": "2026-12-24T08:00:00.000Z",
+    "kpi": {
+      "in_progress": 1,
+      "awaiting_me": 2,
+      "delivered": 1,
+      "abnormal": 1,
+      "awaiting_confirm": 1,
+      "awaiting_input": 1
+    },
+    "todos": {
+      "approvals": [
+        {
+          "approval": {
+            "approval_id": "AP-17",
+            "execution_id": "E-17",
+            "tool_name": "fs.write",
+            "risk_level": "high",
+            "status": "Pending",
+            "argument_summary": "path=summary.csv content_bytes=128",
+            "arguments_hash": "a626f6541416064c594feea5edb0423ac787c94d6c189203d0627eb411375a77",
+            "approval_level": "auto",
+            "task_title": "生成汇总文件",
+            "requester_id": "U-17",
+            "requested_at": 1765987200000,
+            "expires_at": 1765987320000,
+            "decided_at": null,
+            "decision_reason": null,
+            "revision": 1
+          },
+          "task_id": "T-17"
+        }
+      ],
+      "awaiting_input": [
+        {
+          "task_id": "T-18",
+          "workspace_id": "W-3",
+          "session_id": "S-17",
+          "execution_id": "E-18",
+          "agent_version_id": "table-v3",
+          "execution_state": "Succeeded",
+          "task_result": "awaiting_input",
+          "goal": "合并两份表格，保留全部记录，输出 summary.csv",
+          "updated_at": "2026-12-14T02:20:00Z",
+          "revision": 13,
+          "turn_summaries": [
+            {
+              "turn_id": "U-1",
+              "turn_no": 1,
+              "status": "delivered",
+              "execution_id": "E-17",
+              "created_at": "2026-12-14T02:00:00Z"
+            },
+            {
+              "turn_id": "U-2",
+              "turn_no": 2,
+              "status": "pending",
+              "execution_id": "E-18",
+              "created_at": "2026-12-14T02:20:00Z"
+            }
+          ],
+          "agent_id": "pi"
+        }
+      ]
+    },
+    "tabs": {
+      "all": 4,
+      "in_progress": 1,
+      "pending": 1,
+      "delivered": 1,
+      "delivery_failed": 1
+    },
+    "recent": {
+      "items": [
+        {
+          "task_id": "T-17",
+          "workspace_id": "W-3",
+          "session_id": "S-17",
+          "execution_id": "E-18",
+          "agent_version_id": "table-v3",
+          "execution_state": "Queued",
+          "task_result": "pending",
+          "goal": "合并两份表格，保留全部记录，输出 summary.csv",
+          "updated_at": "2026-12-14T02:20:00Z",
+          "revision": 13,
+          "turn_summaries": [
+            {
+              "turn_id": "U-1",
+              "turn_no": 1,
+              "status": "delivered",
+              "execution_id": "E-17",
+              "created_at": "2026-12-14T02:00:00Z"
+            },
+            {
+              "turn_id": "U-2",
+              "turn_no": 2,
+              "status": "pending",
+              "execution_id": "E-18",
+              "created_at": "2026-12-14T02:20:00Z"
+            }
+          ],
+          "agent_id": "pi"
+        }
+      ],
+      "next_cursor": null,
+      "total": 1,
+      "tab": "in_progress"
+    },
+    "modules": [
+      {
+        "module": "tasks",
+        "status": "attention",
+        "metrics": [
+          {
+            "label": "任务总数",
+            "value": 4
+          },
+          {
+            "label": "异常",
+            "value": 1
+          }
+        ],
+        "target": {
+          "kind": "workbench",
+          "tab": "all"
+        }
+      },
+      {
+        "module": "approvals",
+        "status": "attention",
+        "metrics": [
+          {
+            "label": "待确认",
+            "value": 1
+          },
+          {
+            "label": "高风险",
+            "value": 1
+          }
+        ],
+        "target": {
+          "kind": "admin",
+          "section": "approvals"
+        }
+      },
+      {
+        "module": "runtime",
+        "status": "normal",
+        "metrics": [
+          {
+            "label": "可用引擎",
+            "value": "3/3"
+          },
+          {
+            "label": "冷却模型",
+            "value": 0
+          },
+          {
+            "label": "受限模型",
+            "value": 0
+          }
+        ],
+        "target": {
+          "kind": "admin",
+          "section": "runtime"
+        }
+      }
+    ]
   }
 }

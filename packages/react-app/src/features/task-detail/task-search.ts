@@ -19,3 +19,9 @@ export function taskSearchTotal(total: number | undefined, loaded: number): stri
 export function taskEmptyMessage(searching: boolean): string {
   return searching ? '没有匹配的任务' : '暂无任务'
 }
+
+// Distinguishes an unfiltered empty list from a filter that excluded every otherwise visible task.
+export function taskFilterEmptyMessage(hasFilter: boolean, searching = false): string {
+  if (hasFilter) return '没有匹配筛选的任务'
+  return taskEmptyMessage(searching)
+}

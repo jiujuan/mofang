@@ -161,7 +161,7 @@ export async function capture(window: BrowserWindow, name: string, directory = p
 async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof renderer>) {
   const { evaluate, waitFor, button, click, active, key, drag } = ui
   const { webContents } = window
-  const context = '[aria-label="打开任务详情"]'
+  const context = '[data-context-toggle]'
   const sidebarGrip = '[aria-label="调整工作空间栏宽度"]'
   const contextGrip = '[aria-label="调整任务详情栏宽度"]'
   const paneWidths = `({
@@ -296,16 +296,16 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   await evaluate(`document.querySelector(${JSON.stringify(contextGrip)}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
   await waitFor("document.querySelector('aside.workbench-context').clientWidth === 292", 'context reset')
 
-  await click(button('关闭任务详情'))
+  await click('[data-context-close]')
   await waitFor(active(context), 'focus after collapsing detail panel')
   await click(context)
-  await waitFor(active(button('关闭任务详情')), 'focus in reopened detail panel')
+  await waitFor(active('[data-context-close]'), 'focus in reopened detail panel')
 
   window.setContentSize(956, 620)
-  await waitFor("innerWidth >= 952 && innerWidth <= 960 && document.querySelector('[aria-label=打开任务详情]')", 'compact window')
+  await waitFor("innerWidth >= 952 && innerWidth <= 960 && document.querySelector('[data-context-toggle]')", 'compact window')
   await click(context)
   await waitFor("document.querySelector('dialog.workbench-context[open]')", 'detail drawer')
-  await waitFor(active(button('关闭任务详情')), 'drawer close focus')
+  await waitFor(active('[data-context-close]'), 'drawer close focus')
   await capture(window, 'compact')
   await key('Escape', 27)
   await waitFor(active(context), 'detail drawer focus restoration')
@@ -315,10 +315,12 @@ async function checkLayouts(window: BrowserWindow, ui: ReturnType<typeof rendere
   await waitFor("innerWidth <= 768 && document.querySelector('[aria-label=打开工作空间]')", 'minimum Electron window')
   await click(spaces)
   await waitFor("document.querySelector('dialog.workbench-sidebar[open]')", 'workspace drawer')
-  // 抽屉内的焦点顺序：关闭按钮、任务搜索框，然后才是第一个工作空间。
+  // 抽屉内的焦点顺序：关闭按钮、任务搜索框、筛选入口，然后才是第一个工作空间。
   await waitFor(active(button('关闭工作空间')), 'workspace drawer initial focus')
   await key('Tab', 9)
   await waitFor(active('[data-task-search]'), 'Tab to the task search field')
+  await key('Tab', 9)
+  await waitFor(active(button('筛选任务')), 'Tab to the task filter trigger')
   await key('Tab', 9)
   await waitFor("document.activeElement.matches('[data-workspace-id]')", 'Tab through the workspace drawer')
   await capture(window, 'minimum')
@@ -530,7 +532,7 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
 }
 
 export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: string) {
-  const { evaluate, waitFor, click, button, text, current, defaultId, ready } = renderer(window)
+  const { evaluate, waitFor, click, button, text, key, current, defaultId, ready } = renderer(window)
   await waitFor(ready, 'restarted workbench')
   assert.equal(await current(), selectedId)
   assert.equal(await evaluate("document.querySelector('[data-current-workspace]').textContent"), '重启后保留的名称')
@@ -544,6 +546,30 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   assert.equal(await evaluate("localStorage.getItem('mofang:last-workspace')"), await current())
   const task = '[data-task-id][title="合成交付冒烟"]'
   await waitFor(text('未检测到 Pi，未检测到 Magpie 网关'), 'missing Pi and Magpie')
+
+  // 默认进入项目总览：KPI、标签页、模块卡与右栏项目概况就位；筛选条件在打开任务和返回后保留。
+  await waitFor("document.querySelector('[data-workbench-overview]') && document.querySelectorAll('[data-kpi]').length === 4", 'project overview and KPI row')
+  await waitFor("document.querySelector('[data-project-summary]') && document.querySelector('[data-task-filter-trigger]')", 'project summary panel and filter trigger')
+  await click('[data-overview-tab="delivered"]')
+  await waitFor("document.querySelector('[data-overview-tab=\"delivered\"]')?.getAttribute('aria-selected') === 'true'", 'delivered overview tab')
+  await click('[data-overview-tab="all"]')
+  await click('[data-task-filter-trigger]')
+  await waitFor("document.querySelector('[data-filter-status]')", 'filter popover')
+  await evaluate(`(() => {
+    const select = document.querySelector('[data-filter-status]')
+    select.value = 'delivered'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await waitFor("document.querySelector('[data-filter-chip=\"status\"]')", 'status filter chip')
+  await key('Escape', 27)
+  await waitFor("!document.querySelector('[data-filter-status]')", 'filter popover closed')
+  await click(task)
+  await waitFor(`document.querySelector('[data-open-task]') && !!document.querySelector('[data-filter-chip="status"]')`, 'task opened with filter chip preserved')
+  await click(`[data-workspace-id="${selectedId}"]`)
+  await waitFor(`document.querySelector('[data-workbench-overview]') && !!document.querySelector('[data-filter-chip="status"]')`, 'return to overview keeps filter chip')
+  await click('[data-filter-chip="status"]')
+  await waitFor("!document.querySelector('[data-filter-chip=\"status\"]')", 'clearing chip restores unfiltered list')
+
   await click(task)
   await waitFor(`document.querySelector('[data-open-task] [data-turn-status-line]')?.textContent.includes('已交付')`, 'stored delivery without Pi')
   // 离线时的交付证据有两处：对话里的本轮交付行，以及右侧详情里的产物摘要（位于折叠的交付物内，仍在 DOM 中）。

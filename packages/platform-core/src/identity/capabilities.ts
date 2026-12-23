@@ -45,6 +45,7 @@ export const operationCapabilities = {
   'tasks.cancel': 'workbench.use',
   'tasks.list': 'workbench.use',
   'tasks.recent': 'workbench.use',
+  'workbench.overview': 'workbench.use',
   'tasks.get': 'workbench.use',
   'tasks.inspect': 'workbench.use',
   'tasks.context': 'workbench.use',

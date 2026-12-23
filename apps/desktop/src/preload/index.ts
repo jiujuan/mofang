@@ -54,6 +54,7 @@ const desktop: DesktopBridge = {
   taskContext: input => invoke(desktopOperations.taskContext, input),
   runtimeDiagnostics: input => invoke(desktopOperations.runtimeDiagnostics, input),
   runtimeOverview: input => invoke(desktopOperations.runtimeOverview, input),
+  workbenchOverview: input => invoke(desktopOperations.workbenchOverview, input),
   runtimeReprobe: (input, metadata) => invoke(desktopOperations.runtimeReprobe, input, metadata),
   listDeliveries: input => invoke(desktopOperations.listDeliveries, input),
   retryDelivery: (input, metadata) => invoke(desktopOperations.retryDelivery, input, metadata),

@@ -1,9 +1,12 @@
 // SQLite task repository: ownership-scoped task projections and task acceptance writes.
-import { and, asc, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, lt, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { alias } from 'drizzle-orm/sqlite-core'
-import type { LocalTransaction } from '@mofang/platform-core/dependencies'
+import {
+  failedTaskResults, inProgressExecutionStates, isExecutionState, pendingConfirmationStates, problemExecutionStates,
+} from '@mofang/contracts/public'
+import type { LocalTransaction, TaskQueryFilter } from '@mofang/platform-core/dependencies'
 import { agentVersions } from './schema/catalog.js'
 import { deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
@@ -37,6 +40,41 @@ function matchesQuery(query: string | undefined) {
   )
 }
 
+// Overview tab SQL mirrors matchesOverviewTab in platform-core/tasks/task-overview.ts using the same contract sets.
+function tabCondition(tab: TaskQueryFilter['tab']): SQL | undefined {
+  switch (tab) {
+    case undefined:
+    case 'all':
+      return undefined
+    case 'in_progress':
+      return and(eq(tasks.result, 'pending'), inArray(executions.state, [...inProgressExecutionStates]))
+    case 'pending':
+      return or(eq(tasks.result, 'awaiting_input'), inArray(executions.state, [...pendingConfirmationStates]))
+    case 'delivered':
+      return eq(tasks.result, 'delivered')
+    case 'delivery_failed':
+      return eq(tasks.result, 'delivery_failed')
+    case 'abnormal':
+      return or(inArray(tasks.result, [...failedTaskResults]), inArray(executions.state, [...problemExecutionStates]))
+    default:
+      return sql`0`
+  }
+}
+
+// Filters only narrow the caller-scoped row set: ownership and workspace predicates live outside this builder.
+function matchesFilter(filter: TaskQueryFilter | undefined): SQL | undefined {
+  if (!filter) return undefined
+  return and(
+    filter.status === undefined
+      ? undefined
+      : isExecutionState(filter.status) ? eq(executions.state, filter.status) : eq(tasks.result, filter.status),
+    filter.agent_id === undefined ? undefined : eq(agentVersions.agentId, filter.agent_id),
+    filter.updatedAfter === undefined ? undefined : gte(tasks.updatedAt, filter.updatedAfter),
+    filter.updatedBefore === undefined ? undefined : lte(tasks.updatedAt, filter.updatedBefore),
+    tabCondition(filter.tab),
+  )
+}
+
 export function createTasksRepo(
   database: () => BetterSQLite3Database,
   markSessionEvent?: (sessionId: string) => void,
@@ -61,16 +99,16 @@ export function createTasksRepo(
           where ${history.executionId} = ${executions.id} and ${history.kind} = 'environment')`)))
   }
 
-  // Agent-name matching needs the published version label. Join only for searched lists so the
+  // Agent-name and agent_id matching need the published version row. Join only for filtered lists so the
   // common path keeps its existing plan; every task references a version by a non-null FK.
-  function searchQuery(text: string | undefined) {
-    return text ? query().innerJoin(agentVersions, eq(agentVersions.id, tasks.agentVersionId)) : query()
+  function searchQuery(text: string | undefined, filter?: TaskQueryFilter) {
+    return text || filter?.agent_id ? query().innerJoin(agentVersions, eq(agentVersions.id, tasks.agentVersionId)) : query()
   }
 
-  // Count with the exact same authorization and search predicates as the list, without a page
+  // Count with the exact same authorization, search and filter predicates as the list, without a page
   // boundary. Each task yields one joined row, so counting the subquery matches visible rows.
-  function countScoped(text: string | undefined, scope: SQL[]) {
-    const rows = searchQuery(text).where(and(...scope, matchesQuery(text))).as('matched')
+  function countScoped(text: string | undefined, scope: SQL[], filter?: TaskQueryFilter) {
+    const rows = searchQuery(text, filter).where(and(...scope, matchesQuery(text), matchesFilter(filter))).as('matched')
     return database().select({ value: sql<number>`count(*)` }).from(rows).get()
   }
 
@@ -131,30 +169,31 @@ export function createTasksRepo(
     execution(executionId) {
       return query(true).where(eq(executions.id, executionId)).get()
     },
-    listOwned(ownerId, workspaceId, after, limit, query) {
+    listOwned(ownerId, workspaceId, after, limit, query, filter) {
       const boundary = after && or(lt(tasks.updatedAt, after.task.updatedAt),
         and(eq(tasks.updatedAt, after.task.updatedAt), lt(tasks.id, after.task.id)))
-      return searchQuery(query).where(and(
+      return searchQuery(query, filter).where(and(
         eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), eq(turns.turnNo, currentTurnNo),
-        boundary, matchesQuery(query),
+        boundary, matchesQuery(query), matchesFilter(filter),
       )).orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
     },
-    listRecentOwned(ownerId, after, limit, query) {
+    listRecentOwned(ownerId, after, limit, query, filter) {
       const boundary = after && or(lt(tasks.updatedAt, after.task.updatedAt),
         and(eq(tasks.updatedAt, after.task.updatedAt), lt(tasks.id, after.task.id)))
-      return searchQuery(query).where(and(
-        eq(tasks.ownerId, ownerId), eq(turns.turnNo, currentTurnNo), boundary, matchesQuery(query),
+      return searchQuery(query, filter).where(and(
+        eq(tasks.ownerId, ownerId), eq(turns.turnNo, currentTurnNo), boundary,
+        matchesQuery(query), matchesFilter(filter),
       )).orderBy(desc(tasks.updatedAt), desc(tasks.id)).limit(limit).all()
     },
-    countOwned(ownerId, workspaceId, query) {
+    countOwned(ownerId, workspaceId, query, filter) {
       return countScoped(query, [
         eq(tasks.ownerId, ownerId), eq(tasks.workspaceId, workspaceId), eq(turns.turnNo, currentTurnNo),
-      ])?.value ?? 0
+      ], filter)?.value ?? 0
     },
-    countRecentOwned(ownerId, query) {
+    countRecentOwned(ownerId, query, filter) {
       return countScoped(query, [
         eq(tasks.ownerId, ownerId), eq(turns.turnNo, currentTurnNo),
-      ])?.value ?? 0
+      ], filter)?.value ?? 0
     },
     nextQueued(after) {
       const boundary = after && or(gt(executions.createdAt, after.execution.createdAt),

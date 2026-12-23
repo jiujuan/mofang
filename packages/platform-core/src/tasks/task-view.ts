@@ -55,7 +55,7 @@ export function taskListItem(
   const wait = queueWait === undefined ? activeQueueWait(row, now) : queueWait
   return {
     task_id: task.id, workspace_id: task.workspaceId, session_id: task.sessionId, execution_id: task.executionId,
-    agent_version_id: task.agentVersionId, revision: task.revision, goal: task.goal,
+    agent_version_id: task.agentVersionId, agent_id: binding.agent_id, revision: task.revision, goal: task.goal,
     execution_state: task.executionState, task_result: task.result,
     updated_at: new Date(task.updatedAt).toISOString(),
     selected_model: { model_binding_id: binding.model_binding_id, requested_route: selection, actual_route: null },

@@ -266,7 +266,7 @@ export function WorkbenchLayout({
     <>
       <header className="workbench-header px-4">
         <h2 id={contextTitleId} className="min-w-0 flex-1 text-sm font-semibold">{contextTitle}</h2>
-        <Button ref={contextCloseButton} type="button" className={compactIcon} data-initial-focus
+        <Button ref={contextCloseButton} type="button" data-context-close className={compactIcon} data-initial-focus
           aria-label={`关闭${contextTitle}`} title={`关闭${contextTitle}`} onClick={closeContext}>
           <X size={16} aria-hidden />
         </Button>
@@ -338,7 +338,7 @@ export function WorkbenchLayout({
             ) : '工作台'}
           </h1>
           {!showContext && (
-            <Button ref={contextButton} type="button" className={compactIcon} aria-haspopup={contextCompact ? 'dialog' : undefined}
+            <Button ref={contextButton} type="button" data-context-toggle className={compactIcon} aria-haspopup={contextCompact ? 'dialog' : undefined}
               aria-label="打开任务详情" title="打开任务详情"
               onClick={openContext}>
               <PanelRight size={16} aria-hidden />

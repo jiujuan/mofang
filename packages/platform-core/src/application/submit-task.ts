@@ -1,7 +1,7 @@
 // Task application operations: submission, listing, inspection, cancellation and review wiring.
 import {
-  cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema, retryTaskOperation, submitTaskOperation,
-  taskReceiptSchema,
+  cancelTaskOperation, continueTaskOperation, mvpSubmitTaskSchema,
+  retryTaskOperation, submitTaskOperation, taskFilterSchema, taskReceiptSchema,
   type CommandMetadata, type getTaskOperation, type listTasksOperation, type recentTasksOperation,
   type lookupRequestOperation, type OperationInput, type OperationOutput, type SubmitTaskInput,
   type TaskReceipt, type sessionEventsOperation, type sessionMessagesOperation, type taskTimelineOperation, type TaskView,
@@ -15,6 +15,7 @@ import { isStopConfirmedExecutionState, isStopNotAppliedExecutionState } from '.
 import { transitionExecution } from '../execution/transition.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, cancelDecision } from '../tasks/task-policy.js'
+import { taskRepoFilter } from '../tasks/task-overview.js'
 import { taskDeliveries, taskListItem, taskQueueWait, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { acceptCommand, acceptStagedCommand } from './accept-command.js'
 import { createContinueTask } from './continue-task.js'
@@ -163,31 +164,51 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
     retryTask,
     taskContext,
     runtimeDiagnostics,
-    listTasks(session: LocalSession, input: OperationInput<typeof listTasksOperation>): OperationOutput<typeof listTasksOperation> {
+    listTasks(session: LocalSession, raw: OperationInput<typeof listTasksOperation>): OperationOutput<typeof listTasksOperation> {
+      // Handlers validate the full public input at the boundary; here we validate only the added filter fields so
+      // direct service callers keep their existing raw query behavior (LIKE metacharacters stay literal).
+      const filterInput = taskFilterSchema.safeParse({
+        ...(raw.status !== undefined ? { status: raw.status } : {}),
+        ...(raw.agent_id !== undefined ? { agent_id: raw.agent_id } : {}),
+        ...(raw.updated_after !== undefined ? { updated_after: raw.updated_after } : {}),
+        ...(raw.updated_before !== undefined ? { updated_before: raw.updated_before } : {}),
+      })
+      if (!filterInput.success) throw new PlatformError('MALFORMED_REQUEST')
+      const input = raw
       return forMember(session, (tx, actorId) => {
         ownedSpace(tx, actorId, input.workspace_id)
         const after = input.cursor ? tx.tasks.findOwned(actorId, input.cursor) : undefined
         if (input.cursor && after?.task.workspaceId !== input.workspace_id) throw new PlatformError('INVALID_CURSOR')
         const limit = input.limit ?? 30
-        const rows = tx.tasks.listOwned(actorId, input.workspace_id, after, limit + 1, input.query)
-        const total = tx.tasks.countOwned(actorId, input.workspace_id, input.query)
+        const filter = taskRepoFilter(filterInput.data)
+        const rows = tx.tasks.listOwned(actorId, input.workspace_id, after, limit + 1, input.query, filter)
+        const total = tx.tasks.countOwned(actorId, input.workspace_id, input.query, filter)
         const now = clock()
         const items = rows.slice(0, limit).map(row => taskListItem(
           row, now, turnSummaries(tx.turns.list(row.task.id)), taskQueueWait(tx, row, now, directories.currentDevice())))
-        return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null, total }
+        return { items, next_cursor: rows.length > limit ? items.at(-1)?.task_id ?? null : null, total }
       })
     },
-    listRecentTasks(session: LocalSession, input: OperationInput<typeof recentTasksOperation>): OperationOutput<typeof recentTasksOperation> {
+    listRecentTasks(session: LocalSession, raw: OperationInput<typeof recentTasksOperation>): OperationOutput<typeof recentTasksOperation> {
+      const filterInput = taskFilterSchema.safeParse({
+        ...(raw.status !== undefined ? { status: raw.status } : {}),
+        ...(raw.agent_id !== undefined ? { agent_id: raw.agent_id } : {}),
+        ...(raw.updated_after !== undefined ? { updated_after: raw.updated_after } : {}),
+        ...(raw.updated_before !== undefined ? { updated_before: raw.updated_before } : {}),
+      })
+      if (!filterInput.success) throw new PlatformError('MALFORMED_REQUEST')
+      const input = raw
       return forMember(session, (tx, actorId) => {
         const after = input.cursor ? tx.tasks.findOwned(actorId, input.cursor) : undefined
         if (input.cursor && !after) throw new PlatformError('INVALID_CURSOR')
         const limit = input.limit ?? 30
-        const rows = tx.tasks.listRecentOwned(actorId, after, limit + 1, input.query)
-        const total = tx.tasks.countRecentOwned(actorId, input.query)
+        const filter = taskRepoFilter(filterInput.data)
+        const rows = tx.tasks.listRecentOwned(actorId, after, limit + 1, input.query, filter)
+        const total = tx.tasks.countRecentOwned(actorId, input.query, filter)
         const now = clock()
         const items = rows.slice(0, limit).map(row => taskListItem(
           row, now, turnSummaries(tx.turns.list(row.task.id)), taskQueueWait(tx, row, now, directories.currentDevice())))
-        return { items, next_cursor: rows.length > limit ? items.at(-1)!.task_id : null, total }
+        return { items, next_cursor: rows.length > limit ? items.at(-1)?.task_id ?? null : null, total }
       })
     },
     getTask,

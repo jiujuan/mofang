@@ -79,7 +79,7 @@ export type {
 } from './context/context-builder.js'
 export type { ContextInputObjectRecord } from './context/context-repo.js'
 export type {
-  AcceptedTask, TaskListItem, TaskRecord, TasksRepo,
+  AcceptedTask, TaskListItem, TaskQueryFilter, TaskRecord, TasksRepo,
 } from './tasks/task-repo.js'
 export type {
   AcceptedRetryGraph, AcceptedTurn, AcceptedTurnGraph, AcceptedTurnInput, AssistantMessageInput,

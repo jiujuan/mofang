@@ -149,6 +149,14 @@
       "types": "./dist/features/workbench/index.d.ts",
       "import": "./dist/features/workbench/index.js"
     },
+    "./features/workbench/task-filter": {
+      "types": "./dist/features/workbench/task-filter.d.ts",
+      "import": "./dist/features/workbench/task-filter.js"
+    },
+    "./features/workbench/overview-model": {
+      "types": "./dist/features/workbench/overview-model.d.ts",
+      "import": "./dist/features/workbench/overview-model.js"
+    },
     "./features/workspaces": {
       "types": "./dist/features/workspaces/index.d.ts",
       "import": "./dist/features/workspaces/index.js"

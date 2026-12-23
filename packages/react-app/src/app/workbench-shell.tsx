@@ -4,8 +4,8 @@ import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LocalRole } from '@mofang/contracts/public'
 import {
-  AdminLayout, canAccessAdmin, hasCapability, pendingApprovalCount, resolveAdminView, roleSwitchTransition,
-  RoleSwitchDialog, RoleSwitcher, useApprovals, useIdentity, WorkbenchUnavailable,
+  AdminLayout, canAccessAdmin, canAccessAdminSection, hasCapability, pendingApprovalCount, resolveAdminView,
+  roleSwitchTransition, RoleSwitchDialog, RoleSwitcher, useApprovals, useIdentity, WorkbenchUnavailable,
 } from '../features/admin/index.js'
 import { formatApiError } from '../lib/command-error.js'
 import { createSessionStore, SessionProvider } from '../state/session-store.js'
@@ -23,6 +23,7 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
   const activeIdentity = identity.identity
   const [view, setView] = useState<'workbench' | 'admin'>(() => initialAdminSection !== undefined ? 'admin' : 'workbench')
   const [adminSection, setAdminSection] = useState<string | undefined>(initialAdminSection)
+  const [selectedApprovalId, setSelectedApprovalId] = useState<string | undefined>(initialApprovalId)
   const [switchIntent, setSwitchIntent] = useState<LocalRole>()
   const [preselectedAgentId, setPreselectedAgentId] = useState<string>()
   const [notice, setNotice] = useState<string>()
@@ -45,12 +46,14 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
 
   function openAdmin() {
     if (!activeIdentity || !canAccessAdmin(activeIdentity.capabilities)) return
+    setSelectedApprovalId(undefined)
     setNotice(undefined)
     setView('admin')
   }
 
   function backToWorkbench() {
     setPreselectedAgentId(undefined)
+    setSelectedApprovalId(undefined)
     setView('workbench')
   }
 
@@ -58,13 +61,34 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
   function useAgentInWorkbench(agentId: string) {
     setPreselectedAgentId(agentId)
     setAdminSection(undefined)
+    setSelectedApprovalId(undefined)
     setNotice(undefined)
     setView('workbench')
+  }
+
+  // Deep link from the overview attention list: select 管理 > 授权与审批 and preselect the exact approval row.
+  function openApprovalInAdmin(approvalId: string) {
+    if (!activeIdentity || !canAccessAdminSection(activeIdentity.capabilities, 'approvals')) return
+    setPreselectedAgentId(undefined)
+    setSelectedApprovalId(approvalId)
+    setAdminSection('approvals')
+    setNotice(undefined)
+    setView('admin')
+  }
+
+  function openAdminSection(section: string) {
+    if (!activeIdentity || !canAccessAdminSection(activeIdentity.capabilities, section)) return
+    setPreselectedAgentId(undefined)
+    setSelectedApprovalId(undefined)
+    setAdminSection(section)
+    setNotice(undefined)
+    setView('admin')
   }
 
   const clearPreselectedAgent = useCallback(() => setPreselectedAgentId(undefined), [])
 
   function selectAdminSection(id: string) {
+    setSelectedApprovalId(undefined)
     setAdminSection(id)
     setNotice(undefined)
   }
@@ -92,6 +116,7 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
     if (transition.status === 'rejected') return
     setSwitchIntent(undefined)
     if (!transition.navigation) return
+    setSelectedApprovalId(undefined)
     if (transition.navigation.view === 'admin' && transition.navigation.section) {
       setView('admin')
       setAdminSection(transition.navigation.section)
@@ -156,7 +181,7 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
                 identity={activeIdentity}
                 resolved={resolvedAdmin}
                 switchingTo={identity.switchingTo}
-                initialApprovalId={initialApprovalId}
+                initialApprovalId={selectedApprovalId}
                 onSelectSection={selectAdminSection}
                 onBack={backToWorkbench}
                 onUseAgent={useAgentInWorkbench}
@@ -203,6 +228,9 @@ export function WorkbenchShell({ initialAdminSection, initialApprovalId }: Workb
                   onDismissNotice={() => setNotice(undefined)}
                   preselectedAgentId={preselectedAgentId}
                   onPreselectedAgentApplied={clearPreselectedAgent}
+                  capabilities={activeIdentity.capabilities}
+                  onOpenApproval={openApprovalInAdmin}
+                  onOpenAdminSection={openAdminSection}
                 />
                 {switchDialog}
               </>

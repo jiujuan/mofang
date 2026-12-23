@@ -1,3 +1,12 @@
+import type { TaskFilterStatus, WorkbenchOverviewTab } from '@mofang/contracts/public'
+
+export interface TaskQueryFilterKey {
+  status?: TaskFilterStatus | undefined
+  agent_id?: string | undefined
+  updated_after?: string | undefined
+  updated_before?: string | undefined
+}
+
 // Single React Query key factory: every feature reads keys from here so cache scopes cannot drift.
 export const queryKeys = {
   identity: ['identity', 'current'] as const,
@@ -19,9 +28,10 @@ export const queryKeys = {
   workspaceDirectory: (workspaceId: string | undefined) => ['workspaces', 'directory', workspaceId] as const,
   tasks: {
     listBase: (workspace: string | undefined) => ['tasks', 'list', workspace] as const,
-    list: (workspace: string | undefined, query?: string | undefined) => ['tasks', 'list', workspace, query] as const,
+    list: (workspace: string | undefined, query?: string | undefined, filter?: TaskQueryFilterKey) =>
+      ['tasks', 'list', workspace, query, filter] as const,
     recentBase: ['tasks', 'recent'] as const,
-    recent: (query?: string | undefined) => ['tasks', 'recent', query] as const,
+    recent: (query?: string | undefined, filter?: TaskQueryFilterKey) => ['tasks', 'recent', query, filter] as const,
     detail: (id: string | undefined) => ['tasks', 'detail', id] as const,
     timeline: (id: string | undefined) => ['tasks', 'timeline', id] as const,
     context: (id: string | undefined) => ['tasks', 'context', id] as const,
@@ -41,6 +51,10 @@ export const queryKeys = {
   },
   approvals: {
     list: ['approvals', 'list'] as const,
+  },
+  workbench: {
+    overviewBase: ['workbench', 'overview'] as const,
+    overview: (tab: WorkbenchOverviewTab) => ['workbench', 'overview', tab] as const,
   },
   audit: {
     listBase: ['audit', 'list'] as const,

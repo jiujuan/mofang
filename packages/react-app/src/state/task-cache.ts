@@ -14,6 +14,7 @@ export function invalidateTaskLists(cache: QueryClient, workspaceId: string): Pr
   return Promise.all([
     cache.invalidateQueries({ queryKey: queryKeys.tasks.listBase(workspaceId) }),
     cache.invalidateQueries({ queryKey: queryKeys.tasks.recentBase }),
+    cache.invalidateQueries({ queryKey: queryKeys.workbench.overviewBase }),
   ])
 }
 
@@ -25,6 +26,7 @@ export function invalidateTaskViews(cache: QueryClient, scope: TaskCacheScope): 
     cache.invalidateQueries({ queryKey: queryKeys.deliveries.list(taskId) }),
     cache.invalidateQueries({ queryKey: queryKeys.tasks.timeline(taskId) }),
     cache.invalidateQueries({ queryKey: queryKeys.tasks.context(taskId) }),
+    cache.invalidateQueries({ queryKey: queryKeys.workbench.overviewBase }),
   ]
   if (workspaceId) jobs.push(cache.invalidateQueries({ queryKey: queryKeys.tasks.listBase(workspaceId) }))
   return Promise.all(jobs)
@@ -42,5 +44,6 @@ export function removeTaskViews(cache: QueryClient, scope: TaskCacheScope): Prom
   if (sessionId) jobs.push(Promise.resolve(cache.removeQueries({ queryKey: queryKeys.sessions.history(sessionId) })))
   if (workspaceId) jobs.push(cache.invalidateQueries({ queryKey: queryKeys.tasks.listBase(workspaceId) }))
   jobs.push(cache.invalidateQueries({ queryKey: queryKeys.tasks.recentBase }))
+  jobs.push(cache.invalidateQueries({ queryKey: queryKeys.workbench.overviewBase }))
   return Promise.all(jobs)
 }

@@ -10,12 +10,32 @@ import type { Operation, OperationInput, OperationOutput } from './operation.js'
 import { pageInputFields, pageSchema } from './pagination.js'
 import { approvalLevelSchema } from './tools.js'
 import {
-  executionStateSchema, failurePhaseSchema, runtimeOutcomeSchema, taskResultSchema,
+  executionStates, executionStateSchema, failurePhaseSchema, runtimeOutcomeSchema, taskResultSchema,
 } from './executions.js'
 
 // Optional task search text: trimmed, bounded, and limited to characters that can be safely escaped in SQL LIKE.
 export const taskQuerySchema = z.string().trim().min(1).max(64)
   .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]*$/u)
+
+// Single status filter accepts either an execution state or a task/turn result enum; the two sets are disjoint.
+export const taskFilterStatusSchema = z.enum([...executionStates, ...taskResultSchema.options])
+export type TaskFilterStatus = z.output<typeof taskFilterStatusSchema>
+
+export const taskFilterFields = {
+  status: taskFilterStatusSchema.optional(),
+  agent_id: idSchema.optional(),
+  updated_after: timestampSchema.optional(),
+  updated_before: timestampSchema.optional(),
+} as const
+
+const validUpdatedRange = (input: { updated_after?: string | undefined; updated_before?: string | undefined }) =>
+  input.updated_after === undefined || input.updated_before === undefined ||
+  Date.parse(input.updated_after) <= Date.parse(input.updated_before)
+
+// Standalone filter validator used by the application service on top of its legacy query handling.
+export const taskFilterSchema = z.strictObject(taskFilterFields).refine(validUpdatedRange, {
+  message: 'invalid_updated_range', path: ['updated_before'],
+})
 
 export const submitTaskSchema = z.strictObject({
   workspace_id: idSchema,
@@ -215,27 +235,38 @@ export const retryTaskResponseSchema = operationResponseSchema(retryTaskOperatio
 
 const taskInputSchema = z.strictObject({ task_id: idSchema })
 const taskListItemPick = {
-  task_id: true, workspace_id: true, session_id: true, execution_id: true, agent_version_id: true,
+  task_id: true, workspace_id: true, session_id: true, execution_id: true, agent_version_id: true, agent_id: true,
   execution_state: true, task_result: true, goal: true, updated_at: true, selected_model: true, revision: true,
   queue_wait: true, turn_summaries: true,
 } as const
 
+export const taskListItemSchema = taskViewSchema.pick(taskListItemPick)
+
 // total counts every task visible to the caller under the current filter, independent of the page size.
 // Optional so older readers and v1 samples without a count stay valid.
-export const taskListPageSchema = pageSchema(taskViewSchema.pick(taskListItemPick)).extend({
+export const taskListPageSchema = pageSchema(taskListItemSchema).extend({
   total: z.int().min(0).optional(),
 })
 
+// updated_after / updated_before are inclusive ISO-8601 bounds on task.updated_at.
+export const listTasksInputSchema = z.strictObject({
+  workspace_id: idSchema, ...pageInputFields, query: taskQuerySchema.optional(), ...taskFilterFields,
+}).refine(validUpdatedRange, { message: 'invalid_updated_range', path: ['updated_before'] })
+
+export const recentTasksInputSchema = z.strictObject({
+  ...pageInputFields, query: taskQuerySchema.optional(), ...taskFilterFields,
+}).refine(validUpdatedRange, { message: 'invalid_updated_range', path: ['updated_before'] })
+
 export const listTasksOperation = {
   name: 'tasks.list', kind: 'query', idempotency: 'none',
-  input: z.strictObject({ workspace_id: idSchema, ...pageInputFields, query: taskQuerySchema.optional() }),
+  input: listTasksInputSchema,
   output: taskListPageSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
 
 export const recentTasksOperation = {
   name: 'tasks.recent', kind: 'query', idempotency: 'none',
-  input: z.strictObject({ ...pageInputFields, query: taskQuerySchema.optional() }),
+  input: recentTasksInputSchema,
   output: taskListPageSchema,
   error: apiErrorSchema,
 } as const satisfies Operation
@@ -277,6 +308,7 @@ export type ContinueTask = z.output<typeof continueTaskSchema>
 export type TurnSummary = z.output<typeof turnSummarySchema>
 export type TaskReceipt = OperationOutput<typeof submitTaskOperation>
 export type TaskView = z.output<typeof taskViewSchema>
+export type TaskListItemView = z.output<typeof taskListItemSchema>
 export type QueueWait = z.output<typeof queueWaitSchema>
 export type SubmitTaskRequest = z.output<typeof submitTaskRequestSchema>
 export type SubmitTaskResponse = z.output<typeof submitTaskResponseSchema>

@@ -4,7 +4,7 @@ import type { PlatformClient } from '@mofang/client'
 import type { SessionFrame, TaskView } from '@mofang/contracts/public'
 import { parseApiError, withDiagnostic } from '../../lib/command-error.js'
 import { invalidateTaskViews, removeTaskViews } from '../../state/task-cache.js'
-import { queryKeys } from '../../state/query-keys.js'
+import { queryKeys, type TaskQueryFilterKey } from '../../state/query-keys.js'
 import { usePlatformClient } from '../../state/platform-context.js'
 import { mergeEvents, newestSnapshot } from './task-progress.js'
 
@@ -17,16 +17,30 @@ export function taskAccessError(error: unknown) {
   }
 }
 
-export function useTaskList(workspace: string | undefined, query?: string | undefined, enabled = true) {
+function definedFilter(filter: TaskQueryFilterKey | undefined): TaskQueryFilterKey {
+  if (!filter) return {}
+  return {
+    ...(filter.status ? { status: filter.status } : {}),
+    ...(filter.agent_id ? { agent_id: filter.agent_id } : {}),
+    ...(filter.updated_after ? { updated_after: filter.updated_after } : {}),
+    ...(filter.updated_before ? { updated_before: filter.updated_before } : {}),
+  }
+}
+
+export function useTaskList(
+  workspace: string | undefined, query?: string | undefined, enabled = true, filter?: TaskQueryFilterKey,
+) {
   const client = usePlatformClient()
+  const cleanFilter = definedFilter(filter)
   return useInfiniteQuery({
-    queryKey: queryKeys.tasks.list(workspace, query), enabled: enabled && !!workspace, initialPageParam: null as string | null,
+    queryKey: queryKeys.tasks.list(workspace, query, cleanFilter), enabled: enabled && !!workspace, initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
       if (!workspace) throw new Error('Missing workspace')
       return client.listTasks({
         workspace_id: workspace,
         ...(pageParam ? { cursor: pageParam } : {}),
         ...(query ? { query } : {}),
+        ...cleanFilter,
       })
     },
     getNextPageParam: page => page.next_cursor,
@@ -35,14 +49,16 @@ export function useTaskList(workspace: string | undefined, query?: string | unde
   })
 }
 
-export function useRecentTasks(enabled: boolean, query?: string | undefined) {
+export function useRecentTasks(enabled: boolean, query?: string | undefined, filter?: TaskQueryFilterKey) {
   const client = usePlatformClient()
+  const cleanFilter = definedFilter(filter)
   return useInfiniteQuery({
-    queryKey: queryKeys.tasks.recent(query), enabled, initialPageParam: null as string | null,
+    queryKey: queryKeys.tasks.recent(query, cleanFilter), enabled, initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => client.listRecentTasks({
       limit: 10,
       ...(pageParam ? { cursor: pageParam } : {}),
       ...(query ? { query } : {}),
+      ...cleanFilter,
     }),
     getNextPageParam: page => page.next_cursor,
     retry: false,
