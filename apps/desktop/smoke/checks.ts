@@ -175,6 +175,9 @@ const untrustedInputs: Record<string, unknown> = {
   closeWorkspaceChangesRecovery: { changeset_id: 'other', operation_id: 'other', expected_revision: 1 },
   uploadInputs: { workspace_id: 'other', files: [{ name: 'a.txt', content_base64: 'aGk=' }] },
   lookupRequest: { idempotency_key: 'other', operation: 'workspaces.create' },
+  saveRuntimeProfile: {
+    runtime: 'pi', approval_mode: 'none', allowed_tools: [], network: 'gateway_only', execution_timeout_ms: 300_000,
+  },
 }
 
 function untrustedCalls() {

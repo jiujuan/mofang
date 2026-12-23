@@ -60,7 +60,7 @@ export type {
   WorkspaceApplyStepPatch, WorkspaceApplyStepRecord, WorkspaceApplyStepStatus, WorkspaceApplyStatus,
 } from './execution/workspace-apply-repo.js'
 export type { LocalAccount } from './identity/identity-repo.js'
-export type { AgentDraftRecord, AgentRecord, AgentReleaseRecord, AgentsRepo } from './agents/agents-repo.js'
+export type { AgentDraftRecord, AgentRecord, AgentReleaseRecord, AgentsRepo, CatalogVersionRecord } from './agents/agents-repo.js'
 export type { LocalRole } from './identity/identity-repo.js'
 export type { ToolCatalogRecord, ToolCatalogRepo, ToolStatus } from './governance/tool-catalog.js'
 export type {

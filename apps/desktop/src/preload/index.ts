@@ -81,6 +81,8 @@ const desktop: DesktopBridge = {
   publishAgent: (input, metadata) => invoke(desktopOperations.publishAgent, input, metadata),
   disableAgent: (input, metadata) => invoke(desktopOperations.disableAgent, input, metadata),
   enableAgent: (input, metadata) => invoke(desktopOperations.enableAgent, input, metadata),
+  runtimeOptions: input => invoke(desktopOperations.runtimeOptions, input),
+  saveRuntimeProfile: (input, metadata) => invoke(desktopOperations.saveRuntimeProfile, input, metadata),
   onSessionChanged(listener) {
     const handler = (_event: unknown, payload: unknown) => {
       if (typeof payload === 'string' && payload.length > 0 && payload.length <= 128) listener(payload)

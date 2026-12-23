@@ -33,6 +33,9 @@ export {
 export {
   createAgentStatusOperations, type AgentStatusDeps, type AgentStatusOperations,
 } from './application/agent-status.js'
+export {
+  createAgentRuntimeCatalogOperations, type AgentRuntimeCatalogDeps, type AgentRuntimeCatalogOperations,
+} from './application/runtime-catalog.js'
 export { createPiCatalog, ModelAccessError, workerUnavailable, type PiCatalog, type PiCatalogDeps, type ResolvedPiBinding } from './application/pi-catalog.js'
 export {
   createTaskOperations, type TaskOperations, type TaskOperationsDeps,

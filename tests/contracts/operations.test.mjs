@@ -284,3 +284,24 @@ test('agent draft, publish, detail and lifecycle operations map to HTTP endpoint
   assert.equal(contracts.listAgentVersionsHttp.query.safeParse({ limit: 0 }).success, false)
   assert.equal(contracts.listAgentVersionsHttp.query.safeParse({ agent_id: 'researcher' }).success, false)
 })
+
+test('agent runtime catalog operations map to HTTP endpoints with command headers', () => {
+  const { catalogRuntimeOptionsHttp: optionsHttp, saveRuntimeProfileHttp: profileHttp } = contracts
+  assert.equal(optionsHttp.operation, contracts.catalogRuntimeOptionsOperation)
+  assert.equal(optionsHttp.method, 'GET')
+  assert.equal(optionsHttp.path, '/api/v1/agents/runtime-options')
+  assert.equal(optionsHttp.successStatus, 200)
+  assert.deepEqual(optionsHttp.query.parse({}), {})
+  assert.equal(optionsHttp.query.safeParse({ status: 'enabled' }).success, false)
+
+  assert.equal(profileHttp.operation, contracts.saveRuntimeProfileOperation)
+  assert.equal(profileHttp.method, 'POST')
+  assert.equal(profileHttp.path, '/api/v1/agents/runtime-profiles')
+  assert.equal(profileHttp.successStatus, 200)
+  const headers = { 'x-request-id': 'req-profile-1', 'idempotency-key': 'key-profile-1' }
+  assert.deepEqual(profileHttp.headers.parse(headers), headers)
+  for (const invalid of [{}, { ...headers, 'x-request-id': '' }, { ...headers, 'idempotency-key': '' }]) {
+    assert.equal(profileHttp.headers.safeParse(invalid).success, false)
+  }
+  assert.equal(contracts.saveRuntimeProfileOperation.input.parse(fixtures.runtimeProfileDraft).execution_timeout_ms, 300_000)
+})

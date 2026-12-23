@@ -232,6 +232,53 @@ export const agentStatusResultSchema = z.strictObject({
   { message: 'disabled status and disabled_at must match', path: ['disabled_at'] },
 )
 
+// Runtime configuration inputs used by the Agent editor. Profiles are immutable catalog versions; the editor can
+// reuse an existing matching profile or store a new version without touching already published Agents.
+export const runtimeProfileDraftSchema = z.strictObject({
+  runtime: z.enum(['pi', 'codex']),
+  approval_mode: z.enum(['none', 'required']),
+  allowed_tools: z.array(stableIdSchema).max(32).refine(
+    tools => new Set(tools).size === tools.length,
+    { message: 'duplicate_tool' },
+  ),
+  network: z.literal('gateway_only'),
+  execution_timeout_ms: z.int().positive().max(86_400_000),
+})
+
+export const catalogProfileOptionSchema = z.strictObject({
+  profile_version_id: idSchema,
+  label: textSchema,
+  version_no: z.int().positive(),
+  status: z.enum(['enabled', 'disabled']),
+  config: agentProfileConfigSchema,
+}).refine(option => option.config.profile_version_id === option.profile_version_id, {
+  message: 'profile_reference_mismatch',
+  path: ['profile_version_id'],
+})
+
+export const catalogModelPolicyOptionSchema = z.strictObject({
+  model_policy_version_id: idSchema,
+  label: textSchema,
+  version_no: z.int().positive(),
+  status: z.enum(['enabled', 'disabled']),
+  default_binding_id: stableIdSchema.nullable(),
+  candidates: z.array(agentModelCandidateSchema).min(1),
+}).refine(policy => {
+  const ids = new Set(policy.candidates.map(candidate => candidate.id))
+  const routes = new Set(policy.candidates.map(candidate => candidate.selection.route))
+  return ids.size === policy.candidates.length && routes.size === policy.candidates.length &&
+    (policy.default_binding_id === null || ids.has(policy.default_binding_id))
+})
+
+export const catalogRuntimeOptionsSchema = z.strictObject({
+  profiles: z.array(catalogProfileOptionSchema).max(256),
+  model_policies: z.array(catalogModelPolicyOptionSchema).max(256),
+})
+
+export const saveRuntimeProfileResultSchema = z.strictObject({
+  profile_version_id: idSchema,
+})
+
 export const agentVersionSummarySchema = z.object({
   agent_id: idSchema,
   agent_version_id: idSchema,
@@ -290,6 +337,20 @@ export const enableAgentOperation = {
   error: apiErrorSchema,
 } as const satisfies Operation
 
+export const catalogRuntimeOptionsOperation = {
+  name: 'agents.runtimeOptions', kind: 'query', idempotency: 'none',
+  input: z.strictObject({}),
+  output: catalogRuntimeOptionsSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const saveRuntimeProfileOperation = {
+  name: 'agents.saveRuntimeProfile', kind: 'command', idempotency: 'required',
+  input: runtimeProfileDraftSchema,
+  output: saveRuntimeProfileResultSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
 export const getAgentOperation = {
   name: 'agents.get', kind: 'query', idempotency: 'none',
   input: z.strictObject({ agent_id: idSchema, agent_version_id: idSchema.optional() }),
@@ -318,3 +379,8 @@ export type AgentDeliverySpecItem = z.output<typeof agentDeliverySpecItemSchema>
 export type AgentProfileConfig = z.output<typeof agentProfileConfigSchema>
 export type AgentModelPolicy = z.output<typeof agentModelPolicySchema>
 export type PublishAgentInput = z.output<typeof publishAgentInputSchema>
+export type RuntimeProfileDraft = z.output<typeof runtimeProfileDraftSchema>
+export type CatalogProfileOption = z.output<typeof catalogProfileOptionSchema>
+export type CatalogModelPolicyOption = z.output<typeof catalogModelPolicyOptionSchema>
+export type CatalogRuntimeOptions = z.output<typeof catalogRuntimeOptionsSchema>
+export type SaveRuntimeProfileResult = z.output<typeof saveRuntimeProfileResultSchema>

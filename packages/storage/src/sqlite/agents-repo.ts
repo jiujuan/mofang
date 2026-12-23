@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, gt, lt, ne, or, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { alias } from 'drizzle-orm/sqlite-core'
-import type { AgentDraftRecord, AgentRecord, LocalTransaction } from '@mofang/platform-core/dependencies'
+import type { AgentDraftRecord, AgentRecord, CatalogVersionRecord, LocalTransaction } from '@mofang/platform-core/dependencies'
 import { agentBindings, agentDrafts, agents, agentVersions, catalogEntries, catalogVersions } from './schema/catalog.js'
 
 const profileBinding = alias(agentBindings, 'profile_binding')
@@ -114,6 +114,25 @@ export function createAgentsRepo(database: () => BetterSQLite3Database): LocalTr
         kind: row.kind as 'profile' | 'model' | 'tool' | 'skill',
         entryStatus: row.entryStatus as 'enabled' | 'disabled',
       } : undefined
+    },
+    listCatalogVersions(kind) {
+      return database().select({
+        id: catalogVersions.id, entryId: catalogVersions.entryId, kind: catalogVersions.kind,
+        versionNo: catalogVersions.versionNo, specJson: catalogVersions.specJson, digest: catalogVersions.digest,
+        createdBy: catalogVersions.createdBy, createdAt: catalogVersions.createdAt,
+        label: catalogEntries.name, entryStatus: catalogEntries.status,
+      }).from(catalogVersions)
+        .innerJoin(catalogEntries, and(
+          eq(catalogEntries.id, catalogVersions.entryId), eq(catalogEntries.kind, catalogVersions.kind),
+        ))
+        .where(eq(catalogVersions.kind, kind))
+        .orderBy(asc(catalogVersions.entryId), asc(catalogVersions.versionNo))
+        .all()
+        .map(row => ({
+          ...row,
+          kind: row.kind as CatalogVersionRecord['kind'],
+          entryStatus: row.entryStatus as CatalogVersionRecord['entryStatus'],
+        }))
     },
     latestCatalogVersion(entryId) {
       return database().select().from(catalogVersions).where(eq(catalogVersions.entryId, entryId))

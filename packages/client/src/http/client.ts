@@ -13,6 +13,7 @@ import {
   taskTimelineOperation, toolsListOperation, trustDirectoryOperation, uploadInputsOperation,
   workspaceChangesOperation, getAgentOperation, listAgentVersionsOperation, saveAgentDraftOperation,
   discardAgentDraftOperation, publishAgentOperation, disableAgentOperation, enableAgentOperation,
+  catalogRuntimeOptionsOperation, saveRuntimeProfileOperation,
 } from '@mofang/contracts/public'
 import type { PlatformClient } from '../index.js'
 import { createSessionWatcher } from '../subscriptions/session-events.js'
@@ -59,6 +60,8 @@ export function createHttpPlatformClient(options: HttpTransportOptions = {}): Pl
     publishAgent: (input, metadata) => transport.invoke(publishAgentOperation, input, metadata),
     disableAgent: (input, metadata) => transport.invoke(disableAgentOperation, input, metadata),
     enableAgent: (input, metadata) => transport.invoke(enableAgentOperation, input, metadata),
+    runtimeOptions: input => transport.invoke(catalogRuntimeOptionsOperation, input),
+    saveRuntimeProfile: (input, metadata) => transport.invoke(saveRuntimeProfileOperation, input, metadata),
     listTools: input => transport.invoke(toolsListOperation, input),
     listApprovals: input => transport.invoke(approvalsListOperation, input),
     getApproval: input => transport.invoke(approvalGetOperation, input),

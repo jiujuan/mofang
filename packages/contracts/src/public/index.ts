@@ -16,7 +16,7 @@ export {
   cancelTaskHttp, inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp,
   listDeliveriesHttp, retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp,
   saveAgentDraftHttp, discardAgentDraftHttp, publishAgentHttp, getAgentHttp, listAgentVersionsHttp,
-  disableAgentHttp, enableAgentHttp,
+  disableAgentHttp, enableAgentHttp, catalogRuntimeOptionsHttp, saveRuntimeProfileHttp,
 } from './http.js'
 export type { Operation, OperationInput, OperationOutput } from './operation.js'
 export { commandMetadataSchema, operationResponseSchema, type CommandMetadata } from './operation.js'
@@ -110,13 +110,16 @@ export {
   agentStatusSchema, agentDraftMissingFieldSchema, agentDraftSchema, agentListSummarySchema,
   agentReleaseSchema, publishAgentInputSchema, saveAgentDraftInputSchema, discardAgentDraftInputSchema,
   agentDraftDiscardedSchema, agentLifecycleInputSchema, agentStatusResultSchema, agentDetailSchema,
-  agentVersionSummarySchema,
+  agentVersionSummarySchema, runtimeProfileDraftSchema, catalogProfileOptionSchema, catalogModelPolicyOptionSchema,
+  catalogRuntimeOptionsSchema, saveRuntimeProfileResultSchema,
   publishAgentOperation, saveAgentDraftOperation, discardAgentDraftOperation, disableAgentOperation,
-  enableAgentOperation, getAgentOperation, listAgentVersionsOperation,
+  enableAgentOperation, getAgentOperation, listAgentVersionsOperation, catalogRuntimeOptionsOperation,
+  saveRuntimeProfileOperation,
   type AgentStatus, type AgentDraft, type AgentDraftMissingField, type AgentListSummary, type AgentDetail,
   type AgentStatusResult, type SaveAgentDraftInput, type DiscardAgentDraftInput,
   type AgentRelease, type AgentVersionSummary, type AgentDeliverySpecItem, type AgentProfileConfig,
-  type AgentModelPolicy, type PublishAgentInput,
+  type AgentModelPolicy, type PublishAgentInput, type RuntimeProfileDraft, type CatalogProfileOption,
+  type CatalogModelPolicyOption, type CatalogRuntimeOptions, type SaveRuntimeProfileResult,
   type AgentRunSummary, type ModelAccess, type ModelCandidate, type ModelEffortOption,
 } from './agents.js'
 export { lookupRequestOperation } from './requests.js'

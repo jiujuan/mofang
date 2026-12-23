@@ -3,9 +3,9 @@
 import { z } from 'zod/v4'
 import { idSchema } from '../shared/fields.js'
 import {
-  agentRunSummaryOperation, disableAgentOperation, discardAgentDraftOperation, enableAgentOperation,
-  getAgentOperation, listAgentVersionsOperation, listAgentsOperation, publishAgentOperation,
-  saveAgentDraftOperation,
+  agentRunSummaryOperation, catalogRuntimeOptionsOperation, disableAgentOperation, discardAgentDraftOperation,
+  enableAgentOperation, getAgentOperation, listAgentVersionsOperation, listAgentsOperation, publishAgentOperation,
+  saveAgentDraftOperation, saveRuntimeProfileOperation,
 } from './agents.js'
 import {
   artifactProvenanceOperation, listDeliveriesOperation, retryDeliveryOperation,
@@ -82,6 +82,16 @@ export const uploadInputsHttp = {
 
 export const listAgentsHttp = {
   operation: listAgentsOperation, method: 'GET', path: '/api/v1/agents', query: listAgentsOperation.input, successStatus: 200,
+} as const
+
+export const catalogRuntimeOptionsHttp = {
+  operation: catalogRuntimeOptionsOperation, method: 'GET', path: '/api/v1/agents/runtime-options',
+  query: catalogRuntimeOptionsOperation.input, successStatus: 200,
+} as const
+
+export const saveRuntimeProfileHttp = {
+  operation: saveRuntimeProfileOperation, method: 'POST', path: '/api/v1/agents/runtime-profiles',
+  headers: commandHeadersSchema, successStatus: 200,
 } as const
 
 export const saveAgentDraftHttp = {

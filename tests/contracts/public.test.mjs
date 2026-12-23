@@ -54,6 +54,11 @@ const samples = [
   [contracts.agentDetailSchema, fixtures.agentDetail],
   [contracts.agentListSummarySchema, fixtures.agentListSummary],
   [contracts.listAgentsOperation.output, fixtures.agentListPage],
+  [contracts.catalogRuntimeOptionsSchema, fixtures.agentRuntimeOptions],
+  [contracts.runtimeProfileDraftSchema, fixtures.runtimeProfileDraft],
+  [contracts.saveRuntimeProfileResultSchema, fixtures.saveRuntimeProfileResult],
+  [contracts.catalogRuntimeOptionsOperation.input, {}],
+  [contracts.saveRuntimeProfileOperation.input, fixtures.runtimeProfileDraft],
   [contracts.attachmentLimitsSchema, fixtures.attachmentLimits],
   [contracts.inputRefSchema, fixtures.inputRef],
   [contracts.uploadInputsOperation.input, fixtures.uploadInput],
@@ -734,6 +739,66 @@ test('tool summaries stay read-only and policy decisions reject unknown fields o
   ]) {
     assert.equal(contracts.toolPolicyDecisionSchema.safeParse(bad).success, false)
   }
+})
+
+test('agent runtime catalog exposes read-only options and strict custom profile input', () => {
+  const { agentRuntimeOptions, runtimeProfileDraft, saveRuntimeProfileResult } = fixtures
+  assert.equal(contracts.catalogRuntimeOptionsOperation.name, 'agents.runtimeOptions')
+  assert.equal(contracts.catalogRuntimeOptionsOperation.kind, 'query')
+  assert.equal(contracts.catalogRuntimeOptionsOperation.idempotency, 'none')
+  assert.deepEqual(contracts.catalogRuntimeOptionsOperation.input.parse({}), {})
+  assert.equal(contracts.catalogRuntimeOptionsOperation.output.parse(agentRuntimeOptions).profiles.length, 1)
+  assert.equal(contracts.catalogRuntimeOptionsOperation.output.parse(agentRuntimeOptions).model_policies.length, 1)
+
+  assert.equal(contracts.saveRuntimeProfileOperation.name, 'agents.saveRuntimeProfile')
+  assert.equal(contracts.saveRuntimeProfileOperation.kind, 'command')
+  assert.equal(contracts.saveRuntimeProfileOperation.idempotency, 'required')
+  assert.deepEqual(contracts.saveRuntimeProfileOperation.input.parse(runtimeProfileDraft), runtimeProfileDraft)
+  assert.deepEqual(contracts.saveRuntimeProfileOperation.output.parse(saveRuntimeProfileResult), saveRuntimeProfileResult)
+
+  for (const badInput of [
+    { ...runtimeProfileDraft, runtime: 'claude' },
+    { ...runtimeProfileDraft, approval_mode: 'ask' },
+    { ...runtimeProfileDraft, allowed_tools: ['fs.read', 'fs.read'] },
+    { ...runtimeProfileDraft, allowed_tools: Array.from({ length: 33 }, (_, index) => `tool.${index}`) },
+    { ...runtimeProfileDraft, network: 'disabled' },
+    { ...runtimeProfileDraft, execution_timeout_ms: 0 },
+    { ...runtimeProfileDraft, execution_timeout_ms: 1.5 },
+    { ...runtimeProfileDraft, execution_timeout_ms: 86_400_001 },
+    { ...runtimeProfileDraft, supports_interrupt: true },
+  ]) {
+    assert.equal(contracts.runtimeProfileDraftSchema.safeParse(badInput).success, false, JSON.stringify(badInput))
+  }
+  assert.equal(contracts.saveRuntimeProfileResultSchema.safeParse({}).success, false)
+  assert.equal(contracts.saveRuntimeProfileResultSchema.safeParse({ ...saveRuntimeProfileResult, extra: true }).success, false)
+
+  const profile = agentRuntimeOptions.profiles[0]
+  assert.deepEqual(contracts.catalogProfileOptionSchema.parse(profile), profile)
+  assert.equal(contracts.catalogProfileOptionSchema.safeParse({
+    ...profile, config: { ...profile.config, profile_version_id: 'other-profile' },
+  }).success, false)
+  assert.equal(contracts.catalogProfileOptionSchema.safeParse({ ...profile, status: 'draft' }).success, false)
+
+  const policy = agentRuntimeOptions.model_policies[0]
+  assert.deepEqual(contracts.catalogModelPolicyOptionSchema.parse(policy), policy)
+  assert.equal(contracts.catalogModelPolicyOptionSchema.safeParse({
+    ...policy, default_binding_id: null,
+  }).success, true)
+  assert.equal(contracts.catalogModelPolicyOptionSchema.safeParse({
+    ...policy, candidates: [policy.candidates[0], policy.candidates[0]],
+  }).success, false)
+  assert.equal(contracts.catalogModelPolicyOptionSchema.safeParse({
+    ...policy,
+    candidates: [policy.candidates[0], {
+      ...policy.candidates[0], id: 'ds42',
+      selection: { ...policy.candidates[0].selection, model: 'deepseek-v4', route: 'deepseek/deepseek-v4' },
+    }],
+  }).success, true)
+  assert.equal(contracts.catalogModelPolicyOptionSchema.safeParse({
+    ...policy, default_binding_id: 'missing',
+  }).success, false)
+  assert.equal(contracts.catalogModelPolicyOptionSchema.safeParse({ ...policy, candidates: [] }).success, false)
+  assert.equal(contracts.catalogRuntimeOptionsSchema.safeParse({ ...agentRuntimeOptions, extra: true }).success, false)
 })
 
 test('every operation error code has exactly one HTTP status mapping', () => {

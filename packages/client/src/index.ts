@@ -13,6 +13,7 @@ import type {
   approvalGetOperation, approvalsListOperation, approvalDecideOperation, auditListOperation,
   getAgentOperation, listAgentVersionsOperation, saveAgentDraftOperation, discardAgentDraftOperation,
   publishAgentOperation, disableAgentOperation, enableAgentOperation,
+  catalogRuntimeOptionsOperation, saveRuntimeProfileOperation,
 } from '@mofang/contracts/public'
 
 type Query<T extends Operation> = (input: OperationInput<T>) => Promise<OperationOutput<T>>
@@ -43,6 +44,8 @@ export interface PlatformClient {
   publishAgent: Command<typeof publishAgentOperation>
   disableAgent: Command<typeof disableAgentOperation>
   enableAgent: Command<typeof enableAgentOperation>
+  runtimeOptions: Query<typeof catalogRuntimeOptionsOperation>
+  saveRuntimeProfile: Command<typeof saveRuntimeProfileOperation>
   listTools: Query<typeof toolsListOperation>
   listApprovals: Query<typeof approvalsListOperation>
   getApproval: Query<typeof approvalGetOperation>

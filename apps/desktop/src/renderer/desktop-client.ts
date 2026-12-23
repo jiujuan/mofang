@@ -63,5 +63,7 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     publishAgent: (input, metadata) => unwrap(bridge.publishAgent(input, metadata)),
     disableAgent: (input, metadata) => unwrap(bridge.disableAgent(input, metadata)),
     enableAgent: (input, metadata) => unwrap(bridge.enableAgent(input, metadata)),
+    runtimeOptions: input => unwrap(bridge.runtimeOptions(input)),
+    saveRuntimeProfile: (input, metadata) => unwrap(bridge.saveRuntimeProfile(input, metadata)),
   }
 }

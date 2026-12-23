@@ -20,7 +20,8 @@ import {
   getStatusHttp, getCapabilitiesHttp, listWorkspacesHttp, createWorkspaceHttp, renameWorkspaceHttp,
   bindDirectoryHttp, trustDirectoryHttp, setIsolationPolicyHttp, directoryStatusHttp, uploadInputsHttp,
   listAgentsHttp, agentRunSummaryHttp, saveAgentDraftHttp, discardAgentDraftHttp, publishAgentHttp,
-  getAgentHttp, listAgentVersionsHttp, disableAgentHttp, enableAgentHttp,
+  getAgentHttp, listAgentVersionsHttp, disableAgentHttp, enableAgentHttp, catalogRuntimeOptionsHttp, saveRuntimeProfileHttp,
+  catalogRuntimeOptionsOperation, saveRuntimeProfileOperation,
   listTasksHttp, recentTasksHttp, getTaskHttp, cancelTaskHttp,
   inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp, listDeliveriesHttp,
   retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp, continueTaskHttp, submitTaskHttp,
@@ -67,7 +68,8 @@ type OperationHandle<Op extends Operation> = (
 export interface HandlerServices {
   platform?: Partial<WorkspacePlatform>
   catalog?: Partial<Pick<PiCatalog, 'listAgents' | 'getAgentRunSummary' | 'publishAgent' | 'getAgent' |
-    'listAgentVersions' | 'saveDraft' | 'discardDraft' | 'disableAgent' | 'enableAgent'>>
+    'listAgentVersions' | 'saveDraft' | 'discardDraft' | 'disableAgent' | 'enableAgent' |
+    'runtimeOptions' | 'saveRuntimeProfile'>>
   tasks?: Partial<TaskOperations>
   artifacts?: {
     delivery?: Partial<ResultDelivery>
@@ -158,6 +160,10 @@ export function createHandlerTable(services: HandlerServices = {}): HandlerTable
     entry(directoryStatusOperation, operationCapabilities['workspaces.directoryStatus'], platform?.directoryStatus, directoryStatusHttp),
     entry(uploadInputsOperation, operationCapabilities['inputs.upload'], inputs?.uploadInputs, uploadInputsHttp),
     entry(listAgentsOperation, operationCapabilities['agents.list'], catalog?.listAgents, listAgentsHttp),
+    entry(catalogRuntimeOptionsOperation, operationCapabilities['agents.runtimeOptions'], catalog?.runtimeOptions,
+      catalogRuntimeOptionsHttp),
+    entry(saveRuntimeProfileOperation, operationCapabilities['agents.saveRuntimeProfile'], catalog?.saveRuntimeProfile,
+      saveRuntimeProfileHttp),
     entry(agentRunSummaryOperation, operationCapabilities['agents.runSummary'], catalog?.getAgentRunSummary, agentRunSummaryHttp),
     entry(submitTaskOperation, operationCapabilities['tasks.submit'], tasks?.submitTask, submitTaskHttp),
     entry(continueTaskOperation, operationCapabilities['tasks.continue'], tasks?.continueTask, continueTaskHttp),

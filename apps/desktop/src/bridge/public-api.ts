@@ -15,6 +15,7 @@ import {
   type ApiError, type Operation,
   getAgentOperation, listAgentVersionsOperation, saveAgentDraftOperation, discardAgentDraftOperation,
   publishAgentOperation, disableAgentOperation, enableAgentOperation,
+  catalogRuntimeOptionsOperation, saveRuntimeProfileOperation,
 } from '@mofang/contracts/public'
 
 export const desktopOperations = {
@@ -65,6 +66,8 @@ export const desktopOperations = {
   publishAgent: publishAgentOperation,
   disableAgent: disableAgentOperation,
   enableAgent: enableAgentOperation,
+  runtimeOptions: catalogRuntimeOptionsOperation,
+  saveRuntimeProfile: saveRuntimeProfileOperation,
 } as const satisfies Record<string, Operation>
 
 type AssertNever<T extends never> = T

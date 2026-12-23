@@ -70,6 +70,8 @@ export const operationCapabilities = {
   'agents.discardDraft': 'agents.manage',
   'agents.disable': 'agents.manage',
   'agents.enable': 'agents.manage',
+  'agents.runtimeOptions': 'agents.read',
+  'agents.saveRuntimeProfile': 'agents.manage',
   'runtime.diagnostics': 'runtime.manage',
   'identity.current': 'identity.switch',
   'identity.switchRole': 'identity.switch',

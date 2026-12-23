@@ -89,6 +89,7 @@ export interface AgentsRepo {
   disableAgent(data: { agentId: string; ownerId: string; expectedRevision: number; disabledAt: number }): boolean
   enableAgent(data: { agentId: string; ownerId: string; expectedRevision: number }): boolean
   findCatalogVersion(versionId: string): CatalogVersionRecord | undefined
+  listCatalogVersions(kind: 'profile' | 'model'): CatalogVersionRecord[]
   latestCatalogVersion(entryId: string): Version | undefined
   addCatalogVersion(data: Version & {
     entryId: string; kind: 'profile' | 'model'; label: string; specJson: string; createdBy: string; createdAt: number

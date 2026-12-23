@@ -18,6 +18,7 @@ import { createMemberAccess } from './member-access.js'
 import { createAgentDraftOperations } from './agent-drafts.js'
 import { createAgentStatusOperations } from './agent-status.js'
 import { createAgentReleaseOperations } from './publish-agent.js'
+import { createAgentRuntimeCatalogOperations } from './runtime-catalog.js'
 
 export const workerUnavailable: PiCatalogProbe = {
   runtime: { status: 'unavailable' }, gateway: { status: 'unavailable', reason: 'worker_unavailable' },
@@ -307,6 +308,7 @@ export function createPiCatalog(deps: PiCatalogDeps) {
   const releases = createAgentReleaseOperations(deps)
   const drafts = createAgentDraftOperations(deps)
   const status = createAgentStatusOperations(deps)
+  const runtimeCatalog = createAgentRuntimeCatalogOperations(deps)
   return {
     publishAgent: releases.publishAgent,
     getAgent: releases.getAgent,
@@ -315,6 +317,8 @@ export function createPiCatalog(deps: PiCatalogDeps) {
     discardDraft: drafts.discardDraft,
     disableAgent: status.disableAgent,
     enableAgent: status.enableAgent,
+    runtimeOptions: runtimeCatalog.runtimeOptions,
+    saveRuntimeProfile: runtimeCatalog.saveRuntimeProfile,
     listAgents(session: LocalSession, input: OperationInput<typeof listAgentsOperation>): OperationOutput<typeof listAgentsOperation> {
       return forMember(session, (tx, actorId) => {
         let after: ReturnType<LocalTransaction['agents']['findAgent']>
