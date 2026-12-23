@@ -21,7 +21,8 @@ import {
   cancelTaskOperation, getTaskOperation, inspectTaskOperation, listTasksOperation, recentTasksOperation,
 } from './tasks.js'
 import {
-  bindDirectoryOperation, createWorkspaceOperation, directoryStatusOperation, renameWorkspaceOperation,
+  archiveWorkspaceOperation, bindDirectoryOperation, createWorkspaceOperation, directoryStatusOperation,
+  renameWorkspaceOperation, restoreWorkspaceOperation,
   setIsolationPolicyOperation, trustDirectoryOperation, uploadInputsOperation, listWorkspacesOperation,
 } from './workspaces.js'
 
@@ -53,6 +54,16 @@ export const createWorkspaceHttp = {
 
 export const renameWorkspaceHttp = {
   operation: renameWorkspaceOperation, method: 'POST', path: '/api/v1/workspaces/:workspace_id/rename',
+  params: workspaceParamsSchema, headers: commandHeadersSchema, successStatus: 200,
+} as const
+
+export const archiveWorkspaceHttp = {
+  operation: archiveWorkspaceOperation, method: 'POST', path: '/api/v1/workspaces/:workspace_id/archive',
+  params: workspaceParamsSchema, headers: commandHeadersSchema, successStatus: 200,
+} as const
+
+export const restoreWorkspaceHttp = {
+  operation: restoreWorkspaceOperation, method: 'POST', path: '/api/v1/workspaces/:workspace_id/restore',
   params: workspaceParamsSchema, headers: commandHeadersSchema, successStatus: 200,
 } as const
 

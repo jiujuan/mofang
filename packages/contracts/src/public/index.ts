@@ -11,7 +11,8 @@ export {
 } from './directory-browser.js'
 export {
   commandHeadersSchema, getStatusHttp, getCapabilitiesHttp, listWorkspacesHttp, createWorkspaceHttp,
-  renameWorkspaceHttp, bindDirectoryHttp, trustDirectoryHttp, setIsolationPolicyHttp, directoryStatusHttp,
+  renameWorkspaceHttp, archiveWorkspaceHttp, restoreWorkspaceHttp, bindDirectoryHttp, trustDirectoryHttp,
+  setIsolationPolicyHttp, directoryStatusHttp,
   uploadInputsHttp, listAgentsHttp, agentRunSummaryHttp, listTasksHttp, recentTasksHttp, getTaskHttp,
   cancelTaskHttp, inspectTaskHttp, sessionEventsHttp, sessionMessagesHttp, taskTimelineHttp,
   listDeliveriesHttp, retryDeliveryHttp, artifactProvenanceHttp, lookupRequestHttp,
@@ -84,6 +85,7 @@ export {
 } from './deliveries.js'
 export {
   createWorkspaceOperation, createWorkspaceRequestSchema, listWorkspacesOperation, renameWorkspaceOperation,
+  archiveWorkspaceOperation, restoreWorkspaceOperation, archiveWorkspaceRequestSchema, restoreWorkspaceRequestSchema,
   renameWorkspaceRequestSchema, workspaceNameSchema, workspaceSchema,
   workspaceDirectorySchema, workspaceDirectoryKindSchema, workspaceDirectoryTrustSchema,
   workspaceIsolationPolicySchema, workspaceResolvedModeSchema, workspaceTrustDecisionSchema,

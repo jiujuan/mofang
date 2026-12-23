@@ -5,8 +5,8 @@ import { commandMetadataSchema } from './operation.js'
 import type { Operation } from './operation.js'
 import { cancelTaskOperation, continueTaskOperation, retryTaskOperation, submitTaskOperation } from './tasks.js'
 import {
-  bindDirectoryOperation, closeWorkspaceChangesRecoveryOperation, createWorkspaceOperation,
-  renameWorkspaceOperation, resolveWorkspaceChangesOperation, setIsolationPolicyOperation,
+  archiveWorkspaceOperation, bindDirectoryOperation, closeWorkspaceChangesRecoveryOperation, createWorkspaceOperation,
+  renameWorkspaceOperation, resolveWorkspaceChangesOperation, restoreWorkspaceOperation, setIsolationPolicyOperation,
   trustDirectoryOperation, uploadInputsOperation, workspaceChangesetStatusSchema,
 } from './workspaces.js'
 import { retryDeliveryOperation } from './deliveries.js'
@@ -17,14 +17,18 @@ const directoryWorkspaceOperations = [
 const changesetOperations = [resolveWorkspaceChangesOperation.name, closeWorkspaceChangesRecoveryOperation.name] as const
 
 const lookupOperationSchema = z.enum([
-  createWorkspaceOperation.name, renameWorkspaceOperation.name, uploadInputsOperation.name,
+  createWorkspaceOperation.name, renameWorkspaceOperation.name, archiveWorkspaceOperation.name,
+  restoreWorkspaceOperation.name, uploadInputsOperation.name,
   ...directoryWorkspaceOperations, ...changesetOperations,
   submitTaskOperation.name, cancelTaskOperation.name, continueTaskOperation.name, retryTaskOperation.name,
   retryDeliveryOperation.name,
 ])
 const requestResourceSchema = z.discriminatedUnion('operation', [
   z.object({
-    operation: z.literal([createWorkspaceOperation.name, renameWorkspaceOperation.name, uploadInputsOperation.name, ...directoryWorkspaceOperations]),
+    operation: z.literal([
+      createWorkspaceOperation.name, renameWorkspaceOperation.name, archiveWorkspaceOperation.name,
+      restoreWorkspaceOperation.name, uploadInputsOperation.name, ...directoryWorkspaceOperations,
+    ]),
     workspace_id: idSchema,
   }),
   z.object({

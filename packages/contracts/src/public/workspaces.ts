@@ -50,6 +50,8 @@ export const workspaceSchema = z.object({
   revision: revisionSchema,
   is_default: z.boolean(),
   updated_at: timestampSchema,
+  // Absent on pre-archive projections; new responses always carry null (active) or the archive time.
+  archived_at: timestampSchema.nullable().optional(),
   directory: workspaceDirectorySchema.optional(),
 })
 
@@ -85,6 +87,27 @@ export const renameWorkspaceOperation = {
     workspace_id: idSchema,
     expected_revision: revisionSchema,
     name: workspaceNameInput,
+  }),
+  output: workspaceSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+// Archive and restore are owner-scoped commands guarded by the workspace revision.
+export const archiveWorkspaceOperation = {
+  name: 'workspaces.archive', kind: 'command', idempotency: 'required',
+  input: z.strictObject({
+    workspace_id: idSchema,
+    expected_revision: revisionSchema,
+  }),
+  output: workspaceSchema,
+  error: apiErrorSchema,
+} as const satisfies Operation
+
+export const restoreWorkspaceOperation = {
+  name: 'workspaces.restore', kind: 'command', idempotency: 'required',
+  input: z.strictObject({
+    workspace_id: idSchema,
+    expected_revision: revisionSchema,
   }),
   output: workspaceSchema,
   error: apiErrorSchema,
@@ -314,6 +337,8 @@ export const uploadInputsOperation = {
 
 export const createWorkspaceRequestSchema = commandRequestSchema(createWorkspaceOperation)
 export const renameWorkspaceRequestSchema = commandRequestSchema(renameWorkspaceOperation)
+export const archiveWorkspaceRequestSchema = commandRequestSchema(archiveWorkspaceOperation)
+export const restoreWorkspaceRequestSchema = commandRequestSchema(restoreWorkspaceOperation)
 export const bindDirectoryRequestSchema = commandRequestSchema(bindDirectoryOperation)
 export const trustDirectoryRequestSchema = commandRequestSchema(trustDirectoryOperation)
 export const setIsolationPolicyRequestSchema = commandRequestSchema(setIsolationPolicyOperation)
