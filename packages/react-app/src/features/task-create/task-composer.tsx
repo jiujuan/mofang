@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { Workspace } from '@mofang/contracts/public'
 import { workspaceDirectoryHint } from '../../lib/status-presentation.js'
+import { useClipboardText } from '../../state/clipboard-text.js'
 import { Button } from '../../ui/button.js'
 import { ApprovalLevelPicker } from '../../ui/approval-level-picker.js'
 import { Composer } from '../../ui/composer.js'
@@ -34,6 +35,7 @@ export function TaskComposer({
   inputRef, workspace, draft, agents, refreshing, submission, onChange, onSubmit, onReconcile, onRefresh,
 }: TaskComposerProps) {
   const attachments = useAttachmentField(workspace?.workspace_id, draft.inputRefs, refs => onChange({ inputRefs: refs }))
+  const { copiedText } = useClipboardText()
   if (!workspace) return null
   // Keep the built-in Pi agent first so the default selection stays stable when Codex is published alongside it.
   const orderedAgents = [...agents].sort((left, right) =>
@@ -69,6 +71,7 @@ export function TaskComposer({
       value={draft.goal}
       {...(archived ? { placeholder: archivedHint } : {})}
       describedBy={limits.length ? 'task-draft-limits task-draft-hint' : 'task-draft-hint'}
+      pasteContent={copiedText}
       canSubmit={canSend}
       sending={sending}
       onValueChange={goal => onChange({ goal })}

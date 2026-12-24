@@ -496,9 +496,55 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor(`!!document.querySelector('[data-open-task] [data-user-message-card] [data-copy-question] svg.text-emerald-600')`, 'question copy green check', 200)
   assert.equal(fixture.copied(), goals.other)
   assert.equal(await ui.evaluate("document.activeElement?.getAttribute('data-copy-question') === null"), true)
+  // Right-click in the composer shows the paste menu for the text copied above and inserts at the caret.
+  await ui.evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(continueInput)})
+    input.focus()
+    input.setSelectionRange(0, 0)
+    input.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 120 }))
+  })()`)
+  await ui.waitFor(`!!document.querySelector('[data-context-menu="composer-paste"] [data-context-menu-item="paste"]')`, 'composer paste menu', 200)
+  await ui.evaluate(`document.querySelector('[data-context-menu="composer-paste"] [data-context-menu-item="paste"]').click()`)
+  await ui.waitFor(`document.querySelector(${JSON.stringify(continueInput)}).value === ${JSON.stringify(goals.other)}`, 'paste into composer', 200)
+  await ui.evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(continueInput)})
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
   await ui.type(continueInput, '前缀')
   await ui.evaluate(`document.querySelector('[data-open-task] [data-user-message-card] [data-fill-composer]').click()`)
   await ui.waitFor(`document.querySelector(${JSON.stringify(continueInput)}).value === ${JSON.stringify('前缀\n' + goals.other)}`, 'question appended to composer', 200)
+  await ui.evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(continueInput)})
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+
+  // Selecting text inside an AI answer and right-clicking shows the copy menu; clicking it writes the
+  // selection to the clipboard and appends it to the composer on a new line.
+  const selected = await ui.evaluate<string>(`(() => {
+    const region = document.querySelector('[data-open-task] [data-answer-selection]')
+    const walker = document.createTreeWalker(region, NodeFilter.SHOW_TEXT)
+    let node
+    while ((node = walker.nextNode())) {
+      if (node.nodeValue.trim().length >= 4) break
+    }
+    const text = node.nodeValue.trim().slice(0, 4)
+    const start = node.nodeValue.indexOf(text)
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, start + text.length)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    region.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 140, clientY: 140 }))
+    return text
+  })()`)
+  assert.ok(selected.length >= 4)
+  await ui.waitFor(`!!document.querySelector('[data-context-menu="answer-copy"] [data-context-menu-item="copy"]')`, 'answer copy menu', 200)
+  await ui.evaluate(`document.querySelector('[data-context-menu="answer-copy"] [data-context-menu-item="copy"]').click()`)
+  await ui.waitFor(`document.querySelector(${JSON.stringify(continueInput)}).value === ${JSON.stringify(selected)}`, 'selection appended to composer', 200)
+  assert.equal(fixture.copied(), selected)
   await ui.evaluate(`(() => {
     const input = document.querySelector(${JSON.stringify(continueInput)})
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '')

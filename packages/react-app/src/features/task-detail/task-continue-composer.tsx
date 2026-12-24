@@ -12,6 +12,7 @@ import {
 } from '../task-create/index.js'
 import { continuationGate, stopActionGate } from './task-progress.js'
 import { queryKeys } from '../../state/query-keys.js'
+import { useClipboardText } from '../../state/clipboard-text.js'
 import { usePlatformClient } from '../../state/platform-context.js'
 import type { ContinueSubmission } from './use-continue-submission.js'
 import type { TaskCommands } from './use-task-commands.js'
@@ -32,6 +33,7 @@ export function TaskContinueComposer({
   const fallbackInput = useRef<HTMLTextAreaElement>(null)
   const continueInput = inputRef ?? fallbackInput
   const client = usePlatformClient()
+  const { copiedText } = useClipboardText()
   const cache = useQueryClient()
   const [continueOnCopy, setContinueOnCopy] = useState(false)
   const [discarding, setDiscarding] = useState(false)
@@ -118,6 +120,7 @@ export function TaskContinueComposer({
           ? '工作空间已归档，恢复后可继续对话。'
           : stop ? 'AI 正在回答，点击停止生成可中断本轮。' : '继续向助手提问或补充需求...'}
         describedBy="task-continue-hint"
+        pasteContent={copiedText}
         canSubmit={canSend}
         sending={sending}
         stop={stop}

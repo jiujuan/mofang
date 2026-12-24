@@ -19,6 +19,7 @@ import { resolveAnswerText } from './answer-text.js'
 import { RetryAction } from './retry-action.js'
 import { DiagnosticSummary } from './diagnostic-summary.js'
 import { UserMessageCard } from './user-message-card.js'
+import { AnswerSelectionMenu } from './answer-selection-menu.js'
 import { ToolCallList } from './tool-call-card.js'
 import { ApprovalCard } from './approval-card.js'
 import { collapseAdjacentDenials, projectToolCalls } from './tool-call-projection.js'
@@ -333,9 +334,13 @@ export function TaskConversation({
                 </div>
               )}
 
-              {answer.trim() && (useStreamingAnswer
-                ? <StreamingAnswer>{answer}</StreamingAnswer>
-                : <MarkdownContent>{answer}</MarkdownContent>)}
+              {answer.trim() && (
+                <AnswerSelectionMenu onCopyToComposer={onCopyToComposer}>
+                  {useStreamingAnswer
+                    ? <StreamingAnswer>{answer}</StreamingAnswer>
+                    : <MarkdownContent>{answer}</MarkdownContent>}
+                </AnswerSelectionMenu>
+              )}
               {!answer.trim() && placeholder && <AnswerPlaceholder text={placeholder} />}
 
               {turn.errors.map(error => (
