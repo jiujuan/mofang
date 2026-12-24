@@ -8,11 +8,17 @@ export const smokeMarkdown = '# 回环交付\n<script>window.smokeExecuted = tru
 export const lengthChunks = Array.from({ length: 12 }, (_, index) =>
   `长回答第 ${index + 1} 段：` + '内容用于验证流式增长与贴底跟随。'.repeat(8))
 export const lengthAnswer = lengthChunks.join('')
+export const truncatedPreviewStart = '截断预览开始'
+export const truncatedPreviewEnd = '截断预览结束'
+// Over 256 KB so the host truncates the stored preview and the viewer shows the explicit notice.
+export const truncatedAnswer = truncatedPreviewStart + '长'.repeat(270_000) + truncatedPreviewEnd
+
+export type SmokeGatewayMode = 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' | 'length' | 'tool' | 'truncate'
 
 export interface SmokeGatewayRequest {
   model: string
   at: number
-  mode: 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' | 'length'
+  mode: SmokeGatewayMode
   held: boolean
   released: boolean
 }
@@ -21,40 +27,51 @@ export async function startTaskSmokeGateway() {
   const requests: string[] = []
   const trace: SmokeGatewayRequest[] = []
   const releases: (() => void)[] = []
-  let routeForResponse: 'success' | 'hold' | 'denied' | 'limited' | 'disconnect' | 'length' = 'success'
+  let routeForResponse: SmokeGatewayMode = 'success'
   let lengthAttempts = 0
-  function respond(response: ServerResponse, model: string, hold: boolean, entry?: SmokeGatewayRequest) {
-    response.writeHead(200, { 'content-type': 'text/event-stream' })
-    const send = (delta: Record<string, string>, finish_reason: string | null) => response.write('data: ' + JSON.stringify({
+  function sendChunk(response: ServerResponse, model: string, delta: Record<string, unknown>, finishReason: string | null) {
+    response.write('data: ' + JSON.stringify({
       id: 'desktop-smoke', created: 1, model, object: 'chat.completion.chunk',
-      choices: [{ index: 0, delta, finish_reason }],
+      choices: [{ index: 0, delta, finish_reason: finishReason }],
     }) + '\n\n')
-    send({ role: 'assistant', content: smokeMarkdown }, null)
+  }
+  function respond(response: ServerResponse, model: string, hold: boolean, entry: SmokeGatewayRequest, content = smokeMarkdown) {
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    sendChunk(response, model, { role: 'assistant', content }, null)
     const finish = () => {
       if (response.destroyed) return
-      send({}, 'stop')
+      sendChunk(response, model, {}, 'stop')
       response.end('data: [DONE]\n\n')
     }
     if (hold) releases.push(() => { if (entry) entry.released = true; finish() })
     else finish()
   }
+  // Asks Pi for one native write call; the follow-up request carrying the tool result settles as a normal answer.
+  function respondToolCall(response: ServerResponse, model: string) {
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    sendChunk(response, model, {
+      role: 'assistant',
+      tool_calls: [{
+        index: 0, id: 'call-mofang-approval-1', type: 'function',
+        function: { name: 'write', arguments: JSON.stringify({ path: 'approved-note.md', content: '确认后写入的内容。' }) },
+      }],
+    }, null)
+    sendChunk(response, model, {}, 'tool_calls')
+    response.end('data: [DONE]\n\n')
+  }
   async function respondLength(response: ServerResponse, model: string, first: boolean) {
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    const send = (delta: Record<string, string>, finish_reason: string | null) => response.write('data: ' + JSON.stringify({
-      id: 'desktop-smoke', created: 1, model, object: 'chat.completion.chunk',
-      choices: [{ index: 0, delta, finish_reason }],
-    }) + '\n\n')
     if (first) {
       for (const [index, content] of lengthChunks.entries()) {
         if (response.destroyed) return
-        send({ ...(index === 0 ? { role: 'assistant' } : {}), content }, null)
+        sendChunk(response, model, { ...(index === 0 ? { role: 'assistant' } : {}), content }, null)
         await delay(60)
       }
     } else if (!response.destroyed) {
-      send({ content: '续写收尾。' }, null)
+      sendChunk(response, model, { content: '续写收尾。' }, null)
     }
     if (!response.destroyed) {
-      send({}, first ? 'length' : 'stop')
+      sendChunk(response, model, {}, first ? 'length' : 'stop')
       response.end('data: [DONE]\n\n')
     }
   }
@@ -67,9 +84,8 @@ export async function startTaskSmokeGateway() {
     let body = ''
     request.on('data', chunk => { body += chunk })
     request.on('end', () => {
-      const { model, tools, stream } = JSON.parse(body)
+      const { model, stream } = JSON.parse(body)
       assert.equal(stream, true)
-      assert.ok(!tools?.length)
       assert.equal(request.headers['x-magpie-account'], model.split('/')[0] + '/desktop-smoke')
       assert.match(String(request.headers['x-magpie-session']), /^mofang-[0-9a-f-]{36}$/)
       requests.push(model)
@@ -82,6 +98,8 @@ export async function startTaskSmokeGateway() {
           .end(JSON.stringify({ error: { code: mode, message: mode } }))
       } else if (mode === 'disconnect') response.destroy()
       else if (mode === 'length') void respondLength(response, model, ++lengthAttempts === 1)
+      else if (mode === 'tool') respondToolCall(response, model)
+      else if (mode === 'truncate') respond(response, model, false, entry, truncatedAnswer)
       else respond(response, model, mode === 'hold', entry)
     })
   })
@@ -94,7 +112,7 @@ export async function startTaskSmokeGateway() {
     requests,
     trace,
     holding() { return releases.length },
-    next(mode: typeof routeForResponse) {
+    next(mode: SmokeGatewayMode) {
       routeForResponse = mode
       if (mode === 'length') lengthAttempts = 0
     },

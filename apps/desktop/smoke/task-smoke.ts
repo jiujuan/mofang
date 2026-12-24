@@ -10,7 +10,7 @@ import {
 } from '@mofang/contracts/public'
 import type { ModelAccess, Operation } from '@mofang/contracts/public'
 import type { startServices } from '../src/main/processes.js'
-import { smokeMarkdown } from './task-smoke-gateway.js'
+import { smokeMarkdown, truncatedPreviewEnd, truncatedPreviewStart } from './task-smoke-gateway.js'
 import type { startTaskSmokeGateway } from './task-smoke-gateway.js'
 import { capture, renderer } from './workbench-smoke.js'
 
@@ -18,7 +18,7 @@ const goals = {
   first: '默认空间首个任务', concurrent: '同空间并发任务', queued: '同空间排队任务',
   other: '自建空间任务', stop: '请求停止测试任务',
   denied: '模型权限拒绝测试', limited: '模型限流测试', disconnect: '网关断开测试',
-  lengthAnswer: '长回答流式验收任务',
+  lengthAnswer: '长回答流式验收任务', tool: '受控工具确认验收任务', truncate: '截断预览验收任务',
 }
 const followUps = {
   attached: '结合附件继续核对', gated: '等待本轮结束后继续',
@@ -83,7 +83,7 @@ type Ui = ReturnType<typeof renderer>
 
 async function selectModel(ui: Ui, model: string, provider: string) {
   const trigger = '[data-model-picker-trigger]'
-  const matching = `[...document.querySelectorAll('[role="option"]')].find(option => option.textContent.includes(${JSON.stringify(model)}) && option.closest('[role="group"]')?.getAttribute('aria-label') === ${JSON.stringify(provider)})`
+  const matching = `[...document.querySelectorAll('[role="option"]')].find(option => option.textContent.includes(${JSON.stringify(model)}) && option.closest('[role="group"]')?.getAttribute('aria-label') === ${JSON.stringify(provider)} && option.getAttribute('aria-disabled') !== 'true')`
   await ui.waitFor(`document.querySelector(${JSON.stringify(trigger)}) && !document.querySelector(${JSON.stringify(trigger)}).disabled`, model + ' picker ready')
   await ui.click(trigger)
   await ui.waitFor(matching, model + ' option')
@@ -91,7 +91,7 @@ async function selectModel(ui: Ui, model: string, provider: string) {
   await ui.waitFor(`document.querySelector(${JSON.stringify(trigger)})?.textContent.includes(${JSON.stringify(model)})`, model + ' selected')
 }
 
-async function openTask(ui: Ui, goal: string, stage?: string) {
+async function openTask(ui: Ui, goal: string, stage?: string, attempts = 100) {
   const selectors = '[data-task-id]'
   const row = `[...document.querySelectorAll('${selectors}')].find(button => button.title === ${JSON.stringify(goal)})`
   await ui.waitFor(row, goal)
@@ -102,7 +102,7 @@ async function openTask(ui: Ui, goal: string, stage?: string) {
     await ui.waitFor(`(() => {
       const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
       return lines.length > 0 && lines[lines.length - 1].textContent.includes(${JSON.stringify(stage)})
-    })()`, goal + ' ' + stage)
+    })()`, goal + ' ' + stage, attempts)
   }
 }
 
@@ -439,7 +439,15 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   const lengthText = String(await ui.evaluate("document.querySelector('[data-open-task]').textContent"))
   assert.equal(lengthText.includes('本轮执行失败'), false)
   assert.equal(lengthText.includes('续写收尾。'), true)
-  assert.equal(lengthText.split('长回答第 1 段').length - 1, 1)
+  // The delivery card inside the answer section repeats a truncated excerpt, so count only rendered answer text.
+  const answerText = String(await ui.evaluate(`(() => {
+    const section = document.querySelector('[data-open-task] [data-answer-state]')
+    if (!section) return ''
+    const clone = section.cloneNode(true)
+    for (const node of clone.querySelectorAll('button, details')) node.remove()
+    return clone.textContent ?? ''
+  })()`))
+  assert.equal(answerText.split('长回答第 1 段').length - 1, 1, answerText.slice(0, 3000))
   assert.equal(await ui.evaluate("!!document.querySelector('[data-open-task] [data-typing-cursor]')"), false)
   const taskId = String(await ui.evaluate("document.querySelector('[data-open-task]').getAttribute('data-open-task')"))
   const signal = new AbortController().signal
@@ -475,6 +483,88 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
     return history && history.scrollHeight - history.clientHeight - history.scrollTop <= 48
   })()`, 'history returns to bottom')
   // Restore the multi-turn task expected by the compact-drawer checks below.
+  await openTask(ui, goals.other, '已交付')
+
+  // A controlled tool request pauses the turn until the one-shot approval is confirmed in the task detail.
+  await newTask(ui)
+  await selectModel(ui, 'Agnes 2.5 Flash', 'agnes-cn')
+  gateway.next('tool')
+  await ui.type(draft, goals.tool)
+  await ui.key('Enter', 13)
+  await openTask(ui, goals.tool, '执行中')
+  await ui.waitFor(
+    "document.querySelector('[data-approval-card]')?.getAttribute('data-approval-status') === 'Pending'",
+    'pending tool approval card', 400,
+  )
+  const approvalCardText = String(await ui.evaluate("document.querySelector('[data-approval-card]').textContent"))
+  assert.ok(approvalCardText.includes('等待确认 · 写入文件'), approvalCardText)
+  assert.ok(approvalCardText.includes('fs.write'))
+  assert.ok(approvalCardText.includes('审批级别 自动'))
+  assert.ok(approvalCardText.includes('approved-note.md'))
+  await ui.waitFor("!!document.querySelector('[data-tool-call][data-tool-name=\"fs.write\"][data-tool-status=\"pending\"]')", 'pending tool call card', 200)
+  await ui.click('[data-approval-card] [data-approval-action="approve"]')
+  await ui.waitFor("document.querySelector('dialog[open]')?.textContent.includes('确认允许一次？')", 'approval decision dialog')
+  assert.equal(await ui.evaluate("document.querySelector('dialog[open]').textContent.includes('写入或覆盖工作区内的文件')"), true)
+  await ui.clickText('确认允许一次')
+  await ui.waitFor("!document.querySelector('dialog[open]')", 'approval decision dialog closed')
+  await ui.waitFor("document.querySelector('[data-approval-card]')?.getAttribute('data-approval-status') === 'Approved'", 'approval recorded', 400)
+  await ui.waitFor(`(() => {
+    const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
+    return lines.length > 0 && lines[lines.length - 1].textContent.includes('已交付')
+  })()`, 'tool task delivered', 400)
+  await ui.waitFor("document.querySelector('[data-tool-call][data-tool-name=\"fs.write\"]')?.getAttribute('data-tool-status') === 'succeeded'", 'tool call succeeded', 400)
+
+  // An oversized answer stays previewable: the delivery viewer truncates it and shows the explicit notice.
+  await newTask(ui)
+  await selectModel(ui, 'Agnes 2.5 Flash', 'agnes-cn')
+  gateway.next('truncate')
+  await ui.type(draft, goals.truncate)
+  await ui.key('Enter', 13)
+  await openTask(ui, goals.truncate, '已交付', 400)
+  await ui.waitFor("!!document.querySelector('[data-delivery-turn=\"1\"] [data-delivery-item=\"result\"]')", 'truncated task delivery item', 300)
+  await openTurn(ui, 'data-delivery-turn', 1)
+  const previewClick = await ui.evaluate<{ ok: boolean; detail?: string }>(`(async () => {
+    const deadline = Date.now() + 5000
+    while (Date.now() < deadline) {
+      const turn = document.querySelector('[data-delivery-turn="1"]')
+      const button = turn ? [...turn.querySelectorAll('button')].find(item => item.textContent.trim() === '预览') : undefined
+      if (button) { button.focus(); button.click(); return { ok: true } }
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    const panel = document.querySelector('[aria-labelledby="deliveries-title"]')
+    return { ok: false, detail: JSON.stringify({
+      hasPanel: !!panel,
+      panelText: panel?.textContent?.slice(0, 1500),
+      open: document.querySelector('[data-open-task]')?.textContent?.slice(0, 120),
+    }) }
+  })()`)
+  assert.equal(previewClick.ok, true, previewClick.detail)
+  await ui.waitFor("!!document.querySelector('dialog[open] [data-preview-truncated]')", 'truncated preview dialog', 400)
+  const truncated = await ui.evaluate<{ notice: string; meta: string; kind: string | null; start: boolean; end: boolean }>(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    const content = dialog.querySelector('[data-preview-kind]')
+    const text = content?.textContent ?? ''
+    return {
+      notice: dialog.querySelector('[data-preview-truncated]')?.textContent ?? '',
+      meta: dialog.querySelector('[data-preview-meta]')?.textContent ?? '',
+      kind: content?.getAttribute('data-preview-kind') ?? null,
+      start: text.includes(${JSON.stringify(truncatedPreviewStart)}),
+      end: text.includes(${JSON.stringify(truncatedPreviewEnd)}),
+    }
+  })()`)
+  assert.match(truncated.notice, /仅显示前 256 KB 或 2,000 行/)
+  assert.ok(
+    truncated.meta.includes('Markdown 文档') && truncated.meta.includes('已核验') && truncated.meta.includes('字节'),
+    truncated.meta,
+  )
+  assert.equal(truncated.kind, 'markdown')
+  assert.equal(truncated.start, true)
+  assert.equal(truncated.end, false)
+  assert.equal(await ui.evaluate("!!document.querySelector('dialog[open] img, dialog[open] script, dialog[open] a, dialog[open] iframe')"), false)
+  await ui.clickText('关闭预览')
+  await ui.waitFor("!document.querySelector('dialog[open]')", 'closed truncated preview')
+
+  // Restore the multi-turn task for the compact-drawer checks below.
   await openTask(ui, goals.other, '已交付')
 
   window.setContentSize(956, 620)

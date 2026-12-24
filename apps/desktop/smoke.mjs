@@ -106,12 +106,21 @@ async function checkWorkbench() {
   const db = new Database(join(workbenchProfile, 'db', 'mofang.sqlite'), { readonly: true, fileMustExist: true })
   let lastWorkspace
   try {
-    const workspaces = db.prepare('SELECT id, name, is_default, revision FROM workspaces').all()
-    assert.equal(workspaces.length, 4)
+    const workspaces = db.prepare('SELECT id, name, is_default, revision, archived_at FROM workspaces').all()
+    assert.equal(workspaces.length, 5)
     assert.equal(workspaces.filter(workspace => workspace.is_default).length, 1)
+    assert.equal(workspaces.every(workspace => workspace.archived_at === null), true, 'archived workspace was restored')
     lastWorkspace = workspaces.find(workspace => workspace.name === '重启后保留的名称')
     assert.equal(lastWorkspace?.revision, 3)
-    assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'workspaces.create'").get().total, 3)
+    assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'workspaces.create'").get().total, 4)
+    // A published custom agent is active with one immutable v1 and no leftover draft.
+    assert.deepEqual(
+      db.prepare(`SELECT a.status, v.version_no, v.name FROM agents a
+        JOIN agent_versions v ON v.id = a.current_version_id
+        WHERE v.name = '验收发布 Agent'`).all(),
+      [{ status: 'active', version_no: 1, name: '验收发布 Agent' }],
+    )
+    assert.equal(db.prepare('SELECT count(*) AS total FROM agent_drafts').get().total, 0)
     const selected = db.prepare(`SELECT v.kind, v.display_name, a.trust_state, d.revision
       FROM workspaces w
       JOIN workspace_directories d ON d.workspace_id = w.id
@@ -158,9 +167,12 @@ async function checkTaskWorkbench() {
     await launchProfile(profile, env, 0, '--mofang-smoke-tasks')
     const db = new Database(join(profile, 'db', 'mofang.sqlite'), { readonly: true, fileMustExist: true })
     try {
-      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 9)
+      assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.submit'").get().total, 11)
       assert.deepEqual(db.prepare('SELECT result FROM tasks ORDER BY result').all().map(row => row.result),
-        ['cancelled', 'delivered', 'delivered', 'delivered', 'delivered', 'execution_failed', 'execution_failed', 'execution_failed', 'interrupted'])
+        ['cancelled', 'delivered', 'delivered', 'delivered', 'delivered', 'delivered', 'delivered',
+          'execution_failed', 'execution_failed', 'execution_failed', 'interrupted'])
+      assert.deepEqual(db.prepare('SELECT tool_name, status FROM approvals').all(),
+        [{ tool_name: 'fs.write', status: 'Approved' }])
       assert.equal(db.prepare("SELECT count(*) AS total FROM requests WHERE operation = 'tasks.continue'").get().total, 2)
       assert.equal(db.prepare("SELECT count(*) AS total FROM turns WHERE task_id = (SELECT id FROM tasks WHERE goal = '自建空间任务')").get().total, 3)
       assert.deepEqual(db.prepare("SELECT t.turn_no, count(ti.input_id) AS inputs FROM turns t JOIN tasks k ON k.id = t.task_id LEFT JOIN turn_inputs ti ON ti.turn_id = t.id WHERE k.goal = '自建空间任务' GROUP BY t.id ORDER BY t.turn_no").all(),

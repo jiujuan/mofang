@@ -8,6 +8,7 @@ import { commandMetadataSchema, operationFailure, type Operation } from '@mofang
 import { screen } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type { startServices } from '../src/main/processes.js'
+import { checkAdminWorkflow, checkWorkspaceArchive } from './admin-smoke.js'
 
 type HostInvoke = ReturnType<typeof startServices>['invoke']
 
@@ -93,8 +94,8 @@ export function renderer(window: BrowserWindow, describeFailure?: () => Promise<
     if ('error' in reply) throw new Error(`Workbench renderer: ${reply.error} [${expression}]`)
     return reply.value
   }
-  async function waitFor(expression: string, label: string) {
-    for (let attempt = 0; attempt < 100; attempt++) {
+  async function waitFor(expression: string, label: string, attempts = 100) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       if (await evaluate(`Boolean(${expression})`)) return
       await delay(40)
     }
@@ -340,7 +341,8 @@ async function checkDirectoryWorkflow(
   const openSettings = async (id: string) => {
     await click(`[data-workspace-id="${id}"] ~ button[aria-label$="更多操作"]`)
     await waitFor("document.querySelectorAll('[role=menuitem]').length > 0", 'workspace menu')
-    await evaluate("[...document.querySelectorAll('[role=menuitem]')].at(-1).click()")
+    // Closed menus may linger briefly during exit; pick the last rendered popup item (the open menu).
+    await evaluate("[...document.querySelectorAll('[role=menuitem]')].filter(item => item.textContent.includes('修改工作空间')).at(-1).click()")
     await waitFor("document.querySelector('dialog[open] [data-directory-settings]')", 'workspace directory settings')
   }
   const dialogHas = (condition: string) => `(() => { const dialog = document.querySelector('dialog[open]'); return !!dialog && (${condition}) })()`
@@ -532,6 +534,13 @@ export async function checkWorkbench(window: BrowserWindow, fixture: ReturnType<
   assert.equal(await evaluate("document.querySelector('#task-draft').value"), '')
   await checkDirectoryWorkflow(ui, fixture, firstId)
   await checkLayouts(window, ui)
+  await checkWorkspaceArchive(window, ui)
+  await checkAdminWorkflow(ui)
+  // Role switches land on the overview; return to the workspace the restart smoke expects.
+  await click(button('工作空间'))
+  await waitFor("document.querySelector('[data-current-workspace]')", 'workspace view after admin checks')
+  await click(`[data-workspace-id="${secondId}"]`)
+  await waitFor(`document.querySelector('[data-current-workspace]')?.dataset.currentWorkspace === ${JSON.stringify(secondId)}`, 'restored selected workspace')
   console.log('Mofang workbench workspace recovery, drafts, revision conflict and keyboard checked')
 }
 

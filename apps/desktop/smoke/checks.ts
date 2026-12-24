@@ -165,6 +165,8 @@ const untrustedInputs: Record<string, unknown> = {
   artifactProvenance: { artifact_id: 'other' },
   createWorkspace: { name: '越权空间' },
   renameWorkspace: { workspace_id: 'other', expected_revision: 1, name: '越权改名' },
+  archiveWorkspace: { workspace_id: 'other', expected_revision: 1 },
+  restoreWorkspace: { workspace_id: 'other', expected_revision: 1 },
   bindDirectory: { workspace_id: 'other', expected_revision: 0, grant_id: 'other' },
   trustDirectory: { workspace_id: 'other', expected_revision: 1, decision: 'trusted' },
   setIsolationPolicy: { workspace_id: 'other', expected_revision: 1, isolation_policy: 'parallel' },
