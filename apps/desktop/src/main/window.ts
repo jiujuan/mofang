@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { commandMetadataSchema, operationFailure } from '@mofang/contracts/public'
 import {
-  desktopDirectoryOperation, desktopFileOperations, desktopOperations, desktopUploadOperation, operationChannel, sessionChangedChannel,
+  desktopClipboardOperation, desktopDirectoryOperation, desktopFileOperations, desktopOperations, desktopUploadOperation,
+  operationChannel, sessionChangedChannel,
 } from '../bridge/public-api.js'
 import { createArtifactAccess } from './artifact-access.js'
 import { createDirectoryHostAccess } from './directory-host.js'
@@ -64,9 +65,10 @@ export async function createDesktopWindow(options: DesktopWindowOptions) {
     })
     return channel
   })
+  const writeClipboard = options.writeClipboard ?? (text => clipboard.writeText(text))
   const artifactAccess = createArtifactAccess({
     invoke: artifactInvoke, profile,
-    writeClipboard: options.writeClipboard ?? (text => clipboard.writeText(text)),
+    writeClipboard,
     async chooseDestination() {
       if (options.chooseDestination) return options.chooseDestination()
       const selection = await dialog.showSaveDialog(window, {
@@ -127,6 +129,20 @@ export async function createDesktopWindow(options: DesktopWindowOptions) {
       })
     })
   }
+  const clipboardChannel = operationChannel(desktopClipboardOperation.name)
+  channels.push(clipboardChannel)
+  ipcMain.handle(clipboardChannel, (event, input: unknown) => {
+    const trace = randomUUID()
+    if (!isTrustedFrame(event, contents, page)) return operationFailure(trace, trace, 'ACCESS_DENIED', 'transport')
+    const parsed = desktopClipboardOperation.input.safeParse(input)
+    if (!parsed.success) return operationFailure(trace, trace, 'MALFORMED_REQUEST', 'transport')
+    try {
+      writeClipboard(parsed.data.text)
+      return { request_id: trace, trace_id: trace, ok: true as const, data: {} }
+    } catch {
+      return operationFailure(trace, trace, 'ARTIFACT_COPY_FAILED', 'transport')
+    }
+  })
   const focus = () => {
     if (window.isMinimized()) window.restore()
     window.focus()

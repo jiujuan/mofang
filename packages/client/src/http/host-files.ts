@@ -27,6 +27,10 @@ export function createBrowserHostFiles(options: HttpTransportOptions = {}): Host
     async copyArtifact(_input: ArtifactReference): Promise<{ name: string }> {
       throw unsupported()
     },
+    async copyText(text: string): Promise<void> {
+      if (!navigator.clipboard?.writeText) throw unsupported()
+      await navigator.clipboard.writeText(text)
+    },
     async saveArtifactAs(_input: ArtifactReference): Promise<ArtifactSaveResult> {
       throw unsupported()
     },

@@ -44,6 +44,7 @@ export function createDesktopClient(bridge: DesktopBridge): DesktopClient {
     chooseAndUpload: workspaceId => unwrap(bridge.chooseAndUpload(workspaceId)),
     previewArtifact: input => unwrap(bridge.previewArtifact(input)),
     copyArtifact: input => unwrap(bridge.copyArtifact(input)),
+    copyText: input => unwrap(bridge.copyText(input)),
     saveArtifactAs: input => unwrap(bridge.saveArtifactAs(input)),
     watchSession: createSessionWatcher(readEvents, bridge.onSessionChanged),
     createWorkspace: (input, metadata) => unwrap(bridge.createWorkspace(input, metadata)),

@@ -9,7 +9,8 @@ import {
   retryTaskOperation,
   sessionEventsOperation, sessionMessagesOperation, submitTaskOperation, taskContextOperation, taskTimelineOperation,
   runtimeDiagnosticsOperation,
-  artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, listDeliveriesOperation, apiErrorSchema,
+  artifactPreviewSchema, artifactReferenceSchema, artifactSaveResultSchema, copyTextInputSchema, copyTextOutputSchema,
+  listDeliveriesOperation, apiErrorSchema,
   artifactProvenanceOperation, retryDeliveryOperation, chooseDirectoryInputSchema, directoryGrantViewSchema,
   inputRefListSchema, renameWorkspaceOperation, uploadInputsOperation, workspaceChangesOperation,
   toolsListOperation, approvalsListOperation, approvalGetOperation, approvalDecideOperation, auditListOperation,
@@ -90,6 +91,11 @@ export const desktopFileOperations = {
     input: artifactReferenceSchema, output: artifactPreviewSchema.pick({ name: true }), error: apiErrorSchema },
   saveArtifactAs: { name: 'artifacts.saveAs', kind: 'command', idempotency: 'none',
     input: artifactReferenceSchema, output: artifactSaveResultSchema, error: apiErrorSchema },
+} as const
+
+export const desktopClipboardOperation = {
+  name: 'clipboard.writeText', kind: 'command', idempotency: 'none',
+  input: copyTextInputSchema, output: copyTextOutputSchema, error: apiErrorSchema,
 } as const
 
 export const desktopUploadOperation = {

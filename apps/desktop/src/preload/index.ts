@@ -4,7 +4,8 @@ import {
   type CommandMetadata, type Operation, type OperationInput, type OperationOutput,
 } from '@mofang/contracts/public'
 import {
-  desktopDirectoryOperation, desktopFileOperations, desktopOperations, desktopUploadOperation, operationChannel, sessionChangedChannel,
+  desktopClipboardOperation, desktopDirectoryOperation, desktopFileOperations, desktopOperations, desktopUploadOperation,
+  operationChannel, sessionChangedChannel,
   type DesktopBridge, type DesktopResult,
 } from '../bridge/public-api.js'
 
@@ -62,6 +63,10 @@ const desktop: DesktopBridge = {
   chooseAndUpload: workspaceId => invoke(desktopUploadOperation, { workspace_id: workspaceId }),
   previewArtifact: input => invoke(desktopFileOperations.previewArtifact, input),
   copyArtifact: input => invoke(desktopFileOperations.copyArtifact, input),
+  copyText: async text => {
+    const result = await invoke(desktopClipboardOperation, { text })
+    return result.ok ? { ...result, data: undefined } : result
+  },
   saveArtifactAs: input => invoke(desktopFileOperations.saveArtifactAs, input),
   createWorkspace: (input, metadata) => invoke(desktopOperations.createWorkspace, input, metadata),
   renameWorkspace: (input, metadata) => invoke(desktopOperations.renameWorkspace, input, metadata),

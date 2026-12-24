@@ -173,6 +173,7 @@ export {
   artifactPreviewLimitSchema, artifactPreviewKindFor, artifactPreviewLimits, artifactPreviewKinds,
   type ArtifactPreview, type ArtifactPreviewKind, type ArtifactReference, type ArtifactSaveResult,
 } from './artifact-access.js'
+export { copyTextInputSchema, copyTextOutputSchema, type CopyTextInput } from './clipboard.js'
 export {
   toolStatusSchema, toolRiskLevelSchema, approvalLevelSchema, defaultApprovalLevel,
   toolParameterConstraintSchema, toolSummarySchema, toolsListSchema,
