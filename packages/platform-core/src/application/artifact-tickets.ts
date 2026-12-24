@@ -1,8 +1,8 @@
 // Artifact ticket policy: short-lived, single-use permits bound to one session and window action.
 import { PlatformError } from '../kernel/errors.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import type { ResultDelivery } from './result-delivery.js'
-import type { ArtifactTicketStore } from './artifact-ticket-store.js'
+import type { ResultDelivery } from './delivery-operations.js'
+import type { ArtifactTicketStore } from '../delivery/artifact-ticket-store.js'
 import type { OperationInput, OperationOutput } from '@mofang/contracts/public'
 import type { desktopConsumeArtifactTicket, desktopIssueArtifactTicket } from '@mofang/contracts/internal'
 

@@ -4,7 +4,7 @@
 >
 > [平台架构](./02-Platform-Architecture.md) · [技术架构](./03-Technical-Architecture.md) · [工作区目录](./04-Project-Structure.md) · [产品需求](../product/01-Product-Requirements.md) · [业务流程与概念](../product/06-Business-Flows-and-Concepts.md) · [产品模块与页面](../product/07-Product-Modules-and-Features.md)
 
-> **目标态与现状**　§2 的「推荐目录树」是模块归属指南，不是文件清单；实际文件名以代码为准。`kernel/` 已落地（[errors.ts](../../packages/platform-core/src/kernel/errors.ts)），领域层不再导入 `application/`；`application/` 下的 `claim-execution.ts`、`ingest-runtime-fact.ts`、`consume-approval.ts`、`finalize-delivery.ts` 等规划名已按职责重排（领取/租约见 `execution/lease.ts`，证据接入见 `execution/evidence-ingestion.ts`，审批见 `application/approvals.ts`，交付见 `delivery/result-delivery.ts`），见 [AR-T07、AR-T08、AR-T12](../features/arch-refactor/03-Refactor-Plan.md)。
+> **目标态与现状**　§2 的「推荐目录树」是模块归属指南，不是文件清单；实际文件名以代码为准。`kernel/` 已落地（[errors.ts](../../packages/platform-core/src/kernel/errors.ts)），领域层不再导入 `application/`；`application/` 下的 `claim-execution.ts`、`ingest-runtime-fact.ts`、`consume-approval.ts`、`finalize-delivery.ts` 等规划名已按职责重排（领取/租约见 `execution/lease.ts`，证据接入见 `execution/evidence-ingestion.ts`，审批见 `application/approvals.ts`，交付与票据的应用入口见 `application/delivery-operations.ts`、`application/artifact-tickets.ts`，领域规则与仓储端口仍在 `delivery/`），见 [AR-T07、AR-T08、AR-T12](../features/arch-refactor/03-Refactor-Plan.md)。
 
 `platform-core` 采用轻量级领域驱动设计（DDD）。十个业务领域直接放在 `src/` 下，领域维护各自的规则与数据访问接口，`application/` 协调完整业务流程，`kernel/` 提供共享基础类型。仓储文件统一使用 **`-repo.ts`** 后缀，例如 `catalog/catalog-repo.ts`。
 

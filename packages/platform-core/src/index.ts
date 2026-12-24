@@ -179,10 +179,10 @@ export {
   directoryAdmissionBlocked, taskDirectoryAdmission, type DirectoryAdmission,
 } from './execution/directory-admission.js'
 export { createExecutionControl } from './execution/execution-control.js'
-export { createResultDelivery, type ArtifactContent, type ResultDelivery } from './delivery/result-delivery.js'
+export { createResultDelivery, type ArtifactContent, type ResultDelivery } from './application/delivery-operations.js'
 export {
   createArtifactTickets, type ArtifactTicketDeps, type ArtifactTicketEntry, type ArtifactTickets,
-} from './delivery/artifact-tickets.js'
+} from './application/artifact-tickets.js'
 export type {
   ResultFileSource, ResultFileStore, ResultPublishOutcome,
 } from './delivery/result-file-store.js'

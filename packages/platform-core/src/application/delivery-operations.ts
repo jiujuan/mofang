@@ -12,12 +12,12 @@ import { operationCapabilities } from '../identity/capabilities.js'
 import { occupiedExecutionStates } from '../execution/state-machine.js'
 import { transitionExecution } from '../execution/transition.js'
 import { taskResultForExecution } from '../tasks/task.js'
-import { PreviewProbeError, preparePreviewText, previewKindFor } from './artifact-preview.js'
-import { markDeliveryDelivered } from './delivery-transition.js'
+import { PreviewProbeError, preparePreviewText, previewKindFor } from '../delivery/artifact-preview.js'
+import { markDeliveryDelivered } from '../delivery/delivery-transition.js'
 import type {
   DeliveryAttemptRecord, DeliveryItemRecord, NewAttempt, RegisteredResult, ResultFailure, RetryTargetRecord,
-} from './deliveries-repo.js'
-import type { ResultFileSource, ResultFileStore } from './result-file-store.js'
+} from '../delivery/deliveries-repo.js'
+import type { ResultFileSource, ResultFileStore } from '../delivery/result-file-store.js'
 
 export interface ArtifactContent {
   name: string
