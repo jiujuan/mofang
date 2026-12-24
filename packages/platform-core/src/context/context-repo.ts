@@ -1,7 +1,6 @@
 import type { TaskContextSpecV2 } from '@mofang/contracts/internal'
-import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import type { MessageRecord } from '../tasks/turn-repo.js'
+import type { MessageRecord, TurnsRepo } from '../tasks/turn-repo.js'
 import { PlatformError } from '../kernel/errors.js'
 import {
   buildTurnContext, deepFreeze, type BuiltTurnContext, type ContextArtifactRecord, type ContextInputRefRecord,
@@ -85,8 +84,10 @@ export interface ContextRepo {
   bindingByNative(runtime: string, nativeSessionId: string): RuntimeSessionBindingRecord | undefined
 }
 
+type ContextTx = { turns: TurnsRepo; context: ContextRepo }
+
 export function assembleTurnContext(
-  tx: LocalTransaction, input: TurnContextRequest, hash: (content: string) => string,
+  tx: ContextTx, input: TurnContextRequest, hash: (content: string) => string,
 ): BuiltTurnContext {
   const history = tx.turns.messages(input.sessionId, 0, CONTEXT_LIMITS.historyMessages + 1)
     .filter(message => message.sequence < input.message.sequence)
@@ -127,7 +128,7 @@ export function assembleTurnContext(
  * allocated by the platform and never derived from the native id.
  */
 export function bindExecutionSession(
-  tx: LocalTransaction,
+  tx: ContextTx,
   input: { executionId: string; runtime: 'pi' | 'codex'; nativeSessionId: string; now: number; newId: () => string },
 ): RuntimeSessionBindingRecord {
   return tx.context.bindNativeSession({
@@ -150,7 +151,7 @@ function ordered(messages: readonly MessageRecord[]): MessageRecord[] {
 
 // Rebuilds the immutable adapter view from persisted snapshot + messages after restart or replay.
 export function loadTurnContextView(
-  tx: LocalTransaction, executionId: string, hash: (content: string) => string,
+  tx: ContextTx, executionId: string, hash: (content: string) => string,
 ): TurnContextView | undefined {
   const record = tx.context.snapshot(executionId)
   if (!record) return undefined

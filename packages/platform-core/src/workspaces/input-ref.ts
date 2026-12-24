@@ -7,6 +7,14 @@ export interface InputUploadLimits {
   maxTotalBytes: number
 }
 
+export interface InputObjectStore {
+  /** Writes a new immutable object. Existing references are never overwritten. */
+  put(objectRef: string, bytes: Uint8Array): void
+  remove(objectRef: string): void
+  /** Reads and verifies the stored bytes against the expected digest and size. */
+  read(objectRef: string, sha256: string, sizeBytes: number): Uint8Array
+}
+
 export const defaultInputUploadLimits: InputUploadLimits = Object.freeze({
   maxCount: attachmentLimits.maxCount,
   maxFileBytes: attachmentLimits.maxFileBytes,

@@ -1,7 +1,7 @@
 import { PlatformError } from '../kernel/errors.js'
-import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import { roleHasCapability, type Capability } from './capabilities.js'
-import type { LocalAccount, LocalInstallation, LocalRole } from './identity-repo.js'
+import type { IdentityRepo, LocalAccount, LocalInstallation, LocalRole } from './identity-repo.js'
+import type { WorkspacesRepo } from '../workspaces/workspaces-repo.js'
 
 export interface LocalSession {
   readonly instanceId: string
@@ -70,8 +70,14 @@ export function authorizeHeldRole(account: LocalAccount | undefined, session: Lo
   return { actorId: active.actorId, instanceId: active.instanceId, activeRole: active.activeRole }
 }
 
-interface LocalIdentityDeps extends ServiceDependencies {
-  read: Pick<LocalTransaction['identity'], 'account'>
+interface LocalIdentityDeps {
+  transaction: <Result>(
+    work: (tx: { identity: IdentityRepo; workspaces: WorkspacesRepo }) => Result & (Result extends PromiseLike<unknown> ? never : unknown),
+  ) => Result
+  clock(): number
+  newId(): string
+  hash(content: string): string
+  read: Pick<IdentityRepo, 'account'>
   verify(challengeId: string, proof: LocalProof): boolean
 }
 

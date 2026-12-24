@@ -1,9 +1,8 @@
 // Execution state transition rules: validates transitions and derives every row written in the same transaction.
 import type { RuntimeEvidence } from '@mofang/contracts/internal'
 import type { TaskReceipt } from '@mofang/contracts/public'
-import type { LocalTransaction } from '../dependencies.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
-import type { ExecutionTransitionPlan } from './execution-repo.js'
+import type { ExecutionTransitionPlan, ExecutionsRepo } from './execution-repo.js'
 import { runtimeOutcomeForExecution, taskResultForExecution } from '../tasks/task.js'
 import { canTransitionExecution, executionTransitionEvent, holdsSlots } from './state-machine.js'
 
@@ -97,6 +96,6 @@ export function planExecutionTransition(current: TaskRecord, change: TaskTransit
   }
 }
 
-export function transitionExecution(tx: LocalTransaction, current: TaskRecord, change: TaskTransition): void {
+export function transitionExecution(tx: { executions: ExecutionsRepo }, current: TaskRecord, change: TaskTransition): void {
   tx.executions.change(planExecutionTransition(current, change))
 }

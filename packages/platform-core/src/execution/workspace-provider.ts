@@ -1,6 +1,7 @@
 // Execution workspace provider port: host-side task copy seeding and per-turn directory isolation.
 // File-system I/O stays in host adapters; platform-core only declares the contract and error mapping.
-import type { LocalTransaction } from '../dependencies.js'
+import type { DirectoryRepo } from '../workspaces/directory-repo.js'
+import type { TaskWorkspaceRepo } from '../workspaces/task-workspace-repo.js'
 
 export type WorkspaceMode = 'staging' | 'worktree'
 export type WorkspaceAccessMode = 'read_only' | 'workspace_write'
@@ -119,6 +120,6 @@ export function workspaceErrorCode(error: unknown): WorkspaceFailureCode {
 
 // Pre-dispatch binding recheck port implemented by the application layer with the directory host.
 export type WorkspaceBindingCheck = (
-  tx: LocalTransaction,
+  tx: { directories: DirectoryRepo; taskWorkspaces: TaskWorkspaceRepo },
   input: { ownerId: string; taskId: string; workspaceId: string; now: number },
 ) => { sourcePath: string }

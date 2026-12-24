@@ -1,6 +1,5 @@
 // Tool catalog domain port and initial built-in tool specs. Kept free of host, database and process deps.
 import { TOOL_POLICY_RULES_VERSION, toolCatalogSpecSchema, type ToolCatalogSpec } from '@mofang/contracts/internal'
-import type { LocalTransaction, ServiceDependencies } from '../dependencies.js'
 
 export type ToolStatus = 'enabled' | 'disabled'
 
@@ -88,9 +87,9 @@ export const initialToolCatalog: readonly InitialToolCatalogEntry[] = [
 
 // Idempotent seeding inside an existing transaction, shared by catalog initialization and preset publication.
 export function ensureInitialToolCatalog(
-  tx: Pick<LocalTransaction, 'tools'>,
+  tx: { tools: ToolCatalogRepo },
   actorId: string,
-  deps: Pick<ServiceDependencies, 'clock' | 'newId' | 'hash'>,
+  deps: { clock(): number; newId(): string; hash(content: string): string },
 ): ToolCatalogRecord[] {
   const now = deps.clock()
   for (const entry of initialToolCatalog) {

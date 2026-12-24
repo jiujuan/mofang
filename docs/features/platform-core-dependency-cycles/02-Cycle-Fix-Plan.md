@@ -117,13 +117,14 @@
 - 现状：第 3 行导入 `LocalTransaction`，用于第 121～124 行 `WorkspaceBindingCheck = (tx: LocalTransaction, input: ...) => { sourcePath: string }`。
 - 该端口的实现方在 `application/workspace-dispatch.ts:8-18`（`createWorkspaceBindingCheck`），函数体读取 `tx.taskWorkspaces`、`tx.directories`，并把 `tx` 传给 `application/directory-binding.ts` 的 `bindings.requirePinnedTaskBinding(tx, ...)`。
 - **改法**：
-  1. 先查 `application/directory-binding.ts` 里 `requirePinnedTaskBinding` 方法签名实际用到哪几个 `tx.<repo>`，将其参数从 `tx: LocalTransaction` 收窄为一个局部接口（例如 `{ directories: DirectoryRepo; taskWorkspaces: TaskWorkspaceRepo; ... }`，按实际字段列全；它在 `application/` 下，可自由声明这些 Repo 的 `import type`）。
+  1. 将 `application/directory-binding.ts` 里 `requirePinnedTaskBinding` 的参数从 `tx: LocalTransaction` 收窄为 `{ directories: DirectoryRepo; taskWorkspaces: TaskWorkspaceRepo }`（已核实其内部只用这两个 repo）。注意它内部还会调用同文件闭包函数 `requireTrusted(tx, ...)`，因此必须把这条内部辅助调用链一并收窄为 `{ directories: DirectoryRepo }`：`findBinding`、`updateAuthorization`、`observe`、`requireTrusted`（它们的实现都只用 `tx.directories` 与闭包内的 `host.inspect`；不一起收窄会导致把窄 `tx` 传给 `LocalTransaction` 参数的编译错误）。同时给 `DirectoryRepo` / `TaskWorkspaceRepo` 补上 `import type` 导入。
   2. 在 `execution/workspace-provider.ts` 中把 `WorkspaceBindingCheck` 的 `tx` 参数写成与实现方兼容的最小结构类型，只从纯叶子 Repo 文件做 `import type`：
      - `./task-workspace-repo.js`（`TaskWorkspaceRepo`：实测该文件 **0 条 import**，纯类型叶子）
      - `../workspaces/directory-repo.js`（`DirectoryRepo`：实测该文件 **0 条 import**，纯类型叶子）
      - 以及 `requirePinnedTaskBinding` 窄接口要求的其他纯类型叶子 Repo（直接对齐 `requirePinnedTaskBinding` 的参数类型定义，避免两边漂移）。
   3. 删除第 3 行 `dependencies.js` 导入。
-- **调用方影响**：宿主/应用层传入完整 `LocalTransaction` 仍兼容。
+  4. **同步修改 `application/workspace-dispatch.ts`（实施时类型检查要求）**：由于 TS 函数参数逆变，把 `WorkspaceBindingCheck` 的 `tx` 收窄后，原实现闭包 `(tx: LocalTransaction, input) => ...` 不再可赋值给该函数类型。把 `workspace-dispatch.ts` 第 10 行改为 `(tx, input) =>`（由函数返回类型 `WorkspaceBindingCheck` 上下文推导 `tx`），并删除第 3 行不再使用的 `import type { LocalTransaction } from '../dependencies.js'`。
+- **调用方影响**：宿主/应用层调用方传完整 `LocalTransaction` 给这些函数不受影响；仅 `WorkspaceBindingCheck` 的实现闭包需与端口签名一致（由上下文推导解决）。另外注意在 `import type { ... }` 语句块内部不要再给单个成员加内联 `type` 修饰（TS2206）。
 
 ### 3.5 `governance/tool-catalog.ts`
 
@@ -151,12 +152,12 @@
 
 - **改法**：
   - 第 4 行改为 `import type { IdentityRepo, LocalAccount, LocalInstallation, LocalRole } from './identity-repo.js'`（先确认 `IdentityRepo` 确实在 `identity-repo.ts` 导出——`dependencies.ts:3` 正是从该文件导入的 `IdentityRepo`）。
-  - `LocalIdentityDeps` 改为不继承 `ServiceDependencies` 的独立接口，`transaction` 回调中的 `tx` 用窄类型 `{ identity: IdentityRepo }`（保留 `RunTransaction` 禁止 Promise 结果的签名约束）：
+  - `LocalIdentityDeps` 改为不继承 `ServiceDependencies` 的独立接口。已核实 `createLocalIdentity` 的事务回调里除了 `identity` 还在 `authenticate` 中用到了 `workspaces.addDefault(...)`（`local-identity.ts:108`），因此 `transaction` 回调中的 `tx` 窄类型必须是 `{ identity: IdentityRepo; workspaces: WorkspacesRepo }`（保留 `RunTransaction` 禁止 Promise 结果的签名约束，`WorkspacesRepo` 从纯叶子文件 `../workspaces/workspaces-repo.js` 导入）：
 
     ```ts
     interface LocalIdentityDeps {
       transaction: <Result>(
-        work: (tx: { identity: IdentityRepo }) => Result & (Result extends PromiseLike<unknown> ? never : unknown),
+        work: (tx: { identity: IdentityRepo; workspaces: WorkspacesRepo }) => Result & (Result extends PromiseLike<unknown> ? never : unknown),
       ) => Result
       clock(): number
       newId(): string
@@ -165,8 +166,6 @@
       verify(challengeId: string, proof: LocalProof): boolean
     }
     ```
-
-    （若 `createLocalIdentity` 内部事务回调还读了其他 `tx` 属性，把对应字段加进 `{ identity: IdentityRepo }` 的窄类型字面量即可，不要回退去导入 `LocalTransaction`。）
   - 删除第 2 行 `dependencies.js` 导入。
 
 ### 3.7 移动 `InputObjectStore` 到 `workspaces/input-ref.ts`（切断 `dependencies.ts → application`）

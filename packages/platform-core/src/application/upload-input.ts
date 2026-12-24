@@ -7,19 +7,13 @@ import type { ServiceDependencies } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import {
   defaultInputRefTtlMs, inputNameKey, issuesToPlatformError, validateUploadBatch,
-  type InputUploadLimits, type ValidatedInputFile,
+  type InputObjectStore, type InputUploadLimits, type ValidatedInputFile,
 } from '../workspaces/input-ref.js'
 import type { InputRefRecord } from '../workspaces/workspaces-repo.js'
 import { PlatformError } from '../kernel/errors.js'
 import { createMemberAccess } from './member-access.js'
 
-export interface InputObjectStore {
-  /** Writes a new immutable object. Existing references are never overwritten. */
-  put(objectRef: string, bytes: Uint8Array): void
-  remove(objectRef: string): void
-  /** Reads and verifies the stored bytes against the expected digest and size. */
-  read(objectRef: string, sha256: string, sizeBytes: number): Uint8Array
-}
+export type { InputObjectStore } from '../workspaces/input-ref.js'
 
 export interface InputOperationsDeps extends ServiceDependencies {
   objects: InputObjectStore

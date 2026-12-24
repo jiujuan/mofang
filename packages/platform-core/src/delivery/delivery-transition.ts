@@ -1,7 +1,6 @@
 // Delivery completion rules: decide whether a verified artifact delivers the task and derive the writes.
 import type { TaskReceipt } from '@mofang/contracts/public'
-import type { LocalTransaction } from '../dependencies.js'
-import type { DeliveryCompletionPlan, DeliveryCompletionSource } from './deliveries-repo.js'
+import type { DeliveriesRepo, DeliveryCompletionPlan, DeliveryCompletionSource } from './deliveries-repo.js'
 
 export type { DeliveryCompletionPlan } from './deliveries-repo.js'
 
@@ -41,7 +40,7 @@ export function planDeliveryCompletion(
   }
 }
 
-export function markDeliveryDelivered(tx: LocalTransaction, input: DeliveryCompletionInput): void {
+export function markDeliveryDelivered(tx: { deliveries: DeliveriesRepo }, input: DeliveryCompletionInput): void {
   const source = tx.deliveries.completionSource(input)
   if (!source) throw new Error('Missing delivery execution')
   tx.deliveries.completeDelivery(planDeliveryCompletion(source, input))

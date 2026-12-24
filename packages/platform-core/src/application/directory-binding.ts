@@ -9,8 +9,9 @@ import type { WorkspaceRecord } from '../workspaces/workspaces-repo.js'
 import type {
   DirectoryAuthorizationRecord, DirectoryBindingRecord, DirectoryGrantPurpose, DirectoryGrantRecord,
   DirectoryTrustState, WorkspaceDirectoryPointerRecord,
-  WorkspaceDirectoryVersionRecord,
+  WorkspaceDirectoryVersionRecord, DirectoryRepo,
 } from '../workspaces/directory-repo.js'
+import type { TaskWorkspaceRepo } from '../workspaces/task-workspace-repo.js'
 import type { DirectoryHostPort, DirectoryInspection } from '../workspaces/directory-host.js'
 import {
   directoryIdentityFingerprint, nestedBindingRoots, publicDirectoryTrust, resolveWorkspaceMode,
@@ -60,7 +61,7 @@ export function createDirectoryBindings(deps: DirectoryBindingDeps) {
     }
   }
 
-  function findBinding(tx: LocalTransaction, ownerId: string,
+  function findBinding(tx: { directories: DirectoryRepo }, ownerId: string,
     pointer: WorkspaceDirectoryPointerRecord): DirectoryBindingRecord | undefined {
     const version = tx.directories.findVersion(ownerId, pointer.currentDirectoryVersionId)
     const authorization = tx.directories.findAuthorization(pointer.currentDirectoryVersionId)
@@ -68,7 +69,7 @@ export function createDirectoryBindings(deps: DirectoryBindingDeps) {
     return { pointer, version, authorization }
   }
 
-  function updateAuthorization(tx: LocalTransaction, binding: DirectoryBindingRecord,
+  function updateAuthorization(tx: { directories: DirectoryRepo }, binding: DirectoryBindingRecord,
     patch: { trustState?: DirectoryTrustState; availability?: DirectoryAuthorizationRecord['availability']; trustRevision?: number },
     now: number): DirectoryBindingRecord {
     const updated = tx.directories.updateAuthorization(binding.version.id, binding.authorization.trustRevision, {
@@ -80,7 +81,7 @@ export function createDirectoryBindings(deps: DirectoryBindingDeps) {
 
   // Probes the host directory, persisting availability changes and invalidating authorization when the
   // same path now resolves to a different directory object. Trust decisions alone bump trust_revision.
-  function observe(tx: LocalTransaction, binding: DirectoryBindingRecord, now: number): DirectoryBindingRecord {
+  function observe(tx: { directories: DirectoryRepo }, binding: DirectoryBindingRecord, now: number): DirectoryBindingRecord {
     const inspection: DirectoryInspection = host.inspect(binding.version.canonicalPath)
     const authorization = binding.authorization
     if (inspection.status === 'missing') {
@@ -106,7 +107,7 @@ export function createDirectoryBindings(deps: DirectoryBindingDeps) {
     return binding
   }
 
-  function requireTrusted(tx: LocalTransaction, ownerId: string, pointer: WorkspaceDirectoryPointerRecord,
+  function requireTrusted(tx: { directories: DirectoryRepo }, ownerId: string, pointer: WorkspaceDirectoryPointerRecord,
     now: number): DirectoryBindingRecord {
     const binding = findBinding(tx, ownerId, pointer)
     if (!binding) throw new PlatformError('DIRECTORY_UNAVAILABLE')
@@ -235,7 +236,7 @@ export function createDirectoryBindings(deps: DirectoryBindingDeps) {
 
   // Continue/retry must use the task's frozen binding version and trust revision; legacy tasks without a
   // pinned row keep their pre-directory compatible path.
-  function requirePinnedTaskBinding(tx: LocalTransaction, actorId: string, taskId: string, workspaceId: string,
+  function requirePinnedTaskBinding(tx: { directories: DirectoryRepo; taskWorkspaces: TaskWorkspaceRepo }, actorId: string, taskId: string, workspaceId: string,
     now: number): void {
     const pinned = tx.taskWorkspaces.find(taskId)
     if (!pinned) return
