@@ -1,6 +1,8 @@
 // Directory execution admission rules shared by the scheduler and task views: resolves the physical
 // directory scope a task belongs to and decides whether its policy allows admission right now.
-import type { LocalTransaction } from '../dependencies.js'
+import type { DirectoryRepo } from '../workspaces/directory-repo.js'
+import type { TaskWorkspaceRepo } from '../workspaces/task-workspace-repo.js'
+import type { LeasesRepo } from './lease-repo.js'
 import { directoryScopeId, directorySlotBusy } from './lease.js'
 
 export interface DirectoryAdmission {
@@ -11,7 +13,7 @@ export interface DirectoryAdmission {
 // Uses the task's frozen directory version when one exists so rebinding cannot move an active
 // admission to another directory; the current pointer supplies the live isolation policy.
 export function taskDirectoryAdmission(
-  tx: LocalTransaction,
+  tx: { directories: DirectoryRepo; taskWorkspaces: TaskWorkspaceRepo },
   task: { id: string; ownerId: string; workspaceId: string },
   deviceId: string,
 ): DirectoryAdmission | undefined {
@@ -26,6 +28,6 @@ export function taskDirectoryAdmission(
   }
 }
 
-export function directoryAdmissionBlocked(tx: LocalTransaction, admission: DirectoryAdmission): boolean {
+export function directoryAdmissionBlocked(tx: { leases: LeasesRepo }, admission: DirectoryAdmission): boolean {
   return directorySlotBusy(tx.leases.directorySlots(admission.scopeId), admission.exclusive)
 }

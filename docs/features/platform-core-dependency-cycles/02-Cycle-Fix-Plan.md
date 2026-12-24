@@ -209,7 +209,7 @@
   - `application/workbench-overview.ts:29`
 - **改法**：
   1. 新建 `application/task-queue-wait.ts`（开头加文件职责注释，例如 `// Cross-domain queue wait projection combining task cooldown and execution directory admission.`）。把 `taskQueueWait` 函数移到该文件。
-  2. 窄化它的 `tx` 参数类型：`taskQueueWait` 只把 `tx` 传给 `taskDirectoryAdmission(tx, ...)` 与 `directoryAdmissionBlocked(tx, ...)`（签名来自 `execution/directory-admission.ts`），可以先查这两个函数收窄后的 `tx` 需求，声明 `{ directories: ...; taskWorkspaces: ...; leases: ... }` 最小结构接口（`directory-admission.ts` 内部只用 `directories`、`taskWorkspaces`、`leases` 三个属性，与审计一致），不必再依赖 `LocalTransaction`。
+  2. 窄化 `tx` 参数类型（已按实际源码核实并实施）：`taskDirectoryAdmission` 只读 `tx.directories` 与 `tx.taskWorkspaces`，`directoryAdmissionBlocked` 只读 `tx.leases`。因此把 `execution/directory-admission.ts` 中这两个函数的 `tx` 分别从 `LocalTransaction` 收窄为 `{ directories: DirectoryRepo; taskWorkspaces: TaskWorkspaceRepo }` 与 `{ leases: LeasesRepo }`（补上对应纯叶子 Repo 的 `import type`，并删除该文件对 `dependencies.ts` 的导入）。由于这两个函数不是回调类型，普通函数参数收窄对所有传完整 `tx` 的现有调用方（如 `scheduler.ts:126`）天然兼容；随后在 `application/task-queue-wait.ts` 里把 `taskQueueWait` 的 `tx` 声明为 `QueueWaitTx = { directories: DirectoryRepo; taskWorkspaces: TaskWorkspaceRepo; leases: LeasesRepo }` 即可直接传给这两个函数。
   3. 新文件 imports：
      - `import type { QueueWait } from '@mofang/contracts/public'`
      - `import { activeQueueWait, ... }` / `import { activeQueueWait } from '../tasks/task-view.js'`

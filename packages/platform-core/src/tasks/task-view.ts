@@ -4,8 +4,7 @@ import {
   deliverySummarySchema, queueWaitSchema,
   type QueueWait, type TaskReceipt, type TaskView, type TurnSummary,
 } from '@mofang/contracts/public'
-import type { LocalTransaction } from '../dependencies.js'
-import { directoryAdmissionBlocked, taskDirectoryAdmission } from '../execution/directory-admission.js'
+import type { DeliveriesRepo } from '../delivery/deliveries-repo.js'
 import type { TaskListItem, TaskRecord } from './task-repo.js'
 import type { TurnRecord } from './turn-repo.js'
 import { taskOf } from './task.js'
@@ -17,7 +16,7 @@ export function taskReceipt(row: TaskRecord, delivery_items: TaskReceipt['delive
 }
 
 // Assembles the public delivery summary from raw manifest rows returned by storage.
-export function taskDeliveries(tx: LocalTransaction, taskId: string): TaskReceipt['delivery_items'] {
+export function taskDeliveries(tx: { deliveries: DeliveriesRepo }, taskId: string): TaskReceipt['delivery_items'] {
   return tx.deliveries.latestItems(taskId).map(row => deliverySummarySchema.parse({
     key: row.itemKey, required: row.required, status: row.status,
   }))
@@ -34,17 +33,6 @@ export function activeQueueWait(row: TaskRecord, now: number): QueueWait | undef
   } catch {
     return undefined
   }
-}
-
-export function taskQueueWait(
-  tx: LocalTransaction, row: TaskRecord, now: number, deviceId: string,
-): QueueWait | undefined {
-  const cooldown = activeQueueWait(row, now)
-  if (cooldown) return cooldown
-  if (row.execution.state !== 'Queued') return undefined
-  const admission = taskDirectoryAdmission(tx, row.task, deviceId)
-  if (!admission || !directoryAdmissionBlocked(tx, admission)) return undefined
-  return { reason: 'directory_busy', scope: 'directory' }
 }
 
 export function taskListItem(

@@ -2,14 +2,14 @@
 import type { TaskRecord } from './task-repo.js'
 import {
   isPendingConfirmationState, isRetryableExecutionState, isTerminalExecutionState, isUnsettledExecutionState,
-} from '../execution/state-machine.js'
+} from '@mofang/contracts/public'
 
 export {
   unsettledExecutionStates, pendingConfirmationStates, terminalExecutionStates, retryableExecutionStates,
   isUnsettledExecutionState, isPendingConfirmationState, isTerminalExecutionState, isRetryableExecutionState,
   type UnsettledExecutionState, type PendingConfirmationState, type TerminalExecutionState,
   type RetryableExecutionState,
-} from '../execution/state-machine.js'
+} from '@mofang/contracts/public'
 
 export type ContinuationBlocker = 'pending_confirmation' | 'unsettled'
 // Succeeded is reported as delivered so the page can explain why rerun is unavailable.
