@@ -490,6 +490,21 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   // Restore the multi-turn task expected by the compact-drawer checks below.
   await openTask(ui, goals.other, '已交付')
 
+  // Hover actions on the user question card: copy writes the host clipboard and flashes a green check,
+  // then releases focus so the action bar does not stay pinned after the pointer leaves.
+  await ui.evaluate(`document.querySelector('[data-open-task] [data-user-message-card] [data-copy-question]').click()`)
+  await ui.waitFor(`!!document.querySelector('[data-open-task] [data-user-message-card] [data-copy-question] svg.text-emerald-600')`, 'question copy green check', 200)
+  assert.equal(fixture.copied(), goals.other)
+  assert.equal(await ui.evaluate("document.activeElement?.getAttribute('data-copy-question') === null"), true)
+  await ui.type(continueInput, '前缀')
+  await ui.evaluate(`document.querySelector('[data-open-task] [data-user-message-card] [data-fill-composer]').click()`)
+  await ui.waitFor(`document.querySelector(${JSON.stringify(continueInput)}).value === ${JSON.stringify('前缀\n' + goals.other)}`, 'question appended to composer', 200)
+  await ui.evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(continueInput)})
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+
   // A controlled tool request pauses the turn until the one-shot approval is confirmed in the task detail.
   await newTask(ui)
   await selectModel(ui, 'Agnes 2.5 Flash', 'agnes-cn')

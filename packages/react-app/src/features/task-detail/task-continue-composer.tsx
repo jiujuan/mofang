@@ -1,5 +1,5 @@
 // Continuation composer for the selected task: reuses the workbench bottom composer slot so a task shows a single input instead of a nested duplicate.
-import { useRef, useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot } from 'lucide-react'
 import { isFailedTaskResult, type TaskView } from '@mofang/contracts/public'
@@ -23,10 +23,14 @@ interface TaskContinueComposerProps {
   agents: AgentRunState[]
   continueSubmission: ContinueSubmission
   commands: TaskCommands
+  inputRef?: RefObject<HTMLTextAreaElement | null>
 }
 
-export function TaskContinueComposer({ workspaceId, archived, task, agents, continueSubmission, commands }: TaskContinueComposerProps) {
-  const continueInput = useRef<HTMLTextAreaElement>(null)
+export function TaskContinueComposer({
+  workspaceId, archived, task, agents, continueSubmission, commands, inputRef,
+}: TaskContinueComposerProps) {
+  const fallbackInput = useRef<HTMLTextAreaElement>(null)
+  const continueInput = inputRef ?? fallbackInput
   const client = usePlatformClient()
   const cache = useQueryClient()
   const [continueOnCopy, setContinueOnCopy] = useState(false)

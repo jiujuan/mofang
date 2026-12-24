@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createSessionWatcher } from '@mofang/client'
-import { clearRejectedModel, clearSentDraft, emptyDraft, prepareSubmission, shouldSendOnEnter } from '@mofang/react-app/features/task-create/task-intent'
+import { appendComposerLine, clearRejectedModel, clearSentDraft, emptyDraft, prepareSubmission, shouldSendOnEnter } from '@mofang/react-app/features/task-create/task-intent'
 import { defaultEffort, groupModelCandidates, resolveEffort } from '@mofang/react-app/features/task-create/model-catalog'
 import { mergeEvents, newestSnapshot, taskStatus } from '@mofang/react-app/features/task-detail/task-progress'
 
@@ -75,6 +75,13 @@ test('effort choices appear only when the candidate declares them', () => {
   assert.equal(resolveEffort(candidate, 'stale'), 'high')
   assert.equal(resolveEffort({ model_binding_id: 'binding-2' }, 'high'), '')
   assert.equal(defaultEffort({ ...candidate, default_effort_id: null }), 'low')
+})
+
+test('filling a question appends on a new line without overwriting existing text', () => {
+  assert.equal(appendComposerLine('', '问题一'), '问题一')
+  assert.equal(appendComposerLine('   ', '问题一'), '问题一')
+  assert.equal(appendComposerLine('已有内容', '问题一'), '已有内容\n问题一')
+  assert.equal(appendComposerLine('已有内容\n', '问题一'), '已有内容\n问题一')
 })
 
 test('Enter leaves IME confirmation and Shift+Enter alone', () => {

@@ -99,6 +99,12 @@ export function shouldSendOnEnter(event: { key: string; shiftKey: boolean; isCom
   return event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229
 }
 
+// Appends a quoted question on a new line so filling the composer never overwrites existing draft text.
+export function appendComposerLine(current: string, addition: string) {
+  if (!current.trim()) return addition
+  return current.endsWith('\n') ? `${current}${addition}` : `${current}\n${addition}`
+}
+
 export function clearSentDraft(current: TaskDraft, revision: number): TaskDraft {
   return current.revision === revision
     ? { ...current, goal: '', inputRefs: [], revision: current.revision + 1 }

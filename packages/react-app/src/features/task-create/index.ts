@@ -7,7 +7,7 @@ export { ComposerAddMenu } from './composer-add-menu.js'
 export { useAttachmentField } from './use-attachment-field.js'
 export type { AgentRunState } from './model-catalog.js'
 export {
-  clearRejectedModel, clearSentContinueDraft, clearSentDraft, describeAccess, describeAgentLimits,
+  appendComposerLine, clearRejectedModel, clearSentContinueDraft, clearSentDraft, describeAccess, describeAgentLimits,
   emptyContinueDraft, emptyDraft, prepareContinuation, prepareSubmission, runtimeLabel, shouldSendOnEnter,
 } from './task-intent.js'
 export type { ContinueDraft, TaskDraft } from './task-intent.js'

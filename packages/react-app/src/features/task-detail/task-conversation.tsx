@@ -18,6 +18,7 @@ import type { AssistantPhase, TaskStatusTone } from './task-progress.js'
 import { resolveAnswerText } from './answer-text.js'
 import { RetryAction } from './retry-action.js'
 import { DiagnosticSummary } from './diagnostic-summary.js'
+import { UserMessageCard } from './user-message-card.js'
 import { ToolCallList } from './tool-call-card.js'
 import { ApprovalCard } from './approval-card.js'
 import { collapseAdjacentDenials, projectToolCalls } from './tool-call-projection.js'
@@ -35,6 +36,7 @@ interface TaskConversationProps {
   document: TaskDocument
   openArtifactId: string | undefined
   onOpenDocument(artifactId: string): void
+  onCopyToComposer?: (text: string) => void
   retry: RetryTasks
 }
 
@@ -166,7 +168,7 @@ function turnPlaceholder(turn: TurnTimeline, executionState: string | null | und
 }
 
 export function TaskConversation({
-  detail, document, openArtifactId, onOpenDocument, retry,
+  detail, document, openArtifactId, onOpenDocument, onCopyToComposer, retry,
 }: TaskConversationProps) {
   const [thinkingOverrides, setThinkingOverrides] = useState<Record<string, boolean>>({})
   const { task, query, revoked } = detail
@@ -282,11 +284,7 @@ export function TaskConversation({
             aria-label={`第 ${turn.turn_no} 轮对话`}
             className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0"
           >
-            <section aria-label={`第 ${turn.turn_no} 轮用户消息`} className="space-y-2">
-              <p className="ml-auto w-fit max-w-[88%] rounded-xl rounded-br-sm border border-border bg-muted px-3.5 py-2.5 text-sm whitespace-pre-wrap wrap-anywhere">
-                {userText}
-              </p>
-            </section>
+            <UserMessageCard label={`第 ${turn.turn_no} 轮用户消息`} text={userText} onCopyToComposer={onCopyToComposer} />
 
             <section aria-label={`第 ${turn.turn_no} 轮助手回复`} data-answer-state={answerRenderState} className="space-y-3">
               <AssistantHeader

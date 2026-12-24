@@ -10,13 +10,14 @@ import {
   TaskCanvas, useWorkspaces, WorkspaceArchiveDialog, WorkspaceEditor, WorkspaceSidebar,
   type WorkspaceArchiveTarget, type WorkspaceEdit,
 } from '../features/workspaces/index.js'
-import { emptyDraft, TaskComposer, useTaskSubmission } from '../features/task-create/index.js'
+import { appendComposerLine, emptyDraft, TaskComposer, useTaskSubmission } from '../features/task-create/index.js'
 import { DeliveryPanel, DocumentViewer, useTaskDocument } from '../features/deliveries/index.js'
 import {
   commandForExecution, ContextSourcePanel, ExecutionSummary, failureCodeFromTurns, RecentTasks,
   TaskContinueComposer, TaskConversation, TaskProgress, useContinueSubmission, useFollowOutput,
   useRetryTask, useTaskCommands, useTaskDetail, useTaskList, useTaskTimeline, WorkspaceTasks,
 } from '../features/task-detail/index.js'
+import { ClipboardTextProvider } from '../state/clipboard-text.js'
 import { invalidateTaskLists, invalidateTaskViews } from '../state/task-cache.js'
 import { Button } from '../ui/button.js'
 import { useWorkbenchStatus, WorkbenchStatus } from './workbench-status.js'
@@ -207,7 +208,7 @@ export function WorkspacePage({
   }
 
   return (
-    <>
+    <ClipboardTextProvider>
       <WorkbenchLayout
         ref={layout}
         ready={ready}
@@ -271,6 +272,7 @@ export function WorkspacePage({
                 agents={agentStates}
                 continueSubmission={continueSubmission}
                 commands={commands}
+                inputRef={input}
               />
             )
           : (
@@ -336,6 +338,12 @@ export function WorkspacePage({
                   setOpenDocument({ taskId: task.task_id, artifactId })
                   layout.current?.revealContext()
                 }}
+                onCopyToComposer={text => {
+                  if (!task) return
+                  const current = continueSubmission.drafts[task.task_id]?.message ?? ''
+                  continueSubmission.edit(task.task_id, { message: appendComposerLine(current, text) })
+                  requestAnimationFrame(() => input.current?.focus())
+                }}
               />
             )
           : (
@@ -374,7 +382,7 @@ export function WorkspacePage({
           }}
         />
       )}
-    </>
+    </ClipboardTextProvider>
   )
 }
 
