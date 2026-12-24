@@ -98,8 +98,13 @@ async function openTask(ui: Ui, goal: string, stage?: string, attempts = 100) {
   await ui.evaluate(`${row}.click()`)
   await ui.waitFor(`document.querySelector('[data-open-task]')?.textContent.includes(${JSON.stringify(goal)})`, 'opened ' + goal)
   if (stage) {
-    // Status hints live at the bottom of the assistant reply in the middle column.
+    // 交付成功不再显示状态行，改用轮次交付状态属性判断；其它状态仍读中栏底部的状态行。
+    const delivered = stage === '已交付'
     await ui.waitFor(`(() => {
+      if (${delivered}) {
+        const turns = document.querySelectorAll('[data-open-task] [data-turn-status]')
+        return turns.length > 0 && turns[turns.length - 1].getAttribute('data-turn-status') === 'delivered'
+      }
       const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
       return lines.length > 0 && lines[lines.length - 1].textContent.includes(${JSON.stringify(stage)})
     })()`, goal + ' ' + stage, attempts)
@@ -432,8 +437,8 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
       text.includes('长回答第 2 段')
   })()`, 'streamed growth with follow-to-bottom')
   await ui.waitFor(`(() => {
-    const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
-    return lines.length > 0 && lines[lines.length - 1].textContent.includes('已交付')
+    const turns = document.querySelectorAll('[data-open-task] [data-turn-status]')
+    return turns.length > 0 && turns[turns.length - 1].getAttribute('data-turn-status') === 'delivered'
   })()`, 'length-capped answer delivered')
   assert.equal(await ui.evaluate("!!document.querySelector('[data-open-task] [data-answer-state=\"settled\"]')"), true)
   const lengthText = String(await ui.evaluate("document.querySelector('[data-open-task]').textContent"))
@@ -509,8 +514,8 @@ export async function checkTaskWorkbench(window: BrowserWindow, fixture: ReturnT
   await ui.waitFor("!document.querySelector('dialog[open]')", 'approval decision dialog closed')
   await ui.waitFor("document.querySelector('[data-approval-card]')?.getAttribute('data-approval-status') === 'Approved'", 'approval recorded', 400)
   await ui.waitFor(`(() => {
-    const lines = document.querySelectorAll('[data-open-task] [data-turn-status-line]')
-    return lines.length > 0 && lines[lines.length - 1].textContent.includes('已交付')
+    const turns = document.querySelectorAll('[data-open-task] [data-turn-status]')
+    return turns.length > 0 && turns[turns.length - 1].getAttribute('data-turn-status') === 'delivered'
   })()`, 'tool task delivered', 400)
   await ui.waitFor("document.querySelector('[data-tool-call][data-tool-name=\"fs.write\"]')?.getAttribute('data-tool-status') === 'succeeded'", 'tool call succeeded', 400)
 

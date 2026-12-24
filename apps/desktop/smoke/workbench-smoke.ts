@@ -591,9 +591,9 @@ export async function checkWorkbenchRestart(window: BrowserWindow, selectedId: s
   await waitFor("!document.querySelector('[data-filter-chip=\"status\"]')", 'clearing chip restores unfiltered list')
 
   await click(task)
-  await waitFor(`document.querySelector('[data-open-task] [data-turn-status-line]')?.textContent.includes('已交付')`, 'stored delivery without Pi')
-  // 离线时的交付证据有两处：对话里的本轮交付行，以及右侧详情里的产物摘要（位于折叠的交付物内，仍在 DOM 中）。
-  await waitFor(text('本轮交付：必交 result（已核验）') + " && !!document.querySelector('[data-artifact-sha]')", 'offline history and delivery evidence')
+  await waitFor(`!!document.querySelector('[data-open-task] [data-turn-status="delivered"]')`, 'stored delivery without Pi')
+  // 离线时的交付证据有两处：对话里的 Markdown 文档卡片，以及右侧详情里的产物摘要（位于折叠的交付物内，仍在 DOM 中）。
+  await waitFor(`!!document.querySelector('${button('在右侧查看 result.md 全文')}') && !!document.querySelector('[data-artifact-sha]')`, 'offline history and delivery evidence')
   // 回答以核验后的 Markdown 文档卡片呈现，点击后在右栏打开全文。
   await click(button('在右侧查看 result.md 全文'))
   await waitFor(`(() => {

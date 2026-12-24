@@ -270,6 +270,9 @@ export function TaskConversation({
           ? `本轮未交付完整回答（${statusLabel}），以上为已生成的内容。`
           : undefined
         const statusText = partialNotice ?? (waitReason ? `${statusLabel} · ${waitReason}` : statusLabel)
+        // 正常核验通过时不重复展示交付清单与「已交付」提示，由 MarkdownCard 表达结果；仅在交付异常或未交付时提示清单。
+        const hasDeliveryIssue = turn.status !== 'delivered'
+          || turn.files.some(file => file.item.status !== 'verified')
         return (
           <article
             key={turn.turn_id}
@@ -349,7 +352,7 @@ export function TaskConversation({
 
               <RetryAction task={task} turn={turn} revoked={revoked} retry={retry} />
 
-              {turn.files.length > 0 && (
+              {turn.files.length > 0 && hasDeliveryIssue && (
                 <p className="text-xs text-muted-foreground wrap-anywhere">
                   本轮交付：
                   {turn.files.map(file =>
@@ -366,7 +369,7 @@ export function TaskConversation({
                 />
               )}
 
-              <TurnStatusLine text={statusText} tone={statusTone} />
+              {turn.status !== 'delivered' && <TurnStatusLine text={statusText} tone={statusTone} />}
             </section>
           </article>
         )
