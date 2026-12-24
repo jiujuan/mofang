@@ -3,7 +3,7 @@ import {
   isFailedTaskResult, isInProgressExecutionState, isPendingConfirmationState, isProblemExecutionState,
   type ExecutionState, type TaskFilterStatus, type TaskResult,
 } from '@mofang/contracts/public'
-import type { TaskQueryFilter } from './task-repo.js'
+import { taskOverviewFilterTabs, type TaskOverviewFilterTab, type TaskQueryFilter } from './task-repo.js'
 
 export interface TaskFilterInputFields {
   status?: TaskFilterStatus | undefined
@@ -22,9 +22,7 @@ export function taskRepoFilter(input: TaskFilterInputFields): TaskQueryFilter {
   }
 }
 
-// 'abnormal' backs the KPI exception tile and is not exposed as a recent-tasks tab.
-export const taskOverviewFilterTabs = ['all', 'in_progress', 'pending', 'delivered', 'delivery_failed', 'abnormal'] as const
-export type TaskOverviewFilterTab = typeof taskOverviewFilterTabs[number]
+export { taskOverviewFilterTabs, type TaskOverviewFilterTab }
 
 export interface TaskStatePair {
   execution_state: ExecutionState | string

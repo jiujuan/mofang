@@ -1,8 +1,9 @@
 // Task repository contract: task projections, ownership-scoped reads and the task acceptance write.
 import type { TaskFilterStatus, TaskView } from '@mofang/contracts/public'
-import type { ExecutionCommandRecord } from '../execution/execution-repo.js'
-import type { TaskOverviewFilterTab } from './task-overview.js'
-import type { AcceptedTurnInput } from './turn-repo.js'
+
+// 'abnormal' backs the KPI exception tile and is not exposed as a recent-tasks tab.
+export const taskOverviewFilterTabs = ['all', 'in_progress', 'pending', 'delivered', 'delivery_failed', 'abnormal'] as const
+export type TaskOverviewFilterTab = typeof taskOverviewFilterTabs[number]
 
 // Optional filters compose with the search text on the already ownership-scoped task set.
 // updatedAfter / updatedBefore are inclusive epoch-millisecond bounds on tasks.updatedAt.
@@ -12,6 +13,14 @@ export interface TaskQueryFilter {
   updatedAfter?: number
   updatedBefore?: number
   tab?: TaskOverviewFilterTab
+}
+
+export interface ExecutionCommandRecord {
+  id: string
+  phase: string
+  generation: string | null
+  revision: number
+  sentAt: number | null
 }
 
 export interface TaskRecord {
@@ -54,6 +63,15 @@ export interface TaskRecord {
   specJson: string
   contextJson: string
   environmentJson: string
+}
+
+export interface AcceptedTurnInput {
+  taskId: string
+  workspaceId: string
+  inputId: string
+  position: number
+  nameKey: string
+  sha256: string
 }
 
 export interface AcceptedTask {

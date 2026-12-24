@@ -2,8 +2,8 @@
 import type { RuntimeEvidence } from '@mofang/contracts/internal'
 import type { TaskReceipt } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
-import type { NewEventRecord } from '../events/event-repo.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
+import type { ExecutionTransitionPlan } from './execution-repo.js'
 import { runtimeOutcomeForExecution, taskResultForExecution } from '../tasks/task.js'
 import { canTransitionExecution, executionTransitionEvent, holdsSlots } from './state-machine.js'
 
@@ -23,64 +23,7 @@ export type TaskTransition = { eventId: string; now: number } & (
 
 const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const
 
-export interface ExecutionTransitionPlan {
-  executionId: string
-  taskId: string
-  turnId: string
-  sessionId: string
-  attemptNo: number
-  now: number
-  expected: {
-    executionRevision: number
-    executionState: string
-    taskRevision: number
-    sessionLastSequence: number
-  }
-  execution: {
-    state: string
-    revision: number
-    finishedAt: number | null
-    runtimeOutcome: string | null
-    failurePhase: string | null
-    errorCode: string | null
-    deadlineAt?: number
-    startedAt?: number
-    stopRequestedAt?: number
-    stopReason?: string
-    runtimeEndedAt?: number
-  }
-  startCommand?: {
-    id: string
-    expectedPhase: string
-    phase: string
-    revision: number
-    generation: string | null
-    sentAt: number | null
-  }
-  interruptCommand?: {
-    id: string
-    executionId: string
-    kind: 'interrupt'
-    dedupeKey: 'stop'
-    revision: number
-    payloadJson: string
-    createdAt: number
-  }
-  task: { revision: number; result: TaskReceipt['task_result']; updatedAt: number }
-  turnStatus: TaskReceipt['task_result']
-  session: { lastSequence: number }
-  releaseLease: boolean
-  environmentSnapshot?: {
-    id: string
-    executionId: string
-    kind: 'environment'
-    sequence: number
-    contentJson: string
-    digest: string
-    capturedAt: number
-  }
-  event: NewEventRecord
-}
+export type { ExecutionTransitionPlan } from './execution-repo.js'
 
 export function planExecutionTransition(current: TaskRecord, change: TaskTransition): ExecutionTransitionPlan {
   const { task, execution, session, start } = current

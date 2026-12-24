@@ -1,6 +1,8 @@
 // Turn repository contract: turns, messages and session cursors.
 import type { NewEventRecord } from '../events/event-repo.js'
-import type { AcceptedTask } from './task-repo.js'
+import type { AcceptedTask, AcceptedTurnInput } from './task-repo.js'
+
+export type { AcceptedTurnInput } from './task-repo.js'
 
 export interface TurnRecord {
   id: string
@@ -54,15 +56,6 @@ export interface AcceptedTurn {
     nameKey: string
     sha256: string
   }[]
-}
-
-export interface AcceptedTurnInput {
-  taskId: string
-  workspaceId: string
-  inputId: string
-  position: number
-  nameKey: string
-  sha256: string
 }
 
 export interface AcceptedTurnGraph {

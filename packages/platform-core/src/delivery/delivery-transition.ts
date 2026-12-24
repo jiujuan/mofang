@@ -1,21 +1,9 @@
 // Delivery completion rules: decide whether a verified artifact delivers the task and derive the writes.
 import type { TaskReceipt } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
-import type { NewEventRecord } from '../events/event-repo.js'
-import type { DeliveryCompletionSource } from './deliveries-repo.js'
+import type { DeliveryCompletionPlan, DeliveryCompletionSource } from './deliveries-repo.js'
 
-export interface DeliveryCompletionPlan {
-  taskId: string
-  executionId: string
-  turnId: string
-  sessionId: string
-  now: number
-  expected: { taskRevision: number; sessionSequence: number }
-  task: { revision: number; updatedAt: number; result?: 'delivered' }
-  updateTurn: boolean
-  session: { lastSequence: number }
-  event: NewEventRecord
-}
+export type { DeliveryCompletionPlan } from './deliveries-repo.js'
 
 export interface DeliveryCompletionInput {
   taskId: string

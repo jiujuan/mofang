@@ -1,14 +1,9 @@
 // Execution repository contract: executions, commands and receipts.
-import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
-import type { ExecutionTransitionPlan } from './transition.js'
+import type { TaskReceipt, ToolPolicyReasonCode } from '@mofang/contracts/public'
+import type { NewEventRecord } from '../events/event-repo.js'
+import type { ExecutionCommandRecord } from '../tasks/task-repo.js'
 
-export interface ExecutionCommandRecord {
-  id: string
-  phase: string
-  generation: string | null
-  revision: number
-  sentAt: number | null
-}
+export type { ExecutionCommandRecord } from '../tasks/task-repo.js'
 
 export interface ExecutionReceipt {
   id: string
@@ -40,6 +35,65 @@ export interface RetryDeliverySource {
   itemKey: string
   required: boolean
   ruleJson: string
+}
+
+export interface ExecutionTransitionPlan {
+  executionId: string
+  taskId: string
+  turnId: string
+  sessionId: string
+  attemptNo: number
+  now: number
+  expected: {
+    executionRevision: number
+    executionState: string
+    taskRevision: number
+    sessionLastSequence: number
+  }
+  execution: {
+    state: string
+    revision: number
+    finishedAt: number | null
+    runtimeOutcome: string | null
+    failurePhase: string | null
+    errorCode: string | null
+    deadlineAt?: number
+    startedAt?: number
+    stopRequestedAt?: number
+    stopReason?: string
+    runtimeEndedAt?: number
+  }
+  startCommand?: {
+    id: string
+    expectedPhase: string
+    phase: string
+    revision: number
+    generation: string | null
+    sentAt: number | null
+  }
+  interruptCommand?: {
+    id: string
+    executionId: string
+    kind: 'interrupt'
+    dedupeKey: 'stop'
+    revision: number
+    payloadJson: string
+    createdAt: number
+  }
+  task: { revision: number; result: TaskReceipt['task_result']; updatedAt: number }
+  turnStatus: TaskReceipt['task_result']
+  session: { lastSequence: number }
+  releaseLease: boolean
+  environmentSnapshot?: {
+    id: string
+    executionId: string
+    kind: 'environment'
+    sequence: number
+    contentJson: string
+    digest: string
+    capturedAt: number
+  }
+  event: NewEventRecord
 }
 
 export interface ExecutionsRepo {

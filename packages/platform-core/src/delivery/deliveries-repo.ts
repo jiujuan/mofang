@@ -1,7 +1,7 @@
 // Delivery repository contracts: per-turn manifests, attempts, artifacts and provenance reads.
 import type { ArtifactProvenance, DeliveryList } from '@mofang/contracts/public'
 import type { TaskRecord } from '../tasks/task-repo.js'
-import type { DeliveryCompletionPlan } from './delivery-transition.js'
+import type { NewEventRecord } from '../events/event-repo.js'
 
 export type DeliveryStatus = DeliveryList['items'][number]['status']
 
@@ -120,6 +120,19 @@ export interface RetryTargetRecord {
   executionId: string
   executionState: DeliveryList['execution_state']
   failurePhase: DeliveryList['failure_phase']
+}
+
+export interface DeliveryCompletionPlan {
+  taskId: string
+  executionId: string
+  turnId: string
+  sessionId: string
+  now: number
+  expected: { taskRevision: number; sessionSequence: number }
+  task: { revision: number; updatedAt: number; result?: 'delivered' }
+  updateTurn: boolean
+  session: { lastSequence: number }
+  event: NewEventRecord
 }
 
 export interface DeliveriesRepo {
