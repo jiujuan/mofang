@@ -235,7 +235,9 @@
 3. **新增规则名与默认配置**：
    - `platform-core/no-file-cycle`：报错文案 `'platform-core source files must not form dependency cycles (including type-only imports)'`。**修复完成后进基线项为 0（不入 `baseline.json`）**，任何新环直接让 `pnpm check:boundaries` 失败。
    - `platform-core/tasks-no-execution-import`：在现有单文件 `inspect()` 内加一条简单判断——源文件位于 `packages/platform-core/src/tasks/`，目标相对路径解析后位于 `packages/platform-core/src/execution/` 即报错（value 与 type 都禁，保住刚收敛的单向边界）。同样 **0 基线豁免**。
-   - `validateBaseline` 不需要特殊放行：`baseline.json` 里不写这两个键，有违规即报；若日后误加基线条目，现有的「stale baseline 只减不增」机制会强制清理，不会掩盖问题（前提是环违规也走 `violations` 数组进入 `checkBoundaries` 的 fresh/stale 比对逻辑——建议把环违例也构造成标准 `{ file, line: 1, target, reason, key, rule }` 对象放进 `violations`，自然复用基线与测试框架）。
+   - `validateBaseline` 不需要特殊放行：`baseline.json` 里不写这两个键，有违规即报；若日后误加基线条目，现有的「stale baseline 只减不增」机制会强制清理，不会掩盖问题（前提是环违规也走 `violations` 数组进入 `checkBoundaries` 的 fresh/stale 比对逻辑——建议把环违例也构造成标准 `{ file, line, target, reason, key, rule }` 对象放进 `violations`，自然复用基线与测试框架）。
+
+> **第 4 步实施记录**：`inspect()` 改为返回 `{ violations, imports }` 复用 AST 遍历收集相对引用（含 `import type`、`export type ... from`、`import('...')` 类型节点），`platformCoreCycleViolations` 用 `fileSet` 解析 `.js`→`.ts`、无扩展名与 `index` 文件并跑 Tarjan SCC。每个 SCC 以工作区相对路径排序后的首个文件为锚点，用 BFS 求经过锚点的最短闭环：`target` 输出包内相对闭环链（附 `(dependency cycle)`），`line` 取锚点首条环边的行号，`key` 取锚点之后的路径段（这样现有 `${file} -> ${key}` 拼条正好构成不重复链首的完整闭环）。`baseline.json` 保持 0 豁免；`tests/unit/boundaries.test.mjs` 新增 8 个用例（`tasks-no-execution-import` 的 value/type/re-export 反例、`execution → tasks` 与无环 type/index 导入正例、type-only 2 环、`export type` 3 环与自环、环基线豁免与过期清理），单测总数由 241 增至 249。`docs/architecture/04` 与 `05` 已同步去除「未覆盖依赖环」旧表述并补入新规则与窄 `tx` 约定。
 
 ### 5.2 `tests/unit/boundaries.test.mjs` 补测试
 

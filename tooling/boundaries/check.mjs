@@ -54,6 +54,8 @@ const rules = {
   'storage/dependencies-type-only': '@mofang/platform-core/dependencies must be imported with import type',
   'react-app/feature-entry': 'features import each other only through index.ts',
   'react-app/ui-no-features': 'ui cannot import features',
+  'platform-core/no-file-cycle': 'platform-core source files must not form dependency cycles (including type-only imports)',
+  'platform-core/tasks-no-execution-import': 'tasks must not import execution (domain direction is execution -> tasks)',
 }
 
 // `import type`、`import { type A }` 与 `export type { A }` 的依赖可被擦除；其余写法都会加载模块。
@@ -83,6 +85,7 @@ function inspect(root, file) {
   const source = ts.createSourceFile(file, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest,
     /\.(m|c)?jsx?$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS)
   const violations = []
+  const imports = []
   const requires = new Set()
   const report = (node, target, rule, key) => violations.push({
     file: file.split(sep).join('/'), line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
@@ -119,10 +122,12 @@ function inspect(root, file) {
       [typeOnly[name]?.includes(target) && !erasable, 'storage/dependencies-type-only'],
       [name === 'react-app' && area === 'features' && feature && feature[0] !== rest[0] && !entry, 'react-app/feature-entry'],
       [name === 'react-app' && area === 'ui' && feature, 'react-app/ui-no-features'],
+      [name === 'platform-core' && area === 'tasks' && rest.length > 0 && relativePath && inside(target)?.[0] === 'execution', 'platform-core/tasks-no-execution-import'],
     ]
     // 同一文件对同一目标可以既有值导入又有类型导入，基线按键豁免，所以类型导入要单独成键。
     const key = (relativePath ? relative(root, resolve(dirname(path), target)).split(sep).join('/') : target)
       + (erasable ? ' (type)' : '')
+    imports.push({ target, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1 })
     for (const [failed, rule] of failures) if (failed) report(node, target, rule, key)
   }
 
@@ -161,7 +166,114 @@ function inspect(root, file) {
     ts.forEachChild(node, visit)
   }
   visit(source)
-  return violations
+  return { violations, imports }
+}
+
+const moduleExtensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
+
+// 相对引用按 NodeNext 习惯解析（.js 对应 .ts、省略扩展名、目录 index）；越出包 src/ 或不存在的路径不进图。
+function resolveRelativeImport(fromFile, target, fileSet, packageSrc) {
+  if (!target.startsWith('.')) return undefined
+  const raw = resolve(dirname(fromFile), target)
+  const stem = raw.replace(/\.(?:m|c)?jsx?$/, '')
+  const candidates = [
+    raw,
+    ...moduleExtensions.map(ext => `${stem}${ext}`),
+    ...moduleExtensions.map(ext => `${stem}/index${ext}`),
+  ]
+  const found = candidates.find(candidate => fileSet.has(candidate))
+  return found && found.startsWith(packageSrc) ? found : undefined
+}
+
+function stronglyConnectedComponents(nodes, adjacency) {
+  let counter = 0
+  const indices = new Map(), lows = new Map(), stack = [], onStack = new Set(), components = []
+  function visit(node) {
+    indices.set(node, counter)
+    lows.set(node, counter)
+    counter++
+    stack.push(node)
+    onStack.add(node)
+    for (const edge of adjacency.get(node) ?? []) {
+      const next = edge.file
+      if (!indices.has(next)) {
+        visit(next)
+        lows.set(node, Math.min(lows.get(node), lows.get(next)))
+      } else if (onStack.has(next)) lows.set(node, Math.min(lows.get(node), indices.get(next)))
+    }
+    if (lows.get(node) === indices.get(node)) {
+      const component = []
+      let item
+      do {
+        item = stack.pop()
+        onStack.delete(item)
+        component.push(item)
+      } while (item !== node)
+      if (component.length > 1 || (adjacency.get(node) ?? []).some(edge => edge.file === node)) components.push(component)
+    }
+  }
+  for (const node of [...nodes].sort()) if (!indices.has(node)) visit(node)
+  return components
+}
+
+// 在一个 SCC 内找经过锚点文件的最短闭环，让报错直接给出一条具体可拆的环链。
+function shortestCycleThrough(anchor, members, adjacency) {
+  const memberSet = new Set(members)
+  const queue = [[anchor]]
+  const visited = new Set([anchor])
+  for (let index = 0; index < queue.length; index++) {
+    const path = queue[index]
+    for (const edge of adjacency.get(path[path.length - 1]) ?? []) {
+      if (!memberSet.has(edge.file)) continue
+      if (edge.file === anchor) return [...path, anchor]
+      if (!visited.has(edge.file)) {
+        visited.add(edge.file)
+        queue.push([...path, edge.file])
+      }
+    }
+  }
+  return [anchor]
+}
+
+function platformCoreCycleViolations(root, files, inspected) {
+  const packageSrc = resolve(root, 'packages', 'platform-core', 'src')
+  const packagePrefix = packageSrc + sep
+  const fileSet = new Set(files.map(file => resolve(root, file)))
+  const adjacency = new Map()
+  const workspaceNames = new Map()
+  for (const { file, result } of inspected) {
+    const abs = resolve(root, file)
+    if (!abs.startsWith(packagePrefix)) continue
+    workspaceNames.set(abs, relative(root, abs).split(sep).join('/'))
+    const targets = new Map()
+    for (const item of result.imports) {
+      const targetFile = resolveRelativeImport(abs, item.target, fileSet, packagePrefix)
+      if (targetFile && !targets.has(targetFile)) targets.set(targetFile, item.line)
+    }
+    adjacency.set(abs, [...targets].map(([targetFile, line]) => ({ file: targetFile, line })))
+  }
+  const relativeName = abs => relative(packageSrc, abs).split(sep).join('/')
+  const components = stronglyConnectedComponents([...adjacency.keys()], adjacency)
+    .sort((left, right) => {
+      const first = [...left].sort()[0], second = [...right].sort()[0]
+      return workspaceNames.get(first).localeCompare(workspaceNames.get(second))
+    })
+  return components.map(component => {
+    const ordered = component.slice().sort((left, right) => workspaceNames.get(left).localeCompare(workspaceNames.get(right)))
+    const anchor = ordered[0]
+    const cycle = shortestCycleThrough(anchor, component, adjacency)
+    const line = adjacency.get(anchor).find(edge => edge.file === cycle[1])?.line ?? 1
+    // 基线按 `${file} -> ${key}` 拼条，key 只放锚点之后的路径段，避免链首重复。
+    const key = cycle.slice(1).map(item => workspaceNames.get(item)).join(' -> ')
+    return {
+      file: workspaceNames.get(anchor),
+      line,
+      target: cycle.map(relativeName).join(' -> ') + ' (dependency cycle)',
+      rule: 'platform-core/no-file-cycle',
+      key,
+      reason: rules['platform-core/no-file-cycle'],
+    }
+  })
 }
 
 function validateBaseline(baseline) {
@@ -187,7 +299,11 @@ export function readBaseline(path) {
 export function checkBoundaries(root, { baseline = {} } = {}) {
   validateBaseline(baseline)
   const files = globSync(sourcePatterns, { cwd: root }).sort()
-  const violations = files.flatMap(file => inspect(root, file))
+  const inspected = files.map(file => ({ file, result: inspect(root, file) }))
+  const violations = [
+    ...inspected.flatMap(item => item.result.violations),
+    ...platformCoreCycleViolations(root, files, inspected),
+  ]
   const covered = new Set()
   const fresh = violations.filter(violation => {
     const entry = `${violation.file} -> ${violation.key}`

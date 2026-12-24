@@ -216,7 +216,7 @@ flowchart TB
 
 ### 4.2 `dependencies.ts` 的职责
 
-`dependencies.ts` 汇总各领域允许外部实现的接口类型，并声明 `UnitOfWork`、`FileStore`、`Clock`、`IdGenerator` 等跨领域依赖。领域内部直接引用本领域的 Repo 类型，不经过汇总入口反向导入。应用操作只接收实际需要的能力。
+`dependencies.ts` 汇总各领域允许外部实现的接口类型，并声明 `UnitOfWork`、`FileStore`、`Clock`、`IdGenerator` 等跨领域依赖。领域内部直接引用本领域的 Repo 类型，不经过汇总入口反向导入，也不反向再导出 `application/` 的类型；`dependencies.ts` 不引用应用层文件。应用操作与领域服务函数只接收实际需要的能力：领域函数里的 `tx` 参数按实际用到的 `tx.<repo>` 声明窄结构类型（引用具体 Repo 接口而非 `Pick<LocalTransaction, ...>`），由调用方把完整事务上下文传进来。跨领域运行时依赖保持单向（例如 `execution → tasks`，`tasks/` 由 `platform-core/tasks-no-execution-import` 禁止导入 `execution/`）；包内文件级依赖（含类型导入）不得成环，由 `platform-core/no-file-cycle` 强制检查。
 
 以读取固定版本的运行配置为例，`catalog/catalog-repo.ts` 定义查询接口。
 

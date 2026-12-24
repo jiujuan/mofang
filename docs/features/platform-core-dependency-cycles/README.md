@@ -1,10 +1,14 @@
 # Platform Core 领域依赖环修复 · platform-core-dependency-cycles
 
-> 2026-12-25 · 只读审计与修复方案（尚未实施代码修改） · 适用 `packages/platform-core`
+> 2026-12-25 · 审计与修复方案（第 1～4 步已全部实施） · 适用 `packages/platform-core`
 
-本目录记录对 `packages/platform-core/src` 依赖环问题的完整检查结论与可执行修复方案。它是对 [目录架构设计 05](../../architecture/05-Platform-Core-Structure.md) 和 [arch-refactor](../arch-refactor/README.md) 的延续补充：AR-T07 已消除「领域层反向导入 `application/`」，但包内仍存在类型依赖环和 `tasks ↔ execution` 领域级双向耦合，而现有边界检查工具未覆盖依赖环。
+本目录记录对 `packages/platform-core/src` 依赖环问题的完整检查结论与修复方案。它是对 [目录架构设计 05](../../architecture/05-Platform-Core-Structure.md) 和 [arch-refactor](../arch-refactor/README.md) 的延续补充：AR-T07 已消除「领域层反向导入 `application/`」，但包内仍存在类型依赖环和 `tasks ↔ execution` 领域级双向耦合，而当时的边界检查工具未覆盖依赖环。
 
-审计基线为提交 `418ff9f` 的工作区（`git status --short` 无未提交改动）。审计过程只读：使用 TypeScript 编译器 AST 解析全部 108 个源文件的静态导入与重导出，未修改任何源码、未运行测试或构建。修复方案已在内存依赖图上做过完整模拟验证（文件级全类型环 = 0、领域级 value 环 = 0），但方案本身尚未落到代码上。
+审计基线为提交 `418ff9f` 的工作区。修复已在分支 `fix/platform-core-dependency-cycles` 分步落地：
+- 第 1 步（类型归属 Repo 文件）：提交 `a257879`，消除全部不经过 `dependencies.ts` 的独立环。
+- 第 2 步（6 个领域文件窄化 `tx` + `InputObjectStore` 下沉到 `workspaces/input-ref.ts`）：提交 `1873388`，文件级全类型环（35 个）全部归零，`dependencies.ts` 不再引用 `application/`。
+- 第 3 步（`task-policy.ts` 直引 contracts、`taskQueueWait` 上移 `application/task-queue-wait.ts`）：提交 `405883a`，`tasks` 对 `execution` 的导入归零，领域级 value 依赖收敛为单向 `execution → tasks`。
+- 第 4 步（边界检查防回归）：在 `tooling/boundaries/check.mjs` 新增 `platform-core/no-file-cycle`（文件级全类型环 Tarjan SCC 检测）与 `platform-core/tasks-no-execution-import`，0 基线豁免，并补齐单测与架构文档 04/05 表述。
 
 ## 1. 结论摘要
 

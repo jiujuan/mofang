@@ -43,6 +43,9 @@ const violations = [
   ['require.resolve is scanned', { 'packages/storage/src/a.ts': "const x = require.resolve('@mofang/platform-core')" }, 'package-direction'],
   ['import equals require is scanned', { 'apps/desktop/src/renderer/a.ts': "import fs = require('node:fs')" }, 'browser-builtin'],
   ['import type node is scanned', { 'packages/client/src/a.ts': "type S = import('@mofang/storage/sqlite').Storage" }, 'package-direction'],
+  ['tasks value-imports execution', { 'packages/platform-core/src/tasks/a.ts': "import { x } from '../execution/state-machine.js'" }, 'platform-core/tasks-no-execution-import'],
+  ['tasks type-imports execution', { 'packages/platform-core/src/tasks/a.ts': "import type { ExecutionState } from '../execution/state-machine.js'" }, 'platform-core/tasks-no-execution-import'],
+  ['tasks re-exports execution', { 'packages/platform-core/src/tasks/a.ts': "export type { ExecutionState } from '../execution/state-machine.js'" }, 'platform-core/tasks-no-execution-import'],
   ['createRequire result is scanned', { 'packages/storage/src/a.ts': storageRequire + "other('@mofang/platform-core')" }, 'package-direction', 3],
   ['createRequire base outside the package', { 'packages/storage/src/a.ts': storageRequire.replace('import.meta.url', "new URL('../../contracts/package.json', import.meta.url)") }, 'relative-escape', 2],
 ]
@@ -59,6 +62,16 @@ const compliant = [
     'packages/platform-core/src/identity/a.ts': "import { z } from '@mofang/contracts/public'\nimport { x } from '../execution/scheduler.js'",
   }],
   ['application imports a domain', { 'packages/platform-core/src/application/a.ts': "import { x } from '../identity/local-identity.js'" }],
+  ['execution imports tasks and tasks imports non-execution domains', {
+    'packages/platform-core/src/execution/a.ts': "import { b } from '../tasks/b.js'",
+    'packages/platform-core/src/tasks/b.ts': "import type { x } from '../context/c.js'",
+    'packages/platform-core/src/context/c.ts': 'export const c = 1',
+  }],
+  ['platform-core acyclic chain with type-only and directory index imports', {
+    'packages/platform-core/src/a.ts': "import type { B } from './sub/b.js'\nexport type A = string",
+    'packages/platform-core/src/sub/b.ts': "export type { C } from './index.js'",
+    'packages/platform-core/src/sub/index.ts': 'export type C = string',
+  }],
   ['package entry and root files are not domains', {
     'packages/platform-core/src/index.ts': "export { x } from './application/get-status.js'",
     'packages/platform-core/src/dependencies.ts': "import type { x } from './application/workspaces.js'",
@@ -127,6 +140,50 @@ test('a new violation beside a baseline one is still reported', async t => {
   const result = checkBoundaries(root, { baseline: { 'platform-core/domain-to-application': [domainEntry] } })
   assert.deepEqual([result.violations.map(item => item.file), result.exempt, result.stale],
     [['packages/platform-core/src/events/b.ts'], 1, []])
+})
+
+test('type-only imports between two files form a reported cycle', async t => {
+  const root = await fixture(t, {
+    'packages/platform-core/src/tasks/a.ts': "import type { B } from '../identity/b.js'\nexport type A = string",
+    'packages/platform-core/src/identity/b.ts': "import type { A } from '../tasks/a.js'\nexport type B = A",
+  })
+  const { violations } = checkBoundaries(root)
+  assert.equal(violations.length, 1, JSON.stringify(violations))
+  assert.deepEqual([violations[0].rule, violations[0].file, violations[0].line],
+    ['platform-core/no-file-cycle', 'packages/platform-core/src/identity/b.ts', 1])
+  assert.match(violations[0].target, /^identity\/b\.ts -> tasks\/a\.ts -> identity\/b\.ts \(dependency cycle\)$/)
+})
+
+test('export type re-export cycles and self-import cycles are reported once per cycle', async t => {
+  const root = await fixture(t, {
+    'packages/platform-core/src/c.ts': "export type { D } from './d.js'",
+    'packages/platform-core/src/d.ts': "export { E } from './e.js'",
+    'packages/platform-core/src/e.ts': "export type { C } from './c.js'",
+    'packages/platform-core/src/self.ts': "import type { Self } from './self.js'\nexport type Self = string",
+  })
+  const { violations } = checkBoundaries(root)
+  assert.equal(violations.length, 2, JSON.stringify(violations))
+  assert.deepEqual(violations.map(item => item.rule), ['platform-core/no-file-cycle', 'platform-core/no-file-cycle'])
+  assert.deepEqual(violations.map(item => item.file), [
+    'packages/platform-core/src/c.ts', 'packages/platform-core/src/self.ts',
+  ])
+  assert.match(violations[0].target, /c\.ts -> d\.ts -> e\.ts -> c\.ts/)
+  assert.match(violations[1].target, /self\.ts -> self\.ts/)
+})
+
+test('a cycle baseline entry only covers that exact cycle and goes stale when broken', async t => {
+  const files = {
+    'packages/platform-core/src/a.ts': "import { b } from './b.js'\nexport const a = 1",
+    'packages/platform-core/src/b.ts': "import { a } from './a.js'\nexport const b = 2",
+  }
+  const root = await fixture(t, files)
+  const key = 'packages/platform-core/src/a.ts -> packages/platform-core/src/b.ts -> packages/platform-core/src/a.ts'
+  const result = checkBoundaries(root, { baseline: { 'platform-core/no-file-cycle': [key] } })
+  assert.deepEqual([result.violations, result.stale, result.exempt], [[], [], 1])
+  const fixed = checkBoundaries(await fixture(t, { 'packages/platform-core/src/a.ts': 'export const a = 1', 'packages/platform-core/src/b.ts': "import { a } from './a.js'" }), {
+    baseline: { 'platform-core/no-file-cycle': [key] },
+  })
+  assert.deepEqual([fixed.violations, fixed.stale], [[], [{ rule: 'platform-core/no-file-cycle', entry: key }]])
 })
 
 test('the baseline shape is validated', async t => {
