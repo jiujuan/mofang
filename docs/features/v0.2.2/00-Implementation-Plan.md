@@ -29,7 +29,7 @@
 | V22-T09 | P1 | [能力与运行环境面板](tasks/09-runtime-health-panel.md) | T02 | 已完成 |
 | V22-T10 | P1 | [工作台总览与任务筛选](tasks/10-workbench-overview-and-filters.md) | T02、T05 | 已完成 |
 | V22-T11 | P1 | [受限预览增强与空间归档](tasks/11-restricted-preview-and-archive.md) | 无 | 已完成 |
-| V22-T12 | 门禁 | [真实推理与试点验收](tasks/12-real-inference-and-acceptance.md) | T01–T11 | 待实施 |
+| V22-T12 | 门禁 | [真实推理与试点验收](tasks/12-real-inference-and-acceptance.md) | T01–T11 | 已实施（真实推理未验证） |
 
 ## 3. 依赖关系与执行顺序
 
@@ -92,7 +92,7 @@ flowchart LR
 | 运行环境面板 | `packages/contracts/src/public/runtime-diagnostics.ts` 或新增 `runtime-overview.ts`、`packages/platform-core/src/application/`、`src/features/admin/runtime/` | 原始日志存储与展示；无授权的凭证字段 |
 | 总览与筛选 | `packages/contracts/src/public/tasks.ts`、`packages/storage/src/sqlite/tasks-repo.ts`、`packages/react-app/src/features/workbench/`、`task-detail/` | 新建索引表或检索服务；跨授权范围返回条目 |
 | 预览与归档 | `packages/react-app/src/features/deliveries/`、`packages/contracts/src/public/workspaces.ts`、`packages/platform-core/src/workspaces/`、迁移 | 执行脚本 / HTML；绕过一次性票据；归档时删除历史 |
-| 验收 | `docs/features/v0.2.2/evidence/release-acceptance.md`、`apps/desktop/src/main/task-smoke.ts`、`tests/` | 用模拟结果替代真实推理证据；把未验证项写成通过 |
+| 验收 | `docs/features/v0.2.2/evidence/release-acceptance.md`、`apps/desktop/smoke/`（`task-smoke.ts`、`workbench-smoke.ts`、`admin-smoke.ts`）、`apps/desktop/smoke.mjs`、`tests/` | 用模拟结果替代真实推理证据；把未验证项写成通过 |
 
 ## 6. 验收与风险
 
