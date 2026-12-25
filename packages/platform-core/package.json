@@ -71,6 +71,10 @@
     "./tasks/task-policy": {
       "types": "./dist/tasks/task-policy.d.ts",
       "import": "./dist/tasks/task-policy.js"
+    },
+    "./tasks/turn-transition": {
+      "types": "./dist/tasks/turn-transition.d.ts",
+      "import": "./dist/tasks/turn-transition.js"
     }
   },
   "scripts": {

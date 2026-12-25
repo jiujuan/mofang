@@ -1,8 +1,56 @@
 // Turn acceptance and assistant-slot rules shared by continuation, retry and execution evidence writes.
 import type { LocalTransaction } from '../dependencies.js'
+import type { AcceptedTask, InitialTaskPlan } from './task-repo.js'
 import type {
   AcceptedRetryGraph, AcceptedTurnGraph, AssistantMessageInput, RetryAcceptancePlan, TurnAcceptancePlan,
 } from './turn-repo.js'
+
+// First user message combines the goal with optional instructions using the same formula everywhere.
+export function initialUserMessageContent(goal: string, instructions: string | null): string {
+  return instructions ? `${goal}\n${instructions}` : goal
+}
+
+// Builds every row written when a task is first accepted; identifiers and clock come from the caller.
+export function planInitialTaskPlan(input: AcceptedTask): InitialTaskPlan {
+  const now = input.acceptedAt
+  return {
+    task: {
+      id: input.id, requestId: input.requestId, ownerId: input.ownerId, workspaceId: input.workspaceId,
+      agentVersionId: input.agentVersionId, goal: input.goal, instructions: input.instructions,
+      diagnosticId: input.diagnosticId, acceptedAt: input.acceptedAt, updatedAt: now,
+    },
+    session: { id: input.sessionId, taskId: input.id, lastSequence: 1, createdAt: now },
+    turn: {
+      id: input.turnId, taskId: input.id, sessionId: input.sessionId, turnNo: 1,
+      requestId: input.requestId, status: 'pending', createdAt: now,
+    },
+    message: {
+      id: input.messageId, sessionId: input.sessionId, turnId: input.turnId, role: 'user', sequence: 1, createdAt: now,
+      content: initialUserMessageContent(input.goal, input.instructions),
+    },
+    inputs: (input.inputs ?? []).map(item => ({ ...item, turnId: input.turnId })),
+    execution: {
+      id: input.executionId, taskId: input.id, sessionId: input.sessionId, turnId: input.turnId, createdAt: now,
+    },
+    snapshots: input.snapshots.map(snapshot => ({
+      ...snapshot, schemaVersion: snapshot.schemaVersion ?? 1, executionId: input.executionId,
+      sequence: 1, capturedAt: now,
+    })),
+    deliveries: input.deliveries.map(item => ({
+      ...item, taskId: input.id, executionId: input.executionId, minCount: 1, maxCount: 1,
+    })),
+    event: {
+      id: input.eventId, sessionId: input.sessionId, executionId: input.executionId, turnId: input.turnId,
+      attemptNo: 1, sequence: 1, taskRevision: 1, eventVersion: 1, eventType: 'task.accepted',
+      source: 'platform', sourceKey: input.eventId, payloadJson: JSON.stringify({ execution_state: 'Queued' }),
+      occurredAt: now, receivedAt: now,
+    },
+    command: {
+      id: input.commandId, executionId: input.executionId, kind: 'start', dedupeKey: 'initial',
+      payloadJson: '{}', createdAt: now,
+    },
+  }
+}
 
 export function planTurnAcceptance(turn: AcceptedTurnGraph): TurnAcceptancePlan {
   const now = turn.turn.createdAt

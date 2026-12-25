@@ -97,8 +97,42 @@ export interface AcceptedTask {
   inputs?: AcceptedTurnInput[]
 }
 
+// Initial task aggregate rows assembled by the domain so storage only persists them.
+export interface InitialTaskPlan {
+  task: Pick<AcceptedTask, 'id' | 'requestId' | 'ownerId' | 'workspaceId' | 'agentVersionId' |
+    'goal' | 'instructions' | 'diagnosticId' | 'acceptedAt'> & { updatedAt: number }
+  session: { id: string; taskId: string; lastSequence: number; createdAt: number }
+  turn: {
+    id: string; taskId: string; sessionId: string; turnNo: number; requestId: string; status: 'pending'; createdAt: number
+  }
+  message: {
+    id: string; sessionId: string; turnId: string; role: 'user'; sequence: number; createdAt: number; content: string
+  }
+  inputs: {
+    taskId: string; workspaceId: string; inputId: string; position: number; nameKey: string; sha256: string; turnId: string
+  }[]
+  execution: { id: string; taskId: string; sessionId: string; turnId: string; createdAt: number }
+  snapshots: {
+    id: string; kind: 'spec' | 'context' | 'policy' | 'environment'; schemaVersion: number
+    contentJson: string; digest: string; executionId: string; sequence: number; capturedAt: number
+  }[]
+  deliveries: {
+    id: string; itemKey: string; required: boolean; ruleJson: string
+    taskId: string; executionId: string; minCount: number; maxCount: number
+  }[]
+  // Inlined to keep task-repo free of relative imports: event-repo depends on TaskRecord here.
+  event: {
+    id: string; sessionId: string; executionId: string; turnId: string; attemptNo: number; sequence: number
+    taskRevision: number; eventVersion: number; eventType: string; source: string; sourceKey: string
+    payloadJson: string; occurredAt: number; receivedAt: number
+  }
+  command: {
+    id: string; executionId: string; kind: 'start'; dedupeKey: 'initial'; payloadJson: string; createdAt: number
+  }
+}
+
 export interface TasksRepo {
-  add(task: AcceptedTask): void
+  add(plan: InitialTaskPlan): void
   findOwned(ownerId: string, taskId: string, turnId?: string): TaskRecord | undefined
   findOwnedByDiagnostic(ownerId: string, diagnosticId: string): TaskRecord[]
   findSession(ownerId: string, sessionId: string): TaskRecord | undefined

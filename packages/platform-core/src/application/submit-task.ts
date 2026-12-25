@@ -16,6 +16,7 @@ import { transitionExecution } from '../execution/transition.js'
 import type { LocalSession } from '../identity/local-identity.js'
 import { actionBlockersForState, cancelDecision } from '../tasks/task-policy.js'
 import { taskRepoFilter } from '../tasks/task-overview.js'
+import { initialUserMessageContent, planInitialTaskPlan } from '../tasks/turn-transition.js'
 import { taskDeliveries, taskListItem, taskReceipt, taskView, turnSummaries } from '../tasks/task-view.js'
 import { taskQueueWait } from './task-queue-wait.js'
 import { acceptCommand, acceptStagedCommand } from './accept-command.js'
@@ -105,7 +106,7 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
         }
         const message = {
           id: messageId, role: 'user' as const, sequence: 1, createdAt: now,
-          content: input.instructions ? `${input.goal}\n${input.instructions}` : input.goal,
+          content: initialUserMessageContent(input.goal, input.instructions ?? null),
         }
         const context = contextFor(tx, {
           actorId, session, sessionId, workspaceId: input.workspace_id, taskId, turnId, turnNo: 1, message, now,
@@ -125,14 +126,18 @@ export function createTaskOperations(deps: TaskOperationsDeps) {
           id: requestId, actorId, role, operation: submitTaskOperation.name, idempotencyKey: metadata.idempotency_key,
           requestHash, resourceId: taskId, acceptedAt: now, receiptJson: JSON.stringify(receipt),
         })
-        tx.tasks.add({
+        // Keep the original newId() order: command id, then four fixed snapshots, then each delivery item.
+        const commandId = newId()
+        const initialSnapshots = snapshotsFor(content)
+        const initialDeliveries = deliveries.map(item => ({
+          id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item),
+        }))
+        tx.tasks.add(planInitialTaskPlan({
           id: taskId, requestId, ownerId: actorId, workspaceId: input.workspace_id, agentVersionId: resolved.agent_version_id,
           goal: input.goal, instructions: input.instructions ?? null, diagnosticId, acceptedAt: now,
-          sessionId, turnId, messageId, executionId, commandId: newId(), eventId,
-          snapshots: snapshotsFor(content),
-          deliveries: deliveries.map(item => ({ id: newId(), itemKey: item.key, required: item.required, ruleJson: JSON.stringify(item) })),
-          inputs,
-        })
+          sessionId, turnId, messageId, executionId, commandId, eventId,
+          snapshots: initialSnapshots, deliveries: initialDeliveries, inputs,
+        }))
         if (binding) {
           tx.taskWorkspaces.add({
             taskId, directoryVersionId: binding.version.id, trustRevision: binding.authorization.trustRevision,

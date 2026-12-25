@@ -113,37 +113,21 @@ export function createTasksRepo(
   }
 
   return {
-    add({ inputs, sessionId, turnId, messageId, executionId, commandId, eventId, snapshots: fixedSnapshots, deliveries, ...task }) {
+    add(plan) {
       const db = database()
-      const now = task.acceptedAt
-      db.insert(tasks).values({ ...task, updatedAt: now }).run()
-      db.insert(sessions).values({ id: sessionId, taskId: task.id, lastSequence: 1, createdAt: now }).run()
-      db.insert(turns).values({
-        id: turnId, taskId: task.id, sessionId, turnNo: 1, requestId: task.requestId, status: 'pending', createdAt: now,
-      }).run()
-      db.insert(messages).values({
-        id: messageId, sessionId, turnId, role: 'user', sequence: 1, createdAt: now,
-        content: task.instructions ? `${task.goal}\n${task.instructions}` : task.goal,
-      }).run()
-      if (inputs?.length) {
-        db.insert(turnInputs).values(inputs.map(input => ({ ...input, turnId }))).run()
+      db.insert(tasks).values(plan.task).run()
+      db.insert(sessions).values(plan.session).run()
+      db.insert(turns).values(plan.turn).run()
+      db.insert(messages).values(plan.message).run()
+      if (plan.inputs.length) {
+        db.insert(turnInputs).values(plan.inputs).run()
       }
-      db.insert(executions).values({ id: executionId, taskId: task.id, sessionId, turnId, createdAt: now }).run()
-      db.insert(snapshots).values(fixedSnapshots.map(snapshot => ({
-        ...snapshot, schemaVersion: snapshot.schemaVersion ?? 1, executionId, sequence: 1, capturedAt: now,
-      }))).run()
-      db.insert(deliveryItems).values(deliveries.map(item => ({
-        ...item, taskId: task.id, executionId, minCount: 1, maxCount: 1,
-      }))).run()
-      db.insert(events).values({
-        id: eventId, sessionId, executionId, turnId, attemptNo: 1, sequence: 1, taskRevision: 1,
-        eventType: 'task.accepted', source: 'platform',
-        sourceKey: eventId, payloadJson: JSON.stringify({ execution_state: 'Queued' }), occurredAt: now, receivedAt: now,
-      }).run()
-      db.insert(commands).values({
-        id: commandId, executionId, kind: 'start', dedupeKey: 'initial', payloadJson: '{}', createdAt: now,
-      }).run()
-      markSessionEvent?.(sessionId)
+      db.insert(executions).values(plan.execution).run()
+      db.insert(snapshots).values(plan.snapshots).run()
+      db.insert(deliveryItems).values(plan.deliveries).run()
+      db.insert(events).values(plan.event).run()
+      db.insert(commands).values(plan.command).run()
+      markSessionEvent?.(plan.session.id)
       // A newly accepted execution starts Queued and needs immediate scheduler attention.
       markDispatchWake?.()
     },
