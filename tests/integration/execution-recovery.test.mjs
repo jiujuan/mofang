@@ -888,6 +888,11 @@ test('review conclusions drive evidence-backed transitions without bypassing del
   const notSent = review(queuedTask, 'not_sent')
   assert.equal(notSent.execution_state, 'Cancelled')
   assert.equal(notSent.task_result, 'cancelled')
+  const startCommandAfterNotSent = env.sql(db => db.prepare(
+    "SELECT phase, generation, sent_at AS sentAt FROM commands WHERE execution_id = ? AND kind = 'start'",
+  ).get(queuedTask.task.execution_id))
+  // 锁定等价重构基线；C 类疑似缺陷见文档 01 EX-3，本测试不代表最终产品策略
+  assert.deepEqual(startCommandAfterNotSent, { phase: 'voided', generation: null, sentAt: null })
 
   const failedTask = await unknownTask('确认失败')
   const failInput = {

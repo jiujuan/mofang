@@ -834,3 +834,161 @@ test('openStorage uses WAL, a busy timeout and synchronous NORMAL before migrati
   storage.transaction(() => {})
   assert.ok(Date.now() - started >= 80)
 })
+
+test('approval lifecycle methods preserve current revision and field semantics', async t => {
+  const { setup, connect } = await profile(t)
+  const { storage } = setup()
+  const db = connect()
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U', 'owner', 'Owner', 'cred', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W', 'U', '空间', 1, 1, 1);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A', 'U', 'draft', 1);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV', 'A', 1, 'Pi', '{}', '{}', 'digest', 'U', 1);
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ', 'U', 'tasks.submit', 'key', 'hash', 'T', '{}', 1);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, result, diagnostic_id,
+      revision, accepted_at, updated_at)
+      VALUES ('T', 'REQ', 'U', 'W', 'AV', '目标', 'pending', 'DIAG', 1, 1, 1);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at) VALUES ('S', 'T', 1, 1, 1);
+    INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+      VALUES ('TU', 'T', 'S', 1, 'REQ', 'pending', 1);
+    INSERT INTO executions (id, task_id, session_id, turn_id, state, created_at)
+      VALUES ('E', 'T', 'S', 'TU', 'Running', 1);
+  `)
+
+  const seedPending = (id, overrides = {}) => storage.transaction(tx => tx.approvals.create({
+    id, executionId: 'E', commandId: 'CMD-' + id, generation: 'gen-' + id, requestId: 'req-' + id,
+    toolName: 'fs.write', riskLevel: 'low', argumentsHash: 'a'.repeat(64), argumentSummary: 'write summary',
+    requesterId: 'U', requestedAt: now - 10_000, expiresAt: now + 60_000, ...overrides,
+  }))
+  const pick = row => row && ({
+    status: row.status, revision: row.revision, decidedAt: row.decidedAt, decisionReason: row.decisionReason,
+  })
+
+  // Bulk expiry leaves decided_at / decision_reason empty and does not bump revision.
+  const bulkId = 'AP-EXPIRE-BULK'
+  seedPending(bulkId, { expiresAt: now })
+  const expiredBatch = storage.transaction(tx => tx.approvals.expire(now))
+  assert.deepEqual(pick(expiredBatch.find(row => row.id === bulkId)), {
+    status: 'Expired', revision: 1, decidedAt: null, decisionReason: null,
+  })
+
+  const singleId = 'AP-EXPIRE-ONE'
+  seedPending(singleId)
+  const expiredOne = storage.transaction(tx => tx.approvals.expireOne(singleId, now))
+  assert.deepEqual(pick(expiredOne), {
+    status: 'Expired', revision: 1, decidedAt: now, decisionReason: 'approval_timed_out',
+  })
+  assert.equal(storage.transaction(tx => tx.approvals.expireOne(singleId, now + 1)), undefined)
+
+  const cancelId = 'AP-CANCEL'
+  seedPending(cancelId)
+  const cancelledBatch = storage.transaction(tx => tx.approvals.cancelForExecution('E', now))
+  assert.deepEqual(cancelledBatch.map(row => row.id), [cancelId])
+  assert.deepEqual(pick(cancelledBatch[0]), {
+    status: 'Cancelled', revision: 1, decidedAt: now, decisionReason: 'execution_stopped',
+  })
+
+  const invalidateId = 'AP-INVALIDATE'
+  seedPending(invalidateId)
+  const invalidated = storage.transaction(tx => tx.approvals.invalidate(invalidateId, now, 'binding_changed'))
+  assert.deepEqual(pick(invalidated), {
+    status: 'Invalidated', revision: 1, decidedAt: now, decisionReason: 'binding_changed',
+  })
+  assert.equal(storage.transaction(tx => tx.approvals.invalidate(invalidateId, now + 1, 'other_reason')), undefined)
+
+  const claimId = 'AP-CLAIM'
+  seedPending(claimId)
+  const claims = storage.transaction(tx => [
+    tx.approvals.claim({ id: 'CON-1', approvalId: claimId, revision: 1, now }),
+    tx.approvals.claim({ id: 'CON-2', approvalId: claimId, revision: 1, now: now + 1 }),
+  ])
+  assert.deepEqual(claims, ['claimed', 'unavailable'])
+})
+
+test('deliveries summary baseline', async t => {
+  const { setup, connect } = await profile(t)
+  const { storage } = setup()
+  const db = connect()
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U', 'owner', 'Owner', 'cred', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W', 'U', '空间', 1, 1, 1);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A', 'U', 'draft', 1);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV', 'A', 1, 'Pi', '{}', '{}', 'digest', 'U', 1);
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ-T', 'U', 'tasks.submit', 'key-task', 'hash', 'T', '{}', 1);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, result, diagnostic_id,
+      revision, accepted_at, updated_at)
+      VALUES ('T', 'REQ-T', 'U', 'W', 'AV', '目标', 'delivery_failed', 'DIAG', 1, 1, 1);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at) VALUES ('S', 'T', 0, 1, 1);
+  `)
+
+  const cases = [
+    ['persist', 'candidate_persistence_failed'],
+    ['publish', 'publish_failed'],
+    ['other', 'other_code'],
+    ['artifact', 'publish_failed'],
+  ]
+  const insertRequest = db.prepare(`INSERT INTO requests
+    (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+    VALUES (?, 'U', 'tasks.continue', ?, 'hash', 'T', '{}', 1)`)
+  const insertTurn = db.prepare(`INSERT INTO turns
+    (id, task_id, session_id, turn_no, request_id, status, created_at)
+    VALUES (?, 'T', 'S', ?, ?, 'delivery_failed', 1)`)
+  const insertExecution = db.prepare(`INSERT INTO executions
+    (id, task_id, session_id, turn_id, attempt_no, state, failure_phase, error_code, created_at)
+    VALUES (?, 'T', 'S', ?, 1, 'Failed', 'delivery', ?, 1)`)
+  const insertItem = db.prepare(`INSERT INTO delivery_items
+    (id, task_id, execution_id, item_key, required, min_count, max_count, rule_json, status, reason_code)
+    VALUES (?, 'T', ?, 'result', 1, 1, 1, '{}', 'pending', 'item_original_reason')`)
+
+  cases.forEach(([suffix, errorCode], index) => {
+    const turnNo = index + 1
+    const requestId = 'REQ-' + suffix
+    const turnId = 'TURN-' + suffix
+    const executionId = 'E-' + suffix
+    insertRequest.run(requestId, 'key-' + suffix)
+    insertTurn.run(turnId, turnNo, requestId)
+    insertExecution.run(executionId, turnId, errorCode)
+    insertItem.run('DI-' + suffix, executionId)
+  })
+
+  // The available-artifact case otherwise satisfies every retry condition (publish_failed + Failed + delivery).
+  const digest = 'b'.repeat(64)
+  db.exec(`
+    INSERT INTO snapshots (id, execution_id, kind, sequence, schema_version, content_json, digest, captured_at)
+      VALUES ('SN-CTX-ART', 'E-artifact', 'context', 1, 1, '{}', 'digest-ctx', 1);
+    INSERT INTO events (id, session_id, execution_id, turn_id, sequence, task_revision, event_type,
+      source, source_key, payload_json, occurred_at, received_at)
+      VALUES ('EV-ART', 'S', 'E-artifact', 'TURN-artifact', 1, 1, 'runtime.finished', 'adapter', 'EV-ART', '{}', 1, 1);
+    INSERT INTO delivery_attempts (id, task_id, item_id, execution_id, source_event_id, source_file_id,
+      source_ref, sha256, attempt_no, retry_of, trigger_kind, status, created_at)
+      VALUES ('DA-ART', 'T', 'DI-artifact', 'E-artifact', 'EV-ART', 'FILE-ART', 'source-art',
+        '${digest}', 1, NULL, 'initial', 'verified', 1);
+    INSERT INTO artifacts (id, attempt_id, execution_id, item_id, source_file_id, source_event_id,
+      sha256, name, media_type, size_bytes, object_ref, validation_json, availability, registered_at)
+      VALUES ('AR-ART', 'DA-ART', 'E-artifact', 'DI-artifact', 'FILE-ART', 'EV-ART', '${digest}',
+        'result.md', 'text/markdown', 12, 'object-art', '{}', 'available', 1);
+  `)
+
+  const summaryOf = executionId => storage.transaction(tx => tx.deliveries.itemsForExecution(executionId))
+    .map(item => ({ status: item.status, reason_code: item.reason_code, allowed_actions: item.allowed_actions }))
+  assert.deepEqual(summaryOf('E-persist'), [{
+    status: 'invalid', reason_code: 'candidate_persistence_failed', allowed_actions: [],
+  }])
+  assert.deepEqual(summaryOf('E-publish'), [{
+    status: 'transfer_failed', reason_code: 'publish_failed', allowed_actions: ['retry_delivery'],
+  }])
+  assert.deepEqual(summaryOf('E-other'), [{
+    status: 'transfer_failed', reason_code: 'other_code', allowed_actions: [],
+  }])
+  assert.deepEqual(summaryOf('E-artifact'), [{
+    status: 'transfer_failed', reason_code: 'publish_failed', allowed_actions: ['preview', 'save_as'],
+  }])
+})

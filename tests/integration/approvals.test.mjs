@@ -223,6 +223,12 @@ test('an expired decision and a changed hash never release the tool call', async
   assert.equal(invalid.ok, false)
   assert.equal(invalid.error.code, 'APPROVAL_INVALIDATED')
   assert.equal((await changed.env.call('approvals.get', { approval_id: changed.approval.approval_id })).data.status, 'Invalidated')
+  const stored = changed.env.storage.transaction(tx => tx.approvals.get(changed.approval.approval_id))
+  assert.equal(stored?.status, 'Invalidated')
+  assert.equal(stored?.revision, 1)
+  const auditRows = changed.env.sql(db => db.prepare(`SELECT outcome, reason_code FROM audit_entries
+    WHERE operation = 'approvals.decide' AND object_id = ?`).all(changed.approval.approval_id))
+  assert.ok(auditRows.some(row => row.outcome === 'Invalidated' && row.reason_code === 'approval_invalidated'))
   assert.equal(other.decisions().at(-1).reason_code, 'approval_invalidated')
 })
 
