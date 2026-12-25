@@ -3,15 +3,20 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { markDeliveryDelivered } from '@mofang/platform-core'
 import {
+  attemptMatchesOrigin,
   attemptViewTaskResult,
   canStartManualRetry,
+  finalizingFailureReason,
+  finalizingMissingFailure,
   isRetryableFailedDelivery,
+  isValidDeliveryName,
   mediaTypeFor,
   otherRequiredMissing,
   planDeliveryVerification,
   projectDeliverySummary,
   retryableDeliveryErrorCode,
   selectDeliverySource,
+  selectFinalizingTarget,
   validDeliveryNamePattern,
 } from '@mofang/platform-core/delivery/delivery-policy'
 
@@ -256,6 +261,80 @@ test('markDeliveryDelivered rejects non-verified items before touching completio
   } }, {
     ...base, item: { key: 'result', required: true, status: 'verified' },
   }), /Missing delivery execution/)
+})
+
+function makeFinalizingItem(overrides = {}) {
+  return {
+    id: 'item-1', taskId: 'task-1', executionId: 'exec-1', itemKey: 'result', name: 'result.md',
+    required: true, status: 'pending', reasonCode: null, ruleJson: '{}', revision: 1, ...overrides,
+  }
+}
+
+test('selectFinalizingTarget prefers the result item, falls back to a sole item, else undefined', () => {
+  const result = makeFinalizingItem({ id: 'item-result', itemKey: 'result' })
+  const extra = makeFinalizingItem({ id: 'item-extra', itemKey: 'summary' })
+  assert.equal(selectFinalizingTarget([extra, result]), result)
+  assert.equal(selectFinalizingTarget([extra]), extra)
+  assert.equal(selectFinalizingTarget([extra, makeFinalizingItem({ id: 'item-other', itemKey: 'notes' })]), undefined)
+  assert.equal(selectFinalizingTarget([]), undefined)
+})
+
+test('finalizingMissingFailure reproduces the exact missing target and reason matrix', () => {
+  const origin = { executionId: 'exec-1', sourceEventId: 'ev-1', sha256: 'a'.repeat(64) }
+  const target = makeFinalizingItem({ id: 'item-target', required: true })
+  const optionalTarget = makeFinalizingItem({ id: 'item-target', required: false })
+  const other = makeFinalizingItem({ id: 'item-other', required: true })
+  const optionalOther = makeFinalizingItem({ id: 'item-other', required: false })
+
+  assert.equal(finalizingMissingFailure(target, 'item-target', origin), undefined)
+  assert.equal(finalizingMissingFailure(optionalTarget, 'item-target', origin), undefined)
+  assert.deepEqual(finalizingMissingFailure(target, 'item-target', undefined), {
+    status: 'missing', reason: 'result_missing',
+  })
+  assert.deepEqual(finalizingMissingFailure(optionalTarget, 'item-target', undefined), {
+    status: 'missing', reason: 'not_produced',
+  })
+  assert.deepEqual(finalizingMissingFailure(other, 'item-target', origin), {
+    status: 'missing', reason: 'not_produced',
+  })
+  assert.deepEqual(finalizingMissingFailure(other, 'item-target', undefined), {
+    status: 'missing', reason: 'not_produced',
+  })
+  assert.deepEqual(finalizingMissingFailure(other, undefined, origin), {
+    status: 'missing', reason: 'not_produced',
+  })
+  assert.deepEqual(finalizingMissingFailure(other, undefined, undefined), {
+    status: 'missing', reason: 'not_produced',
+  })
+  assert.deepEqual(finalizingMissingFailure(optionalOther, undefined, undefined), {
+    status: 'missing', reason: 'not_produced',
+  })
+})
+
+test('isValidDeliveryName and attemptMatchesOrigin delegate to the exact filename and source rules', () => {
+  assert.equal(isValidDeliveryName('result.md'), true)
+  assert.equal(isValidDeliveryName('a'.repeat(128)), true)
+  assert.equal(isValidDeliveryName('a'.repeat(129)), false)
+  assert.equal(isValidDeliveryName(''), false)
+  assert.equal(isValidDeliveryName('.hidden.md'), false)
+  assert.equal(isValidDeliveryName('-bad.md'), false)
+
+  const origin = { executionId: 'exec-1', sourceEventId: 'ev-1', sha256: 'a'.repeat(64) }
+  assert.equal(attemptMatchesOrigin({ sourceEventId: 'ev-1', sha256: 'a'.repeat(64) }, origin), true)
+  assert.equal(attemptMatchesOrigin({ sourceEventId: 'ev-2', sha256: 'a'.repeat(64) }, origin), false)
+  assert.equal(attemptMatchesOrigin({ sourceEventId: 'ev-1', sha256: 'b'.repeat(64) }, origin), false)
+  assert.equal(attemptMatchesOrigin({ sourceEventId: 'ev-2', sha256: 'b'.repeat(64) }, origin), false)
+})
+
+test('finalizingFailureReason returns undefined when started and derives the exact failure reason otherwise', () => {
+  const origin = { executionId: 'exec-1', sourceEventId: 'ev-1', sha256: 'a'.repeat(64) }
+  assert.equal(finalizingFailureReason(origin, [{ required: true }], true), undefined)
+  assert.equal(finalizingFailureReason(undefined, [{ required: true }], true), undefined)
+  assert.equal(finalizingFailureReason(undefined, [{ required: true }], false), 'result_missing')
+  assert.equal(finalizingFailureReason(undefined, [], false), 'result_missing')
+  assert.equal(finalizingFailureReason(origin, [{ required: false }, { required: true }], false), 'required_delivery_missing')
+  assert.equal(finalizingFailureReason(origin, [{ required: false }], false), 'invalid_delivery_source')
+  assert.equal(finalizingFailureReason(origin, [], false), 'invalid_delivery_source')
 })
 
 function makeSourceCandidate(overrides = {}) {

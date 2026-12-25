@@ -1,7 +1,8 @@
 // Pure delivery policy helpers: filename/media-type rules, retry eligibility and attempt result projection.
 import { deliverySummarySchema, type DeliveryList } from '@mofang/contracts/public'
 import type {
-  DeliveryAttemptRecord, DeliverySummarySourceRow, DeliveryVerificationOptions, ResultSource, ResultSourceCandidate,
+  DeliveryAttemptRecord, DeliveryItemRecord, DeliverySummarySourceRow, DeliveryVerificationOptions, ResultFailure,
+  ResultSource, ResultSourceCandidate,
 } from './deliveries-repo.js'
 
 export const retryableDeliveryErrorCode = 'publish_failed'
@@ -61,6 +62,43 @@ export function planDeliveryVerification(
     expectedStatuses,
     validation: { utf8: true, digest_verified: true, size_verified: true },
   }
+}
+
+export function selectFinalizingTarget(manifest: readonly DeliveryItemRecord[]): DeliveryItemRecord | undefined {
+  return manifest.find(item => item.itemKey === 'result') ?? (manifest.length === 1 ? manifest[0] : undefined)
+}
+
+export function finalizingMissingFailure(
+  item: Pick<DeliveryItemRecord, 'id' | 'required'>,
+  targetItemId: string | undefined,
+  origin: ResultSource | undefined,
+): ResultFailure | undefined {
+  if (targetItemId === item.id && origin) return undefined
+  return {
+    status: 'missing',
+    reason: item.required && targetItemId === item.id ? 'result_missing' : 'not_produced',
+  }
+}
+
+export function isValidDeliveryName(name: string): boolean {
+  return validDeliveryNamePattern.test(name)
+}
+
+export function attemptMatchesOrigin(
+  attempt: Pick<DeliveryAttemptRecord, 'sourceEventId' | 'sha256'>,
+  origin: ResultSource,
+): boolean {
+  return attempt.sourceEventId === origin.sourceEventId && attempt.sha256 === origin.sha256
+}
+
+export function finalizingFailureReason(
+  origin: ResultSource | undefined,
+  manifest: readonly { required: boolean }[],
+  started: boolean,
+): string | undefined {
+  if (started) return undefined
+  return !origin ? 'result_missing' : manifest.some(item => item.required)
+    ? 'required_delivery_missing' : 'invalid_delivery_source'
 }
 
 export function selectDeliverySource(candidates: readonly ResultSourceCandidate[]): ResultSource | undefined {

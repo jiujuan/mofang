@@ -14,9 +14,9 @@ import { transitionExecution } from '../execution/transition.js'
 import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewProbeError, preparePreviewText, previewKindFor } from '../delivery/artifact-preview.js'
 import {
-  attemptViewTaskResult, canStartManualRetry, isRetryableFailedDelivery, mediaTypeFor, otherRequiredMissing,
-  planDeliveryVerification, projectDeliverySummary, retryableDeliveryErrorCode, selectDeliverySource,
-  validDeliveryNamePattern,
+  attemptMatchesOrigin, attemptViewTaskResult, canStartManualRetry, finalizingFailureReason, finalizingMissingFailure,
+  isRetryableFailedDelivery, isValidDeliveryName, mediaTypeFor, otherRequiredMissing, planDeliveryVerification,
+  projectDeliverySummary, retryableDeliveryErrorCode, selectDeliverySource, selectFinalizingTarget,
 } from '../delivery/delivery-policy.js'
 import { markDeliveryDelivered } from '../delivery/delivery-transition.js'
 import type {
@@ -145,21 +145,22 @@ function planFinalizingTurn(
   const actions: PlannedAction[] = []
   const manifest = deliveries.manifest(row.execution.id)
   const origin = selectDeliverySource(deliveries.sourceCandidates(row))
-  const target = manifest.find(item => item.itemKey === 'result')
-    ?? (manifest.length === 1 ? manifest[0] : undefined)
+  const target = selectFinalizingTarget(manifest)
   let started = false
   for (const item of manifest) {
-    if (target?.id !== item.id || !origin) {
+    const missing = finalizingMissingFailure(item, target?.id, origin)
+    if (missing) {
       if (!deliveries.failItem({
-        itemId: item.id, expectedRevision: item.revision,
-        failure: { status: 'missing', reason: item.required && target?.id === item.id ? 'result_missing' : 'not_produced' },
+        itemId: item.id, expectedRevision: item.revision, failure: missing,
       })) throw new Error('Stale delivery item')
       continue
     }
+    // finalizingMissingFailure guarantees origin is defined whenever no missing failure applies.
+    if (!origin) continue
     const objectRef = row.execution.id + '/' + item.name
     let attempt = deliveries.activeAttempt(row.execution.id, item.id)
     if (!attempt) {
-      if (!validDeliveryNamePattern.test(item.name)) {
+      if (!isValidDeliveryName(item.name)) {
         if (!deliveries.failItem({
           itemId: item.id, expectedRevision: item.revision,
           failure: { status: 'invalid', reason: 'invalid_delivery_name' },
@@ -179,7 +180,7 @@ function planFinalizingTurn(
       })) throw new Error('Stale delivery item')
       attempt = { ...created, createdAt: created.createdAt, finishedAt: null, errorCode: null }
     }
-    if (attempt.sourceEventId !== origin.sourceEventId || attempt.sha256 !== origin.sha256) {
+    if (!attemptMatchesOrigin(attempt, origin)) {
       if (!deliveries.fail(
         attempt, { status: 'invalid', reason: 'invalid_delivery_source' }, deps.clock(), ['queued', 'uploading'],
       )) throw new Error('Stale delivery attempt')
@@ -197,9 +198,8 @@ function planFinalizingTurn(
     })
     started = true
   }
-  if (!started) {
-    const reason = !origin ? 'result_missing' : manifest.some(item => item.required)
-      ? 'required_delivery_missing' : 'invalid_delivery_source'
+  const reason = finalizingFailureReason(origin, manifest, started)
+  if (reason !== undefined) {
     // Missing required or non-deliverable manifest fails this turn's delivery without touching later turns.
     transitionExecution(tx, row, { state: 'Failed', phase: 'delivery', errorCode: reason, now: deps.clock(), eventId: deps.newId() })
   }
