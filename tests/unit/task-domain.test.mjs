@@ -6,7 +6,7 @@ import {
 import {
   actionBlockersForState, allowedTaskActions, canCancelBeforeSend, canContinue, canRequestCancel, canRetry, cancelDecision,
   continuationBlocker, isPendingConfirmationState, isTerminalExecutionState, isUnsettledExecutionState,
-  pendingConfirmationStates, retryBlocker, retryableExecutionStates, terminalExecutionStates,
+  pendingConfirmationStates, retryBlocker, retryableExecutionStates, selectRetrySnapshots, terminalExecutionStates,
   unsettledExecutionStates,
 } from '@mofang/platform-core/tasks/task-policy'
 
@@ -187,6 +187,25 @@ test('Task domain object owns receipt projection and continuation behavior', () 
   assert.equal(running.continuable, false)
   assert.equal(running.connectionState, 'connected')
   assert.deepEqual(running.allowedActions, ['cancel'])
+})
+
+test('selectRetrySnapshots keeps first fixed snapshots and only the latest environment row', () => {
+  const spec = { kind: 'spec', sequence: 1, contentJson: 'spec-1' }
+  const context = { kind: 'context', sequence: 1, contentJson: 'context-1' }
+  const policy = { kind: 'policy', sequence: 1, contentJson: 'policy-1' }
+  const env1 = { kind: 'environment', sequence: 1, contentJson: 'env-1' }
+  const env2 = { kind: 'environment', sequence: 2, contentJson: 'env-2' }
+  const env5 = { kind: 'environment', sequence: 5, contentJson: 'env-5' }
+  const extraSpec = { kind: 'spec', sequence: 2, contentJson: 'spec-2' }
+  const snapshots = [context, env1, extraSpec, spec, env2, env5, policy]
+
+  const picked = selectRetrySnapshots(snapshots)
+  assert.deepEqual(picked, [context, spec, env5, policy])
+  // The latest environment row is returned by reference, matching the repository's original identity check.
+  assert.equal(picked.find(snapshot => snapshot.kind === 'environment'), env5)
+  // Missing kinds simply yield the available subset; required-kind validation stays in the application layer.
+  assert.deepEqual(selectRetrySnapshots([spec, extraSpec, env1, env2]), [spec, env2])
+  assert.deepEqual(selectRetrySnapshots([]), [])
 })
 
 test('actionBlockersForState reports only the codes the page consumes', () => {

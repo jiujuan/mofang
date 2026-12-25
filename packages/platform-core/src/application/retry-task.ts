@@ -5,7 +5,7 @@ import {
 } from '@mofang/contracts/public'
 import type { LocalTransaction } from '../dependencies.js'
 import type { LocalSession } from '../identity/local-identity.js'
-import { actionBlockersForState, retryBlocker } from '../tasks/task-policy.js'
+import { actionBlockersForState, retryBlocker, selectRetrySnapshots } from '../tasks/task-policy.js'
 import { acceptRetry } from '../tasks/turn-transition.js'
 import { acceptStagedCommand } from './accept-command.js'
 import { createDirectoryBindings } from './directory-binding.js'
@@ -89,7 +89,8 @@ export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAccept
         }
 
         const sources = tx.executions.retrySources(row.execution.id)
-        const kinds = new Set(sources.snapshots.map(snapshot => snapshot.kind))
+        const retrySnapshots = selectRetrySnapshots(sources.snapshots)
+        const kinds = new Set(retrySnapshots.map(snapshot => snapshot.kind))
         if (!requiredSnapshots.every(kind => kinds.has(kind))) throw new PlatformError('INTERNAL_ERROR')
 
         const now = clock()
@@ -122,7 +123,7 @@ export function createRetryTask(deps: TaskAcceptanceDeps, acceptance: TaskAccept
           expected: { revision: row.task.revision, lastSequence: row.session.lastSequence },
           execution: { id: executionId, attemptNo, createdAt: now },
           // Snapshots are copied as new rows for the new execution; the failed attempt's records stay untouched.
-          snapshots: sources.snapshots.map(snapshot => ({
+          snapshots: retrySnapshots.map(snapshot => ({
             id: newId(), kind: snapshot.kind, sequence: snapshot.sequence, schemaVersion: snapshot.schemaVersion,
             contentJson: snapshot.contentJson, digest: snapshot.digest,
           })),

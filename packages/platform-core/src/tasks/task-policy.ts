@@ -61,6 +61,14 @@ export function actionBlockersForState(state: string): ActionBlockers {
   return blockers
 }
 
+// Retries copy fixed snapshots from the sorted source rows: first spec/context/policy rows and the latest environment.
+export function selectRetrySnapshots<T extends { kind: string; sequence: number }>(snapshots: readonly T[]): T[] {
+  const list = [...snapshots]
+  const environment = list.filter(snapshot => snapshot.kind === 'environment').at(-1)
+  return list.filter(snapshot =>
+    snapshot.kind === 'environment' ? snapshot === environment : snapshot.sequence === 1)
+}
+
 export function canRetry(row: Pick<TaskRecord, 'execution'>): boolean {
   return retryBlocker(row) === undefined
 }

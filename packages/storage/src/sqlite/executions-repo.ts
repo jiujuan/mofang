@@ -69,21 +69,18 @@ export function createExecutionsRepo(
     },
     retrySources(executionId) {
       const db = database()
+      // All snapshot rows in (kind, sequence) order; the domain policy picks which ones a retry copies.
       const fixed = db.select({
         kind: snapshots.kind, sequence: snapshots.sequence, schemaVersion: snapshots.schemaVersion,
         contentJson: snapshots.contentJson, digest: snapshots.digest,
       }).from(snapshots).where(eq(snapshots.executionId, executionId))
         .orderBy(asc(snapshots.kind), asc(snapshots.sequence)).all()
-      // Reuse the latest environment snapshot (cooldown rows are environment snapshots too).
-      const environment = fixed.filter(snapshot => snapshot.kind === 'environment').at(-1)
-      const picked = fixed.filter(snapshot =>
-        (snapshot.kind === 'environment' ? snapshot === environment : snapshot.sequence === 1))
       const manifest = db.select({
         itemKey: deliveryItems.itemKey, required: deliveryItems.required, ruleJson: deliveryItems.ruleJson,
       }).from(deliveryItems).where(eq(deliveryItems.executionId, executionId))
         .orderBy(asc(deliveryItems.itemKey)).all()
       return {
-        snapshots: picked.map(snapshot => ({ ...snapshot, kind: snapshot.kind as
+        snapshots: fixed.map(snapshot => ({ ...snapshot, kind: snapshot.kind as
           'spec' | 'context' | 'policy' | 'environment' })),
         deliveries: manifest,
       }
