@@ -15,7 +15,7 @@ import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewProbeError, preparePreviewText, previewKindFor } from '../delivery/artifact-preview.js'
 import {
   attemptViewTaskResult, canStartManualRetry, isRetryableFailedDelivery, mediaTypeFor, otherRequiredMissing,
-  projectDeliverySummary, retryableDeliveryErrorCode, validDeliveryNamePattern,
+  projectDeliverySummary, retryableDeliveryErrorCode, selectDeliverySource, validDeliveryNamePattern,
 } from '../delivery/delivery-policy.js'
 import { markDeliveryDelivered } from '../delivery/delivery-transition.js'
 import type {
@@ -143,7 +143,7 @@ function planFinalizingTurn(
   const { deliveries } = tx
   const actions: PlannedAction[] = []
   const manifest = deliveries.manifest(row.execution.id)
-  const origin = deliveries.source(row)
+  const origin = selectDeliverySource(deliveries.sourceCandidates(row))
   const target = manifest.find(item => item.itemKey === 'result')
     ?? (manifest.length === 1 ? manifest[0] : undefined)
   let started = false

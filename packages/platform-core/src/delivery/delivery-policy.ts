@@ -1,6 +1,6 @@
 // Pure delivery policy helpers: filename/media-type rules, retry eligibility and attempt result projection.
 import { deliverySummarySchema, type DeliveryList } from '@mofang/contracts/public'
-import type { DeliverySummarySourceRow } from './deliveries-repo.js'
+import type { DeliverySummarySourceRow, ResultSource, ResultSourceCandidate } from './deliveries-repo.js'
 
 export const retryableDeliveryErrorCode = 'publish_failed'
 export const validDeliveryNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
@@ -50,6 +50,21 @@ export function attemptViewTaskResult(
     return 'delivered'
   }
   return baseResult
+}
+
+export function selectDeliverySource(candidates: readonly ResultSourceCandidate[]): ResultSource | undefined {
+  let winner: ResultSourceCandidate | undefined
+  for (const candidate of candidates) {
+    const eligible = candidate.eventType === 'runtime.finished' && candidate.eventOutcome === 'normal' &&
+      candidate.evidence === 'settled_with_final_answer' && candidate.receiptOutcome === 'normal' &&
+      candidate.linkedSourceEventId !== null && candidate.linkedSourceEventId === candidate.eventId
+    if (!eligible) continue
+    // Filter first, then keep the highest sequence; ties keep the first occurrence to match SQL desc-first ordering.
+    if (!winner || candidate.sequence > winner.sequence) winner = candidate
+  }
+  if (!winner) return undefined
+  if (typeof winner.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(winner.sha256)) return undefined
+  return { executionId: winner.executionId, sourceEventId: winner.eventId, sha256: winner.sha256 }
 }
 
 export function projectDeliverySummary(row: DeliverySummarySourceRow): DeliveryList['items'][number] {

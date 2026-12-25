@@ -26,6 +26,18 @@ export interface ResultSource {
   sourceEventId: string
 }
 
+export interface ResultSourceCandidate {
+  readonly executionId: string
+  readonly eventId: string
+  readonly sequence: number
+  readonly eventType: string
+  readonly eventOutcome: string | null
+  readonly linkedSourceEventId: string | null
+  readonly evidence: string | null
+  readonly receiptOutcome: string | null
+  readonly sha256: string | null
+}
+
 export interface DeliveryItemRecord {
   id: string
   taskId: string
@@ -155,7 +167,7 @@ export interface DeliveriesRepo {
   completeDelivery(plan: DeliveryCompletionPlan): void
   deliveryTurns(taskId: string): DeliveryTurnRecord[]
   manifest(executionId: string): DeliveryItemRecord[]
-  source(row: TaskRecord): ResultSource | undefined
+  sourceCandidates(row: TaskRecord): ResultSourceCandidate[]
   item(executionId: string, itemId: string): DeliveryItemRecord | undefined
   attempt(executionId: string, itemId: string): DeliveryAttemptRecord | undefined
   activeAttempt(executionId: string, itemId: string): DeliveryAttemptRecord | undefined

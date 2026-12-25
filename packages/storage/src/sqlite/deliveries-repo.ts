@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { artifactProvenanceSchema, artifactSchema, type DeliveryList } from '@mofang/contracts/public'
-import type { DeliverySummarySourceRow, LocalTransaction } from '@mofang/platform-core/dependencies'
+import type { DeliverySummarySourceRow, LocalTransaction, ResultSourceCandidate } from '@mofang/platform-core/dependencies'
 import { artifacts, deliveryAttempts, deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
 import { executions, messages, receipts, sessions, snapshots, turnInputs, turns } from './schema/execution.js'
@@ -162,21 +162,22 @@ export function createDeliveriesRepo(
         .where(eq(deliveryItems.executionId, executionId)).orderBy(asc(deliveryItems.itemKey)).all()
         .map(itemRecord)
     },
-    source(row) {
+    sourceCandidates(row): ResultSourceCandidate[] {
       const digest = sql<string | null>`json_extract(${receipts.evidenceJson}, '$.candidate_sha256')`
+      const linkedSourceEventId = sql<string | null>`json_extract(${receipts.evidenceJson}, '$.source_event_id')`
+      const evidence = sql<string | null>`json_extract(${receipts.evidenceJson}, '$.evidence')`
+      const receiptOutcome = sql<string | null>`json_extract(${receipts.evidenceJson}, '$.outcome')`
+      const eventOutcome = sql<string | null>`json_extract(${events.payloadJson}, '$.outcome')`
       // Other attempts may append delivery events while this execution is finalizing.
-      const result = database().select({
-        executionId: events.executionId, sourceEventId: events.id, sha256: digest,
+      return database().select({
+        executionId: events.executionId, eventId: events.id, sequence: events.sequence,
+        eventType: events.eventType, eventOutcome, linkedSourceEventId, evidence, receiptOutcome, sha256: digest,
       }).from(events)
         .innerJoin(receipts, and(eq(receipts.executionId, events.executionId),
-          eq(receipts.commandId, row.start.id), eq(receipts.generation, row.start.generation ?? ''),
-          sql`json_extract(${receipts.evidenceJson}, '$.source_event_id') = ${events.id}`,
-          sql`json_extract(${receipts.evidenceJson}, '$.evidence') = 'settled_with_final_answer'`,
-          sql`json_extract(${receipts.evidenceJson}, '$.outcome') = 'normal'`))
+          eq(receipts.commandId, row.start.id), eq(receipts.generation, row.start.generation ?? '')))
         .where(and(eq(events.sessionId, row.session.id), eq(events.executionId, row.execution.id),
-          eq(events.eventType, 'runtime.finished'), sql`json_extract(${events.payloadJson}, '$.outcome') = 'normal'`))
-        .orderBy(desc(events.sequence)).limit(1).get()
-      return result?.sha256 && /^[a-f0-9]{64}$/.test(result.sha256) ? { ...result, sha256: result.sha256 } : undefined
+          eq(events.eventType, 'runtime.finished')))
+        .orderBy(desc(events.sequence)).all()
     },
     item(executionId, itemId) {
       const row = database().select().from(deliveryItems)

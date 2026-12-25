@@ -9,6 +9,7 @@ import {
   otherRequiredMissing,
   projectDeliverySummary,
   retryableDeliveryErrorCode,
+  selectDeliverySource,
   validDeliveryNamePattern,
 } from '@mofang/platform-core/delivery/delivery-policy'
 
@@ -222,4 +223,66 @@ test('projectDeliverySummary keeps non-interrupted raw status and passes Zod sch
 
   // Zod schema parse still rejects an invalid key instead of silently passing it through.
   assert.throws(() => projectDeliverySummary(makeSummaryRow({ key: '' })))
+})
+
+function makeSourceCandidate(overrides = {}) {
+  return {
+    executionId: 'exec-1', eventId: 'ev-1', sequence: 10, eventType: 'runtime.finished',
+    eventOutcome: 'normal', linkedSourceEventId: 'ev-1', evidence: 'settled_with_final_answer',
+    receiptOutcome: 'normal', sha256: 'a'.repeat(64), ...overrides,
+  }
+}
+
+test('selectDeliverySource filters every eligibility condition before choosing the highest sequence', () => {
+  const valid = makeSourceCandidate()
+  assert.deepEqual(selectDeliverySource([valid]), {
+    executionId: 'exec-1', sourceEventId: 'ev-1', sha256: 'a'.repeat(64),
+  })
+  assert.equal(selectDeliverySource([]), undefined)
+
+  const rejected = [
+    { label: 'wrong eventType', overrides: { eventType: 'runtime.started' } },
+    { label: 'failed eventOutcome', overrides: { eventOutcome: 'failed' } },
+    { label: 'null eventOutcome', overrides: { eventOutcome: null } },
+    { label: 'wrong evidence', overrides: { evidence: 'settled_with_failure' } },
+    { label: 'null evidence', overrides: { evidence: null } },
+    { label: 'wrong receiptOutcome', overrides: { receiptOutcome: 'failed' } },
+    { label: 'null receiptOutcome', overrides: { receiptOutcome: null } },
+    { label: 'null linkedSourceEventId', overrides: { linkedSourceEventId: null } },
+    { label: 'linkedSourceEventId mismatch', overrides: { linkedSourceEventId: 'ev-other' } },
+  ]
+  for (const { label, overrides } of rejected) {
+    assert.equal(selectDeliverySource([makeSourceCandidate(overrides)]), undefined, label)
+  }
+
+  // Ineligible higher sequence is skipped; the highest eligible sequence wins regardless of input order.
+  const shuffled = [
+    makeSourceCandidate({ eventId: 'ev-5', linkedSourceEventId: 'ev-5', sequence: 5, sha256: '1'.repeat(64) }),
+    makeSourceCandidate({ eventId: 'ev-30', linkedSourceEventId: 'ev-30', sequence: 30, eventOutcome: 'failed' }),
+    makeSourceCandidate({ eventId: 'ev-20', linkedSourceEventId: 'ev-20', sequence: 20, sha256: '2'.repeat(64) }),
+    makeSourceCandidate({ eventId: 'ev-10', linkedSourceEventId: 'ev-10', sequence: 10, sha256: '3'.repeat(64) }),
+  ]
+  assert.deepEqual(selectDeliverySource(shuffled), {
+    executionId: 'exec-1', sourceEventId: 'ev-20', sha256: '2'.repeat(64),
+  })
+})
+
+test('selectDeliverySource never falls back when the highest eligible candidate has an invalid sha256', () => {
+  const lowerValid = makeSourceCandidate({ eventId: 'ev-low', linkedSourceEventId: 'ev-low', sequence: 5 })
+  const invalidDigests = ['', 'short', 'A'.repeat(64), 'g'.repeat(64), 'a'.repeat(63), 'a'.repeat(65), null]
+  for (const sha256 of invalidDigests) {
+    const topInvalid = makeSourceCandidate({
+      eventId: 'ev-high', linkedSourceEventId: 'ev-high', sequence: 20, sha256,
+    })
+    assert.equal(selectDeliverySource([topInvalid, lowerValid]), undefined, JSON.stringify(sha256))
+  }
+
+  // Equal sequences keep the first occurrence to mirror SQL "ORDER BY sequence DESC LIMIT 1" row order.
+  const tie = [
+    makeSourceCandidate({ eventId: 'ev-a', linkedSourceEventId: 'ev-a', sequence: 10, sha256: 'c'.repeat(64) }),
+    makeSourceCandidate({ eventId: 'ev-b', linkedSourceEventId: 'ev-b', sequence: 10, sha256: 'd'.repeat(64) }),
+  ]
+  assert.deepEqual(selectDeliverySource(tie), {
+    executionId: 'exec-1', sourceEventId: 'ev-a', sha256: 'c'.repeat(64),
+  })
 })
