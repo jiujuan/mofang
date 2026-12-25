@@ -4,6 +4,8 @@
 
 本目录记录对 `packages/platform-core/src` 依赖环问题的完整检查结论与修复方案。它是对 [目录架构设计 05](../../architecture/05-Platform-Core-Structure.md) 和 [arch-refactor](../arch-refactor/README.md) 的延续补充：AR-T07 已消除「领域层反向导入 `application/`」，但包内仍存在类型依赖环和 `tasks ↔ execution` 领域级双向耦合，而当时的边界检查工具未覆盖依赖环。
 
+> 相关专项：[Repository 状态机与业务规则修复](../repository-state-rules/README.md)（已独立成目录，记录仓储业务规则审计、修复方案与 Task 执行文档）。
+
 审计基线为提交 `418ff9f` 的工作区。修复已在分支 `fix/platform-core-dependency-cycles` 分步落地：
 - 第 1 步（类型归属 Repo 文件）：提交 `a257879`，消除全部不经过 `dependencies.ts` 的独立环。
 - 第 2 步（6 个领域文件窄化 `tx` + `InputObjectStore` 下沉到 `workspaces/input-ref.ts`）：提交 `1873388`，文件级全类型环（35 个）全部归零，`dependencies.ts` 不再引用 `application/`。
