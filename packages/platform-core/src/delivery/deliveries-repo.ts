@@ -38,6 +38,19 @@ export interface DeliveryItemRecord {
   ruleJson: string
 }
 
+export interface DeliverySummarySourceRow {
+  readonly itemId: string
+  readonly key: string
+  readonly required: boolean
+  readonly rawStatus: DeliveryStatus
+  readonly rawReasonCode: string | null
+  readonly executionState: string
+  readonly executionFailurePhase: string | null
+  readonly executionErrorCode: string | null
+  readonly lastAttemptId: string | null
+  readonly artifacts: DeliveryList['items'][number]['artifacts']
+}
+
 export interface DeliveryAttemptRecord {
   id: string
   taskId: string
@@ -136,8 +149,7 @@ export interface DeliveryCompletionPlan {
 }
 
 export interface DeliveriesRepo {
-  items(row: TaskRecord): DeliveryList['items']
-  itemsForExecution(executionId: string): DeliveryList['items']
+  itemsForExecution(executionId: string): DeliverySummarySourceRow[]
   latestItems(taskId: string): TaskDeliveryItemRow[]
   completionSource(input: { taskId: string; executionId: string; turnId: string; sessionId: string }): DeliveryCompletionSource | undefined
   completeDelivery(plan: DeliveryCompletionPlan): void

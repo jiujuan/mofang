@@ -1,5 +1,6 @@
 // Pure delivery policy helpers: filename/media-type rules, retry eligibility and attempt result projection.
-import type { DeliveryList } from '@mofang/contracts/public'
+import { deliverySummarySchema, type DeliveryList } from '@mofang/contracts/public'
+import type { DeliverySummarySourceRow } from './deliveries-repo.js'
 
 export const retryableDeliveryErrorCode = 'publish_failed'
 export const validDeliveryNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
@@ -49,4 +50,20 @@ export function attemptViewTaskResult(
     return 'delivered'
   }
   return baseResult
+}
+
+export function projectDeliverySummary(row: DeliverySummarySourceRow): DeliveryList['items'][number] {
+  const interrupted = row.rawStatus === 'pending' && row.executionFailurePhase === 'delivery'
+  const status = interrupted
+    ? (row.executionErrorCode === 'candidate_persistence_failed' ? 'invalid' : 'transfer_failed')
+    : row.rawStatus
+  const reason = interrupted ? row.executionErrorCode : row.rawReasonCode
+  const retryable = status === 'transfer_failed' && row.executionState === 'Failed' &&
+    row.executionFailurePhase === 'delivery' && row.executionErrorCode === 'publish_failed'
+  return {
+    ...deliverySummarySchema.parse({ key: row.key, required: row.required, status }),
+    item_id: row.itemId, last_attempt_id: row.lastAttemptId, reason_code: reason, artifacts: row.artifacts,
+    allowed_actions: row.artifacts.some(file => file.availability === 'available') ? ['preview', 'save_as']
+      : retryable ? ['retry_delivery'] : [],
+  }
 }

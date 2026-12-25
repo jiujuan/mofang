@@ -15,7 +15,7 @@ import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewProbeError, preparePreviewText, previewKindFor } from '../delivery/artifact-preview.js'
 import {
   attemptViewTaskResult, canStartManualRetry, isRetryableFailedDelivery, mediaTypeFor, otherRequiredMissing,
-  retryableDeliveryErrorCode, validDeliveryNamePattern,
+  projectDeliverySummary, retryableDeliveryErrorCode, validDeliveryNamePattern,
 } from '../delivery/delivery-policy.js'
 import { markDeliveryDelivered } from '../delivery/delivery-transition.js'
 import type {
@@ -267,10 +267,11 @@ function renderDeliveryTurns(deliveries: LocalTransaction['deliveries'], turns: 
   for (const turn of turns) byTurn.set(turn.turnId, [...(byTurn.get(turn.turnId) ?? []), turn])
   return [...byTurn.values()].map(attempts => {
     const latest = attempts.at(-1)!
-    const items = deliveries.itemsForExecution(latest.executionId)
+    const items = deliveries.itemsForExecution(latest.executionId).map(projectDeliverySummary)
     const attemptsView: DeliveryTurnAttempt[] = attempts.map(record => {
       const isLatest = record.executionId === latest.executionId
-      const attemptItems = isLatest ? items : deliveries.itemsForExecution(record.executionId)
+      const attemptItems = isLatest ? items
+        : deliveries.itemsForExecution(record.executionId).map(projectDeliverySummary)
       const result = attemptViewTaskResult(
         isLatest ? record.taskResult : taskResultForExecution(record.executionState, record.failurePhase),
         isLatest, attemptItems,

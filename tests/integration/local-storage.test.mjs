@@ -12,6 +12,7 @@ import { Worker } from 'node:worker_threads'
 import { answerLocalChallenge } from '@mofang/desktop/main/local-credential'
 import { localProofPayload } from '@mofang/contracts/internal'
 import { createLocalIdentity } from '@mofang/platform-core'
+import { projectDeliverySummary } from '@mofang/platform-core/delivery/delivery-policy'
 import {
   planApprovalCancellation, planApprovalInvalidation, planBulkApprovalExpiry, planSingleApprovalExpiry,
 } from '@mofang/platform-core/governance/approval-policy'
@@ -1001,7 +1002,8 @@ test('deliveries summary baseline', async t => {
         'result.md', 'text/markdown', 12, 'object-art', '{}', 'available', 1);
   `)
 
-  const summaryOf = executionId => storage.transaction(tx => tx.deliveries.itemsForExecution(executionId))
+  const summaryOf = executionId => storage.transaction(tx =>
+    tx.deliveries.itemsForExecution(executionId).map(projectDeliverySummary))
     .map(item => ({ status: item.status, reason_code: item.reason_code, allowed_actions: item.allowed_actions }))
   assert.deepEqual(summaryOf('E-persist'), [{
     status: 'invalid', reason_code: 'candidate_persistence_failed', allowed_actions: [],

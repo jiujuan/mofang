@@ -7,6 +7,7 @@ import {
   isRetryableFailedDelivery,
   mediaTypeFor,
   otherRequiredMissing,
+  projectDeliverySummary,
   retryableDeliveryErrorCode,
   validDeliveryNamePattern,
 } from '@mofang/platform-core/delivery/delivery-policy'
@@ -130,4 +131,95 @@ test('attemptViewTaskResult overrides only non-latest delivery_failed attempts w
   for (const { base, isLatest, items, expected } of cases) {
     assert.equal(attemptViewTaskResult(base, isLatest, items), expected)
   }
+})
+
+const expectedSummaryKeys = [
+  'key', 'required', 'status', 'item_id', 'last_attempt_id', 'reason_code', 'artifacts', 'allowed_actions',
+].sort()
+
+function makeArtifact(availability) {
+  return {
+    artifact_id: 'art-1', name: 'result.md', media_type: 'text/markdown', size_bytes: 12,
+    sha256: 'b'.repeat(64), availability, expires_at: null, turn_id: 'turn-1', execution_id: 'exec-1',
+    agent_version_id: 'agent-1', context_snapshot_id: 'snap-1', source_event_id: 'ev-1', source_message_id: null,
+  }
+}
+
+function makeSummaryRow(overrides = {}) {
+  return {
+    itemId: 'item-1', key: 'result', required: true, rawStatus: 'pending',
+    rawReasonCode: 'item_original_reason', executionState: 'Failed',
+    executionFailurePhase: 'delivery', executionErrorCode: 'publish_failed',
+    lastAttemptId: 'att-1', artifacts: [], ...overrides,
+  }
+}
+
+test('projectDeliverySummary covers interrupted x errorCode x executionState x artifact availability matrix', () => {
+  const errorCodes = ['candidate_persistence_failed', 'publish_failed', 'other_code']
+  const executionStates = ['Failed', 'Running', 'Succeeded']
+  const failurePhases = ['delivery', null]
+  const artifactSets = [[], [makeArtifact('expired')], [makeArtifact('available')]]
+
+  for (const interruptedBase of [true, false]) {
+    for (const executionErrorCode of errorCodes) {
+      for (const executionState of executionStates) {
+        for (const failurePhase of failurePhases) {
+          for (const artifacts of artifactSets) {
+            const row = makeSummaryRow({
+              rawStatus: interruptedBase ? 'pending' : 'transfer_failed',
+              rawReasonCode: 'item_raw_reason',
+              executionFailurePhase: failurePhase, executionErrorCode, executionState, artifacts,
+            })
+            const out = projectDeliverySummary(row)
+            assert.deepEqual(Object.keys(out).sort(), expectedSummaryKeys)
+
+            const interrupted = interruptedBase && failurePhase === 'delivery'
+            const expectedStatus = interrupted
+              ? (executionErrorCode === 'candidate_persistence_failed' ? 'invalid' : 'transfer_failed')
+              : row.rawStatus
+            const expectedReason = interrupted ? executionErrorCode : row.rawReasonCode
+            const retryable = expectedStatus === 'transfer_failed' && executionState === 'Failed' &&
+              failurePhase === 'delivery' && executionErrorCode === 'publish_failed'
+            const hasAvailable = artifacts.some(file => file.availability === 'available')
+            const expectedActions = hasAvailable ? ['preview', 'save_as'] : retryable ? ['retry_delivery'] : []
+
+            assert.equal(out.status, expectedStatus)
+            assert.equal(out.reason_code, expectedReason)
+            assert.deepEqual(out.allowed_actions, expectedActions)
+            assert.equal(out.item_id, 'item-1')
+            assert.equal(out.key, 'result')
+            assert.equal(out.required, true)
+            assert.equal(out.last_attempt_id, 'att-1')
+            assert.deepEqual(out.artifacts, artifacts)
+          }
+        }
+      }
+    }
+  }
+})
+
+test('projectDeliverySummary keeps non-interrupted raw status and passes Zod schema validation unchanged', () => {
+  // Non-pending statuses never take the interrupted branch even with delivery failurePhase.
+  const verified = projectDeliverySummary(makeSummaryRow({ rawStatus: 'verified', rawReasonCode: null }))
+  assert.equal(verified.status, 'verified')
+  assert.equal(verified.reason_code, null)
+  assert.deepEqual(verified.allowed_actions, [])
+
+  // Pending outside delivery failure phase stays pending with raw reason, never retryable.
+  const pendingRuntime = projectDeliverySummary(makeSummaryRow({
+    rawStatus: 'pending', executionFailurePhase: 'runtime', executionErrorCode: 'publish_failed',
+  }))
+  assert.equal(pendingRuntime.status, 'pending')
+  assert.equal(pendingRuntime.reason_code, 'item_original_reason')
+  assert.deepEqual(pendingRuntime.allowed_actions, [])
+
+  // transfer_failed status with non-publish_failed execution error is not retryable without artifacts.
+  const nonPublish = projectDeliverySummary(makeSummaryRow({
+    rawStatus: 'transfer_failed', rawReasonCode: 'candidate_persistence_failed',
+    executionErrorCode: 'candidate_persistence_failed',
+  }))
+  assert.deepEqual(nonPublish.allowed_actions, [])
+
+  // Zod schema parse still rejects an invalid key instead of silently passing it through.
+  assert.throws(() => projectDeliverySummary(makeSummaryRow({ key: '' })))
 })

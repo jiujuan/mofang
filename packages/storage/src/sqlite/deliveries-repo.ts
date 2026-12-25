@@ -1,8 +1,8 @@
 // SQLite delivery repository: per-turn manifests, attempts, artifacts, provenance and authorization reads.
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import { artifactProvenanceSchema, artifactSchema, deliverySummarySchema, type DeliveryList } from '@mofang/contracts/public'
-import type { LocalTransaction } from '@mofang/platform-core/dependencies'
+import { artifactProvenanceSchema, artifactSchema, type DeliveryList } from '@mofang/contracts/public'
+import type { DeliverySummarySourceRow, LocalTransaction } from '@mofang/platform-core/dependencies'
 import { artifacts, deliveryAttempts, deliveryItems } from './schema/delivery.js'
 import { events } from './schema/events.js'
 import { executions, messages, receipts, sessions, snapshots, turnInputs, turns } from './schema/execution.js'
@@ -32,16 +32,6 @@ function asAttemptRow(row: AttemptRow | undefined) {
   }
 }
 
-export function mediaTypeOf(name: string) {
-  const lower = name.toLowerCase()
-  if (lower.endsWith('.md')) return 'text/markdown'
-  if (lower.endsWith('.csv')) return 'text/csv'
-  if (lower.endsWith('.tsv')) return 'text/tab-separated-values'
-  if (lower.endsWith('.json')) return 'application/json'
-  if (lower.endsWith('.pdf')) return 'application/pdf'
-  return 'text/plain'
-}
-
 export function createDeliveriesRepo(
   database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void,
 ): LocalTransaction['deliveries'] {
@@ -65,7 +55,7 @@ export function createDeliveriesRepo(
       .orderBy(desc(deliveryAttempts.attemptNo)).all()
   }
 
-  function summaryRows(executionId: string): DeliveryList['items'] {
+  function summaryRows(executionId: string): DeliverySummarySourceRow[] {
     const db = database()
     const execution = db.select({
       id: executions.id, state: executions.state, failurePhase: executions.failurePhase, errorCode: executions.errorCode,
@@ -94,26 +84,16 @@ export function createDeliveriesRepo(
         context_snapshot_id: contextSnapshot?.id ?? '', source_event_id: file.sourceEventId,
         source_message_id: assistant?.id ?? null,
       }))
-      const interrupted = item.status === 'pending' && execution.failurePhase === 'delivery'
-      const status = interrupted
-        ? (execution.errorCode === 'candidate_persistence_failed' ? 'invalid' : 'transfer_failed')
-        : item.status
-      const reason = interrupted ? execution.errorCode : item.reasonCode
-      const retryable = status === 'transfer_failed' && execution.state === 'Failed' &&
-        execution.failurePhase === 'delivery' && execution.errorCode === 'publish_failed'
       return {
-        ...deliverySummarySchema.parse({ key: item.itemKey, required: item.required, status }),
-        item_id: item.id, last_attempt_id: latest?.id ?? null, reason_code: reason, artifacts: files,
-        allowed_actions: files.some(file => file.availability === 'available') ? ['preview', 'save_as']
-          : retryable ? ['retry_delivery'] : [],
+        itemId: item.id, key: item.itemKey, required: item.required,
+        rawStatus: item.status as DeliveryStatus, rawReasonCode: item.reasonCode,
+        executionState: execution.state, executionFailurePhase: execution.failurePhase,
+        executionErrorCode: execution.errorCode, lastAttemptId: latest?.id ?? null, artifacts: files,
       }
     })
   }
 
   return {
-    items(row) {
-      return summaryRows(row.execution.id)
-    },
     itemsForExecution(executionId) {
       return summaryRows(executionId)
     },
