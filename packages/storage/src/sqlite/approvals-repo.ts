@@ -1,5 +1,5 @@
 // SQLite implementation of durable approval requests, one-shot claims and the audit trail.
-import { and, asc, desc, eq, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, lte, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type {
   ApprovalRecord, ApprovalRepo, AuditRecord, AuditRepo, NewApproval,
@@ -55,35 +55,24 @@ export function createApprovalsRepo(database: () => BetterSQLite3Database): Appr
     },
     decide(input) {
       const row = database().update(approvals).set({
-        status: input.status, revision: sql`${approvals.revision} + 1`,
-        decidedAt: input.decidedAt, decidedBy: input.decidedBy, decisionReason: input.reason,
+        status: input.patch.status, revision: sql`${approvals.revision} + 1`,
+        decidedAt: input.patch.decidedAt, decidedBy: input.patch.decidedBy, decisionReason: input.patch.decisionReason,
       }).where(and(
         eq(approvals.id, input.approvalId), eq(approvals.revision, input.expectedRevision),
-        eq(approvals.status, 'Pending'),
+        eq(approvals.status, 'Pending'), gt(approvals.expiresAt, input.notExpiredAfter),
       )).returning().get()
       return row ? toApproval(row) : undefined
     },
-    expire(now) {
-      return database().update(approvals).set({ status: 'Expired' })
-        .where(and(eq(approvals.status, 'Pending'), lte(approvals.expiresAt, now)))
+    transitionPending(input) {
+      const { filter } = input
+      const scopeCondition = filter.scope === 'expired_before'
+        ? lte(approvals.expiresAt, filter.now)
+        : filter.scope === 'approval'
+          ? eq(approvals.id, filter.approvalId)
+          : eq(approvals.executionId, filter.executionId)
+      return database().update(approvals).set(input.patch)
+        .where(and(eq(approvals.status, 'Pending'), scopeCondition))
         .returning().all().map(toApproval)
-    },
-    expireOne(approvalId, now) {
-      const row = database().update(approvals).set({ status: 'Expired', decidedAt: now, decisionReason: 'approval_timed_out' })
-        .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'Pending')))
-        .returning().get()
-      return row ? toApproval(row) : undefined
-    },
-    cancelForExecution(executionId, now) {
-      return database().update(approvals).set({ status: 'Cancelled', decidedAt: now, decisionReason: 'execution_stopped' })
-        .where(and(eq(approvals.executionId, executionId), eq(approvals.status, 'Pending')))
-        .returning().all().map(toApproval)
-    },
-    invalidate(approvalId, now, reason) {
-      const row = database().update(approvals).set({ status: 'Invalidated', decidedAt: now, decisionReason: reason })
-        .where(and(eq(approvals.id, approvalId), eq(approvals.status, 'Pending')))
-        .returning().get()
-      return row ? toApproval(row) : undefined
     },
     claim(input) {
       // The unique approval_id index makes a second claim impossible even without row locking.

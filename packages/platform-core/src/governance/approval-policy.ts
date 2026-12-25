@@ -4,7 +4,7 @@ import type { ToolPolicySnapshot } from '@mofang/contracts/internal'
 import { PlatformError } from '../kernel/errors.js'
 import { authorizeApprovalDecision } from '../identity/approval-policy.js'
 import type { LocalActor } from '../identity/local-identity.js'
-import type { ApprovalRecord } from './approval-repo.js'
+import type { ApprovalRecord, PendingApprovalTransition } from './approval-repo.js'
 
 export type ApprovalPrecheckResult =
   | { kind: 'ready' }
@@ -113,6 +113,31 @@ export function approvalCommitGuardPasses(
 ): boolean {
   return Boolean(current && current.status === 'Pending' && current.revision === input.expectedRevision &&
     current.argumentsHash === input.argumentsHash && approvalBindingMatches(current, row))
+}
+
+export function planBulkApprovalExpiry(now: number): PendingApprovalTransition {
+  return { filter: { scope: 'expired_before', now }, patch: { status: 'Expired', decidedAt: null, decisionReason: null } }
+}
+
+export function planSingleApprovalExpiry(approvalId: string, now: number): PendingApprovalTransition {
+  return {
+    filter: { scope: 'approval', approvalId },
+    patch: { status: 'Expired', decidedAt: now, decisionReason: 'approval_timed_out' },
+  }
+}
+
+export function planApprovalCancellation(executionId: string, now: number): PendingApprovalTransition {
+  return {
+    filter: { scope: 'execution', executionId },
+    patch: { status: 'Cancelled', decidedAt: now, decisionReason: 'execution_stopped' },
+  }
+}
+
+export function planApprovalInvalidation(approvalId: string, now: number, reason: string): PendingApprovalTransition {
+  return {
+    filter: { scope: 'approval', approvalId },
+    patch: { status: 'Invalidated', decidedAt: now, decisionReason: reason },
+  }
 }
 
 export function planApprovalDecision(input: {

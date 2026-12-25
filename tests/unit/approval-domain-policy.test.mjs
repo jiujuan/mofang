@@ -7,7 +7,11 @@ import {
   approvalRiskMatches,
   authorizeApprovalPrecheckActor,
   evaluateApprovalPrecheck,
+  planApprovalCancellation,
   planApprovalDecision,
+  planApprovalInvalidation,
+  planBulkApprovalExpiry,
+  planSingleApprovalExpiry,
 } from '@mofang/platform-core/governance/approval-policy'
 
 const now = 1_797_210_000_000
@@ -201,6 +205,25 @@ test('approvalCommitGuardPasses checks pending status, revision, hash and bindin
   assert.equal(approvalCommitGuardPasses(current, input, makeRow({ start: { id: 'cmd-1', generation: 'g2' } })), false)
   assert.equal(approvalCommitGuardPasses(current, input, makeRow({ execution: { state: 'Succeeded' } })), false)
   assert.equal(approvalCommitGuardPasses(current, input, undefined), false)
+})
+
+test('pending approval transition planners emit exact filters and patches', () => {
+  assert.deepEqual(planBulkApprovalExpiry(now), {
+    filter: { scope: 'expired_before', now },
+    patch: { status: 'Expired', decidedAt: null, decisionReason: null },
+  })
+  assert.deepEqual(planSingleApprovalExpiry('approval-1', now), {
+    filter: { scope: 'approval', approvalId: 'approval-1' },
+    patch: { status: 'Expired', decidedAt: now, decisionReason: 'approval_timed_out' },
+  })
+  assert.deepEqual(planApprovalCancellation('exec-1', now), {
+    filter: { scope: 'execution', executionId: 'exec-1' },
+    patch: { status: 'Cancelled', decidedAt: now, decisionReason: 'execution_stopped' },
+  })
+  assert.deepEqual(planApprovalInvalidation('approval-1', now, 'worker_disconnected'), {
+    filter: { scope: 'approval', approvalId: 'approval-1' },
+    patch: { status: 'Invalidated', decidedAt: now, decisionReason: 'worker_disconnected' },
+  })
 })
 
 test('planApprovalDecision produces decide patch and shared audit/receipt reason code', () => {

@@ -39,27 +39,43 @@ export interface NewApproval {
   expiresAt: number
 }
 
+export interface ApprovalDecisionWrite {
+  readonly approvalId: string
+  readonly expectedRevision: number
+  readonly notExpiredAfter: number // SQL asserts expiresAt > notExpiredAfter
+  readonly patch: {
+    readonly status: Extract<ApprovalStatus, 'Approved' | 'Rejected'>
+    readonly decidedAt: number
+    readonly decidedBy: string
+    readonly decisionReason: string | null
+  }
+}
+
+export type PendingApprovalFilter =
+  | { readonly scope: 'expired_before'; readonly now: number }
+  | { readonly scope: 'approval'; readonly approvalId: string }
+  | { readonly scope: 'execution'; readonly executionId: string }
+
+export interface PendingApprovalTransition {
+  readonly filter: PendingApprovalFilter
+  readonly patch: {
+    readonly status: Extract<ApprovalStatus, 'Expired' | 'Cancelled' | 'Invalidated'>
+    readonly decidedAt: number | null
+    readonly decisionReason: string | null
+  }
+}
+
 export interface ApprovalRepo {
   create(input: NewApproval): ApprovalRecord
   get(approvalId: string): ApprovalRecord | undefined
   findByTool(executionId: string, requestId: string): ApprovalRecord | undefined
   list(): ApprovalRecord[]
-  /** Compare-and-swap the decision; undefined means the revision or pending state changed. */
-  decide(input: {
-    approvalId: string
-    expectedRevision: number
-    status: Extract<ApprovalStatus, 'Approved' | 'Rejected'>
-    decidedAt: number
-    decidedBy: string
-    reason: string | null
-  }): ApprovalRecord | undefined
+  /** Compare-and-swap the decision; undefined means the revision, pending state or expiry guard failed. */
+  decide(input: ApprovalDecisionWrite): ApprovalRecord | undefined
   /** Pending requests ordered oldest first, used after restarts and for shutdown/disconnect cleanup. */
   listPending(): ApprovalRecord[]
-  expire(now: number): ApprovalRecord[]
-  /** Expire one named pending request even when its deadline is still in the future. */
-  expireOne(approvalId: string, now: number): ApprovalRecord | undefined
-  cancelForExecution(executionId: string, now: number): ApprovalRecord[]
-  invalidate(approvalId: string, now: number, reason: string): ApprovalRecord | undefined
+  /** Applies a planned terminal write to matching Pending rows without bumping revision. */
+  transitionPending(input: PendingApprovalTransition): ApprovalRecord[]
   claim(input: {
     id: string; approvalId: string; revision: number; now: number
   }): 'claimed' | 'unavailable'

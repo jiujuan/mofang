@@ -64,7 +64,8 @@ export type { AgentDraftRecord, AgentRecord, AgentReleaseRecord, AgentsRepo, Cat
 export type { LocalRole } from './identity/identity-repo.js'
 export type { ToolCatalogRecord, ToolCatalogRepo, ToolStatus } from './governance/tool-catalog.js'
 export type {
-  ApprovalRecord, ApprovalRepo, AuditRecord, AuditRepo, AuditRole, NewApproval,
+  ApprovalDecisionWrite, ApprovalRecord, ApprovalRepo, AuditRecord, AuditRepo, AuditRole, NewApproval,
+  PendingApprovalTransition,
 } from './governance/approval-repo.js'
 export type {
   DirectoryHoldRequest, DirectorySlotRequest, LeaseRecord, LeaseRequest, LeasesRepo, SlotHoldRecord, SlotLimits,

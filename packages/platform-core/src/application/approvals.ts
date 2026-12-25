@@ -7,6 +7,7 @@ import {
 import type { ApprovalRecord, LocalTransaction, ServiceDependencies } from '../dependencies.js'
 import {
   approvalCommitGuardPasses, authorizeApprovalPrecheckActor, evaluateApprovalPrecheck,
+  planApprovalInvalidation, planBulkApprovalExpiry,
 } from '../governance/approval-policy.js'
 import { loadToolPolicySnapshot } from '../governance/tool-policy-snapshot.js'
 import { operationCapabilities, roleHasCapability } from '../identity/capabilities.js'
@@ -63,7 +64,7 @@ export function createApprovalOperations({
   }
 
   function invalidate(tx: LocalTransaction, approvalId: string, reasonCode: string, actorId: string, role: 'Admin' | 'Builder' | 'Member' | 'Approver') {
-    const updated = tx.approvals.invalidate(approvalId, clock(), reasonCode)
+    const updated = tx.approvals.transitionPending(planApprovalInvalidation(approvalId, clock(), reasonCode))[0]
     if (updated) audit(tx, { actorId, role, operation: 'approvals.decide', objectId: approvalId, outcome: 'Invalidated', reasonCode })
   }
 
@@ -148,7 +149,7 @@ export function createApprovalOperations({
         if (result.kind === 'throw') throw result.error
         if (result.kind === 'commit_and_reject') {
           if (result.write.type === 'expire_bulk') {
-            tx.approvals.expire(result.write.now)
+            tx.approvals.transitionPending(planBulkApprovalExpiry(now))
             audit(tx, { actorId: actor.actorId, role: actor.activeRole, operation: 'approvals.decide',
               objectId: approval.id, outcome: result.audit.outcome, reasonCode: result.audit.reasonCode })
           } else {
@@ -180,8 +181,11 @@ export function createApprovalOperations({
         const now = clock()
         const decided = tx.approvals.decide({
           approvalId: current.id, expectedRevision: input.expected_revision,
-          status: input.decision === 'approve' ? 'Approved' : 'Rejected',
-          decidedAt: now, decidedBy: actor.actorId, reason: decisionCode,
+          notExpiredAfter: check.ready.now,
+          patch: {
+            status: input.decision === 'approve' ? 'Approved' : 'Rejected',
+            decidedAt: now, decidedBy: actor.actorId, decisionReason: decisionCode,
+          },
         })
         if (!decided) throw new PlatformError('REVISION_CONFLICT', [{ field: 'expected_revision', code: 'stale' }])
         let consumption: 'Claimed' | 'Invalidated' = 'Invalidated'

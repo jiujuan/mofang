@@ -5,6 +5,9 @@ import {
 } from '@mofang/contracts/internal'
 import type { ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type { ApprovalRecord, LocalTransaction, ServiceDependencies } from '../dependencies.js'
+import {
+  planApprovalCancellation, planApprovalInvalidation, planBulkApprovalExpiry, planSingleApprovalExpiry,
+} from '../governance/approval-policy.js'
 import { decideToolCall } from '../governance/tool-policy.js'
 import { loadToolPolicySnapshot } from '../governance/tool-policy-snapshot.js'
 import type { WorkerConnection } from './execution-control-deps.js'
@@ -292,9 +295,9 @@ export function createToolApproval(deps: ToolApprovalDeps) {
         const now = clock()
         const approvalStatus = result.reason_code === 'approval_timed_out' ? 'Expired'
           : result.reason_code === 'execution_stopped' ? 'Cancelled' : 'Invalidated'
-        if (approvalStatus === 'Expired') tx.approvals.expireOne(approval.id, now)
-        else if (approvalStatus === 'Cancelled') tx.approvals.cancelForExecution(approval.executionId, now)
-        else tx.approvals.invalidate(approval.id, now, result.reason_code)
+        if (approvalStatus === 'Expired') tx.approvals.transitionPending(planSingleApprovalExpiry(approval.id, now))
+        else if (approvalStatus === 'Cancelled') tx.approvals.transitionPending(planApprovalCancellation(approval.executionId, now))
+        else tx.approvals.transitionPending(planApprovalInvalidation(approval.id, now, result.reason_code))
         const outcome = deniedOutcome(approval, result.reason_code)
         settleApprovalDecision(tx, approval, outcome, '-worker-denied', now)
         tx.audit.add({
@@ -412,7 +415,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
   /** Expires overdue approvals and notifies the Worker of the timeout denial. */
   function expireApprovals() {
     settlePendingApprovals({
-      select: (tx, now) => tx.approvals.expire(now),
+      select: (tx, now) => tx.approvals.transitionPending(planBulkApprovalExpiry(now)),
       reasonCode: 'approval_timed_out', auditOutcome: 'Expired', notify: true,
     })
   }
@@ -420,7 +423,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
   /** Cancels every pending approval of an execution when its run stops or settles. */
   function denyPendingApprovalsFor(executionId: string, reasonCode: ToolPolicyReasonCode) {
     settlePendingApprovals({
-      select: (tx, now) => tx.approvals.cancelForExecution(executionId, now),
+      select: (tx, now) => tx.approvals.transitionPending(planApprovalCancellation(executionId, now)),
       reasonCode, auditOutcome: 'denied', notify: true,
     })
   }
@@ -431,7 +434,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
       select: (tx, now) => {
         const invalidated: ApprovalRecord[] = []
         for (const approval of tx.approvals.listPending()) {
-          const record = tx.approvals.invalidate(approval.id, now, 'worker_disconnected')
+          const record = tx.approvals.transitionPending(planApprovalInvalidation(approval.id, now, 'worker_disconnected'))[0]
           if (record) invalidated.push(record)
         }
         return invalidated

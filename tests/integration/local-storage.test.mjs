@@ -12,6 +12,9 @@ import { Worker } from 'node:worker_threads'
 import { answerLocalChallenge } from '@mofang/desktop/main/local-credential'
 import { localProofPayload } from '@mofang/contracts/internal'
 import { createLocalIdentity } from '@mofang/platform-core'
+import {
+  planApprovalCancellation, planApprovalInvalidation, planBulkApprovalExpiry, planSingleApprovalExpiry,
+} from '@mofang/platform-core/governance/approval-policy'
 import { openStorage } from '@mofang/storage/sqlite'
 import { migrationExpectations, migrationsDir as migrations } from '../support/migration-schema.mjs'
 
@@ -871,22 +874,22 @@ test('approval lifecycle methods preserve current revision and field semantics',
   // Bulk expiry leaves decided_at / decision_reason empty and does not bump revision.
   const bulkId = 'AP-EXPIRE-BULK'
   seedPending(bulkId, { expiresAt: now })
-  const expiredBatch = storage.transaction(tx => tx.approvals.expire(now))
+  const expiredBatch = storage.transaction(tx => tx.approvals.transitionPending(planBulkApprovalExpiry(now)))
   assert.deepEqual(pick(expiredBatch.find(row => row.id === bulkId)), {
     status: 'Expired', revision: 1, decidedAt: null, decisionReason: null,
   })
 
   const singleId = 'AP-EXPIRE-ONE'
   seedPending(singleId)
-  const expiredOne = storage.transaction(tx => tx.approvals.expireOne(singleId, now))
-  assert.deepEqual(pick(expiredOne), {
+  const expiredOne = storage.transaction(tx => tx.approvals.transitionPending(planSingleApprovalExpiry(singleId, now)))
+  assert.deepEqual(expiredOne.map(pick), [{
     status: 'Expired', revision: 1, decidedAt: now, decisionReason: 'approval_timed_out',
-  })
-  assert.equal(storage.transaction(tx => tx.approvals.expireOne(singleId, now + 1)), undefined)
+  }])
+  assert.deepEqual(storage.transaction(tx => tx.approvals.transitionPending(planSingleApprovalExpiry(singleId, now + 1))), [])
 
   const cancelId = 'AP-CANCEL'
   seedPending(cancelId)
-  const cancelledBatch = storage.transaction(tx => tx.approvals.cancelForExecution('E', now))
+  const cancelledBatch = storage.transaction(tx => tx.approvals.transitionPending(planApprovalCancellation('E', now)))
   assert.deepEqual(cancelledBatch.map(row => row.id), [cancelId])
   assert.deepEqual(pick(cancelledBatch[0]), {
     status: 'Cancelled', revision: 1, decidedAt: now, decisionReason: 'execution_stopped',
@@ -894,11 +897,15 @@ test('approval lifecycle methods preserve current revision and field semantics',
 
   const invalidateId = 'AP-INVALIDATE'
   seedPending(invalidateId)
-  const invalidated = storage.transaction(tx => tx.approvals.invalidate(invalidateId, now, 'binding_changed'))
-  assert.deepEqual(pick(invalidated), {
+  const invalidated = storage.transaction(tx => tx.approvals.transitionPending(
+    planApprovalInvalidation(invalidateId, now, 'binding_changed'),
+  ))
+  assert.deepEqual(invalidated.map(pick), [{
     status: 'Invalidated', revision: 1, decidedAt: now, decisionReason: 'binding_changed',
-  })
-  assert.equal(storage.transaction(tx => tx.approvals.invalidate(invalidateId, now + 1, 'other_reason')), undefined)
+  }])
+  assert.deepEqual(storage.transaction(tx => tx.approvals.transitionPending(
+    planApprovalInvalidation(invalidateId, now + 1, 'other_reason'),
+  )), [])
 
   const claimId = 'AP-CLAIM'
   seedPending(claimId)
@@ -907,6 +914,23 @@ test('approval lifecycle methods preserve current revision and field semantics',
     tx.approvals.claim({ id: 'CON-2', approvalId: claimId, revision: 1, now: now + 1 }),
   ])
   assert.deepEqual(claims, ['claimed', 'unavailable'])
+
+  // decide requires expiresAt > notExpiredAfter, increments revision once and writes patch fields verbatim.
+  const decideId = 'AP-DECIDE'
+  seedPending(decideId, { expiresAt: now + 500 })
+  const notExpiredPatch = { status: 'Approved', decidedAt: now + 20, decidedBy: 'U', decisionReason: 'approval_granted' }
+  assert.equal(storage.transaction(tx => tx.approvals.decide({
+    approvalId: decideId, expectedRevision: 1, notExpiredAfter: now + 500, patch: notExpiredPatch,
+  })), undefined)
+  assert.deepEqual(pick(storage.transaction(tx => tx.approvals.get(decideId))), {
+    status: 'Pending', revision: 1, decidedAt: null, decisionReason: null,
+  })
+  const decided = storage.transaction(tx => tx.approvals.decide({
+    approvalId: decideId, expectedRevision: 1, notExpiredAfter: now, patch: notExpiredPatch,
+  }))
+  assert.deepEqual(pick(decided), {
+    status: 'Approved', revision: 2, decidedAt: now + 20, decisionReason: 'approval_granted',
+  })
 })
 
 test('deliveries summary baseline', async t => {
