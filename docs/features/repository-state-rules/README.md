@@ -1,6 +1,6 @@
 # Repository 状态机与业务规则修复 · repository-state-rules
 
-> 2026-12-25 · 基线提交 `645cb0b` · 审计与方案已完成，代码改造**待执行** · 适用 `packages/storage` 与 `packages/platform-core`
+> 2026-12-25 · 基线提交 `645cb0b` · 状态：**已实施（代码已落地，待 TASK-18 最终回归）** · 实施提交 `5c074ea`～`0590969`（TASK-01～TASK-16，TASK-17 为防回归守护与文档同步） · 适用 `packages/storage` 与 `packages/platform-core`
 
 本目录记录「将状态机和业务规则从 Repository 移出」专项的完整审计证据、修复方案与可执行任务单。它是 [arch-refactor](../arch-refactor/README.md) 与 [platform-core-dependency-cycles](../platform-core-dependency-cycles/README.md) 的延续：依赖环与边界规则收敛后，进一步治理 SQLite Repository 中残余的业务规则与并发条件缺口，避免数据库实现决定业务语义。
 
@@ -28,9 +28,9 @@
 | 文件 | 状态 | 内容 |
 |---|---|---|
 | [01 Repository 状态机与业务规则审计](./01-Repository-State-Rules-Audit.md) | 已完成（只读审计） | 审计口径与既有事实校准、7 类规则 + 并发 CAS 的逐项文件/行号证据、A（仓储内规则）/ B（领域或端口缺口）/ C（疑似缺陷或文档分歧）编号分类、不可暗改基线清单 |
-| [02 Repository 状态机与业务规则修复方案](./02-Repository-State-Rules-Fix-Plan.md) | 已完成（待实施） | 目标模块布局与防环类型归属规则、7 类规则逐项映射、端口改造前后对照表、阶段路线总览、并发事务核对清单、独立测试矩阵与验收标准 |
-| [03 Repository 状态机与业务规则 Task 任务执行文档](./03-Repository-State-Rules-Task-Execution.md) | 待执行 | 总览与共享规则：源码校准、全局执行纪律、依赖图与可并行分组、阶段门禁、冻结项最终核对表、执行回报模板；Task 正文索引按阶段链接到 `tasks/` |
-| [tasks/ Task 任务执行计划索引](./tasks/README.md) | 全部待执行 | 按序号拆分的 19 个独立任务文件（`TASK-00`～`TASK-18`）：每个 Task 包含元信息、前置依赖、精确文件/类型签名/代码骨架、源码顺序陷阱、单 Task 验证命令与验收标准 |
+| [02 Repository 状态机与业务规则修复方案](./02-Repository-State-Rules-Fix-Plan.md) | 已实施（代码已落地，待最终回归） | 目标模块布局与防环类型归属规则、7 类规则逐项映射、端口改造前后对照表、阶段路线总览、并发事务核对清单、独立测试矩阵与验收标准 |
+| [03 Repository 状态机与业务规则 Task 任务执行文档](./03-Repository-State-Rules-Task-Execution.md) | 已执行（TASK-00～TASK-17 已落地，待 TASK-18） | 总览与共享规则：源码校准、全局执行纪律、依赖图与可并行分组、阶段门禁、冻结项最终核对表、执行回报模板；Task 正文索引按阶段链接到 `tasks/` |
+| [tasks/ Task 任务执行计划索引](./tasks/README.md) | 待 TASK-18 最终验收 | 按序号拆分的 19 个独立任务文件（`TASK-00`～`TASK-18`）：每个 Task 包含元信息、前置依赖、精确文件/类型签名/代码骨架、源码顺序陷阱、单 Task 验证命令与验收标准 |
 
 ## 3. 阅读与执行顺序
 

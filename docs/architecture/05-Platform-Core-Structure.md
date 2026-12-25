@@ -190,6 +190,17 @@ Repo 接口声明领域需要的读写能力。存储包负责 SQL、行映射�
 
 同一领域内部直接导入实现文件，跨领域由应用层通过各领域的 `index.ts` 协调。领域的 `index.ts` 只服务包内调用者。简单规则可以直接写在对象文件中，出现独立职责后再拆出策略或服务文件。
 
+状态与规则相关的纯领域模块（不打开数据库，由应用层编排调用并把结果交给仓储持久化）：
+
+| 模块 | 职责 |
+|---|---|
+| `execution/command-phase.ts` | Command 阶段取值、解析校验与 Execution → start 命令阶段映射 |
+| `execution/evidence-transition.ts` | Worker 运行报告到 Execution 迁移、结果通知与证据载荷的纯映射 |
+| `execution/lease-policy.ts` | 租约续期与释放资格纯谓词 |
+| `governance/approval-policy.ts` | 审批预检授权与判定、提交守卫及终态迁移计划纯函数 |
+| `delivery/delivery-policy.ts` | 文件名与媒体类型、重试资格、交付核验计划、来源选择与交付摘要投影纯规则 |
+| `tasks/turn-transition.ts` | Turn / Retry 受理计划工厂、`planInitialTaskPlan` / `initialUserMessageContent` 初始 Task 聚合计划与助手消息写入规则 |
+
 ## 4. 依赖方向与公共入口
 
 ```mermaid

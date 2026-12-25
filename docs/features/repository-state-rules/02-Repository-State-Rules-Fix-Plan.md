@@ -2,7 +2,7 @@
 
 > 2026-12-25 · 配套审计：[01-Repository-State-Rules-Audit.md](./01-Repository-State-Rules-Audit.md) · Task 执行总览：[03-Repository-State-Rules-Task-Execution.md](./03-Repository-State-Rules-Task-Execution.md) · Task 文件索引：[tasks/](./tasks/README.md) · 目标：状态机与业务判定全部归 Domain、Repository 只做条件持久化、纯单测覆盖全部迁移、并发写带版本/条件检查、**现有公开行为与功能零变化**
 
-本方案是 [Platform Core 依赖环修复](../platform-core-dependency-cycles/README.md)（含 [依赖环审计](../platform-core-dependency-cycles/01-Dependency-Cycle-Audit.md) 与 [拆环修复方案](../platform-core-dependency-cycles/02-Cycle-Fix-Plan.md)）之后的新增独立改造方案，**当前尚未实施**。它严格遵守前序专项已落地的防环约束（`platform-core/no-file-cycle` 0 豁免、`platform-core/tasks-no-execution-import`、`storage/dependencies-type-only`）。
+本方案是 [Platform Core 依赖环修复](../platform-core-dependency-cycles/README.md)（含 [依赖环审计](../platform-core-dependency-cycles/01-Dependency-Cycle-Audit.md) 与 [拆环修复方案](../platform-core-dependency-cycles/02-Cycle-Fix-Plan.md)）之后的新增独立改造方案，**代码已落地（TASK-00～TASK-17 已实施，实施提交 `5c074ea`～`0590969`），待 TASK-18 最终回归**。它严格遵守前序专项已落地的防环约束（`platform-core/no-file-cycle` 0 豁免、`platform-core/tasks-no-execution-import`、`storage/dependencies-type-only`）。
 
 > **执行入口与源码校准说明**：本文描述架构目标、端口设计与边界原则；具体落地时**以 [03 总览与共享规则](./03-Repository-State-Rules-Task-Execution.md) 及 [tasks/ 下的 `TASK-00`～`TASK-18` 任务文件](./tasks/README.md) 为准**（每个 Task 正文为独立文件）。03 在编写前逐一打开了仓储接口与调用源码核对，修正了本文早期草拟中的接口细节（例如：`ApprovalRepo` 时间戳为 `number` 且 `claim` 已返回 `'claimed'|'unavailable'`、`LeasesRepo` 写方法已返回 `boolean`、`decideApproval` 两事务与 `acceptCommand` 因「先提交失效写入再拒绝 / 同事务写幂等回执」而必须保留、`turn` 错误消息为 `'Stale delivery turn'`、`addTurn` 被集成测试使用而保留等）。下文 §3～§5 已同步这些校准结论。
 
