@@ -35,7 +35,13 @@ function asAttemptRow(row: AttemptRow | undefined) {
 export function createDeliveriesRepo(
   database: () => BetterSQLite3Database, markSessionEvent?: (sessionId: string) => void,
 ): LocalTransaction['deliveries'] {
-  function updateItem(id: string, status: string, reasonCode: string | null) {
+  function updateItem(id: string, expectedRevision: number, status: string, reasonCode: string | null): boolean {
+    return database().update(deliveryItems).set({ status, reasonCode, revision: sql`${deliveryItems.revision} + 1` })
+      .where(and(eq(deliveryItems.id, id), eq(deliveryItems.revision, expectedRevision))).run().changes === 1
+  }
+
+  // Used by verify/fail after their attempt fence succeeds inside the same immediate transaction.
+  function setItemValue(id: string, status: string, reasonCode: string | null) {
     database().update(deliveryItems).set({ status, reasonCode, revision: sql`${deliveryItems.revision} + 1` })
       .where(eq(deliveryItems.id, id)).run()
   }
@@ -45,6 +51,7 @@ export function createDeliveriesRepo(
       id: row.id, taskId: row.taskId, executionId: row.executionId, itemKey: row.itemKey,
       name: parseRuleName(row.ruleJson, row.itemKey), required: row.required,
       status: row.status as DeliveryStatus, reasonCode: row.reasonCode, ruleJson: row.ruleJson,
+      revision: row.revision,
     }
   }
 
@@ -125,8 +132,8 @@ export function createDeliveriesRepo(
       // Historical deliveries advance the event stream and revision so clients refresh their artifacts.
       const taskWrite = db.update(tasks).set(plan.task)
         .where(and(eq(tasks.id, plan.taskId), eq(tasks.revision, plan.expected.taskRevision))).run()
-      if (plan.updateTurn) {
-        const turnWrite = db.update(turns).set({ status: 'delivered' }).where(eq(turns.id, plan.turnId)).run()
+      if (plan.turnPatch) {
+        const turnWrite = db.update(turns).set(plan.turnPatch).where(eq(turns.id, plan.turnId)).run()
         if (turnWrite.changes !== 1) throw new Error('Stale delivery turn')
       }
       const sessionWrite = db.update(sessions).set(plan.session)
@@ -208,11 +215,16 @@ export function createDeliveriesRepo(
         triggerKind: attempt.triggerKind, status: attempt.status, createdAt: attempt.createdAt,
       }).run()
     },
-    setItem(itemId, status, reasonCode) {
-      updateItem(itemId, status, reasonCode)
+    setItem(input) {
+      return updateItem(input.itemId, input.expectedRevision, input.status, input.reasonCode)
     },
-    verify(attempt, artifact) {
+    verify(attempt, artifact, options) {
+      if (options.expectedStatuses.length === 0) return false
       const db = database()
+      const attemptWrite = db.update(deliveryAttempts).set({ status: 'verified', finishedAt: artifact.now })
+        .where(and(eq(deliveryAttempts.id, attempt.id), inArray(deliveryAttempts.status, [...options.expectedStatuses])))
+        .run()
+      if (attemptWrite.changes !== 1) return false
       const stored = db.select({ sourceRef: deliveryAttempts.sourceRef }).from(deliveryAttempts)
         .where(eq(deliveryAttempts.id, attempt.id)).get()
       db.insert(artifacts).values({
@@ -220,20 +232,25 @@ export function createDeliveriesRepo(
         sourceFileId: attempt.sourceFileId, sourceEventId: attempt.sourceEventId, sha256: attempt.sha256,
         name: artifact.name, mediaType: artifact.mediaType, sizeBytes: artifact.sizeBytes,
         objectRef: stored?.sourceRef ?? attempt.executionId + '/' + artifact.name,
-        validationJson: JSON.stringify({ utf8: true, digest_verified: true, size_verified: true }),
+        validationJson: JSON.stringify(options.validation),
         availability: 'available', registeredAt: artifact.now,
       }).run()
-      db.update(deliveryAttempts).set({ status: 'verified', finishedAt: artifact.now })
-        .where(eq(deliveryAttempts.id, attempt.id)).run()
-      updateItem(attempt.itemId, 'verified', null)
+      setItemValue(attempt.itemId, 'verified', null)
+      return true
     },
-    fail(attempt, failure, now) {
-      database().update(deliveryAttempts).set({ status: 'failed', errorCode: failure.reason, finishedAt: now })
-        .where(eq(deliveryAttempts.id, attempt.id)).run()
-      updateItem(attempt.itemId, failure.status, failure.reason)
+    fail(attempt, failure, now, expectedStatuses) {
+      if (expectedStatuses !== undefined && expectedStatuses.length === 0) return false
+      const statusCondition = expectedStatuses === undefined ? undefined
+        : inArray(deliveryAttempts.status, [...expectedStatuses])
+      const attemptWrite = database().update(deliveryAttempts).set({
+        status: 'failed', errorCode: failure.reason, finishedAt: now,
+      }).where(and(eq(deliveryAttempts.id, attempt.id), statusCondition)).run()
+      if (attemptWrite.changes !== 1) return false
+      setItemValue(attempt.itemId, failure.status, failure.reason)
+      return true
     },
-    failItem(itemId, failure) {
-      updateItem(itemId, failure.status, failure.reason)
+    failItem(input) {
+      return updateItem(input.itemId, input.expectedRevision, input.failure.status, input.failure.reason)
     },
     findOwned(actorId, artifactId) {
       return database().select({

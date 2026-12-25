@@ -1,12 +1,14 @@
 // Unit tests for pure delivery policy helpers: names, media types, retry eligibility and attempt views.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { markDeliveryDelivered } from '@mofang/platform-core'
 import {
   attemptViewTaskResult,
   canStartManualRetry,
   isRetryableFailedDelivery,
   mediaTypeFor,
   otherRequiredMissing,
+  planDeliveryVerification,
   projectDeliverySummary,
   retryableDeliveryErrorCode,
   selectDeliverySource,
@@ -223,6 +225,37 @@ test('projectDeliverySummary keeps non-interrupted raw status and passes Zod sch
 
   // Zod schema parse still rejects an invalid key instead of silently passing it through.
   assert.throws(() => projectDeliverySummary(makeSummaryRow({ key: '' })))
+})
+
+test('planDeliveryVerification carries expected statuses and explicit validation facts', () => {
+  assert.deepEqual(planDeliveryVerification(['queued', 'uploading']), {
+    expectedStatuses: ['queued', 'uploading'],
+    validation: { utf8: true, digest_verified: true, size_verified: true },
+  })
+  assert.deepEqual(planDeliveryVerification([]), {
+    expectedStatuses: [],
+    validation: { utf8: true, digest_verified: true, size_verified: true },
+  })
+})
+
+test('markDeliveryDelivered rejects non-verified items before touching completion state', () => {
+  const base = {
+    taskId: 'task-1', executionId: 'exec-1', turnId: 'turn-1', sessionId: 'session-1',
+    artifactId: 'art-1', now: 1, eventId: 'ev-1',
+  }
+  const guardedTx = { deliveries: {
+    completionSource() { throw new Error('must not query completion source') },
+    completeDelivery() { throw new Error('must not write') },
+  } }
+  assert.throws(() => markDeliveryDelivered(guardedTx, {
+    ...base, item: { key: 'result', required: true, status: 'pending' },
+  }), /Delivery item not verified/)
+  assert.throws(() => markDeliveryDelivered({ deliveries: {
+    completionSource: () => undefined,
+    completeDelivery() { throw new Error('must not write') },
+  } }, {
+    ...base, item: { key: 'result', required: true, status: 'verified' },
+  }), /Missing delivery execution/)
 })
 
 function makeSourceCandidate(overrides = {}) {

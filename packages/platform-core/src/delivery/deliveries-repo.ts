@@ -48,6 +48,7 @@ export interface DeliveryItemRecord {
   status: DeliveryStatus
   reasonCode: string | null
   ruleJson: string
+  revision: number
 }
 
 export interface DeliverySummarySourceRow {
@@ -155,9 +156,14 @@ export interface DeliveryCompletionPlan {
   now: number
   expected: { taskRevision: number; sessionSequence: number }
   task: { revision: number; updatedAt: number; result?: 'delivered' }
-  updateTurn: boolean
+  turnPatch?: { status: 'delivered' }
   session: { lastSequence: number }
   event: NewEventRecord
+}
+
+export interface DeliveryVerificationOptions {
+  readonly expectedStatuses: readonly DeliveryAttemptRecord['status'][]
+  readonly validation: { readonly utf8: boolean; readonly digest_verified: boolean; readonly size_verified: boolean }
 }
 
 export interface DeliveriesRepo {
@@ -173,13 +179,17 @@ export interface DeliveriesRepo {
   activeAttempt(executionId: string, itemId: string): DeliveryAttemptRecord | undefined
   findAttempt(executionId: string, attemptId: string): DeliveryAttemptRecord | undefined
   addAttempt(attempt: NewAttempt): void
-  setItem(itemId: string, status: DeliveryStatus, reasonCode: string | null): void
+  setItem(input: { itemId: string; expectedRevision: number; status: DeliveryStatus; reasonCode: string | null }): boolean
   verify(
     attempt: Pick<NewAttempt, 'id' | 'taskId' | 'itemId' | 'executionId' | 'sourceFileId' | 'sourceEventId' | 'sha256'>,
     artifact: RegisteredArtifact,
-  ): void
-  fail(attempt: Pick<NewAttempt, 'id' | 'itemId'>, failure: ResultFailure, now: number): void
-  failItem(itemId: string, failure: ResultFailure): void
+    options: DeliveryVerificationOptions,
+  ): boolean
+  fail(
+    attempt: Pick<NewAttempt, 'id' | 'itemId'>, failure: ResultFailure, now: number,
+    expectedStatuses?: readonly DeliveryAttemptRecord['status'][],
+  ): boolean
+  failItem(input: { itemId: string; expectedRevision: number; failure: ResultFailure }): boolean
   findOwned(actorId: string, artifactId: string): RegisteredResult | undefined
   provenance(actorId: string, artifactId: string): ArtifactProvenance | undefined
   markUnavailable(artifactId: string): void

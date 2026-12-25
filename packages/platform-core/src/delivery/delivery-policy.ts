@@ -1,6 +1,8 @@
 // Pure delivery policy helpers: filename/media-type rules, retry eligibility and attempt result projection.
 import { deliverySummarySchema, type DeliveryList } from '@mofang/contracts/public'
-import type { DeliverySummarySourceRow, ResultSource, ResultSourceCandidate } from './deliveries-repo.js'
+import type {
+  DeliveryAttemptRecord, DeliverySummarySourceRow, DeliveryVerificationOptions, ResultSource, ResultSourceCandidate,
+} from './deliveries-repo.js'
 
 export const retryableDeliveryErrorCode = 'publish_failed'
 export const validDeliveryNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
@@ -50,6 +52,15 @@ export function attemptViewTaskResult(
     return 'delivered'
   }
   return baseResult
+}
+
+export function planDeliveryVerification(
+  expectedStatuses: readonly DeliveryAttemptRecord['status'][],
+): DeliveryVerificationOptions {
+  return {
+    expectedStatuses,
+    validation: { utf8: true, digest_verified: true, size_verified: true },
+  }
 }
 
 export function selectDeliverySource(candidates: readonly ResultSourceCandidate[]): ResultSource | undefined {

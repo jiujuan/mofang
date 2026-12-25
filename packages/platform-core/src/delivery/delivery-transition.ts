@@ -28,7 +28,7 @@ export function planDeliveryCompletion(
     now: input.now,
     expected: { taskRevision: source.revision, sessionSequence: source.lastSequence },
     task: { revision, updatedAt: input.now, ...(deliversTask ? { result: 'delivered' as const } : {}) },
-    updateTurn: isLatestAttempt,
+    ...(isLatestAttempt ? { turnPatch: { status: 'delivered' as const } } : {}),
     session: { lastSequence: sequence },
     event: {
       id: input.eventId, sessionId: input.sessionId, executionId: input.executionId, turnId: input.turnId,
@@ -41,6 +41,7 @@ export function planDeliveryCompletion(
 }
 
 export function markDeliveryDelivered(tx: { deliveries: DeliveriesRepo }, input: DeliveryCompletionInput): void {
+  if (input.item.status !== 'verified') throw new Error('Delivery item not verified')
   const source = tx.deliveries.completionSource(input)
   if (!source) throw new Error('Missing delivery execution')
   tx.deliveries.completeDelivery(planDeliveryCompletion(source, input))

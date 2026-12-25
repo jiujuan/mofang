@@ -100,8 +100,9 @@ export type {
 } from './events/event-repo.js'
 export type {
   DeliveryAttemptRecord, DeliveryCompletionSource, DeliveryItemRecord, DeliveryStatus,
-  DeliverySummarySourceRow, DeliveryTurnRecord, DeliveriesRepo, NewAttempt, RegisteredArtifact, RegisteredResult,
-  ResultFailure, ResultSource, ResultSourceCandidate, RetryTargetRecord, TaskDeliveryItemRow,
+  DeliverySummarySourceRow, DeliveryTurnRecord, DeliveryVerificationOptions, DeliveriesRepo, NewAttempt,
+  RegisteredArtifact, RegisteredResult, ResultFailure, ResultSource, ResultSourceCandidate, RetryTargetRecord,
+  TaskDeliveryItemRow,
 } from './delivery/deliveries-repo.js'
 export type {
   DeliveryCompletionInput, DeliveryCompletionPlan,

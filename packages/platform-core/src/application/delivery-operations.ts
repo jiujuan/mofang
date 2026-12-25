@@ -15,7 +15,8 @@ import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewProbeError, preparePreviewText, previewKindFor } from '../delivery/artifact-preview.js'
 import {
   attemptViewTaskResult, canStartManualRetry, isRetryableFailedDelivery, mediaTypeFor, otherRequiredMissing,
-  projectDeliverySummary, retryableDeliveryErrorCode, selectDeliverySource, validDeliveryNamePattern,
+  planDeliveryVerification, projectDeliverySummary, retryableDeliveryErrorCode, selectDeliverySource,
+  validDeliveryNamePattern,
 } from '../delivery/delivery-policy.js'
 import { markDeliveryDelivered } from '../delivery/delivery-transition.js'
 import type {
@@ -149,16 +150,20 @@ function planFinalizingTurn(
   let started = false
   for (const item of manifest) {
     if (target?.id !== item.id || !origin) {
-      deliveries.failItem(item.id, {
-        status: 'missing', reason: item.required && target?.id === item.id ? 'result_missing' : 'not_produced',
-      })
+      if (!deliveries.failItem({
+        itemId: item.id, expectedRevision: item.revision,
+        failure: { status: 'missing', reason: item.required && target?.id === item.id ? 'result_missing' : 'not_produced' },
+      })) throw new Error('Stale delivery item')
       continue
     }
     const objectRef = row.execution.id + '/' + item.name
     let attempt = deliveries.activeAttempt(row.execution.id, item.id)
     if (!attempt) {
       if (!validDeliveryNamePattern.test(item.name)) {
-        deliveries.failItem(item.id, { status: 'invalid', reason: 'invalid_delivery_name' })
+        if (!deliveries.failItem({
+          itemId: item.id, expectedRevision: item.revision,
+          failure: { status: 'invalid', reason: 'invalid_delivery_name' },
+        })) throw new Error('Stale delivery item')
         continue
       }
       const nextNo = (deliveries.attempt(row.execution.id, item.id)?.attemptNo ?? 0) + 1
@@ -169,11 +174,15 @@ function planFinalizingTurn(
         status: 'uploading', createdAt: deps.clock(),
       }
       deliveries.addAttempt(created)
-      deliveries.setItem(item.id, 'transferring', null)
+      if (!deliveries.setItem({
+        itemId: item.id, expectedRevision: item.revision, status: 'transferring', reasonCode: null,
+      })) throw new Error('Stale delivery item')
       attempt = { ...created, createdAt: created.createdAt, finishedAt: null, errorCode: null }
     }
     if (attempt.sourceEventId !== origin.sourceEventId || attempt.sha256 !== origin.sha256) {
-      deliveries.fail(attempt, { status: 'invalid', reason: 'invalid_delivery_source' }, deps.clock())
+      if (!deliveries.fail(
+        attempt, { status: 'invalid', reason: 'invalid_delivery_source' }, deps.clock(), ['queued', 'uploading'],
+      )) throw new Error('Stale delivery attempt')
       continue
     }
     const chosen: NewAttempt = {
@@ -217,14 +226,14 @@ function commitPlannedDelivery(
       : otherMissing ? { status: 'missing' as const, reason: 'required_delivery_missing' } : undefined
     const verifiedSize = 'failure' in outcome ? 0 : outcome.sizeBytes
     if (failure) {
-      deliveries.fail(action.attempt, failure, now)
+      if (!deliveries.fail(action.attempt, failure, now, ['queued', 'uploading'])) return undefined
       transitionExecution(tx, row, { state: 'Failed', phase: 'delivery', errorCode: failure.reason, now, eventId: deps.newId() })
       return { failure }
     }
-    deliveries.verify(action.attempt, {
+    if (!deliveries.verify(action.attempt, {
       id: artifactId, now, sizeBytes: verifiedSize,
       name: action.item.name, mediaType: mediaTypeFor(action.item.name),
-    })
+    }, planDeliveryVerification(['queued', 'uploading']))) return undefined
     transitionExecution(tx, row, {
       state: 'Succeeded', now, eventId: deps.newId(), artifactId,
       item: { key: action.item.itemKey, required: action.item.required, status: 'verified' },
@@ -418,7 +427,7 @@ function startRetryDelivery(
   }
   const latest = tx.deliveries.attempt(input.execution_id, prepared.item.id)
   const currentItem = tx.deliveries.item(input.execution_id, prepared.item.id)
-  if (!latest || !canStartManualRetry(currentItem, latest, prepared.failed.id)) {
+  if (!latest || !currentItem || !canStartManualRetry(currentItem, latest, prepared.failed.id)) {
     throw new PlatformError('RETRY_NOT_ALLOWED')
   }
   const attempt: NewAttempt = {
@@ -429,7 +438,9 @@ function startRetryDelivery(
     status: 'uploading', createdAt: deps.clock(),
   }
   tx.deliveries.addAttempt(attempt)
-  tx.deliveries.setItem(prepared.item.id, 'transferring', null)
+  if (!tx.deliveries.setItem({
+    itemId: prepared.item.id, expectedRevision: currentItem.revision, status: 'transferring', reasonCode: null,
+  })) throw new PlatformError('RETRY_NOT_ALLOWED')
   return { kind: 'started' as const, attempt }
 }
 
@@ -461,16 +472,18 @@ function commitRetryDelivery(
       resourceId: context.target.taskId, now,
     }
     if ('failure' in context.outcome) {
-      tx.deliveries.fail(context.attempt, context.outcome.failure, now)
+      if (!tx.deliveries.fail(context.attempt, context.outcome.failure, now, ['uploading'])) {
+        throw new PlatformError('RETRY_NOT_ALLOWED')
+      }
       if (context.outcome.failure.status !== 'transfer_failed') return { kind: 'source_unavailable' as const }
       const output = attemptOutput(context.attempt, 'failed')
       recordRetryReceipt(tx, deps, { ...receipt, output })
       return { kind: 'done' as const, output }
     }
-    tx.deliveries.verify(context.attempt, {
+    if (!tx.deliveries.verify(context.attempt, {
       id: context.artifactId, now, sizeBytes: context.outcome.sizeBytes,
       name: context.item.name, mediaType: mediaTypeFor(context.item.name),
-    })
+    }, planDeliveryVerification(['uploading']))) throw new PlatformError('RETRY_NOT_ALLOWED')
     markDeliveryDelivered(tx, {
       taskId: context.target.taskId, executionId: context.input.execution_id, turnId: context.target.turnId,
       sessionId: context.target.sessionId, item: {

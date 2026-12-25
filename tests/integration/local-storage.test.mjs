@@ -1019,6 +1019,126 @@ test('deliveries summary baseline', async t => {
   }])
 })
 
+test('delivery write ports enforce item CAS and attempt status fences', async t => {
+  const { setup, connect } = await profile(t)
+  const { storage } = setup()
+  const db = connect()
+  const digest = 'c'.repeat(64)
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U', 'owner', 'Owner', 'cred', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W', 'U', '空间', 1, 1, 1);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A', 'U', 'draft', 1);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV', 'A', 1, 'Pi', '{}', '{}', 'digest', 'U', 1);
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ', 'U', 'tasks.submit', 'key', 'hash', 'T', '{}', 1);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, result, diagnostic_id,
+      revision, accepted_at, updated_at)
+      VALUES ('T', 'REQ', 'U', 'W', 'AV', '目标', 'delivery_failed', 'DIAG', 1, 1, 1);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at) VALUES ('S', 'T', 0, 1, 1);
+    INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+      VALUES ('TU', 'T', 'S', 1, 'REQ', 'delivery_failed', 1);
+    INSERT INTO executions (id, task_id, session_id, turn_id, attempt_no, state, failure_phase, error_code, created_at)
+      VALUES ('E', 'T', 'S', 'TU', 1, 'Failed', 'delivery', 'publish_failed', 1);
+    INSERT INTO events (id, session_id, execution_id, turn_id, sequence, task_revision, event_type,
+      source, source_key, payload_json, occurred_at, received_at)
+      VALUES ('EV', 'S', 'E', 'TU', 1, 1, 'runtime.finished', 'adapter', 'EV', '{}', 1, 1);
+    INSERT INTO delivery_items (id, task_id, execution_id, item_key, required, min_count, max_count, rule_json, status, reason_code)
+      VALUES ('DI-1', 'T', 'E', 'result', 1, 1, 1, '{}', 'pending', NULL),
+             ('DI-2', 'T', 'E', 'extra-a', 0, 0, 1, '{}', 'pending', NULL),
+             ('DI-3', 'T', 'E', 'extra-b', 0, 0, 1, '{}', 'pending', NULL);
+    INSERT INTO delivery_attempts (id, task_id, item_id, execution_id, source_event_id, source_file_id,
+      source_ref, sha256, attempt_no, trigger_kind, status, created_at)
+      VALUES ('DA-1', 'T', 'DI-1', 'E', 'EV', 'FILE-1', 'source-1', '${digest}', 1, 'initial', 'uploading', 1),
+             ('DA-2', 'T', 'DI-2', 'E', 'EV', 'FILE-2', 'source-2', '${digest}', 1, 'initial', 'failed', 1),
+             ('DA-3', 'T', 'DI-3', 'E', 'EV', 'FILE-3', 'source-3', '${digest}', 1, 'initial', 'uploading', 1);
+  `)
+  const itemRow = id => db.prepare('SELECT status, reason_code, revision FROM delivery_items WHERE id = ?').get(id)
+  const attemptRow = id => db.prepare(
+    'SELECT status, error_code, finished_at FROM delivery_attempts WHERE id = ?',
+  ).get(id)
+
+  // itemRecord exposes revision for CAS callers.
+  assert.equal(storage.transaction(tx => tx.deliveries.item('E', 'DI-1')).revision, 1)
+
+  // setItem succeeds only with the current revision and bumps revision once.
+  assert.equal(storage.transaction(tx => tx.deliveries.setItem({
+    itemId: 'DI-1', expectedRevision: 2, status: 'transferring', reasonCode: null,
+  })), false)
+  assert.deepEqual(itemRow('DI-1'), { status: 'pending', reason_code: null, revision: 1 })
+  assert.equal(storage.transaction(tx => tx.deliveries.setItem({
+    itemId: 'DI-1', expectedRevision: 1, status: 'transferring', reasonCode: null,
+  })), true)
+  assert.deepEqual(itemRow('DI-1'), { status: 'transferring', reason_code: null, revision: 2 })
+  assert.equal(storage.transaction(tx => tx.deliveries.setItem({
+    itemId: 'DI-1', expectedRevision: 1, status: 'verified', reasonCode: null,
+  })), false)
+  assert.deepEqual(itemRow('DI-1'), { status: 'transferring', reason_code: null, revision: 2 })
+
+  // failItem rejects stale revisions and commits when the revision matches.
+  assert.equal(storage.transaction(tx => tx.deliveries.failItem({
+    itemId: 'DI-1', expectedRevision: 1, failure: { status: 'invalid', reason: 'invalid_delivery_name' },
+  })), false)
+  assert.deepEqual(itemRow('DI-1'), { status: 'transferring', reason_code: null, revision: 2 })
+  assert.equal(storage.transaction(tx => tx.deliveries.failItem({
+    itemId: 'DI-1', expectedRevision: 2, failure: { status: 'invalid', reason: 'invalid_delivery_name' },
+  })), true)
+  assert.deepEqual(itemRow('DI-1'), { status: 'invalid', reason_code: 'invalid_delivery_name', revision: 3 })
+
+  // verify fences on attempt status: failed attempt with ['uploading'] returns false with no artifact or item write.
+  const artifact = { id: 'AR-1', sizeBytes: 12, name: 'result.md', mediaType: 'text/markdown', now: 5000 }
+  const validation = { utf8: true, digest_verified: true, size_verified: false }
+  assert.equal(storage.transaction(tx => tx.deliveries.verify(
+    { id: 'DA-2', taskId: 'T', itemId: 'DI-2', executionId: 'E', sourceFileId: 'FILE-2', sourceEventId: 'EV', sha256: digest },
+    artifact, { expectedStatuses: ['uploading'], validation },
+  )), false)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM artifacts').get().n, 0)
+  assert.equal(attemptRow('DA-2').status, 'failed')
+  assert.deepEqual(itemRow('DI-2'), { status: 'pending', reason_code: null, revision: 1 })
+
+  // verify with empty expectedStatuses is a no-op false.
+  assert.equal(storage.transaction(tx => tx.deliveries.verify(
+    { id: 'DA-1', taskId: 'T', itemId: 'DI-1', executionId: 'E', sourceFileId: 'FILE-1', sourceEventId: 'EV', sha256: digest },
+    artifact, { expectedStatuses: [], validation },
+  )), false)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM artifacts').get().n, 0)
+
+  // verify with matching attempt status writes attempt, artifact with planned validationJson, and verified item.
+  assert.equal(storage.transaction(tx => tx.deliveries.verify(
+    { id: 'DA-1', taskId: 'T', itemId: 'DI-1', executionId: 'E', sourceFileId: 'FILE-1', sourceEventId: 'EV', sha256: digest },
+    artifact, { expectedStatuses: ['uploading'], validation },
+  )), true)
+  assert.deepEqual(attemptRow('DA-1'), { status: 'verified', error_code: null, finished_at: 5000 })
+  assert.deepEqual(itemRow('DI-1'), { status: 'verified', reason_code: null, revision: 4 })
+  const storedArtifact = db.prepare('SELECT object_ref, validation_json, availability, registered_at FROM artifacts WHERE id = ?').get('AR-1')
+  assert.deepEqual(storedArtifact, {
+    object_ref: 'source-1', validation_json: JSON.stringify(validation), availability: 'available', registered_at: 5000,
+  })
+  assert.equal(storage.transaction(tx => tx.deliveries.verify(
+    { id: 'DA-1', taskId: 'T', itemId: 'DI-1', executionId: 'E', sourceFileId: 'FILE-1', sourceEventId: 'EV', sha256: digest },
+    artifact, { expectedStatuses: ['uploading'], validation },
+  )), false)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM artifacts').get().n, 1)
+
+  // fail fences on attempt status when expectedStatuses is given and updates item on hit.
+  assert.equal(storage.transaction(tx => tx.deliveries.fail(
+    { id: 'DA-2', itemId: 'DI-2' }, { status: 'transfer_failed', reason: 'publish_failed' }, 6000, ['uploading'],
+  )), false)
+  assert.deepEqual(attemptRow('DA-2'), { status: 'failed', error_code: null, finished_at: null })
+  assert.deepEqual(itemRow('DI-2'), { status: 'pending', reason_code: null, revision: 1 })
+  assert.equal(storage.transaction(tx => tx.deliveries.fail(
+    { id: 'DA-3', itemId: 'DI-3' }, { status: 'transfer_failed', reason: 'publish_failed' }, 6000, ['queued', 'uploading'],
+  )), true)
+  assert.deepEqual(attemptRow('DA-3'), { status: 'failed', error_code: 'publish_failed', finished_at: 6000 })
+  assert.deepEqual(itemRow('DI-3'), { status: 'transfer_failed', reason_code: 'publish_failed', revision: 2 })
+  assert.equal(storage.transaction(tx => tx.deliveries.fail(
+    { id: 'DA-3', itemId: 'DI-3' }, { status: 'invalid', reason: 'other' }, 7000, ['uploading'],
+  )), false)
+  assert.deepEqual(itemRow('DI-3'), { status: 'transfer_failed', reason_code: 'publish_failed', revision: 2 })
+})
+
 test('executions markCommand returns CAS hit status without throwing on stale phase', async t => {
   const { setup, connect } = await profile(t)
   const { storage } = setup()
