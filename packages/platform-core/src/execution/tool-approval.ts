@@ -13,7 +13,8 @@ import { loadToolPolicySnapshot } from '../governance/tool-policy-snapshot.js'
 import type { WorkerConnection } from './execution-control-deps.js'
 import { isInspectableExecutionState, isLiveExecutionState } from './state-machine.js'
 import {
-  deniedOutcome, outcomeFromApproval, outcomeOfRecord, type ToolRequestOutcome,
+  buildToolDecisionRecord, deniedOutcome, denyExistingToolDecision, outcomeFromApproval, outcomeOfRecord,
+  updateToolDecisionOutcome, type ToolRequestOutcome,
 } from './tool-decision-outcome.js'
 import { writeToolDecisionEvents, writeToolEvent } from './tool-events.js'
 import { normalizeToolName, sanitizeToolSummary, stripControlCharacters } from './tool-summary.js'
@@ -74,21 +75,15 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     now: number, revision: number | undefined) {
     const existing = tx.toolDecisions.get(approval.executionId, approval.requestId)
     if (existing) {
-      tx.toolDecisions.save({
-        ...existing, decision: outcome.decision, reasonCode: outcome.reasonCode,
-        approvalId: approval.id, updatedAt: now,
-      })
+      tx.toolDecisions.save(updateToolDecisionOutcome(existing, outcome, approval.id, now))
       return existing.revision
     }
     if (revision === undefined) return undefined
-    tx.toolDecisions.save({
+    tx.toolDecisions.save(buildToolDecisionRecord({
       executionId: approval.executionId, requestId: approval.requestId,
       generation: approval.generation, commandId: approval.commandId, revision,
-      decision: outcome.decision, reasonCode: outcome.reasonCode,
-      toolName: outcome.toolName, argumentsHash: outcome.argumentsHash,
-      argumentSummary: outcome.argumentSummary, approvalId: approval.id,
-      createdAt: approval.requestedAt, updatedAt: now,
-    })
+      createdAt: approval.requestedAt, approvalId: approval.id,
+    }, outcome, now))
     return revision
   }
 
@@ -124,10 +119,7 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     if (record) {
       if (record.decision === 'pending_approval' && approval && approval.status !== 'Pending') {
         const outcome = outcomeFromApproval(approval)
-        tx.toolDecisions.save({
-          ...record, decision: outcome.decision, reasonCode: outcome.reasonCode,
-          approvalId: approval.id, updatedAt: now,
-        })
+        tx.toolDecisions.save(updateToolDecisionOutcome(record, outcome, approval.id, now))
         return { outcome, revision: record.revision }
       }
       return { outcome: outcomeOfRecord(record), revision: record.revision }
@@ -138,12 +130,10 @@ export function createToolApproval(deps: ToolApprovalDeps) {
     const revision = row && row.start.id === approval.commandId &&
       row.start.generation === approval.generation ? row.start.revision : undefined
     if (revision !== undefined) {
-      tx.toolDecisions.save({
+      tx.toolDecisions.save(buildToolDecisionRecord({
         executionId, requestId, generation: approval.generation, commandId: approval.commandId, revision,
-        decision: outcome.decision, reasonCode: outcome.reasonCode, toolName: outcome.toolName,
-        argumentsHash: outcome.argumentsHash, argumentSummary: outcome.argumentSummary,
-        approvalId: approval.id, createdAt: approval.requestedAt, updatedAt: now,
-      })
+        createdAt: approval.requestedAt, approvalId: approval.id,
+      }, outcome, now))
     }
     return { outcome, revision }
   }
@@ -231,13 +221,11 @@ export function createToolApproval(deps: ToolApprovalDeps) {
         }
       }
       const savedAt = clock()
-      tx.toolDecisions.save({
+      tx.toolDecisions.save(buildToolDecisionRecord({
         executionId: request.execution_id, requestId: request.request_id,
         generation: request.generation, commandId: request.command_id, revision: request.revision,
-        decision: stored.decision, reasonCode: stored.reasonCode, toolName: stored.toolName,
-        argumentsHash: stored.argumentsHash, argumentSummary: stored.argumentSummary,
-        approvalId, createdAt: savedAt, updatedAt: savedAt,
-      })
+        createdAt: savedAt, approvalId,
+      }, stored, savedAt))
       return stored
     })
     if (!outcome) return
@@ -328,18 +316,14 @@ export function createToolApproval(deps: ToolApprovalDeps) {
       })
       const record = tx.toolDecisions.get(result.execution_id, result.request_id)
       if (record) {
-        tx.toolDecisions.save({
-          ...record, decision: 'deny', reasonCode: result.reason_code, updatedAt: now,
-        })
+        tx.toolDecisions.save(denyExistingToolDecision(record, result.reason_code, now))
       } else if (approval) {
-        tx.toolDecisions.save({
+        tx.toolDecisions.save(buildToolDecisionRecord({
           executionId: approval.executionId, requestId: approval.requestId,
           generation: approval.generation, commandId: approval.commandId,
           revision: resolved.revision ?? row.start.revision,
-          decision: 'deny', reasonCode: result.reason_code, toolName: outcome.toolName,
-          argumentsHash: outcome.argumentsHash, argumentSummary: outcome.argumentSummary,
-          approvalId: approval.id, createdAt: approval.requestedAt, updatedAt: now,
-        })
+          createdAt: approval.requestedAt, approvalId: approval.id,
+        }, { ...outcome, decision: 'deny', reasonCode: result.reason_code }, now))
       }
     })
   }
@@ -374,12 +358,13 @@ export function createToolApproval(deps: ToolApprovalDeps) {
           reason_code: denial.reason_code, argument_summary: argumentSummary,
         },
       })
-      tx.toolDecisions.save({
+      tx.toolDecisions.save(buildToolDecisionRecord({
         executionId: denial.execution_id, requestId: denial.request_id,
         generation: denial.generation, commandId: denial.command_id, revision: denial.revision,
-        decision: 'deny', reasonCode: denial.reason_code, toolName,
-        argumentsHash, argumentSummary, approvalId: null, createdAt: occurredAt, updatedAt: now,
-      })
+        createdAt: occurredAt, approvalId: null,
+      }, {
+        decision: 'deny', reasonCode: denial.reason_code, toolName, argumentsHash, argumentSummary,
+      }, now))
       tx.audit.add({
         id: newId(), actorId: row.task.ownerId, role: 'System', operation: 'tool.execution',
         objectType: 'tool_request', objectId: denial.request_id, outcome: 'denied',

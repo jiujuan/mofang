@@ -1,6 +1,7 @@
 // Pure tool decision outcome mapping: converts approval records and stored decisions into worker-facing outcomes.
 import { toolPolicyReasonCodes, type ToolPolicyReasonCode } from '@mofang/contracts/public'
-import type { ApprovalRecord, ToolDecisionRecord } from '../dependencies.js'
+import type { ApprovalRecord } from '../dependencies.js'
+import type { ToolDecisionRecord } from './execution-repo.js'
 
 /** Outcome delivered to the Worker and recorded on the timeline for one tool request. */
 export interface ToolRequestOutcome {
@@ -55,4 +56,30 @@ export function deniedOutcome(approval: ApprovalRecord, reasonCode: ToolPolicyRe
     decision: 'deny', reasonCode, toolName: approval.toolName,
     argumentsHash: approval.argumentsHash, argumentSummary: approval.argumentSummary,
   }
+}
+
+/** Applies a newly settled outcome to an existing decision row, keeping its revision and creation data. */
+export function updateToolDecisionOutcome(existing: ToolDecisionRecord, outcome: ToolRequestOutcome,
+  approvalId: string, now: number): ToolDecisionRecord {
+  return {
+    ...existing, decision: outcome.decision, reasonCode: outcome.reasonCode,
+    approvalId, updatedAt: now,
+  }
+}
+
+/** Creates the first decision row for a request from identity fields and the computed outcome. */
+export function buildToolDecisionRecord(base: {
+  executionId: string; requestId: string; generation: string; commandId: string
+  revision: number; createdAt: number; approvalId: string | null
+}, outcome: ToolRequestOutcome, now: number): ToolDecisionRecord {
+  return {
+    ...base, decision: outcome.decision, reasonCode: outcome.reasonCode, toolName: outcome.toolName,
+    argumentsHash: outcome.argumentsHash, argumentSummary: outcome.argumentSummary, updatedAt: now,
+  }
+}
+
+/** Marks an existing decision as denied by the Worker without replacing the approval it points at. */
+export function denyExistingToolDecision(existing: ToolDecisionRecord, reasonCode: ToolPolicyReasonCode,
+  now: number): ToolDecisionRecord {
+  return { ...existing, decision: 'deny', reasonCode, updatedAt: now }
 }
