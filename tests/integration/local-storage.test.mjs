@@ -1030,3 +1030,51 @@ test('executions markCommand returns CAS hit status without throwing on stale ph
   assert.equal(second, false)
   assert.deepEqual(readRow(), { phase: 'sending', generation: 'g-1', sentAt: 100 })
 })
+
+test('lease renew and release fence on optional expectedEpoch and release once', async t => {
+  const { setup, connect } = await profile(t)
+  const { storage } = setup()
+  const db = connect()
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U', 'owner', 'Owner', 'cred', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W', 'U', '空间', 1, 1, 1);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A', 'U', 'draft', 1);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV', 'A', 1, 'Pi', '{}', '{}', 'digest', 'U', 1);
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ', 'U', 'tasks.submit', 'key', 'hash', 'T', '{}', 1);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, result, diagnostic_id,
+      revision, accepted_at, updated_at)
+      VALUES ('T', 'REQ', 'U', 'W', 'AV', '目标', 'pending', 'DIAG', 1, 1, 1);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at) VALUES ('S', 'T', 0, 1, 1);
+    INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+      VALUES ('TU', 'T', 'S', 1, 'REQ', 'pending', 1);
+    INSERT INTO executions (id, task_id, session_id, turn_id, state, created_at)
+      VALUES ('E', 'T', 'S', 'TU', 'Running', 1);
+    INSERT INTO leases (id, execution_id, worker_id, epoch, claimed_at, heartbeat_at, expires_at)
+      VALUES ('L-EPOCH', 'E', 'worker-1', 3, 100, 200, 1000);
+    INSERT INTO slot_holds (lease_id, scope_kind, scope_id, slot_no) VALUES ('L-EPOCH', 'system', 'local', 1);
+  `)
+  const readLease = () => storage.transaction(tx => tx.leases.find('L-EPOCH'))
+  const readHold = () => storage.transaction(tx => tx.leases.holds('L-EPOCH'))[0]
+
+  assert.equal(storage.transaction(tx => tx.leases.release('E', now, 2)), false)
+  assert.equal(readLease().releasedAt, null)
+  assert.equal(readHold().releasedAt, null)
+  assert.equal(storage.transaction(tx => tx.leases.renew('E', now, now + 5_000, 2)), false)
+  assert.equal(readLease().heartbeatAt, 200)
+  assert.equal(readLease().expiresAt, 1000)
+
+  assert.equal(storage.transaction(tx => tx.leases.renew('E', now, now + 5_000, 3)), true)
+  assert.equal(readLease().heartbeatAt, now)
+  assert.equal(readLease().expiresAt, now + 5_000)
+  assert.equal(readLease().releasedAt, null)
+
+  assert.equal(storage.transaction(tx => tx.leases.release('E', now + 10, 3)), true)
+  assert.equal(readLease().releasedAt, now + 10)
+  assert.equal(readHold().releasedAt, now + 10)
+  assert.equal(storage.transaction(tx => tx.leases.current('E')), undefined)
+  assert.equal(storage.transaction(tx => tx.leases.release('E', now + 20, 3)), false)
+})

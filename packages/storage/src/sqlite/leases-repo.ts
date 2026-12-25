@@ -127,11 +127,12 @@ export function createLeasesRepo(
     },
     releaseDirectoryHold(leaseId, now) {
       const db = database()
-      const lease = db.select().from(leases).where(eq(leases.id, leaseId)).get()
-      if (!lease || lease.releasedAt !== null) return false
-      db.update(leases).set({ releasedAt: now }).where(eq(leases.id, leaseId)).run()
+      const released = db.update(leases).set({ releasedAt: now })
+        .where(and(eq(leases.id, leaseId), isNull(leases.releasedAt)))
+        .returning({ id: leases.id }).get()
+      if (!released) return false
       db.update(slotHolds).set({ releasedAt: now })
-        .where(and(eq(slotHolds.leaseId, leaseId), isNull(slotHolds.releasedAt))).run()
+        .where(and(eq(slotHolds.leaseId, released.id), isNull(slotHolds.releasedAt))).run()
       markDispatchWake?.()
       return true
     },
@@ -154,24 +155,25 @@ export function createLeasesRepo(
         .where(and(isNull(leases.releasedAt), sql`${leases.workerId} not like ${APPLY_WORKER_PREFIX + '%'}`))
         .orderBy(asc(leases.claimedAt), asc(leases.id)).all().map(leaseRecord)
     },
-    renew(executionId, now, expiresAt) {
-      const db = database()
-      const live = db.select().from(leases)
-        .where(and(eq(leases.executionId, executionId), isNull(leases.releasedAt),
-          sql`${leases.workerId} not like ${APPLY_WORKER_PREFIX + '%'}`)).get()
-      if (!live) return false
-      return db.update(leases).set({ heartbeatAt: now, expiresAt })
-        .where(eq(leases.id, live.id)).run().changes === 1
+    renew(executionId, now, expiresAt, expectedEpoch) {
+      return database().update(leases).set({ heartbeatAt: now, expiresAt })
+        .where(and(
+          eq(leases.executionId, executionId), isNull(leases.releasedAt),
+          expectedEpoch === undefined ? undefined : eq(leases.epoch, expectedEpoch),
+          sql`${leases.workerId} not like ${APPLY_WORKER_PREFIX + '%'}`,
+        )).run().changes === 1
     },
-    release(executionId, now) {
+    release(executionId, now, expectedEpoch) {
       const db = database()
-      const live = db.select().from(leases)
-        .where(and(eq(leases.executionId, executionId), isNull(leases.releasedAt),
-          sql`${leases.workerId} not like ${APPLY_WORKER_PREFIX + '%'}`)).get()
-      if (!live) return false
-      db.update(leases).set({ releasedAt: now }).where(eq(leases.id, live.id)).run()
+      const released = db.update(leases).set({ releasedAt: now })
+        .where(and(
+          eq(leases.executionId, executionId), isNull(leases.releasedAt),
+          expectedEpoch === undefined ? undefined : eq(leases.epoch, expectedEpoch),
+          sql`${leases.workerId} not like ${APPLY_WORKER_PREFIX + '%'}`,
+        )).returning({ id: leases.id }).get()
+      if (!released) return false
       db.update(slotHolds).set({ releasedAt: now })
-        .where(and(eq(slotHolds.leaseId, live.id), isNull(slotHolds.releasedAt))).run()
+        .where(and(eq(slotHolds.leaseId, released.id), isNull(slotHolds.releasedAt))).run()
       markDispatchWake?.()
       return true
     },

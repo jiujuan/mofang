@@ -32,6 +32,10 @@
       "types": "./dist/execution/command-phase.d.ts",
       "import": "./dist/execution/command-phase.js"
     },
+    "./execution/lease-policy": {
+      "types": "./dist/execution/lease-policy.d.ts",
+      "import": "./dist/execution/lease-policy.js"
+    },
     "./execution/outcome-notice": {
       "types": "./dist/execution/outcome-notice.d.ts",
       "import": "./dist/execution/outcome-notice.js"

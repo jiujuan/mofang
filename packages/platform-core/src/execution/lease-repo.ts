@@ -75,6 +75,6 @@ export interface LeasesRepo {
   current(executionId: string): LeaseRecord | undefined
   holds(leaseId: string): SlotHoldRecord[]
   live(): LeaseRecord[]
-  renew(executionId: string, now: number, expiresAt: number): boolean
-  release(executionId: string, now: number): boolean
+  renew(executionId: string, now: number, expiresAt: number, expectedEpoch?: number): boolean
+  release(executionId: string, now: number, expectedEpoch?: number): boolean
 }

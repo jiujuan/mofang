@@ -1,8 +1,9 @@
 import type { LocalTransaction } from '../dependencies.js'
 import {
   defaultLeaseTtlMs, defaultSlotLimits, DIRECTORY_EXCLUSIVE_SLOT_NO,
-  type DirectorySlotRequest, type LeaseRecord, type SlotLimits,
+  type DirectorySlotRequest, type LeaseRecord, type LeasesRepo, type SlotLimits,
 } from './lease-repo.js'
+import { canReleaseLease, canRenewLease } from './lease-policy.js'
 import { holdsSlots } from './state-machine.js'
 
 export {
@@ -45,12 +46,16 @@ export function directorySlotBusy(slots: readonly number[], exclusive: boolean) 
   return exclusive ? slots.length > 0 : slots.includes(DIRECTORY_EXCLUSIVE_SLOT_NO)
 }
 
-export function releaseSlots(tx: LocalTransaction, executionId: string, now: number): boolean {
-  return tx.leases.release(executionId, now)
+export function releaseSlots(tx: { leases: LeasesRepo }, executionId: string, now: number): boolean {
+  const lease = tx.leases.current(executionId)
+  if (!canReleaseLease(lease)) return false
+  return tx.leases.release(executionId, now, lease.epoch)
 }
 
-export function renewSlots(tx: LocalTransaction, executionId: string, now: number, expiresAt: number): boolean {
-  return tx.leases.renew(executionId, now, expiresAt)
+export function renewSlots(tx: { leases: LeasesRepo }, executionId: string, now: number, expiresAt: number): boolean {
+  const lease = tx.leases.current(executionId)
+  if (!canRenewLease(lease)) return false
+  return tx.leases.renew(executionId, now, expiresAt, lease.epoch)
 }
 
 // Abnormal reclaim only releases leases whose execution no longer occupies runtime capacity.
@@ -60,7 +65,7 @@ export function reclaimOrphanedSlots(tx: LocalTransaction, now: number): number 
   for (const lease of tx.leases.live()) {
     const row = tx.tasks.execution(lease.executionId)
     if (row && holdsSlots(row.execution.state)) continue
-    if (tx.leases.release(lease.executionId, now)) released++
+    if (tx.leases.release(lease.executionId, now, lease.epoch)) released++
   }
   return released
 }
