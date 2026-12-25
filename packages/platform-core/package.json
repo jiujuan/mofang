@@ -28,6 +28,10 @@
       "types": "./dist/context/sensitive-filter.d.ts",
       "import": "./dist/context/sensitive-filter.js"
     },
+    "./governance/approval-policy": {
+      "types": "./dist/governance/approval-policy.d.ts",
+      "import": "./dist/governance/approval-policy.js"
+    },
     "./execution/command-phase": {
       "types": "./dist/execution/command-phase.d.ts",
       "import": "./dist/execution/command-phase.js"

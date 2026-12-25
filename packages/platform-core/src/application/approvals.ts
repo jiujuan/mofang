@@ -2,11 +2,13 @@
 import {
   approvalDecisionResultSchema, auditEntrySchema, auditListOperation, approvalDecideOperation,
   approvalGetOperation, approvalsListOperation,
-  isLiveExecutionState, type ApprovalView, type CommandMetadata, type OperationInput, type ToolPolicyReasonCode,
+  type ApprovalView, type CommandMetadata, type OperationInput, type ToolPolicyReasonCode,
 } from '@mofang/contracts/public'
 import type { ApprovalRecord, LocalTransaction, ServiceDependencies } from '../dependencies.js'
+import {
+  approvalCommitGuardPasses, authorizeApprovalPrecheckActor, evaluateApprovalPrecheck,
+} from '../governance/approval-policy.js'
 import { loadToolPolicySnapshot } from '../governance/tool-policy-snapshot.js'
-import { authorizeApprovalDecision } from '../identity/approval-policy.js'
 import { operationCapabilities, roleHasCapability } from '../identity/capabilities.js'
 import { requireLocalActor, type LocalActor, type LocalSession } from '../identity/local-identity.js'
 import { acceptCommand } from './accept-command.js'
@@ -61,8 +63,8 @@ export function createApprovalOperations({
   }
 
   function invalidate(tx: LocalTransaction, approvalId: string, reasonCode: string, actorId: string, role: 'Admin' | 'Builder' | 'Member' | 'Approver') {
-    tx.approvals.invalidate(approvalId, clock(), reasonCode)
-    audit(tx, { actorId, role, operation: 'approvals.decide', objectId: approvalId, outcome: 'Invalidated', reasonCode })
+    const updated = tx.approvals.invalidate(approvalId, clock(), reasonCode)
+    if (updated) audit(tx, { actorId, role, operation: 'approvals.decide', objectId: approvalId, outcome: 'Invalidated', reasonCode })
   }
 
   return {
@@ -117,7 +119,7 @@ export function createApprovalOperations({
       })
       if (replay) return replay
 
-      type Ready = { ready: { actor: LocalActor; approval: ApprovalRecord } }
+      type Ready = { ready: { actor: LocalActor; approval: ApprovalRecord; now: number } }
       type Rejected = {
         error: PlatformError
         settle?: { id: string; decision: 'approve' | 'reject'; actor: LocalActor; reason?: ToolPolicyReasonCode }
@@ -126,43 +128,35 @@ export function createApprovalOperations({
       const check: Ready | Rejected = transaction(tx => {
         const actor = requireLocalActor(tx.identity.account(), session)
         const approval = tx.approvals.get(input.approval_id)
-        if (!approval) throw new PlatformError('APPROVAL_NOT_ALLOWED')
         const review = roleHasCapability(actor.activeRole, 'approval.review')
-        if (approval.requesterId !== actor.actorId && !review) throw new PlatformError('APPROVAL_NOT_ALLOWED')
-        // Own decisions use approval.confirm; another actor's request needs approval.review.
-        authorizeApprovalDecision({
-          actor, requesterId: approval.requesterId, risk: approval.riskLevel, decision: input.decision,
-        })
+        const authError = authorizeApprovalPrecheckActor({ approval, actor, review, decision: input.decision })
+        if (authError) throw authError
+        if (!approval) throw new PlatformError('APPROVAL_NOT_ALLOWED')
         const now = clock()
-        if (approval.status !== 'Pending') throw new PlatformError('APPROVAL_ALREADY_DECIDED')
-        if (approval.expiresAt <= now) {
-          tx.approvals.expire(now)
-          audit(tx, { actorId: actor.actorId, role: actor.activeRole, operation: 'approvals.decide',
-            objectId: approval.id, outcome: 'Expired', reasonCode: 'approval_timed_out' })
-          return { error: new PlatformError('APPROVAL_EXPIRED'),
-            settle: { id: approval.id, decision: 'reject' as const, actor, reason: 'approval_timed_out' as const } }
-        }
-        if (approval.argumentsHash !== input.arguments_hash) {
-          invalidate(tx, approval.id, 'approval_invalidated', actor.actorId, actor.activeRole)
-          return { error: new PlatformError('APPROVAL_INVALIDATED', [{ field: 'arguments_hash', code: 'changed' }]),
-            settle: { id: approval.id, decision: 'reject' as const, actor, reason: 'approval_invalidated' as const } }
-        }
-        if (approval.revision !== input.expected_revision) {
-          throw new PlatformError('REVISION_CONFLICT', [{ field: 'expected_revision', code: 'stale' }])
-        }
 
         // Re-check the live execution and its fixed policy snapshot before a decision can release work.
         const row = tx.tasks.execution(approval.executionId)
         const policy = loadToolPolicySnapshot(tx, approval.executionId)
-        const binding = policy?.tools.find(tool => tool.tool_id === approval.toolName)
-        if (!row || row.start.id !== approval.commandId || row.start.generation !== approval.generation ||
-            !isLiveExecutionState(row.execution.state) || !binding ||
-            binding.risk_level !== approval.riskLevel) {
-          invalidate(tx, approval.id, 'approval_invalidated', actor.actorId, actor.activeRole)
-          return { error: new PlatformError('APPROVAL_INVALIDATED'),
-            settle: { id: approval.id, decision: 'reject' as const, actor, reason: 'approval_invalidated' as const } }
+        const result = evaluateApprovalPrecheck({
+          approval, actor, now, row, policy,
+          input: {
+            decision: input.decision,
+            expectedRevision: input.expected_revision,
+            argumentsHash: input.arguments_hash,
+          },
+        })
+        if (result.kind === 'throw') throw result.error
+        if (result.kind === 'commit_and_reject') {
+          if (result.write.type === 'expire_bulk') {
+            tx.approvals.expire(result.write.now)
+            audit(tx, { actorId: actor.actorId, role: actor.activeRole, operation: 'approvals.decide',
+              objectId: approval.id, outcome: result.audit.outcome, reasonCode: result.audit.reasonCode })
+          } else {
+            invalidate(tx, result.write.approvalId, result.audit.reasonCode, actor.actorId, actor.activeRole)
+          }
+          return { error: result.error, settle: { ...result.settle, actor } }
         }
-        return { ready: { actor, approval } }
+        return { ready: { actor, approval, now } }
       })
       if ('error' in check) {
         if (check.settle) settle(check.settle.id, check.settle.decision, check.settle.actor, check.settle.reason)
@@ -177,11 +171,10 @@ export function createApprovalOperations({
       (_resourceId, previous) => approvalDecisionResultSchema.parse(JSON.parse(previous.receiptJson)),
       () => {
         const current = tx.approvals.get(approval.id)
-        if (!current || current.status !== 'Pending' || current.revision !== input.expected_revision ||
-            current.argumentsHash !== input.arguments_hash) throw new PlatformError('APPROVAL_INVALIDATED')
-        const row = tx.tasks.execution(current.executionId)
-        if (!row || row.start.id !== current.commandId || row.start.generation !== current.generation ||
-            !isLiveExecutionState(row.execution.state)) throw new PlatformError('APPROVAL_INVALIDATED')
+        const row = current ? tx.tasks.execution(current.executionId) : undefined
+        if (!current || !approvalCommitGuardPasses(current, {
+          expectedRevision: input.expected_revision, argumentsHash: input.arguments_hash,
+        }, row)) throw new PlatformError('APPROVAL_INVALIDATED')
 
         const decisionCode = input.decision === 'approve' ? 'approval_granted' : 'approval_rejected'
         const now = clock()
