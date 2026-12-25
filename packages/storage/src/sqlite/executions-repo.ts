@@ -58,9 +58,9 @@ export function createExecutionsRepo(
       return database().select().from(commands).where(and(eq(commands.executionId, executionId), eq(commands.kind, 'interrupt'))).get()
     },
     markCommand(id, phase, previous, sent) {
-      database().update(commands).set({
+      return database().update(commands).set({
         phase, ...(sent ? { generation: sent.generation, sentAt: sent.now } : {}),
-      }).where(and(eq(commands.id, id), eq(commands.phase, previous))).run()
+      }).where(and(eq(commands.id, id), eq(commands.phase, previous))).run().changes === 1
     },
     recordReceipt(receipt) {
       return database().insert(receipts).values(receipt).onConflictDoNothing({

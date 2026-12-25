@@ -156,7 +156,8 @@ export function createReconciliation(
         if (execution.state === 'Interrupting' && stop?.phase === 'pending') {
           const reason = execution.stopReason === 'timeout' || execution.stopReason === 'shutdown'
             ? execution.stopReason : 'user_request'
-          tx.executions.markCommand(stop.id, 'sending', 'pending', { generation: peer.generation, now })
+          const marked = tx.executions.markCommand(stop.id, 'sending', 'pending', { generation: peer.generation, now })
+          if (!marked) continue
           planned.push({ row, command: { ...envelope, command: 'interrupt', reason, generation: peer.generation,
             command_id: stop.id, execution_id: execution.id, revision: stop.revision } as const })
           continue

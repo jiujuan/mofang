@@ -992,3 +992,41 @@ test('deliveries summary baseline', async t => {
     status: 'transfer_failed', reason_code: 'publish_failed', allowed_actions: ['preview', 'save_as'],
   }])
 })
+
+test('executions markCommand returns CAS hit status without throwing on stale phase', async t => {
+  const { setup, connect } = await profile(t)
+  const { storage } = setup()
+  const db = connect()
+  db.exec(`
+    INSERT INTO users (id, login_name, display_name, credential_ref, status, created_at)
+      VALUES ('U', 'owner', 'Owner', 'cred', 'active', 1);
+    INSERT INTO workspaces (id, owner_id, name, is_default, created_at, updated_at)
+      VALUES ('W', 'U', '空间', 1, 1, 1);
+    INSERT INTO agents (id, owner_id, status, created_at) VALUES ('A', 'U', 'draft', 1);
+    INSERT INTO agent_versions (id, agent_id, version_no, name, spec_json, delivery_spec_json, digest, published_by, published_at)
+      VALUES ('AV', 'A', 1, 'Pi', '{}', '{}', 'digest', 'U', 1);
+    INSERT INTO requests (id, actor_id, operation, idempotency_key, request_hash, resource_id, receipt_json, accepted_at)
+      VALUES ('REQ', 'U', 'tasks.submit', 'key', 'hash', 'T', '{}', 1);
+    INSERT INTO tasks (id, request_id, owner_id, workspace_id, agent_version_id, goal, result, diagnostic_id,
+      revision, accepted_at, updated_at)
+      VALUES ('T', 'REQ', 'U', 'W', 'AV', '目标', 'pending', 'DIAG', 1, 1, 1);
+    INSERT INTO sessions (id, task_id, last_sequence, replay_floor, created_at) VALUES ('S', 'T', 0, 1, 1);
+    INSERT INTO turns (id, task_id, session_id, turn_no, request_id, status, created_at)
+      VALUES ('TU', 'T', 'S', 1, 'REQ', 'pending', 1);
+    INSERT INTO executions (id, task_id, session_id, turn_id, state, created_at)
+      VALUES ('E', 'T', 'S', 'TU', 'Running', 1);
+    INSERT INTO commands (id, execution_id, kind, dedupe_key, phase, payload_json, revision, created_at)
+      VALUES ('CMD-INT', 'E', 'interrupt', 'stop', 'pending', '{"reason":"user_request"}', 1, 1);
+  `)
+
+  const first = storage.transaction(tx =>
+    tx.executions.markCommand('CMD-INT', 'sending', 'pending', { generation: 'g-1', now: 100 }))
+  assert.equal(first, true)
+  const readRow = () => db.prepare('SELECT phase, generation, sent_at AS sentAt FROM commands WHERE id = ?').get('CMD-INT')
+  assert.deepEqual(readRow(), { phase: 'sending', generation: 'g-1', sentAt: 100 })
+
+  const second = storage.transaction(tx =>
+    tx.executions.markCommand('CMD-INT', 'sending', 'pending', { generation: 'g-2', now: 200 }))
+  assert.equal(second, false)
+  assert.deepEqual(readRow(), { phase: 'sending', generation: 'g-1', sentAt: 100 })
+})

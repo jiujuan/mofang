@@ -9,6 +9,7 @@ import type { ContentEvent, TurnWorkspaceRecord, TurnWorkspaceStatus } from '../
 import { executionAnswerContent } from '../events/event-service.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import { recordAssistantMessage } from '../tasks/turn-transition.js'
+import { parseCommandPhase } from './command-phase.js'
 import {
   candidateEvidenceBase, planPreStageRunEvidence, planStagedCandidateOutcome, type RunNotice,
 } from './evidence-transition.js'
@@ -211,15 +212,15 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
         if (!(reply.data.command === 'start' && command.id === row.start.id ||
             reply.data.command === 'interrupt' && command.id !== row.start.id)) return
         const response = reply.data
-        transaction(({ executions }) => {
+        const marked = transaction(({ executions }) => {
           executions.recordReceipt({
             id: newId(), commandId: command.id, executionId: row.execution.id, generation: peer.generation,
             sourceKey: command.id + '-reply', receivedAt: clock(), accepted: response.ok,
             evidenceJson: JSON.stringify(response.ok ? { disposition: 'accepted' } : { code: response.code }),
           })
-          executions.markCommand(command.id, response.ok ? 'accepted' : 'rejected', 'sending')
+          return executions.markCommand(command.id, response.ok ? 'accepted' : 'rejected', 'sending')
         })
-        if (!response.ok && command.phase === 'sending') {
+        if (!response.ok && command.phase === 'sending' && marked) {
           // A refusal to interrupt can race with a normal result. Keep accepting correlated evidence.
           uncertain(row, response.code)
         }
@@ -334,9 +335,13 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
         })
       }
       if (run.state === 'finished') {
-        executions.markCommand(current.start.id, 'settled', current.start.phase)
+        if (!executions.markCommand(current.start.id, 'settled', parseCommandPhase(current.start.phase))) {
+          throw new Error('Stale runtime command')
+        }
         const interrupt = executions.interrupt(execution.id)
-        if (interrupt) executions.markCommand(interrupt.id, 'settled', interrupt.phase)
+        if (interrupt && !executions.markCommand(interrupt.id, 'settled', parseCommandPhase(interrupt.phase))) {
+          throw new Error('Stale runtime command')
+        }
       }
     })
     if (turnWorkspace && appliedState) {

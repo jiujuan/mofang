@@ -2,6 +2,7 @@
 import type { TaskReceipt, ToolPolicyReasonCode } from '@mofang/contracts/public'
 import type { NewEventRecord } from '../events/event-repo.js'
 import type { ExecutionCommandRecord } from '../tasks/task-repo.js'
+import type { CommandPhase } from './command-phase.js'
 
 export type { ExecutionCommandRecord } from '../tasks/task-repo.js'
 
@@ -101,7 +102,7 @@ export interface ExecutionTransitionPlan {
 export interface ExecutionsRepo {
   change(plan: ExecutionTransitionPlan): void
   interrupt(executionId: string): ExecutionCommandRecord | undefined
-  markCommand(id: string, phase: string, previous: string, sent?: { generation: string; now: number }): void
+  markCommand(id: string, phase: CommandPhase, previous: CommandPhase, sent?: { generation: string; now: number }): boolean
   recordReceipt(receipt: ExecutionReceipt): boolean
   retrySources(executionId: string): { snapshots: RetrySnapshotSource[]; deliveries: RetryDeliverySource[] }
   diagnosticEvidence(executionId: string): DiagnosticEvidenceRecord
