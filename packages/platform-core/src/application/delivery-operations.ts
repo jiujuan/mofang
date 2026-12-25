@@ -13,6 +13,10 @@ import { occupiedExecutionStates } from '../execution/state-machine.js'
 import { transitionExecution } from '../execution/transition.js'
 import { taskResultForExecution } from '../tasks/task.js'
 import { PreviewProbeError, preparePreviewText, previewKindFor } from '../delivery/artifact-preview.js'
+import {
+  attemptViewTaskResult, canStartManualRetry, isRetryableFailedDelivery, mediaTypeFor, otherRequiredMissing,
+  retryableDeliveryErrorCode, validDeliveryNamePattern,
+} from '../delivery/delivery-policy.js'
 import { markDeliveryDelivered } from '../delivery/delivery-transition.js'
 import type {
   DeliveryAttemptRecord, DeliveryItemRecord, NewAttempt, RegisteredResult, ResultFailure, RetryTargetRecord,
@@ -41,9 +45,6 @@ type PreparedRetry = {
   failed: DeliveryAttemptRecord
 }
 
-const retryableFailure = 'publish_failed'
-const validDeliveryName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-
 interface ResultDeliveryDeps extends ServiceDependencies {
   files: ResultFileStore
 }
@@ -58,17 +59,6 @@ function member(tx: LocalTransaction, session: LocalSession) {
 }
 
 type DeliveryActor = ReturnType<typeof member>
-
-/** Map known delivery extensions to media types used by restricted preview selection. */
-function mediaTypeFor(name: string) {
-  const lower = name.toLowerCase()
-  if (lower.endsWith('.md')) return 'text/markdown'
-  if (lower.endsWith('.csv')) return 'text/csv'
-  if (lower.endsWith('.tsv')) return 'text/tab-separated-values'
-  if (lower.endsWith('.json')) return 'application/json'
-  if (lower.endsWith('.pdf')) return 'application/pdf'
-  return 'text/plain'
-}
 
 /** Bind an immutable candidate to its execution, digest and sealed object reference. */
 function sourceFor(executionId: string, sha256: string, sourceEventId: string, objectRef: string): DeliverySource {
@@ -92,7 +82,7 @@ function publishSource(files: ResultFileStore, source: DeliverySource): PublishO
     const published = files.publish(source)
     return published.ok ? { sizeBytes: published.sizeBytes } : { failure: published.failure }
   } catch {
-    return { failure: { status: 'transfer_failed', reason: retryableFailure } }
+    return { failure: { status: 'transfer_failed', reason: retryableDeliveryErrorCode } }
   }
 }
 
@@ -167,7 +157,7 @@ function planFinalizingTurn(
     const objectRef = row.execution.id + '/' + item.name
     let attempt = deliveries.activeAttempt(row.execution.id, item.id)
     if (!attempt) {
-      if (!validDeliveryName.test(item.name)) {
+      if (!validDeliveryNamePattern.test(item.name)) {
         deliveries.failItem(item.id, { status: 'invalid', reason: 'invalid_delivery_name' })
         continue
       }
@@ -222,10 +212,9 @@ function commitPlannedDelivery(
     if (!row || row.execution.state !== 'Finalizing' || active?.id !== action.attempt.id) return undefined
     const now = deps.clock()
     const manifest = deliveries.manifest(action.attempt.executionId)
-    const otherRequiredMissing = manifest.some(item =>
-      item.id !== action.attempt.itemId && item.required && item.status !== 'verified')
+    const otherMissing = otherRequiredMissing(manifest, action.attempt.itemId)
     const failure = 'failure' in outcome ? outcome.failure
-      : otherRequiredMissing ? { status: 'missing' as const, reason: 'required_delivery_missing' } : undefined
+      : otherMissing ? { status: 'missing' as const, reason: 'required_delivery_missing' } : undefined
     const verifiedSize = 'failure' in outcome ? 0 : outcome.sizeBytes
     if (failure) {
       deliveries.fail(action.attempt, failure, now)
@@ -282,11 +271,10 @@ function renderDeliveryTurns(deliveries: LocalTransaction['deliveries'], turns: 
     const attemptsView: DeliveryTurnAttempt[] = attempts.map(record => {
       const isLatest = record.executionId === latest.executionId
       const attemptItems = isLatest ? items : deliveries.itemsForExecution(record.executionId)
-      let result = isLatest ? record.taskResult : taskResultForExecution(record.executionState, record.failurePhase)
-      // A verified retransmission recovers the delivery while preserving the execution's original failure.
-      if (!isLatest && result === 'delivery_failed' && attemptItems.some(item => item.status === 'verified')) {
-        result = 'delivered'
-      }
+      const result = attemptViewTaskResult(
+        isLatest ? record.taskResult : taskResultForExecution(record.executionState, record.failurePhase),
+        isLatest, attemptItems,
+      )
       return {
         attempt_no: record.attemptNo, execution_id: record.executionId, task_result: result,
         runtime_outcome: record.runtimeOutcome, execution_state: record.executionState,
@@ -397,8 +385,7 @@ function prepareRetryDelivery(
   const failed = tx.deliveries.findAttempt(input.execution_id, input.failed_attempt_id)
   if (!failed) throw new PlatformError('RESOURCE_NOT_FOUND')
   const latest = tx.deliveries.attempt(input.execution_id, item.id)
-  if (failed.itemId !== item.id || failed.status !== 'failed' || failed.errorCode !== retryableFailure ||
-      item.status !== 'transfer_failed' || item.reasonCode !== failed.errorCode || latest?.id !== failed.id) {
+  if (failed.itemId !== item.id || !isRetryableFailedDelivery(failed, item, latest)) {
     throw new PlatformError('RETRY_NOT_ALLOWED')
   }
   const active = tx.deliveries.activeAttempt(input.execution_id, item.id)
@@ -430,7 +417,7 @@ function startRetryDelivery(
   }
   const latest = tx.deliveries.attempt(input.execution_id, prepared.item.id)
   const currentItem = tx.deliveries.item(input.execution_id, prepared.item.id)
-  if (!currentItem || currentItem.status !== 'transfer_failed' || latest?.id !== prepared.failed.id) {
+  if (!latest || !canStartManualRetry(currentItem, latest, prepared.failed.id)) {
     throw new PlatformError('RETRY_NOT_ALLOWED')
   }
   const attempt: NewAttempt = {

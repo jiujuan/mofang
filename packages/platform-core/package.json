@@ -32,6 +32,10 @@
       "types": "./dist/governance/approval-policy.d.ts",
       "import": "./dist/governance/approval-policy.js"
     },
+    "./delivery/delivery-policy": {
+      "types": "./dist/delivery/delivery-policy.d.ts",
+      "import": "./dist/delivery/delivery-policy.js"
+    },
     "./execution/command-phase": {
       "types": "./dist/execution/command-phase.d.ts",
       "import": "./dist/execution/command-phase.js"

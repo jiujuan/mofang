@@ -1,0 +1,133 @@
+// Unit tests for pure delivery policy helpers: names, media types, retry eligibility and attempt views.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  attemptViewTaskResult,
+  canStartManualRetry,
+  isRetryableFailedDelivery,
+  mediaTypeFor,
+  otherRequiredMissing,
+  retryableDeliveryErrorCode,
+  validDeliveryNamePattern,
+} from '@mofang/platform-core/delivery/delivery-policy'
+
+test('retry constants and validDeliveryNamePattern enforce exact boundaries', () => {
+  assert.equal(retryableDeliveryErrorCode, 'publish_failed')
+  assert.equal(validDeliveryNamePattern.source, /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.source)
+
+  const cases = [
+    { name: '', valid: false },
+    { name: 'a', valid: true },
+    { name: '0', valid: true },
+    { name: '.hidden.md', valid: false },
+    { name: '.', valid: false },
+    { name: '-report.md', valid: false },
+    { name: '_report.md', valid: false },
+    { name: 'a'.repeat(128), valid: true },
+    { name: 'a' + 'b'.repeat(127), valid: true },
+    { name: 'a'.repeat(129), valid: false },
+    { name: 'report.final_v2-1.md', valid: true },
+    { name: 'has space.md', valid: false },
+    { name: 'dir/file.md', valid: false },
+    { name: '文件.md', valid: false },
+  ]
+  for (const { name, valid } of cases) {
+    assert.equal(validDeliveryNamePattern.test(name), valid, JSON.stringify(name))
+  }
+})
+
+test('mediaTypeFor maps supported suffixes case-insensitively and falls back to text/plain', () => {
+  const cases = [
+    ['summary.md', 'text/markdown'],
+    ['SUMMARY.MD', 'text/markdown'],
+    ['a.b.CsV', 'text/csv'],
+    ['data.CSV', 'text/csv'],
+    ['rows.TSV', 'text/tab-separated-values'],
+    ['rows.tsv', 'text/tab-separated-values'],
+    ['data.JSON', 'application/json'],
+    ['config.json', 'application/json'],
+    ['doc.PDF', 'application/pdf'],
+    ['doc.pdf', 'application/pdf'],
+    ['notes.txt', 'text/plain'],
+    ['README', 'text/plain'],
+    ['archive.md.bak', 'text/plain'],
+  ]
+  for (const [name, expected] of cases) {
+    assert.equal(mediaTypeFor(name), expected, name)
+  }
+})
+
+test('isRetryableFailedDelivery requires failed publish_failed attempt, matching transfer_failed item and latest id', () => {
+  const baseFailed = { id: 'att-1', status: 'failed', errorCode: 'publish_failed' }
+  const baseItem = { status: 'transfer_failed', reasonCode: 'publish_failed' }
+  const baseLatest = { id: 'att-1' }
+
+  const cases = [
+    { label: 'all match', failed: baseFailed, item: baseItem, latest: baseLatest, expected: true },
+    { label: 'attempt uploading', failed: { ...baseFailed, status: 'uploading' }, item: baseItem, latest: baseLatest, expected: false },
+    { label: 'attempt verified', failed: { ...baseFailed, status: 'verified' }, item: baseItem, latest: baseLatest, expected: false },
+    { label: 'non-publish errorCode', failed: { ...baseFailed, errorCode: 'candidate_persistence_failed' }, item: baseItem, latest: baseLatest, expected: false },
+    { label: 'null errorCode', failed: { ...baseFailed, errorCode: null }, item: { ...baseItem, reasonCode: null }, latest: baseLatest, expected: false },
+    { label: 'item not transfer_failed', failed: baseFailed, item: { ...baseItem, status: 'invalid' }, latest: baseLatest, expected: false },
+    { label: 'item reasonCode differs from attempt errorCode', failed: baseFailed, item: { ...baseItem, reasonCode: 'other_reason' }, latest: baseLatest, expected: false },
+    { label: 'item reasonCode null', failed: baseFailed, item: { ...baseItem, reasonCode: null }, latest: baseLatest, expected: false },
+    { label: 'latest attempt missing', failed: baseFailed, item: baseItem, latest: undefined, expected: false },
+    { label: 'not the latest attempt', failed: baseFailed, item: baseItem, latest: { id: 'att-2' }, expected: false },
+  ]
+  for (const { label, failed, item, latest, expected } of cases) {
+    assert.equal(isRetryableFailedDelivery(failed, item, latest), expected, label)
+  }
+})
+
+test('canStartManualRetry checks item transfer_failed status and latest attempt id', () => {
+  const cases = [
+    { currentItem: undefined, latest: { id: 'att-1' }, failedId: 'att-1', expected: false },
+    { currentItem: { status: 'verified' }, latest: { id: 'att-1' }, failedId: 'att-1', expected: false },
+    { currentItem: { status: 'missing' }, latest: { id: 'att-1' }, failedId: 'att-1', expected: false },
+    { currentItem: { status: 'transfer_failed' }, latest: undefined, failedId: 'att-1', expected: false },
+    { currentItem: { status: 'transfer_failed' }, latest: { id: 'att-2' }, failedId: 'att-1', expected: false },
+    { currentItem: { status: 'transfer_failed' }, latest: { id: 'att-1' }, failedId: 'att-1', expected: true },
+  ]
+  for (const { currentItem, latest, failedId, expected } of cases) {
+    assert.equal(canStartManualRetry(currentItem, latest, failedId), expected)
+  }
+})
+
+test('otherRequiredMissing ignores self and non-required or verified items', () => {
+  const currentId = 'item-self'
+  const cases = [
+    { manifest: [], expected: false },
+    { manifest: [{ id: currentId, required: true, status: 'transferring' }], expected: false },
+    { manifest: [{ id: 'other-1', required: false, status: 'missing' }], expected: false },
+    { manifest: [{ id: 'other-1', required: true, status: 'verified' }], expected: false },
+    { manifest: [{ id: 'other-1', required: true, status: 'transferring' }], expected: true },
+    { manifest: [{ id: 'other-1', required: true, status: 'missing' }], expected: true },
+    {
+      manifest: [
+        { id: currentId, required: true, status: 'verified' },
+        { id: 'other-1', required: true, status: 'verified' },
+        { id: 'other-2', required: true, status: 'failed' },
+      ],
+      expected: true,
+    },
+  ]
+  for (const { manifest, expected } of cases) {
+    assert.equal(otherRequiredMissing(manifest, currentId), expected)
+  }
+})
+
+test('attemptViewTaskResult overrides only non-latest delivery_failed attempts with verified items', () => {
+  const cases = [
+    { base: 'delivery_failed', isLatest: true, items: [{ status: 'verified' }], expected: 'delivery_failed' },
+    { base: 'delivery_failed', isLatest: false, items: [{ status: 'failed' }, { status: 'verified' }], expected: 'delivered' },
+    { base: 'delivery_failed', isLatest: false, items: [{ status: 'failed' }, { status: 'transferring' }], expected: 'delivery_failed' },
+    { base: 'delivery_failed', isLatest: false, items: [], expected: 'delivery_failed' },
+    { base: 'execution_failed', isLatest: false, items: [{ status: 'verified' }], expected: 'execution_failed' },
+    { base: 'cancelled', isLatest: false, items: [{ status: 'verified' }], expected: 'cancelled' },
+    { base: 'delivered', isLatest: false, items: [{ status: 'verified' }], expected: 'delivered' },
+    { base: 'pending', isLatest: true, items: [], expected: 'pending' },
+  ]
+  for (const { base, isLatest, items, expected } of cases) {
+    assert.equal(attemptViewTaskResult(base, isLatest, items), expected)
+  }
+})
