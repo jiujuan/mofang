@@ -36,9 +36,10 @@ export function createExecutionsRepo(
       const projection = db.update(tasks).set(plan.task)
         .where(and(eq(tasks.id, plan.taskId), eq(tasks.revision, plan.expected.taskRevision))).run()
       const turnProjection = db.update(turns).set({ status: plan.turnStatus })
-        .where(and(eq(turns.id, plan.turnId),
-          sql`${plan.attemptNo} = (select max(attempt_history.attempt_no) from executions attempt_history
-            where attempt_history.turn_id = ${plan.turnId})`)).run()
+        .where(and(eq(turns.id, plan.turnId), plan.turnOnlyLatestAttempt
+          ? sql`${plan.attemptNo} = (select max(attempt_history.attempt_no) from executions attempt_history
+            where attempt_history.turn_id = ${plan.turnId})`
+          : undefined)).run()
       const cursor = db.update(sessions).set({ lastSequence: plan.session.lastSequence })
         .where(and(eq(sessions.id, plan.sessionId), eq(sessions.lastSequence, plan.expected.sessionLastSequence))).run()
       if ([changed, projection, turnProjection, cursor].some(write => write.changes !== 1)) {

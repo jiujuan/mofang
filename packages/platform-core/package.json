@@ -44,6 +44,10 @@
       "types": "./dist/execution/state-machine.d.ts",
       "import": "./dist/execution/state-machine.js"
     },
+    "./execution/transition": {
+      "types": "./dist/execution/transition.d.ts",
+      "import": "./dist/execution/transition.js"
+    },
     "./tasks/task": {
       "types": "./dist/tasks/task.d.ts",
       "import": "./dist/tasks/task.js"

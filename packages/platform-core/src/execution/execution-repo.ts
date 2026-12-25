@@ -81,6 +81,8 @@ export interface ExecutionTransitionPlan {
     createdAt: number
   }
   task: { revision: number; result: TaskReceipt['task_result']; updatedAt: number }
+  // Apply the max-attempt guard only when the plan declares an update to the latest attempt projection.
+  turnOnlyLatestAttempt: boolean
   turnStatus: TaskReceipt['task_result']
   session: { lastSequence: number }
   releaseLease: boolean

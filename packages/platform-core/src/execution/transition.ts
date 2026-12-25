@@ -75,6 +75,7 @@ export function planExecutionTransition(current: TaskRecord, change: TaskTransit
     ...(startCommand ? { startCommand } : {}),
     ...(interruptCommand ? { interruptCommand } : {}),
     task: { revision, result, updatedAt: now },
+    turnOnlyLatestAttempt: true,
     turnStatus: result,
     session: { lastSequence: sequence },
     releaseLease: !holdsSlots(state),
