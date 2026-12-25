@@ -4,6 +4,7 @@ import type { TaskReceipt } from '@mofang/contracts/public'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import type { ExecutionTransitionPlan, ExecutionsRepo } from './execution-repo.js'
 import { runtimeOutcomeForExecution, taskResultForExecution } from '../tasks/task.js'
+import { executionStartCommandPhase } from './command-phase.js'
 import { canTransitionExecution, executionTransitionEvent, holdsSlots } from './state-machine.js'
 
 export type TaskTransition = { eventId: string; now: number } & (
@@ -19,8 +20,6 @@ export type TaskTransition = { eventId: string; now: number } & (
   { state: 'Succeeded'; item: TaskReceipt['delivery_items'][number]; artifactId: string } |
   { state: 'Failed'; errorCode: string; phase?: 'preparation' | 'execution' | 'delivery' }
 )
-
-const commandPhase = { Queued: 'pending', Preparing: 'claimed', Starting: 'sending', Cancelled: 'voided' } as const
 
 export type { ExecutionTransitionPlan } from './execution-repo.js'
 
@@ -44,10 +43,10 @@ export function planExecutionTransition(current: TaskRecord, change: TaskTransit
       ? { runtimeEndedAt: execution.runtimeEndedAt ?? now } : {}),
   }
   const startCommand: ExecutionTransitionPlan['startCommand'] =
-    state in commandPhase || failurePhase === 'preparation' && start.generation === null
+    state in executionStartCommandPhase || failurePhase === 'preparation' && start.generation === null
       ? {
         id: start.id, expectedPhase: start.phase,
-        phase: state === 'Failed' ? 'voided' : commandPhase[state as keyof typeof commandPhase],
+        phase: state === 'Failed' ? 'voided' : executionStartCommandPhase[state as keyof typeof executionStartCommandPhase],
         revision: executionRevision,
         generation: change.state === 'Starting' ? change.generation : null,
         sentAt: change.state === 'Starting' ? now : null,

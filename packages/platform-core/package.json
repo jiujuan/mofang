@@ -28,6 +28,10 @@
       "types": "./dist/context/sensitive-filter.d.ts",
       "import": "./dist/context/sensitive-filter.js"
     },
+    "./execution/command-phase": {
+      "types": "./dist/execution/command-phase.d.ts",
+      "import": "./dist/execution/command-phase.js"
+    },
     "./execution/outcome-notice": {
       "types": "./dist/execution/outcome-notice.d.ts",
       "import": "./dist/execution/outcome-notice.js"
