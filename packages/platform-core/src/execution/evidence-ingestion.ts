@@ -9,7 +9,10 @@ import type { ContentEvent, TurnWorkspaceRecord, TurnWorkspaceStatus } from '../
 import { executionAnswerContent } from '../events/event-service.js'
 import type { TaskRecord } from '../tasks/task-repo.js'
 import { recordAssistantMessage } from '../tasks/turn-transition.js'
-import { buildOutcomeNotice, type OutcomeNoticeState } from './outcome-notice.js'
+import {
+  candidateEvidenceBase, planPreStageRunEvidence, planStagedCandidateOutcome, type RunNotice,
+} from './evidence-transition.js'
+import { buildOutcomeNotice } from './outcome-notice.js'
 import type { ExecutionControlDependencies } from './execution-control-deps.js'
 import { markExecutionUnknown, markTurnWorkspaceUnknown } from './execution-unknown.js'
 import { isInspectableExecutionState, isLiveExecutionState } from './state-machine.js'
@@ -253,44 +256,44 @@ export function createEvidenceIngestion(deps: EvidenceDeps, toolApproval: ToolAp
     nativeSessionId?: string) {
     const { execution } = row
     const evidence = 'evidence' in run ? run.evidence : undefined
-    const finalMessage = evidence?.outcome === 'normal' && evidence.candidate_text.trim()
-      ? evidence.candidate_text : undefined
     const now = clock()
     const eventId = newId()
     const base = { eventId, now }
+    const interrupt = evidence?.outcome === 'interrupted'
+      ? transaction(({ executions }) => executions.interrupt(execution.id))
+      : undefined
+    const preStage = planPreStageRunEvidence({
+      run, execution, generation, base, ...(interrupt ? { interrupt } : {}),
+    })
+    if (preStage.kind === 'skip') return
+
     let transition: TaskTransition | undefined
-    let recordedEvidence: unknown = evidence ?? { state: run.state }
-    let notice: { state: OutcomeNoticeState; errorCode?: string | null; failurePhase?: string | null } | undefined
-    if (run.state === 'running' && ['Starting', 'Recovering', 'Unknown'].includes(execution.state) &&
-        execution.stopRequestedAt === null) transition = { ...base, state: 'Running' }
-    if (evidence?.outcome === 'unknown' && execution.state !== 'Unknown') {
-      transition = { ...base, state: 'Unknown', errorCode: evidence.reason }
-    }
-    if (evidence?.outcome === 'failed') {
-      const failurePhase = evidence.evidence === 'not_started' ? 'preparation' : 'execution'
-      const errorCode = 'code' in evidence ? evidence.code : evidence.evidence
-      transition = { ...base, state: 'Failed', phase: failurePhase, errorCode }
-      notice = { state: 'Failed', errorCode, failurePhase }
-    }
-    if (evidence?.outcome === 'interrupted') {
-      const interrupt = transaction(({ executions }) => executions.interrupt(execution.id))
-      if (interrupt?.id !== evidence.interrupt_command_id || interrupt.generation !== generation) return
-      const state = execution.stopReason === 'timeout' ? 'TimedOut' : 'Interrupted'
-      transition = { ...base, state }
-      notice = { state }
-    }
-    if (evidence?.outcome === 'normal') {
-      const { candidate_text: candidate, ...verified } = evidence
+    let recordedEvidence: unknown
+    let notice: RunNotice | undefined
+    let finalMessage: string | undefined
+    if (preStage.kind === 'resolved') {
+      transition = preStage.transition
+      notice = preStage.notice
+      recordedEvidence = preStage.recordedEvidence
+      finalMessage = preStage.finalMessage
+    } else {
+      const { candidate, verifiedEvidence } = preStage
+      finalMessage = preStage.finalMessage
       const digest = hash(candidate)
-      recordedEvidence = { ...verified, candidate_sha256: digest }
+      const initialRecordedEvidence = candidateEvidenceBase(verifiedEvidence, digest)
+      let staged: boolean
       try {
         if (!candidate.trim()) throw new Error('Empty candidate')
         stage(execution.id, candidate, digest)
-        recordedEvidence = { ...verified, candidate_sha256: digest, source_event_id: eventId }
-        transition = { ...base, state: 'Finalizing', evidence: verified }
+        staged = true
       } catch {
-        transition = { ...base, state: 'Failed', phase: 'delivery', errorCode: 'candidate_persistence_failed' }
+        staged = false
       }
+      const outcome = planStagedCandidateOutcome({
+        verifiedEvidence, digest, base, initialRecordedEvidence, staged,
+      })
+      transition = outcome.transition
+      recordedEvidence = outcome.recordedEvidence
     }
     let appliedState: TaskTransition['state'] | undefined
     let turnWorkspace: TurnWorkspaceRecord | undefined

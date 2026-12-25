@@ -40,6 +40,10 @@
       "types": "./dist/execution/tool-decision-outcome.d.ts",
       "import": "./dist/execution/tool-decision-outcome.js"
     },
+    "./execution/evidence-transition": {
+      "types": "./dist/execution/evidence-transition.d.ts",
+      "import": "./dist/execution/evidence-transition.js"
+    },
     "./execution/state-machine": {
       "types": "./dist/execution/state-machine.d.ts",
       "import": "./dist/execution/state-machine.js"
